@@ -73,6 +73,7 @@ import { withUserQueryScope } from "@/lib/accountQueryScope";
 import { settingsChannelsHref } from "@/lib/settingsChannelsNavigation";
 import { InventorySourcesSection } from "@/components/inventory/InventorySourcesSection";
 import { InventorySidebarSummary } from "@/components/inventory/InventorySidebarSummary";
+import { AgentNetworkCard } from "@/components/agentNetwork/AgentNetworkCard";
 import { PublicAgentPageSettingsCard } from "@/components/agentPage/PublicAgentPageSettingsCard";
 import { AgentPageSidebarSummary } from "@/components/agentPage/AgentPageSidebarSummary";
 import type { ActivationStatusPayload } from "@/lib/activationStatus";
@@ -986,6 +987,7 @@ function RGEOnboardingWizard({
 // --- Components ---
 
 export function RealtorGrowthEngine() {
+  const { user: networkUser } = useAuth();
   const { t } = useTranslation();
   const { i18n } = useTranslation();
   const [location, setLocation] = useLocation();
@@ -2808,6 +2810,7 @@ export function RealtorGrowthEngine() {
             >
               <PublicAgentPageSettingsCard className="w-full" />
             </section>
+            <AgentNetworkCard key={networkUser?.id} />
           </div>
 
           <aside className="grid min-w-0 gap-3 sm:grid-cols-2 xl:sticky xl:top-6 xl:grid-cols-1" data-testid="rge-dashboard-sidebar">
