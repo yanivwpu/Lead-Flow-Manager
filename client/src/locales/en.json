@@ -1,5 +1,7 @@
 {
   "agentNetwork": {
+    "missingDetails": "Only the missing professional details are needed to join.",
+    "autoProfile": "Your network profile uses your existing Settings and Business Profile information.",
     "loadMore": "Load more",
     "outsideAction": "Refer an outside agent",
     "email": "Email address",

@@ -1,5 +1,7 @@
 {
   "agentNetwork": {
+    "missingDetails": "Solo necesitas completar los datos profesionales que faltan para unirte.",
+    "autoProfile": "Tu perfil de la red utiliza los datos existentes de Configuración y Perfil de empresa.",
     "loadMore": "Cargar más",
     "outsideAction": "Referir a un agente externo",
     "email": "Correo electrónico",

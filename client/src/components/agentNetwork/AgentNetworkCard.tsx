@@ -87,6 +87,8 @@ export function AgentNetworkCard(){
     history: t("agentNetwork.history"),
     invalidPercent: t("agentNetwork.invalidPercent"),
     readTerms: t("agentNetwork.readTerms"),
+    missingDetails: t("agentNetwork.missingDetails"),
+    autoProfile: t("agentNetwork.autoProfile"),
     responseDate: t("agentNetwork.responseDate"),
     from: t("agentNetwork.from"),
     to: t("agentNetwork.to"),
@@ -94,6 +96,9 @@ export function AgentNetworkCard(){
   const tx=(key:string)=>translations[key as keyof typeof translations];
   const [tab,setTab]=useState<"directory"|"incoming"|"sent">("directory");
   const [editing,setEditing]=useState(false);
+  const [missingFields,setMissingFields]=useState<readonly (keyof Profile)[]>([]);
+  const [loadingProfile,setLoadingProfile]=useState(false);
+  const [profileError,setProfileError]=useState(false);
   const [profile,setProfile]=useState<Profile>(empty);
   const [consent,setConsent]=useState(false);
   const [search,setSearch]=useState("");
@@ -122,8 +127,23 @@ export function AgentNetworkCard(){
   const pending=snapshot.data?.pending??0;
   const unread=snapshot.data?.unread??0;
   const busy=mutation.isPending;
-  const startEdit=()=>{setProfile(member?Object.fromEntries(fields.map(k=>[k,member[k]])) as Profile:empty);setConsent(false);setEditing(true);mutation.reset();};
+  const startEdit=()=>{setProfile(member?Object.fromEntries(fields.map(k=>[k,member[k]])) as Profile:empty);setConsent(joined);setMissingFields(joined?fields:[]);setProfileError(false);setEditing(true);mutation.reset();};
   const validProfile=fields.every(k=>profile[k].trim().length>0)&&consent;
+  const saveProfile=(value:Profile)=>mutation.mutate({method:"PUT",url:base+"/membership",data:{...value,consent:true,version}},{onSuccess:()=>{setEditing(false);setTab("directory");}});
+  const submitEnrollment=async()=>{
+    if(!consent||busy||loadingProfile)return;
+    if(joined||missingFields.length){if(validProfile)saveProfile(profile);return;}
+    setLoadingProfile(true);setProfileError(false);
+    try{
+      const defaults=await (await apiRequest("GET",base+"/profile-defaults")).json() as Profile;
+      const resolved={...defaults};
+      if(member)for(const k of fields)if(member[k]?.trim())resolved[k]=member[k];
+      setProfile(resolved);
+      const missing=fields.filter(k=>!resolved[k]?.trim());
+      setMissingFields(missing);
+      if(!missing.length)saveProfile(resolved);
+    }catch{setProfileError(true);}finally{setLoadingProfile(false);}
+  };
   const validPercent=percent.trim()===""||(Number.isFinite(Number(percent))&&Number(percent)>=0&&Number(percent)<=100);
   const send=()=>{if(!target||!description.trim()||!validPercent)return;mutation.mutate({method:"POST",url:base+"/referrals",data:{recipientId:target.id,description:description.trim(),proposedPercent:percent.trim()===""?null:Number(percent)}},{onSuccess:()=>{setTarget(null);setDescription("");setPercent("");setTab("sent");}});};
   const date=(value:string)=>new Intl.DateTimeFormat(i18n.resolvedLanguage||"en",{dateStyle:"medium"}).format(new Date(value));
@@ -132,7 +152,7 @@ export function AgentNetworkCard(){
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2 text-lg"><Users className="h-4 w-4 text-brand-green"/>{tx("title")}{pending+unread>0&&<Badge variant="secondary">{pending+unread}</Badge>}</CardTitle>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="ghost" onClick={()=>{setExpanded(v=>!v);}} aria-expanded={expanded}>{expanded?tx("cancel"):tx("title")}</Button>
+          <Button size="sm" variant="ghost" disabled={busy||loadingProfile} onClick={()=>{setExpanded(v=>!v);}} aria-expanded={expanded}>{expanded?tx("cancel"):tx("title")}</Button>
           <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("refresh")} onClick={()=>{void snapshot.refetch();if(joined&&expanded&&tab==="directory")void directory.refetch();}}><RefreshCw className="h-4 w-4"/></Button>
         </div>
       </div>
@@ -143,11 +163,11 @@ export function AgentNetworkCard(){
       {snapshot.isError&&<div role="alert" className="text-sm text-destructive">{tx("error")} <Button size="sm" variant="ghost" onClick={()=>void snapshot.refetch()}>{tx("retry")}</Button></div>}
       {mutation.isError&&<p role="alert" className="text-sm text-destructive">{tx("error")}</p>}
       {snapshot.data&&!joined&&!editing&&<Button size="sm" onClick={()=>{setExpanded(true);startEdit();}}>{tx("join")}</Button>}
-      {expanded&&editing&&<form className="space-y-3 rounded-lg border p-3" onSubmit={e=>{e.preventDefault();if(validProfile)mutation.mutate({method:"PUT",url:base+"/membership",data:{...profile,consent:true,version}},{onSuccess:()=>setEditing(false)});}}>
-        <div className="grid gap-2 sm:grid-cols-2">{fields.map(k=><label key={k} className="space-y-1 text-xs font-medium">{tx(k==="displayName"?"name":k)}<Input required maxLength={120} value={profile[k]} onChange={e=>setProfile(p=>({...p,[k]:e.target.value}))}/></label>)}</div>
-        <div className="rounded-md bg-muted/50 p-3 text-xs leading-relaxed"><p className="mb-2 font-semibold">{tx("consentTitle")}</p><ul className="list-disc space-y-1 ps-4">{[1,2,3,4,5].map(n=><li key={n}>{tx("terms"+n)}</li>)}</ul></div>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} className="mt-1"/>{tx("agree")}</label>
-        <div className="flex flex-wrap justify-end gap-2"><Button type="button" size="sm" variant="ghost" onClick={()=>setEditing(false)}>{tx("cancel")}</Button><Button type="submit" size="sm" disabled={busy||!validProfile}>{joined?tx("save"):tx("join")}</Button></div>
+      {expanded&&editing&&<form className="space-y-3 rounded-lg border p-3" onSubmit={e=>{e.preventDefault();void submitEnrollment();}}>
+        {(joined||missingFields.length>0)&&<><p className="text-xs text-muted-foreground">{joined?tx("autoProfile"):tx("missingDetails")}</p><div className="grid gap-2 sm:grid-cols-2">{missingFields.map(k=><label key={k} className="space-y-1 text-xs font-medium">{tx(k==="displayName"?"name":k)}<Input required maxLength={120} value={profile[k]} onChange={e=>setProfile(p=>({...p,[k]:e.target.value}))}/></label>)}</div></>}
+        {!joined&&missingFields.length===0&&<><p className="text-xs text-muted-foreground">{tx("autoProfile")}</p><div className="rounded-md bg-muted/50 p-3 text-xs leading-relaxed"><p className="mb-2 font-semibold">{tx("consentTitle")}</p><ul className="list-disc space-y-1 ps-4">{[1,2,3,4,5].map(n=><li key={n}>{tx("terms"+n)}</li>)}</ul></div>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} className="mt-1" disabled={busy||loadingProfile}/>{tx("agree")}</label></>}
+        {profileError&&<p role="alert" className="text-xs text-destructive">{tx("error")}</p>}<div className="flex flex-wrap justify-end gap-2"><Button type="button" size="sm" variant="ghost" disabled={busy||loadingProfile} onClick={()=>setEditing(false)}>{tx("cancel")}</Button><Button type="submit" size="sm" disabled={busy||loadingProfile||!consent||((joined||missingFields.length>0)&&!validProfile)}>{joined?tx("save"):tx("join")}</Button></div>
       </form>}
       {expanded&&snapshot.data&&!editing&&<><div className="flex flex-wrap items-center gap-1 border-b pb-2">
         {(["directory","incoming","sent"] as const).filter(x=>joined||x!=="directory").map(x=><Button key={x} size="sm" variant={tab===x?"secondary":"ghost"} onClick={()=>{setTab(x);setTarget(null);setOutside(false);mutation.reset();}} aria-pressed={tab===x}>{tx(x)}{x==="incoming"&&pending>0&&<Badge variant="secondary">{pending}</Badge>}{x==="sent"&&unread>0&&<Badge variant="secondary">{unread}</Badge>}</Button>)}
