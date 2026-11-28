@@ -4779,6 +4779,7 @@
     "unpublishAll": "Retirar todos los anuncios"
   },
   "commerceEngine": {
+    "guideShort": "Guía de uso",
     "noCatalogMetrics": "Todavía no hay métricas del catálogo.",
     "title": "Motor de comercio electrónico",
     "subtitle": "Productos, pedidos y recorridos del cliente en un lugar.",

@@ -4751,6 +4751,7 @@
     "unpublishAll": "Unpublish all"
   },
   "commerceEngine": {
+    "guideShort": "User Guide",
     "noCatalogMetrics": "No catalog metrics are available yet.",
     "title": "E-Commerce Growth Engine",
     "subtitle": "Products, orders and customer journeys in one place.",

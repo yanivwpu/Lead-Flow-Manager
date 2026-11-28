@@ -64,7 +64,7 @@ export function Sidebar() {
   const commerceViewParam = new URLSearchParams(commerceSearch).get("view");
   const selectedCommerceView = ["products", "orders", "shopping", "recovery", "post", "settings", "guide"].includes(commerceViewParam || "") ? commerceViewParam : "overview";
   const commerceSubnav = [
-    {id:"guide", label:t("commerceEducation.guide"), href:"/app/ecommerce-growth-engine?view=guide"},
+    {id:"guide", label:t("commerceEngine.guideShort"), href:"/app/ecommerce-growth-engine?view=guide"},
     {id:"overview", label:t("commerceEngine.overview"), href:"/app/ecommerce-growth-engine"},
     {id:"products", label:t("commerceEngine.products"), href:"/app/ecommerce-growth-engine?view=products"},
     {id:"orders", label:t("commerceEngine.orders"), href:"/app/ecommerce-growth-engine?view=orders"},
