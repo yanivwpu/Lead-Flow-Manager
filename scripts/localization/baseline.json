@@ -15,8 +15,6 @@
   "client/src/components/InboxReplyAttribution.tsx": {"b9027135f415d951":2},
   "client/src/components/InboxReplyConflict.tsx": {"1b324125e11157c2":1,"91f2b626a10d9e7f":1},
   "client/src/components/SavedPresetCampaignModals.tsx": {"4c93cbf353d0559e":2,"a4280c53b02f923f":1,"f24734f27dec07a5":3},
-  "client/src/components/ShopifyCatalog.tsx": {"778b42c3e934c283":1,"e28d4cbe16529e7c":1},
-  "client/src/components/ShopifyCatalogView.tsx": {"10c0dc794ac5eb30":1,"a1a6908f49461546":1,"d46fa8dcbcb51ba9":1,"d8910a2a45153dee":1,"ed6804ce48cb5608":1,"fea010b25802152b":1},
   "client/src/components/ShopifyCheckoutTest.tsx": {"12aeeb3b16c84647":1,"1f5214848bd38618":1,"3590eeb6665d0513":2,"5a4f13ea99509aa2":1,"5f752002b9fb5faa":1,"63c21d7a760cc37f":1,"751f164a166f469a":1,"89036fdb95faf55a":1,"96ec696da5248c75":1,"9e4649b93bd36128":1,"a73b26b365801c39":1,"abca9b6c5ba10363":1,"b81211723ba02edf":1,"c276064024468297":1,"cd3c7aae2b9c048b":1,"cefe15fb61eced23":1,"e96cf4d9d460d4a0":1,"ed3941746ffb3348":1,"fdb4ba82ed0c2114":1},
   "client/src/components/ShoppingSettings.tsx": {"4448180850f0fcfa":1,"8145b8fff6a98148":1,"94cbc362cf460844":1,"ad847d30cdddbb7c":1,"f3531ead48458d6d":1},
   "client/src/components/TemplateSendCarouselMediaControls.tsx": {"27a31e7737bafa74":1,"7b56c05f80c1ef95":1,"c504e64d9cd59071":1},

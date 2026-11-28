@@ -41,7 +41,7 @@ test("non-Shopify customer renders CRM profile, notes, existing conversation lin
 
 test("Shopify customer renders persisted order information and handles absent messaging threads", () => {
   const html = render({ contact: { ...contact, source: "shopify", primaryChannel: "shopify" }, conversations: [{ id: "commerce", channel: "shopify" }], shopify: true, orders: [{ id: "o", number: "#1001", store: "store.myshopify.com", total: "42.00", currency: "USD", paymentStatus: "paid", createdAt: "2026-10-04", products: [{ name: "Shirt", quantity: 2 }] }], activity: [{ id: "e", eventType: "shopify_order_created", createdAt: "2026-10-04" }] });
-  for (const text of ["Shopify purchases", "#1001", "Shirt", "42.00 USD", "paid", "No messaging conversation yet", "read-only"]) assert.ok(html.includes(text), text);
+  for (const text of ["Shopify purchases", "#1001", "Shirt", "42.00 USD", en.crmDetails.shopifyOrderStatus.paid, "No messaging conversation yet", "read-only"]) assert.ok(html.includes(text), text);
   assert.ok(!html.includes("/app/inbox/"));
 });
 

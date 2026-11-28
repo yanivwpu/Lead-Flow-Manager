@@ -187,7 +187,7 @@ test("catalog product editing stays in a modal with AI Guidance and Save visible
   const source = readFileSync("client/src/components/ShopifyCatalog.tsx", "utf8");
   assert.match(source, /<Dialog open=\{!!selected\}/);
   assert.match(source, /data-testid="shopify-product-editor-dialog"/);
-  assert.match(source, /<DialogTitle>\{currentProduct.title\}<\/DialogTitle>/);
+  assert.match(source, /<DialogTitle><bdi>\{currentProduct.title\}<\/bdi><\/DialogTitle>/);
   assert.match(source, /min-h-0 flex-1 space-y-4 overflow-y-auto/);
   assert.match(source, /shrink-0 border-t pt-3/);
   assert.match(source, /salesCatalog\.commerce\.guidance/);
