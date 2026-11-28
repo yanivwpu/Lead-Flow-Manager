@@ -23,7 +23,74 @@ const empty:Profile={displayName:"",brokerage:"",country:"",region:"",city:""};
 export function AgentNetworkCard(){
   const {user}=useAuth();
   const {t,i18n}=useTranslation();
-  const tx=(key:string)=>t("agentNetwork."+key);
+  const translations = {
+    outsideAction: t("agentNetwork.outsideAction"),
+    email: t("agentNetwork.email"),
+    inviteLanguage: t("agentNetwork.inviteLanguage"),
+    permission: t("agentNetwork.permission"),
+    external: t("agentNetwork.external"),
+    expired: t("agentNetwork.expired"),
+    delivery_sending: t("agentNetwork.delivery_sending"),
+    delivery_sent: t("agentNetwork.delivery_sent"),
+    delivery_failed: t("agentNetwork.delivery_failed"),
+    delivery_unknown: t("agentNetwork.delivery_unknown"),
+    title: t("agentNetwork.title"),
+    subtitle: t("agentNetwork.subtitle"),
+    directory: t("agentNetwork.directory"),
+    incoming: t("agentNetwork.incoming"),
+    sent: t("agentNetwork.sent"),
+    join: t("agentNetwork.join"),
+    leave: t("agentNetwork.leave"),
+    edit: t("agentNetwork.edit"),
+    name: t("agentNetwork.name"),
+    brokerage: t("agentNetwork.brokerage"),
+    country: t("agentNetwork.country"),
+    region: t("agentNetwork.region"),
+    city: t("agentNetwork.city"),
+    consentTitle: t("agentNetwork.consentTitle"),
+    terms1: t("agentNetwork.terms1"),
+    terms2: t("agentNetwork.terms2"),
+    terms3: t("agentNetwork.terms3"),
+    terms4: t("agentNetwork.terms4"),
+    terms5: t("agentNetwork.terms5"),
+    agree: t("agentNetwork.agree"),
+    save: t("agentNetwork.save"),
+    cancel: t("agentNetwork.cancel"),
+    search: t("agentNetwork.search"),
+    find: t("agentNetwork.find"),
+    noAgents: t("agentNetwork.noAgents"),
+    noReferrals: t("agentNetwork.noReferrals"),
+    refer: t("agentNetwork.refer"),
+    proposal: t("agentNetwork.proposal"),
+    description: t("agentNetwork.description"),
+    privacy: t("agentNetwork.privacy"),
+    percent: t("agentNetwork.percent"),
+    send: t("agentNetwork.send"),
+    accept: t("agentNetwork.accept"),
+    decline: t("agentNetwork.decline"),
+    pending: t("agentNetwork.pending"),
+    accepted: t("agentNetwork.accepted"),
+    declined: t("agentNetwork.declined"),
+    newResponse: t("agentNetwork.newResponse"),
+    markRead: t("agentNetwork.markRead"),
+    loading: t("agentNetwork.loading"),
+    error: t("agentNetwork.error"),
+    retry: t("agentNetwork.retry"),
+    leaveConfirm: t("agentNetwork.leaveConfirm"),
+    confirmResponse: t("agentNetwork.confirmResponse"),
+    new: t("agentNetwork.new"),
+    outside: t("agentNetwork.outside"),
+    required: t("agentNetwork.required"),
+    success: t("agentNetwork.success"),
+    refresh: t("agentNetwork.refresh"),
+    history: t("agentNetwork.history"),
+    invalidPercent: t("agentNetwork.invalidPercent"),
+    readTerms: t("agentNetwork.readTerms"),
+    responseDate: t("agentNetwork.responseDate"),
+    from: t("agentNetwork.from"),
+    to: t("agentNetwork.to"),
+  };
+  const tx=(key:string)=>translations[key as keyof typeof translations];
   const [tab,setTab]=useState<"directory"|"incoming"|"sent">("directory");
   const [editing,setEditing]=useState(false);
   const [profile,setProfile]=useState<Profile>(empty);
@@ -93,7 +160,7 @@ export function AgentNetworkCard(){
         {snapshot.data.externalEnabled&&<><Button size="sm" variant="outline" onClick={()=>{setOutside(v=>!v);setTarget(null);setDescription("");setPercent("");setOutsideName("");setOutsideEmail("");setPermission(false);setOutsideLocale(i18n.resolvedLanguage==="he"?"he":i18n.resolvedLanguage==="es"?"es":"en");mutation.reset();}}><MailPlus className="h-4 w-4"/>{tx("outsideAction")}</Button>
         {outside&&<form className="space-y-2 rounded-md border p-3" onSubmit={e=>{e.preventDefault();if(!permission||!validPercent||!description.trim())return;mutation.mutate({method:"POST",url:base+"/external-referrals",data:{recipientName:outsideName,recipientEmail:outsideEmail,description:description.trim(),proposedPercent:percent.trim()===""?null:Number(percent),locale:outsideLocale,permission:true}},{onSuccess:()=>{setOutside(false);setTab("sent");setDescription("");setPercent("");setOutsideName("");setOutsideEmail("");setPermission(false);}});}}>
           <div className="grid gap-2 sm:grid-cols-2"><label className="block text-xs">{tx("name")}<Input required maxLength={120} value={outsideName} onChange={e=>setOutsideName(e.target.value)}/></label><label className="block text-xs">{tx("email")}<Input type="email" required maxLength={254} dir="ltr" value={outsideEmail} onChange={e=>setOutsideEmail(e.target.value)}/></label></div>
-          <label className="block text-xs">{tx("inviteLanguage")}<select className="block h-9 w-full rounded-md border bg-background px-2" value={outsideLocale} onChange={e=>setOutsideLocale(e.target.value as "en"|"he"|"es")}><option value="en">English</option><option value="he">עברית</option><option value="es">Español</option></select></label>
+          <label className="block text-xs">{tx("inviteLanguage")}<select className="block h-9 w-full rounded-md border bg-background px-2" value={outsideLocale} onChange={e=>setOutsideLocale(e.target.value as "en"|"he"|"es")}><option value="en">{new Intl.DisplayNames(["en"],{type:"language"}).of("en")}</option><option value="he">{new Intl.DisplayNames(["he"],{type:"language"}).of("he")}</option><option value="es">{new Intl.DisplayNames(["es"],{type:"language"}).of("es")}</option></select></label>
           <label className="block text-xs">{tx("description")}<Textarea required maxLength={1500} value={description} onChange={e=>setDescription(e.target.value)}/></label><p className="text-xs text-muted-foreground">{tx("privacy")}</p><label className="block text-xs">{tx("percent")}<Input type="number" min="0" max="100" step="0.01" value={percent} onChange={e=>setPercent(e.target.value)}/></label>
           <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={permission} onChange={e=>setPermission(e.target.checked)} className="mt-1"/>{tx("permission")}</label>
           <div className="flex justify-end gap-2"><Button type="button" size="sm" variant="ghost" onClick={()=>setOutside(false)}>{tx("cancel")}</Button><Button type="submit" size="sm" disabled={busy||!permission||!validPercent||!description.trim()||!outsideName.trim()||!outsideEmail.trim()}>{tx("send")}</Button></div>
