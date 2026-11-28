@@ -16,7 +16,7 @@ const version="2026-11-28-v1";
 type Profile={displayName:string;brokerage:string;country:string;region:string;city:string};
 type Agent=Profile & {id:string};
 type Referral={external:boolean;deliveryStatus:"sending"|"sent"|"failed"|"unknown"|null;expired:boolean;id:string;senderName:string;recipientName:string;description:string;proposedPercent:string|null;status:"pending"|"accepted"|"declined";createdAt:string;respondedAt:string|null;senderSeenAt:string|null;outgoing:boolean};
-type Snapshot={externalEnabled:boolean;member:(Profile & {active:boolean;version:string})|null;referrals:Referral[]};
+type Snapshot={hasMore:boolean;pending:number;unread:number;externalEnabled:boolean;member:(Profile & {active:boolean;version:string})|null;referrals:Referral[]};
 const fields=["displayName","brokerage","country","region","city"] as const;
 const empty:Profile={displayName:"",brokerage:"",country:"",region:"",city:""};
 
@@ -73,6 +73,7 @@ export function AgentNetworkCard(){
     declined: t("agentNetwork.declined"),
     newResponse: t("agentNetwork.newResponse"),
     markRead: t("agentNetwork.markRead"),
+    loadMore: t("agentNetwork.loadMore"),
     loading: t("agentNetwork.loading"),
     error: t("agentNetwork.error"),
     retry: t("agentNetwork.retry"),
@@ -106,7 +107,8 @@ export function AgentNetworkCard(){
   const [outsideEmail,setOutsideEmail]=useState("");
   const [outsideLocale,setOutsideLocale]=useState<"en"|"he"|"es">("en");
   const [permission,setPermission]=useState(false);
-  const key=withUserQueryScope([base],user?.id);
+  const [historyLimit,setHistoryLimit]=useState(200);
+  const key=withUserQueryScope([base+"?limit="+historyLimit],user?.id);
   const snapshot=useQuery<Snapshot>({queryKey:key,enabled:!!user?.id,staleTime:0,refetchInterval:30000});
   const member=snapshot.data?.member;
   const joined=!!member?.active && member.version===version;
@@ -117,8 +119,8 @@ export function AgentNetworkCard(){
     onSuccess:async()=>{await queryClient.invalidateQueries({queryKey:key});await queryClient.invalidateQueries({queryKey:dirKey});}
   });
   const referrals=snapshot.data?.referrals??[];
-  const pending=referrals.filter(r=>!r.outgoing&&r.status==="pending").length;
-  const unread=referrals.filter(r=>r.outgoing&&r.respondedAt&&!r.senderSeenAt).length;
+  const pending=snapshot.data?.pending??0;
+  const unread=snapshot.data?.unread??0;
   const busy=mutation.isPending;
   const startEdit=()=>{setProfile(member?Object.fromEntries(fields.map(k=>[k,member[k]])) as Profile:empty);setConsent(false);setEditing(true);mutation.reset();};
   const validProfile=fields.every(k=>profile[k].trim().length>0)&&consent;
@@ -173,6 +175,7 @@ export function AgentNetworkCard(){
           <p className="whitespace-pre-wrap break-words text-sm">{r.description}</p><p className="text-xs text-muted-foreground">{date(r.createdAt)}{r.proposedPercent!==null&&" · "+r.proposedPercent+"%"}{r.respondedAt&&" · "+tx("responseDate")+": "+date(r.respondedAt)}</p>
           {!r.outgoing&&r.status==="pending"&&<div className="flex gap-2">{(["accepted","declined"] as const).map(status=><Button size="sm" variant="outline" key={status} disabled={busy} onClick={()=>{if(window.confirm(tx("confirmResponse")))mutation.mutate({method:"POST",url:base+"/referrals/"+r.id+"/respond",data:{status}});}}>{status==="accepted"?<Check className="h-4 w-4"/>:<X className="h-4 w-4"/>}{tx(status==="accepted"?"accept":"decline")}</Button>)}</div>}
         </article>)}</div>
+        {snapshot.data?.hasMore&&historyLimit<10000&&<Button size="sm" variant="ghost" disabled={snapshot.isFetching} onClick={()=>setHistoryLimit(n=>Math.min(10000,n+200))}>{tx("loadMore")}</Button>}
       </>}
       </>}
     </CardContent>
