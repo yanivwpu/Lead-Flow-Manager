@@ -1,3 +1,5 @@
+import { normalizeUserLanguage } from "@shared/userLanguage";
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useEcommerceMerchantActivationStatus, useActivateEcommerceMerchant } from "@/lib/ecommerceMerchantActivation";
 import { ArrowRight, CheckCircle2, CircleDot, ShoppingBag, Users, ClipboardCheck, LockKeyhole, MessageCircle, Sparkles, ShoppingCart, PackageCheck, Repeat2 } from "lucide-react";
 import { Helmet } from "react-helmet";
@@ -14,8 +16,8 @@ export function EcommerceGrowthEnginePreviewContent() {
   const { user } = useAuth();
   const activation = useEcommerceMerchantActivationStatus();
   const activate = useActivateEcommerceMerchant();
-  const { i18n } = useTranslation();
-  const locale = (i18n.resolvedLanguage || i18n.language || "en").split("-")[0];
+  const { t, i18n } = useTranslation();
+  const locale = normalizeUserLanguage(i18n.resolvedLanguage || i18n.language) ?? "en";
   const translations = {
     en: ["Turn Shopify conversations into more sales.", "Set up Shopify", "Everything important. Nothing complicated.", "Start simple. Expand when it's ready."],
     es: ["Convierte las conversaciones de Shopify en más ventas.", "Configurar Shopify", "Todo lo importante, sin complicaciones.", "Empieza fácilmente. Amplía cuando esté listo."],
@@ -73,16 +75,14 @@ export function EcommerceGrowthEnginePreviewContent() {
   const setupHref = user ? setupPath : `/auth?redirect=${encodeURIComponent(setupPath)}`;
   const isActivated = activation.data?.activated === true && activation.data?.eligible === true;
   const primaryHref = isActivated ? "/app/ecommerce-growth-engine" : setupHref;
-  const activateLabel = locale === "he" ? "הפעלת מנוע הצמיחה" : locale === "es" ? "Activar motor de crecimiento" : "Activate Growth Engine";
-  const openLabel = locale === "he" ? "פתיחת מנוע הצמיחה" : locale === "es" ? "Abrir motor de crecimiento" : "Open Growth Engine";
   return (
     <div className="min-h-screen overflow-x-hidden bg-white text-slate-900" data-testid="ecommerce-growth-engine-preview" lang={locale} dir={locale === "he" ? "rtl" : "ltr"}>
       <Helmet>
-        <title>E-commerce Growth Engine Preview | WhachatCRM</title>
-        <meta name="description" content="Preview Shopify customer and order sync with internal order-support tasks in WhachatCRM. Customer messaging automation is not yet active." />
+        <title>{t("commerceEngine.previewTitle")}</title>
+        <meta name="description" content={t("commerceEngine.previewDescription")} />
         <meta name="robots" content="noindex,nofollow" />
       </Helmet>
-      <MarketingHeader isLoggedIn={!!user} startTrialLabel="Get started" startTrialShortLabel="Start" />
+      <MarketingHeader isLoggedIn={!!user} startTrialLabel={t("commerceEngine.getStarted")} startTrialShortLabel={t("commerceEngine.startShort")} />
 
       <main>
         <section className="relative overflow-hidden border-b border-slate-100 bg-gradient-to-b from-indigo-50/70 via-white to-white px-4 py-14 sm:px-6 sm:py-20">
@@ -103,13 +103,13 @@ export function EcommerceGrowthEnginePreviewContent() {
                   <button type="button" data-testid="ecommerce-activate-engine"
                     disabled={activate.isPending} onClick={() => activate.mutate()}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50 sm:w-auto">
-                    {activate.isPending ? (locale === "he" ? "מפעילים…" : locale === "es" ? "Activando…" : "Activating…") : activateLabel}
+                    {activate.isPending ? t("commerceEngine.activating") : t("commerceEngine.activateEngine")}
                     <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
                   </button>
                 ) : (
                   <a href={primaryHref} data-testid="ecommerce-preview-primary-cta"
                     className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white transition hover:bg-blue-700 sm:w-auto">
-                    {isActivated ? openLabel : l[1]} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+                    {isActivated ? t("commerceEngine.openEngine") : l[1]} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
                   </a>
                 )}
                 {user && !isActivated && activation.data?.eligible === true && (
@@ -120,7 +120,7 @@ export function EcommerceGrowthEnginePreviewContent() {
                 )}
                 {user && !isActivated && activation.data?.connected && !activation.data?.planEligible &&
                   <a href="/app/settings?tab=billing" className="text-sm font-medium text-blue-700 underline">
-                    {locale === "he" ? "נדרש מנוי Pro" : locale === "es" ? "Se requiere Pro" : "Requires Pro"}
+                    {t("commerceEngine.requiresPro")}
                   </a>}
                 <a href="/solutions/ecommerce"
                   className="inline-flex items-center justify-center px-3 py-3 text-sm font-medium text-slate-600 underline-offset-4 hover:underline">
@@ -128,7 +128,7 @@ export function EcommerceGrowthEnginePreviewContent() {
                 </a>
               </div>
               {activate.isError && <p role="alert" className="mt-2 text-sm text-red-700">
-                {locale === "he" ? "ההפעלה נכשלה. בדקו את החיבור והמנוי." : locale === "es" ? "No se pudo activar. Revisa la conexión y el plan." : "Activation unavailable. Check your Shopify connection and Pro plan."}
+                {t("commerceEngine.activationError")}
               </p>}
               <p className="mt-4 text-xs text-slate-500">{tr.notice}</p>
             </div>
@@ -147,7 +147,7 @@ export function EcommerceGrowthEnginePreviewContent() {
                 </div>
                 <CheckCircle2 className="h-5 w-5 text-blue-600" />
               </div>
-              <div className="mx-7 h-7 border-l border-dashed border-indigo-200" aria-hidden="true" />
+              <div className="mx-7 h-7 border-s border-dashed border-indigo-200" aria-hidden="true" />
               <div className="flex items-center gap-3 rounded-xl border border-slate-100 p-3.5">
                 <div className="rounded-lg bg-slate-50 p-2"><Users className="h-5 w-5 text-slate-700" /></div>
                 <div className="min-w-0 flex-1">
@@ -155,7 +155,7 @@ export function EcommerceGrowthEnginePreviewContent() {
                   <p className="text-xs text-slate-500">{tr.history}</p>
                 </div>
               </div>
-              <div className="mx-7 h-7 border-l border-dashed border-indigo-200" aria-hidden="true" />
+              <div className="mx-7 h-7 border-s border-dashed border-indigo-200" aria-hidden="true" />
               <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
                 <div className="rounded-lg bg-blue-100 p-2"><ClipboardCheck className="h-5 w-5 text-indigo-800" /></div>
                 <div className="min-w-0 flex-1">
@@ -172,7 +172,7 @@ export function EcommerceGrowthEnginePreviewContent() {
         <section className="border-t border-slate-100 bg-gradient-to-b from-white to-blue-50/60 px-4 py-12 sm:px-6 sm:py-16" data-testid="shopify-customer-journey">
           <div className="mx-auto max-w-6xl">
             <p className="text-xs font-bold uppercase tracking-widest text-blue-700">{journey.eyebrow}</p>
-            <h2 className="mt-3 font-display text-2xl font-bold tracking-tight text-slate-950 lg:whitespace-nowrap lg:text-[27px]">
+            <h2 className="mt-3 font-display text-2xl font-bold tracking-tight text-slate-950 lg:text-[27px]">
               {tr.scenarioHead}
             </h2>
             <p className="mt-3 max-w-3xl text-sm text-slate-600 sm:text-base">{journey.intro}</p>
@@ -185,7 +185,7 @@ export function EcommerceGrowthEnginePreviewContent() {
                       <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
                         <StepIcon className="h-5 w-5" aria-hidden="true" />
                       </span>
-                      <span className="text-xs font-bold tabular-nums tracking-wide text-blue-400">{String(index + 1).padStart(2, "0")}</span>
+                      <span className="text-xs font-bold tabular-nums tracking-wide text-blue-400">{formatRegionalNumber(index + 1, locale, { minimumIntegerDigits: 2 })}</span>
                     </div>
                     <h3 className="mt-5 text-sm font-semibold text-slate-950">{title}</h3>
                     <p className="mt-1 text-xs leading-relaxed text-slate-600">{subtitle}</p>

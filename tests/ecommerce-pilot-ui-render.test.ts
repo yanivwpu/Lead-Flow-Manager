@@ -16,7 +16,7 @@ const state = { locale: "en", user: { id: "fixture" } as { id: string } | null,
 (globalThis as any).__pilotRender = state;
 after(() => { rmSync(scratch, { recursive: true, force: true }); delete (globalThis as any).__pilotRender; });
 const stubs: Record<string, string> = {
-  "react-i18next": "export const useTranslation=()=>({i18n:{resolvedLanguage:globalThis.__pilotRender.locale}})",
+  "react-i18next": "export const useTranslation=()=>({t:(key)=>key,i18n:{resolvedLanguage:globalThis.__pilotRender.locale}})",
   "auth-context": "export const useAuth=()=>({user:globalThis.__pilotRender.user,sessionAligned:globalThis.__pilotRender.aligned})",
   "react-helmet": "export const Helmet=({children})=>children",
   "@tanstack/react-query": `export const useMutation=()=>({isPending:false,mutate:()=>{}});

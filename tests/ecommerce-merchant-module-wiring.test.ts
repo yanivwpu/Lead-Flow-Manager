@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+const localeCopy = (["en", "es", "he"] as const).map(language =>
+  JSON.parse(readFileSync(`client/src/locales/${language}.json`, "utf8")).commerceEngine);
 const dashboard=readFileSync("client/src/pages/EcommerceGrowthEngineDashboard.tsx","utf8");
 const catalog=readFileSync("client/src/components/ShopifyCatalog.tsx","utf8");
 const activation=readFileSync("server/ecommerceMerchantActivationRoutes.ts","utf8");
@@ -34,12 +36,11 @@ test("automation status distinguishes actual API readiness from merchant workspa
  assert.match(dashboard,/outboundMessagingEnabled\?:boolean/);
  assert.match(dashboard,/const journeyLabel=hasJourneyStatus/);
  assert.match(dashboard,/data-testid="ecommerce-journey-status"/);
- for(const language of ['en:', 'es:', 'he:'])assert.ok(dashboard.includes(language));
- assert.ok(dashboard.includes('status:"Customer journeys off"'));
- assert.ok(dashboard.includes('status:"Recorridos de clientes desactivados"'));
- assert.ok(dashboard.includes('status:"מסעות לקוח מושבתים"'));
- assert.ok(dashboard.includes('unknownStatus:"Status unavailable"'));
- assert.ok(!dashboard.includes('status:"Workspace active"'));
+ assert.match(dashboard, /t\("commerceEngine.status"\)/);
+ assert.match(dashboard, /t\("commerceEngine.unknownStatus"\)/);
+ assert.deepEqual(localeCopy.map(copy => copy.status), ["Customer journeys off", "Recorridos de clientes desactivados", "מסעות לקוח מושבתים"]);
+ assert.equal(localeCopy[0].unknownStatus, "Status unavailable");
+ assert.ok(localeCopy.every(copy => copy.status !== "Workspace active"));
 });
 
 test("recovery readiness reuses the existing strict runtime schema guard without any writes or sending",()=>{
@@ -50,7 +51,10 @@ test("recovery readiness reuses the existing strict runtime schema guard without
  assert.match(activation,/cartExecutionEnabled: false, outboundMessagingEnabled: false/);
  assert.match(dashboard,/data-testid="ecommerce-recovery-readiness"/);
  assert.match(dashboard,/activation\.data\.recoverySchemaReady === true/);
- for(const label of ["Infrastructure ready. Customer delivery remains off.","Falta completar la configuración.","משלוח הודעות מושבת."])assert.ok(dashboard.includes(label));
+ for (const key of ["recoveryReady", "recoveryMissing", "recoveryUnknown"]) assert.ok(dashboard.includes(`t("commerceEngine.${key}")`));
+ assert.equal(localeCopy[0].recoveryReady, "Infrastructure ready. Customer delivery remains off.");
+ assert.match(localeCopy[1].recoveryMissing, /Falta completar la configuración\./);
+ assert.match(localeCopy[2].recoveryMissing, /משלוח הודעות מושבת\./);
  assert.doesNotMatch(activation,/\bstartCheckoutRecoveryRuntime\b|\bsendRecoveryViaMeta\b/);
 });
 
@@ -60,7 +64,7 @@ test("shopping settings are available to merchants while private diagnostics rem
  assert.match(dashboard,/showShoppingSettings=\{!privatePilot\}/);
  assert.match(dashboard,/<ShoppingSettings showDiagnostics=\{privatePilot\}\/>/);
  assert.match(dashboard,/\{privatePilot && <p data-testid="ecommerce-recovery-readiness"/);
- assert.match(dashboard,/\{privatePilot && data\?\.connected===true && commerceStatus\.data/);
+ assert.match(dashboard,/\{privatePilot && data\?\.connected===true && hasCatalogMetrics && commerceStatus\.data/);
 });
 
 test("cart recovery displays only existing owner-scoped checkout observation aggregates, never a send claim",()=>{
@@ -71,8 +75,8 @@ test("cart recovery displays only existing owner-scoped checkout observation agg
  assert.doesNotMatch(activation,/INSERT INTO ecommerce_abandoned_checkout_observations|UPDATE ecommerce_abandoned_checkout_observations/);
  assert.match(dashboard,/data-testid="ecommerce-recovery-observations"/);
  assert.ok(dashboard.includes("activation.data?.recoveryObservations"));
- for(const label of ["Detected checkouts","Checkouts detectados","תשלומים שזוהו"])
-   assert.ok(dashboard.includes(label));
+ assert.match(dashboard, /t\("commerceEngine.observationsTitle"\)/);
+ assert.deepEqual(localeCopy.map(copy => copy.observationsTitle), ["Detected checkouts", "Checkouts detectados", "תשלומים שזוהו"]);
 });
 
 
