@@ -1,5 +1,8 @@
 {
   "agentNetwork": {
+    "joined": "Miembro",
+    "openNetwork": "Abrir red",
+    "closeNetwork": "Contraer",
     "missingDetails": "Solo necesitas completar los datos profesionales que faltan para unirte.",
     "autoProfile": "Tu perfil de la red utiliza los datos existentes de Configuración y Perfil de empresa.",
     "loadMore": "Cargar más",
