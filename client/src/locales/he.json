@@ -1,5 +1,6 @@
 {
   "agentNetwork": {
+    "loadMore": "טעינת עוד",
     "outsideAction": "הפניה למתווך מחוץ לרשת",
     "email": "כתובת אימייל",
     "inviteLanguage": "שפת ההזמנה",
