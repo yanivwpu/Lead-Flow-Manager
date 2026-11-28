@@ -987,6 +987,7 @@ function RGEOnboardingWizard({
 // --- Components ---
 
 export function RealtorGrowthEngine() {
+  const { user: networkUser } = useAuth();
   const { t } = useTranslation();
   const { i18n } = useTranslation();
   const [location, setLocation] = useLocation();
@@ -2809,7 +2810,7 @@ export function RealtorGrowthEngine() {
             >
               <PublicAgentPageSettingsCard className="w-full" />
             </section>
-            <AgentNetworkCard key={user?.id} />
+            <AgentNetworkCard key={networkUser?.id} />
           </div>
 
           <aside className="grid min-w-0 gap-3 sm:grid-cols-2 xl:sticky xl:top-6 xl:grid-cols-1" data-testid="rge-dashboard-sidebar">
