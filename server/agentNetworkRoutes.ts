@@ -1,3 +1,4 @@
+import { resolveNetworkProfileDefaults } from "@shared/agentNetworkProfile";
 import { EXTERNAL_SCHEMA, externalEnabled, externalInput, sendExternalProposal, notifyNetworkUser, registerExternalReferralRoutes } from "./agentNetworkExternal";
 import type { Express, Request, Response } from "express";
 import { sql } from "drizzle-orm";
@@ -50,6 +51,21 @@ export function registerAgentNetworkRoutes(app:Express) {
     const referrals=await db.execute(sql`WITH history AS (SELECT id,sender_name AS "senderName",recipient_name AS "recipientName",description,proposed_percent AS "proposedPercent",status,created_at AS "createdAt",responded_at AS "respondedAt",sender_seen_at AS "senderSeenAt",sender_id=${id} AS outgoing, false AS external, NULL::text AS "deliveryStatus", false AS expired FROM rge_network_referrals WHERE sender_id=${id} OR recipient_id=${id} UNION ALL SELECT id,sender_name,recipient_name,description,proposed_percent,status,created_at,responded_at,sender_seen_at,true,true,delivery_status,expires_at<=now() AND status=\'pending\' FROM rge_network_external_referrals WHERE sender_id=${id}) SELECT * FROM history ORDER BY CASE WHEN NOT outgoing AND status='pending' THEN 0 WHEN outgoing AND "respondedAt" IS NOT NULL AND "senderSeenAt" IS NULL THEN 1 ELSE 2 END, "createdAt" DESC,id DESC LIMIT ${limit+1}`);
     const counts=await db.execute(sql`SELECT (SELECT count(*) FROM rge_network_referrals WHERE recipient_id=${id} AND status='pending') AS pending, (SELECT count(*) FROM rge_network_referrals WHERE sender_id=${id} AND responded_at IS NOT NULL AND sender_seen_at IS NULL)+(SELECT count(*) FROM rge_network_external_referrals WHERE sender_id=${id} AND responded_at IS NOT NULL AND sender_seen_at IS NULL) AS unread`);
     res.json({member:member.rows[0]??null,referrals:referrals.rows.slice(0,limit),hasMore:referrals.rows.length>limit,pending:Number(counts.rows[0]?.pending??0),unread:Number(counts.rows[0]?.unread??0),externalEnabled:externalEnabled()});
+  }));
+  // Only return explicitly selected professional fields to the authenticated owner.
+  app.get(base+"/profile-defaults",requireAuth,route(async(_req,res,id)=>{
+    const [user,knowledge,submission]=await Promise.all([
+      storage.getUser(id),storage.getAiBusinessKnowledge(id),storage.getRealtorOnboardingSubmission(id),
+    ]);
+    const normalized=(submission?.normalized??{}) as Record<string,unknown>;
+    const payload=(submission?.payload??{}) as Record<string,unknown>;
+    const defaults=resolveNetworkProfileDefaults({
+      displayName:knowledge?.displayName,accountName:user?.name,
+      businessName:knowledge?.businessName,
+      country:normalized.country??payload.country,
+      marketArea:knowledge?.agentPageMarketArea,
+    });
+    res.json(defaults);
   }));
   app.put(base+"/membership",requireAuth,route(async(req,res,id)=>{
     const parsed=enrollment.safeParse(req.body);
