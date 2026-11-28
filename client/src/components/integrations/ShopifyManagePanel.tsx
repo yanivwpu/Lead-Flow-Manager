@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { ShopifySimpleSetup } from "./ShopifySimpleSetup";
 import { ShopifySupportContact } from "@/components/ShopifySupportContact";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +33,7 @@ export function ShopifyManagePanel({
   onToggleSync,
   toggleSyncPending,
 }: Props) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuth();
 
@@ -52,13 +54,13 @@ export function ShopifyManagePanel({
   const integrationId = status?.integrationId ?? null;
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground py-2">Loading Shopify status…</p>;
+    return <p className="text-sm text-muted-foreground py-2">{t("shopifyConnection.loading")}</p>;
   }
 
   if (error) {
     return (
       <p className="text-sm text-gray-600" role="status">
-        Could not load Shopify status. Refresh the page and try again.
+        {t("shopifyConnection.loadError")}
       </p>
     );
   }
@@ -71,29 +73,29 @@ export function ShopifyManagePanel({
           role="status"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-semibold text-gray-900">Not connected</p>
+            <p className="font-semibold text-gray-900">{t("commerceEngine.disconnected")}</p>
             <Badge variant="outline" className="text-[10px] border-gray-300 text-gray-700">
-              Disconnected
+              {t("shopifyConnection.disconnected")}
             </Badge>
           </div>
           <p className="text-xs text-gray-600 leading-relaxed">
             {status?.uninstalled
-              ? "This workspace is no longer linked to Shopify. Reinstall WhachatCRM from the Shopify App Store to restore order and customer sync."
-              : "Install WhachatCRM from the Shopify App Store to sync customers and orders into your inbox."}
+              ? t("shopifyConnection.uninstalled")
+              : t("shopifyConnection.installHint")}
           </p>
           {status?.shop && (
             <p className="text-xs text-gray-500">
-              Last known shop: <span className="font-medium text-gray-700">{status.shop}</span>
+              {t("shopifyConnection.lastShop")}: <bdi dir="ltr" className="break-all font-medium text-gray-700">{status.shop}</bdi>
             </p>
           )}
         </div>
         <Button
           type="button"
-          className="w-full sm:w-auto bg-brand-green hover:bg-brand-green/90"
+          className="w-fit max-w-full whitespace-normal bg-brand-green hover:bg-brand-green/90"
           onClick={onConnect}
           data-testid="button-shopify-reconnect"
         >
-          {status?.uninstalled ? "Reconnect Shopify" : "Connect Shopify"}
+          {status?.uninstalled ? t("shopifyConnection.reconnect") : t("commerceEngine.start")}
         </Button>
       </div>
     );
@@ -105,26 +107,27 @@ export function ShopifyManagePanel({
       <ShopifySupportContact manage />
       <div className="rounded-lg border border-emerald-100 bg-emerald-50/80 p-4 text-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-semibold text-emerald-950">Connected</p>
-          <Badge className="text-[10px] bg-emerald-600 text-white">Active</Badge>
+          <p className="font-semibold text-emerald-950">{t("commerceEngine.connected")}</p>
+          <Badge className="text-[10px] bg-emerald-600 text-white">{t("shopifyConnection.active")}</Badge>
         </div>
         {status?.shop && (
           <div className="grid gap-1 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-start text-xs sm:text-sm">
-            <span className="text-emerald-800">Shop</span>
-            <span className="font-medium text-emerald-950 break-all sm:text-right">{status.shop}</span>
+            <span className="text-emerald-800">{t("shopifyConnection.shop")}</span>
+            <bdi dir="ltr" className="font-medium text-emerald-950 break-all sm:text-end">{status.shop}</bdi>
           </div>
         )}
         <div className="flex items-center justify-between gap-3 pt-1">
           <div>
-            <p className="text-sm font-medium text-emerald-950">Sync</p>
+            <p className="text-sm font-medium text-emerald-950">{t("shopifyConnection.sync")}</p>
             <p className="text-xs text-emerald-900/80 mt-0.5">
               {status.syncEnabled
-                ? "New Shopify customers and orders sync to WhachatCRM."
-                : "Sync is paused — turn on to receive new Shopify events."}
+                ? t("shopifyConnection.syncOn")
+                : t("shopifyConnection.syncOff")}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Switch
+              aria-label={t("shopifyConnection.sync")}
               checked={!!status.syncEnabled}
               disabled={!integrationId || toggleSyncPending}
               onCheckedChange={(checked) => {
@@ -133,7 +136,7 @@ export function ShopifyManagePanel({
               data-testid="switch-shopify-sync"
             />
             <span className={cn("text-xs font-medium", status.syncEnabled ? "text-emerald-900" : "text-gray-500")}>
-              {status.syncEnabled ? "On" : "Off"}
+              {status.syncEnabled ? t("shopifyConnection.on") : t("shopifyConnection.off")}
             </span>
           </div>
         </div>
@@ -151,10 +154,10 @@ export function ShopifyManagePanel({
           }}
           data-testid="button-disconnect-shopify"
         >
-          Disconnect
+          {t("shopifyConnection.disconnect")}
         </Button>
         {isFetching && (
-          <span className="text-xs text-muted-foreground">Updating status…</span>
+          <span className="text-xs text-muted-foreground">{t("shopifyConnection.updating")}</span>
         )}
       </div>
 

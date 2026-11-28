@@ -1,4 +1,5 @@
 const en = {
+  "continueSetup": "Continue E-Commerce Growth Engine setup",
   "checking": "Checking your Shopify connection and trial…",
   "trialActive": "Your 14-day Pro + AI trial is active",
   "workspaceReady": "Your WhachatCRM workspace is ready",
@@ -26,6 +27,7 @@ const en = {
 };
 type Copy = Record<keyof typeof en, string>;
 const es: Copy = {
+  "continueSetup": "Continuar configuración del motor",
   "checking": "Comprobando tu conexión de Shopify y tu prueba…",
   "trialActive": "Tu prueba de 14 días de Pro + IA está activa",
   "workspaceReady": "Tu espacio de trabajo de WhachatCRM está listo",
@@ -52,6 +54,7 @@ const es: Copy = {
   "verificationError": "No hemos podido verificar tu conexión. Inténtalo de nuevo o vuelve a abrir la app desde Shopify."
 };
 const he: Copy = {
+  "continueSetup": "המשך הגדרת מנוע הצמיחה",
   "checking": "בודקים את חיבור Shopify ואת תקופת הניסיון שלך…",
   "trialActive": "תקופת הניסיון שלך ל-14 יום ב-Pro + AI פעילה",
   "workspaceReady": "סביבת העבודה שלך ב-WhachatCRM מוכנה",

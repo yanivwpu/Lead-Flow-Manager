@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { normalizeUserLanguage } from '@shared/userLanguage';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth-context';
 import { withUserQueryScope } from '@/lib/accountQueryScope';
@@ -8,6 +9,7 @@ import { CONSENT_PURPOSES, CONSENT_LABELS, WHATSAPP_CONSENT_PHRASES, emptyEnroll
 
 const copy = {
   en: {
+    loading: "Checking consent configuration…", loadError: "Could not verify consent configuration. Try again.",
     title: 'Customer WhatsApp consent', intro: 'Choose what customers can opt into, save your notices, then set up in Shopify.', help: 'How consent and messaging work',
     rules: 'Customers must choose freely and send the exact displayed WhatsApp text themselves. A click, saved setting, generic YES/OK, or Shopify email/SMS checkbox grants no consent. Never send an unsolicited WhatsApp message to request consent.',
     merchantName: 'Your business name shown to customers', pages: 'Open Shopify Pages', source: 'Store page where you will display these notices (HTTPS myshopify.com URL)', language: 'Customer notice language', select: 'Offer this purpose', extra: 'Additional merchant notice (optional)', save: 'Save changes', unsaved: 'Unsaved changes. Save before adding consent to your storefront.', selectPurpose: 'Select and save at least one consent purpose.', saving: 'Saving…', saved: 'Configuration saved; no customer consent was created.', error: 'Could not save or verify configuration. Check your connections and saved notice, then retry.', unavailable: 'Connect Shopify and WhatsApp and activate your Growth Engine workspace to configure consent.',
@@ -19,6 +21,7 @@ const copy = {
     eligibility: 'Readiness describes your setup, not permission for every customer. Each recipient must give current permission for the specific message and meet the sending requirements.',
   },
   es: {
+    loading: "Comprobando la configuración de consentimiento…", loadError: "No se pudo verificar la configuración de consentimiento. Inténtalo de nuevo.",
     title: 'Consentimiento del cliente para WhatsApp', intro: 'Elige las finalidades, guarda los avisos y configura en Shopify.', help: 'Cómo funcionan el consentimiento y los mensajes',
     rules: 'El cliente debe elegir libremente y enviar por sí mismo el texto exacto de WhatsApp. Un clic, una configuración guardada, YES/OK genérico o una casilla de email/SMS de Shopify no otorgan consentimiento. No envíes mensajes de WhatsApp no solicitados para pedirlo.',
     merchantName: 'Nombre del comercio mostrado al cliente', pages: 'Abrir Páginas de Shopify', source: 'Página de la tienda donde mostrarás los avisos (URL HTTPS myshopify.com)', language: 'Idioma del aviso al cliente', select: 'Ofrecer esta finalidad', extra: 'Aviso adicional del comercio (opcional)', save: 'Guardar cambios', unsaved: 'Cambios sin guardar. Guarda antes de añadir consentimiento a tu tienda.', selectPurpose: 'Selecciona y guarda al menos una finalidad.', saving: 'Guardando…', saved: 'Configuración guardada; no se creó consentimiento del cliente.', error: 'No se pudo guardar o verificar. Revisa las conexiones y el aviso guardado y reintenta.', unavailable: 'Conecta Shopify y WhatsApp y activa tu espacio de Growth Engine para configurar el consentimiento.',
@@ -30,6 +33,7 @@ const copy = {
     eligibility: 'La preparación describe tu configuración, no el permiso de todos los clientes. Cada destinatario debe dar permiso vigente para ese mensaje y cumplir los requisitos de envío.',
   },
   he: {
+    loading: "הגדרות ההסכמה נבדקות…", loadError: "לא ניתן לאמת את הגדרות ההסכמה. נסו שוב.",
     title: 'הסכמת לקוחות ל-WhatsApp', intro: 'יש לבחור מטרות להסכמה, לשמור את ההודעות ולהגדיר ב-Shopify.', help: 'כיצד פועלים הסכמה ושליחת הודעות',
     rules: 'הלקוח חייב לבחור מרצונו ולשלוח בעצמו את הטקסט המדויק ב-WhatsApp. לחיצה, הגדרה שמורה, YES/OK כללי או תיבת הסכמה לאימייל/SMS ב-Shopify אינם מעניקים הסכמה. אין לשלוח הודעת WhatsApp לא רצויה כדי לבקש הסכמה.',
     merchantName: 'שם העסק המוצג ללקוחות', pages: 'פתיחת דפים ב-Shopify', source: 'דף החנות להצגת ההודעות (כתובת HTTPS ב-myshopify.com)', language: 'שפת הודעת ההסכמה ללקוח', select: 'הצעת מטרה זו', extra: 'הודעה נוספת מטעם העסק (רשות)', save: 'שמירת שינויים', unsaved: 'יש שינויים שלא נשמרו. יש לשמור לפני הוספת הסכמה לחנות.', selectPurpose: 'יש לבחור ולשמור לפחות מטרת הסכמה אחת.', saving: 'שומרים…', saved: 'ההגדרה נשמרה; לא נוצרה הסכמת לקוח.', error: 'לא ניתן לשמור או לאמת. יש לבדוק את החיבורים וההודעה השמורה ולנסות שוב.', unavailable: 'יש לחבר Shopify ו-WhatsApp ולהפעיל את סביבת Growth Engine כדי להגדיר הסכמה.',
@@ -42,18 +46,24 @@ const copy = {
   },
 } as const;
 
+const noticeLanguages = [
+  { value: 'en', label: 'English' },
+  { value: 'es', label: 'Español' },
+  { value: 'he', label: 'עברית' },
+] as const;
+
 const blockerCopy = {
   en: { consent_capture_environment_required: 'Consent collection is unavailable. Contact support.', consent_capture_pilot_required: 'Consent collection is not yet available for this store. Contact support.', consent_capture_merchant_required: 'Ask support to verify this store’s access to consent collection.', consent_capture_connection_required: 'Review your Shopify and WhatsApp connections with support.', consent_capture_signing_key_required: 'Consent collection needs attention from support.', title: 'Required checks', controlled_journey_release_required: 'This journey is not available for this store. Contact support.', journey_not_selected: 'Select this journey', template_verification_required: 'Verify an approved matching template', operator_release_required: 'Sending is not yet available for this store. Contact support.', consent_capture_release_required: 'Consent collection is not available for this store. Contact support.', consent_schema_required: 'Consent setup needs attention from support.', schema_required: 'Message setup needs attention from support.', verification_required: 'Verify current templates and WhatsApp connection', journeys_and_templates_required: 'Select journeys and assign approved templates', merchant_activation_required: 'Enable delivery separately', recipient_consent_required: 'Each customer needs permission for this purpose and must meet the sending requirements.' },
   es: { consent_capture_environment_required: 'El consentimiento no está disponible. Contacta con soporte.', consent_capture_pilot_required: 'El consentimiento aún no está disponible para esta tienda. Contacta con soporte.', consent_capture_merchant_required: 'Solicita a soporte verificar el acceso de la tienda al consentimiento.', consent_capture_connection_required: 'Revisa las conexiones Shopify y WhatsApp con soporte.', consent_capture_signing_key_required: 'La recogida de consentimiento requiere atención de soporte.', title: 'Comprobaciones necesarias', controlled_journey_release_required: 'Este recorrido no está disponible para la tienda. Contacta con soporte.', journey_not_selected: 'Selecciona este recorrido', template_verification_required: 'Verifica una plantilla aprobada compatible', operator_release_required: 'El envío aún no está disponible para la tienda. Contacta con soporte.', consent_capture_release_required: 'El consentimiento no está disponible para esta tienda. Contacta con soporte.', consent_schema_required: 'La configuración del consentimiento requiere atención de soporte.', schema_required: 'La configuración de mensajes requiere atención de soporte.', verification_required: 'Verifica las plantillas actuales y la conexión WhatsApp', journeys_and_templates_required: 'Selecciona recorridos y asigna plantillas aprobadas', merchant_activation_required: 'Activa el envío por separado', recipient_consent_required: 'Cada cliente debe dar permiso para esta finalidad y cumplir los requisitos de envío.' },
   he: { consent_capture_environment_required: 'איסוף הסכמה אינו זמין. פנו לתמיכה.', consent_capture_pilot_required: 'איסוף הסכמה עדיין אינו זמין לחנות זו. פנו לתמיכה.', consent_capture_merchant_required: 'בקשו מהתמיכה לבדוק את הגישה של החנות לאיסוף הסכמה.', consent_capture_connection_required: 'בדקו את חיבורי Shopify ו-WhatsApp עם התמיכה.', consent_capture_signing_key_required: 'איסוף ההסכמה דורש טיפול של התמיכה.', title: 'בדיקות נדרשות', controlled_journey_release_required: 'המסע אינו זמין לחנות זו. פנו לתמיכה.', journey_not_selected: 'יש לבחור מסע זה', template_verification_required: 'יש לאמת תבנית מאושרת מתאימה', operator_release_required: 'השליחה עדיין אינה זמינה לחנות זו. פנו לתמיכה.', consent_capture_release_required: 'איסוף הסכמה אינו זמין לחנות זו. פנו לתמיכה.', consent_schema_required: 'הגדרת ההסכמה דורשת טיפול של התמיכה.', schema_required: 'הגדרת ההודעות דורשת טיפול של התמיכה.', verification_required: 'יש לאמת תבניות עדכניות וחיבור WhatsApp', journeys_and_templates_required: 'יש לבחור מסעות ולשייך תבניות מאושרות', merchant_activation_required: 'יש להפעיל שליחה בנפרד', recipient_consent_required: 'כל לקוח צריך לתת הסכמה למטרה זו ולעמוד בתנאי השליחה.' },
 } as const;
 
-export function ShopifyConsentEnrollmentPanel({ locale, data, onSave, saving = false, saved = false, failed = false, themeSetup }: {
-  locale: string; data?: EnrollmentView; onSave: (draft: EnrollmentDraft) => void; saving?: boolean; saved?: boolean; failed?: boolean;
+export function ShopifyConsentEnrollmentPanel({ locale, data, onSave, saving = false, saved = false, failed = false, loading = false, loadFailed = false, themeSetup }: {
+  locale: string; data?: EnrollmentView; onSave: (draft: EnrollmentDraft) => void; saving?: boolean; saved?: boolean; failed?: boolean; loading?: boolean; loadFailed?: boolean;
   themeSetup?: (blocked: boolean, reason?: string) => React.ReactNode;
 }) {
-  const lang = (locale.split('-')[0] in copy ? locale.split('-')[0] : 'en') as ConsentLocale, t = copy[lang];
-  const [draft, setDraft] = useState<EnrollmentDraft>(() => data?.draft ?? { ...emptyEnrollment(lang), sourceUrl: data ? `https://${data.shop}/` : '' });
+  const lang = normalizeUserLanguage(locale) ?? 'en', t = copy[lang];
+  const [draft, setDraft] = useState<EnrollmentDraft>(() => data?.draft ?? { ...emptyEnrollment(), sourceUrl: data ? `https://${data.shop}/` : '' });
   const [copied, setCopied] = useState<string | null>(null), [copyFailed, setCopyFailed] = useState(false);
   const dirty = !enrollmentDraftsEqual(draft, data?.draft);
   const captureRows = data?.rows.filter(row => row.notice) ?? [];
@@ -62,10 +72,10 @@ export function ShopifyConsentEnrollmentPanel({ locale, data, onSave, saving = f
     !data.phoneAvailable ? t.phone : !captureRows.length ? t.selectPurpose :
     !captureRows.some(row => row.link && row.captureReady) ?
       (captureReason ? (blockerCopy[lang] as Record<string, string>)[captureReason] : undefined) ?? t.captureBlocked : undefined;
-  return <section lang={lang} dir={lang === 'he' ? 'rtl' : 'ltr'} data-testid="shopify-consent-enrollment" className="space-y-5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 shadow-sm sm:p-6">
+  return <section lang={lang} dir={lang === 'he' ? 'rtl' : 'ltr'} data-testid="shopify-consent-enrollment" aria-busy={loading} className="space-y-5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 shadow-sm sm:p-6">
     <h2 className="text-base font-semibold text-slate-950">{t.title}</h2>
     <p className="text-sm text-slate-600">{t.intro}</p>
-    {!data ? <p role="status">{t.unavailable}</p> : <>
+    {!data ? <p role={loadFailed ? "alert" : "status"}>{loading ? t.loading : loadFailed ? t.loadError : t.unavailable}</p> : <>
       {!data.connectionCurrent && data.draft && <p role="status">{t.stale}</p>}
       {!data.phoneAvailable && <p role="status">{t.phone}</p>}
       {themeSetup?.(!!storefrontReason, storefrontReason)}
@@ -80,9 +90,9 @@ export function ShopifyConsentEnrollmentPanel({ locale, data, onSave, saving = f
         </div>
         <label className="block text-sm">{t.merchantName}<input required type="text" maxLength={120} className="mt-1 w-full rounded border p-2" value={draft.merchantName}
           disabled={saving} onChange={e => setDraft({ ...draft, merchantName: e.target.value })}/></label>
-        <label className="block text-sm">{t.language}<select className="ms-2 rounded border p-2" value={draft.locale} disabled={saving}
+        <label className="block text-sm">{t.language}<select className="mt-1 block max-w-full rounded border p-2 sm:ms-2 sm:inline-block" value={draft.locale} disabled={saving}
           onChange={e => setDraft({ ...draft, locale: e.target.value as ConsentLocale })}>
-          <option value="en">English</option><option value="es">Español</option><option value="he">עברית</option>
+          {noticeLanguages.map(({ value, label }) => <option key={value} value={value} lang={value}>{label}</option>)}
         </select></label>
         <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-3 md:grid-cols-2 sm:p-4">{CONSENT_PURPOSES.map((purpose, i) => {
           const row = draft.purposes[purpose], committed = data.rows.find(r => r.purpose === purpose);
@@ -93,7 +103,7 @@ export function ShopifyConsentEnrollmentPanel({ locale, data, onSave, saving = f
             <label className="flex items-center gap-2 text-sm font-medium text-slate-800"><input type="checkbox" checked={row.selected} disabled={saving}
               onChange={e => setDraft({ ...draft, purposes: { ...draft.purposes, [purpose]: { ...row, selected: e.target.checked } } })}/>{t.select}</label>
             {row.selected && <>
-              <label className="block text-sm">{t.extra}<textarea maxLength={500} className="mt-2 min-h-20 w-full rounded-md border border-slate-300 bg-white p-2.5 text-sm" value={row.additionalText} disabled={saving}
+              <label className="block text-sm">{t.extra}<textarea maxLength={500} dir="auto" className="mt-2 min-h-20 w-full rounded-md border border-slate-300 bg-white p-2.5 text-sm" value={row.additionalText} disabled={saving}
                 onChange={e => setDraft({ ...draft, purposes: { ...draft.purposes, [purpose]: { ...row, additionalText: e.target.value } } })}/></label>
               <p lang={draft.locale} dir={draft.locale === 'he' ? 'rtl' : 'ltr'} className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-white/85 p-3 text-sm leading-relaxed text-slate-700">{enrollmentNotice(data.shop, purpose, draft)}</p>
               <code dir="ltr" className="block break-words rounded-md bg-slate-200/70 px-2 py-1 text-xs text-slate-700">{WHATSAPP_CONSENT_PHRASES[purpose]}</code>
@@ -129,12 +139,13 @@ export function ShopifyConsentEnrollment({ locale }: { locale: string }) {
   const { user, sessionAligned } = useAuth();
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(false), [failed, setFailed] = useState(false);
   const endpoint = '/api/shopify/merchant-engine/consent-enrollment';
-  const query = useQuery<EnrollmentView>({ queryKey: withUserQueryScope([endpoint], user?.id), enabled: !!user?.id && sessionAligned,
+  const query = useQuery<EnrollmentView, Error & { status?: number }>({ queryKey: withUserQueryScope([endpoint], user?.id), enabled: !!user?.id && sessionAligned,
     // A missing Meta/WhatsApp prerequisite returns 409. Show the existing
     // unavailable state instead of repeating that failed request every 15s.
     retry: false, refetchInterval: current => current.state.status === 'error' ? false : 15_000, queryFn: async () => {
       const response = await fetch(endpoint, { credentials: 'include', cache: 'no-store' });
-      if (!response.ok) throw Error('enrollment_unavailable'); return response.json();
+      if (!response.ok) throw Object.assign(new Error('enrollment_unavailable'), { status: response.status });
+      return response.json();
     } });
   const data = sessionAligned && !query.isError && typeof query.data?.shop === 'string' && Array.isArray(query.data.rows) ? query.data : undefined;
   async function save(draft: EnrollmentDraft) {
@@ -151,5 +162,5 @@ export function ShopifyConsentEnrollment({ locale }: { locale: string }) {
     } catch { setFailed(true); } finally { setSaving(false); }
   }
   return <ShopifyConsentEnrollmentPanel key={`${user?.id}:${data?.shop ?? 'loading'}:${data?.revision ?? 'new'}`} locale={locale} data={data} saving={saving}
-    saved={saved} failed={failed} onSave={draft => void save(draft)} themeSetup={(blocked, reason) => <ShopifyConsentThemeSetup locale={locale} blocked={blocked} blockedReason={reason}/>} />;
+    saved={saved} failed={failed} loading={query.isLoading} loadFailed={query.isError && query.error.status !== 409} onSave={draft => void save(draft)} themeSetup={(blocked, reason) => <ShopifyConsentThemeSetup locale={locale} blocked={blocked} blockedReason={reason}/>} />;
 }

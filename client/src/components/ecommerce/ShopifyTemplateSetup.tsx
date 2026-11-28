@@ -1,3 +1,4 @@
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
@@ -148,7 +149,7 @@ export function ShopifyTemplateSetupPanel({ locale, data, saving = false, failed
     </div>}
     {data?.messaging&&<div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm" aria-live="polite">
       <p className="font-medium">{t.messaging}</p>
-      <p>{t.pending}: {data.messaging.pending} · {t.accepted}: {data.messaging.accepted} · {t.delivered}: {data.messaging.delivered} · {t.uncertain}: {data.messaging.uncertain} · {t.failed}: {data.messaging.failed}</p>
+      <p>{t.pending}: {formatRegionalNumber(data.messaging.pending, locale)} · {t.accepted}: {formatRegionalNumber(data.messaging.accepted, locale)} · {t.delivered}: {formatRegionalNumber(data.messaging.delivered, locale)} · {t.uncertain}: {formatRegionalNumber(data.messaging.uncertain, locale)} · {t.failed}: {formatRegionalNumber(data.messaging.failed, locale)}</p>
     </div>}
     {failed && <p role="alert" className="text-sm text-red-700">{t.error}</p>}
     {saving&&data?.authorized&&<p role="status" className="text-sm text-slate-600">{t.working}</p>}
