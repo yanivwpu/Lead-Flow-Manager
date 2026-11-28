@@ -99,9 +99,8 @@ export async function sendExternalProposal(id:string,version:string,input:z.infe
  if(!user||user.email.trim().toLowerCase()===input.recipientEmail)return "invalid";
  const result=await db.transaction(async tx=>{
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${id}))`);
-  const quota=await tx.execute(sql`SELECT (SELECT count(*) FROM rge_network_referrals WHERE sender_id=${id} AND created_at>now()-interval '24 hours')+(SELECT count(*) FROM rge_network_external_referrals WHERE sender_id=${id} AND created_at>now()-interval '24 hours') AS total, (SELECT count(*) FROM rge_network_external_referrals WHERE sender_id=${id} AND created_at>now()-interval '24 hours') AS external, (SELECT count(*) FROM rge_network_external_referrals WHERE sender_id=${id} AND recipient_email=${input.recipientEmail} AND status='pending' AND expires_at>now()) AS duplicate`);
+  const quota=await tx.execute(sql`SELECT (SELECT count(*) FROM rge_network_referrals WHERE sender_id=${id} AND created_at>now()-interval '24 hours')+(SELECT count(*) FROM rge_network_external_referrals WHERE sender_id=${id} AND created_at>now()-interval '24 hours') AS total, (SELECT count(*) FROM rge_network_external_referrals WHERE sender_id=${id} AND created_at>now()-interval '24 hours') AS external`);
   if(Number(quota.rows[0]?.total)>=20||Number(quota.rows[0]?.external)>=5)return {kind:"limit"} as const;
-  if(Number(quota.rows[0]?.duplicate)>0)return {kind:"duplicate"} as const;
   const row=await tx.execute(sql`INSERT INTO rge_network_external_referrals(sender_id,sender_name,recipient_name,recipient_email,description,proposed_percent,locale,token_hash,expires_at) SELECT user_id,display_name,${input.recipientName},${input.recipientEmail},${input.description},${input.proposedPercent},${input.locale},${tokenHash},now()+interval '14 days' FROM rge_network_members WHERE user_id=${id} AND active AND consent_version=${version} RETURNING id,sender_name`);
   return row.rows.length?{kind:"created",id:String(row.rows[0].id),name:String(row.rows[0].sender_name)} as const:{kind:"unavailable"} as const;
  });
