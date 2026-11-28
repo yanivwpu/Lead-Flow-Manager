@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Users, Search, Send, Check, X, RefreshCw, Settings2, MailPlus, Globe2, Handshake } from "lucide-react";
+import { Users, Search, Send, Check, X, RefreshCw, Settings2, MailPlus, Globe2, Handshake, ChevronDown, ChevronUp } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { withUserQueryScope } from "@/lib/accountQueryScope";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -36,6 +36,9 @@ export function AgentNetworkCard(){
     delivery_unknown: t("agentNetwork.delivery_unknown"),
     title: t("agentNetwork.title"),
     subtitle: t("agentNetwork.subtitle"),
+    joined: t("agentNetwork.joined"),
+    openNetwork: t("agentNetwork.openNetwork"),
+    closeNetwork: t("agentNetwork.closeNetwork"),
     directory: t("agentNetwork.directory"),
     incoming: t("agentNetwork.incoming"),
     sent: t("agentNetwork.sent"),
@@ -147,12 +150,12 @@ export function AgentNetworkCard(){
   const validPercent=percent.trim()===""||(Number.isFinite(Number(percent))&&Number(percent)>=0&&Number(percent)<=100);
   const send=()=>{if(!target||!description.trim()||!validPercent)return;mutation.mutate({method:"POST",url:base+"/referrals",data:{recipientId:target.id,description:description.trim(),proposedPercent:percent.trim()===""?null:Number(percent)}},{onSuccess:()=>{setTarget(null);setDescription("");setPercent("");setTab("sent");}});};
   const date=(value:string)=>new Intl.DateTimeFormat(i18n.resolvedLanguage||"en",{dateStyle:"medium"}).format(new Date(value));
-  return <Card id="agent-network" className="min-w-0 scroll-mt-24 overflow-hidden border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/25" data-testid="rge-agent-network">
+  return <Card id="agent-network" className="min-w-0 scroll-mt-24 overflow-hidden border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/25" data-testid="rge-agent-network" onClick={e=>{if(!expanded&&!busy&&!loadingProfile&&!(e.target as Element).closest("button,a,input,select,textarea,label,[role=button]")){setExpanded(true);}}} style={!expanded&&!busy&&!loadingProfile?{cursor:"pointer"}:undefined}>
     <CardHeader className="relative p-4 pb-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 text-lg"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-200"><Users className="h-4 w-4" aria-hidden="true"/></span>{tx("title")}{pending+unread>0&&<Badge variant="secondary">{pending+unread}</Badge>}</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-lg"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-200"><Users className="h-4 w-4" aria-hidden="true"/></span>{tx("title")}{joined&&<Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"><Check className="me-1 h-3 w-3" aria-hidden="true"/>{tx("joined")}</Badge>}{pending+unread>0&&<Badge variant="secondary">{pending+unread}</Badge>}</CardTitle>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="ghost" disabled={busy||loadingProfile} onClick={()=>{setExpanded(v=>!v);}} aria-expanded={expanded}>{expanded?tx("cancel"):tx("title")}</Button>
+          <Button size="sm" variant="ghost" disabled={busy||loadingProfile} onClick={()=>{setExpanded(v=>!v);}} aria-expanded={expanded}>{expanded?tx("closeNetwork"):tx("openNetwork")}{expanded?<ChevronUp className="h-4 w-4" aria-hidden="true"/>:<ChevronDown className="h-4 w-4" aria-hidden="true"/>}</Button>
           <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("refresh")} onClick={()=>{void snapshot.refetch();if(joined&&expanded&&tab==="directory")void directory.refetch();}}><RefreshCw className="h-4 w-4"/></Button>
         </div>
       </div>

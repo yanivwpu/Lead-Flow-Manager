@@ -1,5 +1,8 @@
 {
   "agentNetwork": {
+    "joined": "Joined",
+    "openNetwork": "Open network",
+    "closeNetwork": "Collapse",
     "missingDetails": "Only the missing professional details are needed to join.",
     "autoProfile": "Your network profile uses your existing Settings and Business Profile information.",
     "loadMore": "Load more",
