@@ -1,5 +1,15 @@
 {
   "agentNetwork": {
+    "outsideAction": "הפניה למתווך מחוץ לרשת",
+    "email": "כתובת אימייל",
+    "inviteLanguage": "שפת ההזמנה",
+    "permission": "יש לי הרשאה לפנות למתווך זה לגבי הזדמנות ההפניה.",
+    "external": "מתווך חיצוני",
+    "expired": "פג תוקף",
+    "delivery_sending": "בשליחה",
+    "delivery_sent": "המייל נשלח",
+    "delivery_failed": "השליחה נכשלה",
+    "delivery_unknown": "המסירה לא אומתה",
     "title": "רשת מתווכים",
     "subtitle": "התחברו למתווכים באזורי פעילות נוספים.",
     "directory": "מדריך",
