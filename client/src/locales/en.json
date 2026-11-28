@@ -1,5 +1,15 @@
 {
   "agentNetwork": {
+    "outsideAction": "Refer an outside agent",
+    "email": "Email address",
+    "inviteLanguage": "Invitation language",
+    "permission": "I am authorized to contact this agent about this referral opportunity.",
+    "external": "Outside agent",
+    "expired": "Expired",
+    "delivery_sending": "Sending",
+    "delivery_sent": "Email sent",
+    "delivery_failed": "Email failed",
+    "delivery_unknown": "Delivery unconfirmed",
     "title": "Agent Network",
     "subtitle": "Connect with agents in other markets.",
     "directory": "Directory",
