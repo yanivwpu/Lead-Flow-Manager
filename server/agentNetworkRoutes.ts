@@ -44,10 +44,12 @@ function route(handler:Handler, access=true) {
 }
 export function registerAgentNetworkRoutes(app:Express) {
   registerExternalReferralRoutes(app);
-  app.get(base,requireAuth,route(async (_req,res,id)=>{
+  app.get(base,requireAuth,route(async (req,res,id)=>{
     const member=await db.execute(sql`SELECT display_name AS "displayName",brokerage,country,region,city,active,consent_version AS "version" FROM rge_network_members WHERE user_id=${id}`);
-    const referrals=await db.execute(sql`SELECT id,sender_name AS "senderName",recipient_name AS "recipientName",description,proposed_percent AS "proposedPercent",status,created_at AS "createdAt",responded_at AS "respondedAt",sender_seen_at AS "senderSeenAt",sender_id=${id} AS outgoing, false AS external, NULL::text AS "deliveryStatus", false AS expired FROM rge_network_referrals WHERE sender_id=${id} OR recipient_id=${id} UNION ALL SELECT id,sender_name,recipient_name,description,proposed_percent,status,created_at,responded_at,sender_seen_at,true,true,delivery_status,expires_at<=now() AND status=\'pending\' FROM rge_network_external_referrals WHERE sender_id=${id} ORDER BY "createdAt" DESC LIMIT 200`);
-    res.json({member:member.rows[0]??null,referrals:referrals.rows,externalEnabled:externalEnabled()});
+    const limit=z.coerce.number().int().min(50).max(10000).catch(200).parse(req.query.limit??200);
+    const referrals=await db.execute(sql`WITH history AS (SELECT id,sender_name AS "senderName",recipient_name AS "recipientName",description,proposed_percent AS "proposedPercent",status,created_at AS "createdAt",responded_at AS "respondedAt",sender_seen_at AS "senderSeenAt",sender_id=${id} AS outgoing, false AS external, NULL::text AS "deliveryStatus", false AS expired FROM rge_network_referrals WHERE sender_id=${id} OR recipient_id=${id} UNION ALL SELECT id,sender_name,recipient_name,description,proposed_percent,status,created_at,responded_at,sender_seen_at,true,true,delivery_status,expires_at<=now() AND status=\'pending\' FROM rge_network_external_referrals WHERE sender_id=${id}) SELECT * FROM history ORDER BY CASE WHEN NOT outgoing AND status='pending' THEN 0 WHEN outgoing AND "respondedAt" IS NOT NULL AND "senderSeenAt" IS NULL THEN 1 ELSE 2 END, "createdAt" DESC,id DESC LIMIT ${limit+1}`);
+    const counts=await db.execute(sql`SELECT (SELECT count(*) FROM rge_network_referrals WHERE recipient_id=${id} AND status='pending') AS pending, (SELECT count(*) FROM rge_network_referrals WHERE sender_id=${id} AND responded_at IS NOT NULL AND sender_seen_at IS NULL)+(SELECT count(*) FROM rge_network_external_referrals WHERE sender_id=${id} AND responded_at IS NOT NULL AND sender_seen_at IS NULL) AS unread`);
+    res.json({member:member.rows[0]??null,referrals:referrals.rows.slice(0,limit),hasMore:referrals.rows.length>limit,pending:Number(counts.rows[0]?.pending??0),unread:Number(counts.rows[0]?.unread??0),externalEnabled:externalEnabled()});
   }));
   app.put(base+"/membership",requireAuth,route(async(req,res,id)=>{
     const parsed=enrollment.safeParse(req.body);
@@ -88,7 +90,7 @@ export function registerAgentNetworkRoutes(app:Express) {
     const parsed=externalInput.safeParse(req.body);
     if(!parsed.success)return res.status(400).json({error:"invalid_proposal"});
     const delivery=await sendExternalProposal(id,NETWORK_TERMS_VERSION,parsed.data);
-    if(delivery==="limit"||delivery==="duplicate"||delivery==="unavailable"||delivery==="invalid")return res.status(delivery==="limit"?429:409).json({error:delivery});
+    if(delivery==="limit"||delivery==="unavailable"||delivery==="invalid")return res.status(delivery==="limit"?429:409).json({error:delivery});
     res.status(201).json({ok:true,deliveryStatus:delivery});
   }));
   app.post(base+"/referrals/:id/respond",requireAuth,route(async(req,res,id)=>{
