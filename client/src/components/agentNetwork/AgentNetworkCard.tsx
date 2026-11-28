@@ -140,7 +140,7 @@ export function AgentNetworkCard(){
       if(member)for(const k of fields)if(member[k]?.trim())resolved[k]=member[k];
       setProfile(resolved);
       const missing=fields.filter(k=>!resolved[k]?.trim());
-      setMissingFields(missing);
+      setMissingFields(missing.some(k=>k==="country"||k==="region"||k==="city")?fields.filter(k=>missing.includes(k)||k==="country"||k==="region"||k==="city"):missing);
       if(!missing.length)saveProfile(resolved);
     }catch{setProfileError(true);}finally{setLoadingProfile(false);}
   };
@@ -164,7 +164,7 @@ export function AgentNetworkCard(){
       {mutation.isError&&<p role="alert" className="text-sm text-destructive">{tx("error")}</p>}
       {snapshot.data&&!joined&&!editing&&<Button size="sm" onClick={()=>{setExpanded(true);startEdit();}}>{tx("join")}</Button>}
       {expanded&&editing&&<form className="space-y-3 rounded-lg border p-3" onSubmit={e=>{e.preventDefault();void submitEnrollment();}}>
-        {(joined||missingFields.length>0)&&<><p className="text-xs text-muted-foreground">{joined?tx("autoProfile"):tx("missingDetails")}</p><div className="grid gap-2 sm:grid-cols-2">{missingFields.map(k=><label key={k} className="space-y-1 text-xs font-medium">{tx(k==="displayName"?"name":k)}<Input required maxLength={120} value={profile[k]} onChange={e=>setProfile(p=>({...p,[k]:e.target.value}))}/></label>)}</div></>}
+        {(joined||missingFields.length>0)&&<><p className="text-xs text-muted-foreground">{joined?tx("autoProfile"):tx("missingDetails")}</p><div className="grid gap-2 sm:grid-cols-6">{missingFields.map(k=><label key={k} className={k==="displayName"||k==="brokerage"?"space-y-1 text-xs font-medium sm:col-span-3":"space-y-1 text-xs font-medium sm:col-span-2"}>{tx(k==="displayName"?"name":k)}<Input required maxLength={120} value={profile[k]} onChange={e=>setProfile(p=>({...p,[k]:e.target.value}))}/></label>)}</div></>}
         {!joined&&missingFields.length===0&&<><p className="text-xs text-muted-foreground">{tx("autoProfile")}</p><div className="rounded-md bg-muted/50 p-3 text-xs leading-relaxed"><p className="mb-2 font-semibold">{tx("consentTitle")}</p><ul className="list-disc space-y-1 ps-4">{[1,2,3,4,5].map(n=><li key={n}>{tx("terms"+n)}</li>)}</ul></div>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} className="mt-1" disabled={busy||loadingProfile}/>{tx("agree")}</label></>}
         {profileError&&<p role="alert" className="text-xs text-destructive">{tx("error")}</p>}<div className="flex flex-wrap justify-end gap-2"><Button type="button" size="sm" variant="ghost" disabled={busy||loadingProfile} onClick={()=>setEditing(false)}>{tx("cancel")}</Button><Button type="submit" size="sm" disabled={busy||loadingProfile||!consent||((joined||missingFields.length>0)&&!validProfile)}>{joined?tx("save"):tx("join")}</Button></div>
