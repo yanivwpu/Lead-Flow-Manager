@@ -64,17 +64,15 @@ export function Sidebar() {
   const commerceViewParam = new URLSearchParams(commerceSearch).get("view");
   const selectedCommerceView = ["products", "orders", "shopping", "recovery", "post", "settings", "guide"].includes(commerceViewParam || "") ? commerceViewParam : "overview";
   const commerceSubnav = [
-    {id:"guide", en:"User Guide", es:"Guía de uso", he:"מדריך שימוש", href:"/app/ecommerce-growth-engine?view=guide"},
-    {id:"overview", en:"Overview", es:"Resumen", he:"סקירה", href:"/app/ecommerce-growth-engine"},
-    {id:"products", en:"Products", es:"Productos", he:"מוצרים", href:"/app/ecommerce-growth-engine?view=products"},
-    {id:"orders", en:"Orders", es:"Pedidos", he:"הזמנות", href:"/app/ecommerce-growth-engine?view=orders"},
-    {id:"shopping", en:"AI Shopping", es:"Compras con IA", he:"קניות AI", href:"/app/ecommerce-growth-engine?view=shopping"},
-    {id:"recovery", en:"Cart Recovery", es:"Recuperación", he:"שחזור עגלות", href:"/app/ecommerce-growth-engine?view=recovery"},
-    {id:"post", en:"Post-Purchase", es:"Poscompra", he:"לאחר רכישה", href:"/app/ecommerce-growth-engine?view=post"},
-    {id:"settings", en:"Settings", es:"Configuración", he:"הגדרות", href:"/app/ecommerce-growth-engine?view=settings"},
+    {id:"guide", label:t("commerceEngine.guideShort"), href:"/app/ecommerce-growth-engine?view=guide"},
+    {id:"overview", label:t("commerceEngine.overview"), href:"/app/ecommerce-growth-engine"},
+    {id:"products", label:t("commerceEngine.products"), href:"/app/ecommerce-growth-engine?view=products"},
+    {id:"orders", label:t("commerceEngine.orders"), href:"/app/ecommerce-growth-engine?view=orders"},
+    {id:"shopping", label:t("commerceEngine.shopping"), href:"/app/ecommerce-growth-engine?view=shopping"},
+    {id:"recovery", label:t("commerceEngine.recoveryShort"), href:"/app/ecommerce-growth-engine?view=recovery"},
+    {id:"post", label:t("commerceEngine.post"), href:"/app/ecommerce-growth-engine?view=post"},
+    {id:"settings", label:t("commerceEngine.settings"), href:"/app/ecommerce-growth-engine?view=settings"},
   ];
-  const { i18n } = useTranslation();
-  const commerceLocale=(i18n.resolvedLanguage || i18n.language || "en").slice(0,2);
 
   const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
   const [collapsedCategories, setCollapsedCategories] = useState<string[]>([]);
@@ -236,7 +234,7 @@ export function Sidebar() {
                               className="ms-9 mb-1 mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold text-blue-600 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
                             >
                               {commerceExpanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" />}
-                              <span>{commerceExpanded ? (isRTL ? "הסתרה" : commerceLocale === "es" ? "Ocultar" : "Hide") : (isRTL ? "הצגה" : commerceLocale === "es" ? "Mostrar" : "Show")}</span>
+                              <span>{commerceExpanded ? t("commerceEngine.hideModules") : t("commerceEngine.showModules")}</span>
                             </button>
                             {commerceExpanded && (
                               <div className="ms-4 border-s border-slate-200 ps-3" data-testid="ecommerce-sidebar-modules">
@@ -248,7 +246,7 @@ export function Sidebar() {
                                         aria-current={isSelected ? "page" : undefined}
                                         className={cn("block truncate rounded-md px-2 py-1.5 text-xs transition-colors",
                                           isSelected ? "bg-blue-50 font-semibold text-blue-800" : "text-slate-600 hover:text-blue-700 hover:bg-slate-100")}>
-                                        {isRTL ? module.he : commerceLocale === "es" ? module.es : module.en}
+                                        {module.label}
                                       </a>
                                     </Link>
                                   );

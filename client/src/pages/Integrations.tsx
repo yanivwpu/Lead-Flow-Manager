@@ -572,6 +572,7 @@ interface Integration {
 }
 
 function WebhookUrlDisplay({ integrationType }: { integrationType: string }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
   
@@ -589,9 +590,9 @@ function WebhookUrlDisplay({ integrationType }: { integrationType: string }) {
     switch (integrationType) {
       case 'shopify':
         return [
-          "Install WhachatCRM from the Shopify App Store",
-          "Approve permissions in your Shopify admin",
-          "Customers and orders sync automatically when connected",
+          t("shopifyConnection.installStep"),
+          t("shopifyConnection.approveStep"),
+          t("shopifyConnection.syncStep"),
         ];
       case 'calendly':
         return [
@@ -1101,9 +1102,12 @@ export function Integrations() {
       queryClient.invalidateQueries({ queryKey: ["/api/integrations"] });
       queryClient.invalidateQueries({ queryKey: ["/api/shopify/connection-status"] });
       toast({
-        title: pendingDisconnectType === "calendly" ? "Calendly disconnected" : "Integration disconnected",
-        description:
-          pendingDisconnectType === "calendly"
+        title: pendingDisconnectType === "shopify"
+          ? t("shopifyConnection.disconnectSuccess")
+          : pendingDisconnectType === "calendly" ? "Calendly disconnected" : "Integration disconnected",
+        description: pendingDisconnectType === "shopify"
+          ? t("shopifyConnection.disconnectSuccessHelp")
+          : pendingDisconnectType === "calendly"
             ? "Calendly token, booking link state, and booking sync connection were removed."
             : "The integration has been removed.",
       });
@@ -1112,8 +1116,10 @@ export function Integrations() {
     },
     onError: (err: Error) => {
       toast({
-        title: "Disconnect couldn't finish",
-        description: err.message || "Could not disconnect integration. Please try again.",
+        title: pendingDisconnectType === "shopify" ? t("shopifyConnection.disconnectError") : "Disconnect couldn't finish",
+        description: pendingDisconnectType === "shopify"
+          ? t("shopifyConnection.disconnectErrorHelp")
+          : err.message || "Could not disconnect integration. Please try again.",
         variant: "destructive",
       });
       setPendingDisconnectType(null);
@@ -1226,8 +1232,8 @@ export function Integrations() {
       window.open(u.href, "_blank", "noopener,noreferrer");
     } catch {
       toast({
-        title: "Could not open Shopify App Store",
-        description: "Please try again, or search for WhachatCRM in the Shopify App Store.",
+        title: t("shopifyConnection.storeError"),
+        description: t("shopifyConnection.storeErrorHelp"),
         variant: "destructive",
       });
     }
@@ -1349,7 +1355,9 @@ export function Integrations() {
 
   const handleDisconnectIntegration = (integrationId: string, integrationName: string, integrationType: string) => {
     const confirmed = window.confirm(
-      integrationType === "calendly"
+      integrationType === "shopify"
+        ? t("shopifyConnection.disconnectConfirm")
+        : integrationType === "calendly"
         ? "Disconnect Calendly? This removes the saved token, clears the booking link connection, and attempts to remove booking sync."
         : `Disconnect ${integrationName}? This removes the saved integration credentials.`
     );
@@ -1481,7 +1489,7 @@ export function Integrations() {
                         primaryTestId = "button-calendly-connected";
                         primaryAction = () => setManageIntegrationId(integration.id);
                       } else if (shopifyManageConnected) {
-                        primaryLabel = "Manage";
+                        primaryLabel = t("commerceEngine.manage");
                         primaryTestId = "button-manage-shopify";
                         primaryAction = () => setManageIntegrationId(integration.id);
                       } else if (connected && integration.id !== "shopify") {
@@ -1489,6 +1497,7 @@ export function Integrations() {
                         primaryTestId = `button-manage-${integration.id}`;
                         primaryAction = () => setManageIntegrationId(integration.id);
                       } else if (integration.id === "shopify") {
+                        primaryLabel = t("commerceEngine.start");
                         primaryAction = () => setShowShopifyInfo(true);
                       } else if (integration.id === "woocommerce") {
                         primaryAction = () => setShowWooCommerceInfo(true);
@@ -1519,7 +1528,7 @@ export function Integrations() {
                                   variant="outline"
                                   className="shrink-0 border-emerald-200 bg-emerald-50 text-[10px] font-semibold uppercase tracking-wide text-emerald-800"
                                 >
-                                  {isLeadConnector ? crmCard.statusLabel : "Connected"}
+                                  {isLeadConnector ? crmCard.statusLabel : shopifyManageConnected ? t("shopifyConnection.active") : "Connected"}
                                 </Badge>
                               )}
                               {calendlyNeedsEvent && (
@@ -1561,7 +1570,7 @@ export function Integrations() {
                               ? crmCard.description
                               : calendlyNeedsEvent
                                 ? "Select an event type to enable sync"
-                                : calendlyEventName || integration.tagline}
+                                : calendlyEventName || (integration.id === "shopify" ? t("shopifyConnection.tagline") : integration.tagline)}
                           </p>
                           <div className="mt-5 space-y-2">
                             <Button
@@ -1587,7 +1596,7 @@ export function Integrations() {
                               ) : shopifyStatusFetching && integration.id === "shopify" ? (
                                 <span className="inline-flex items-center gap-2">
                                   <RefreshCw className="h-3.5 w-3.5 animate-spin text-gray-400" />
-                                  Loading…
+                                  {t("shopifyConnection.loading")}
                                 </span>
                               ) : wooConnected ? (
                                 <span className="inline-flex items-center justify-center gap-1.5 text-emerald-800">
@@ -1917,26 +1926,24 @@ export function Integrations() {
                   integrationId="shopify"
                 />
                 <div>
-                  <DialogTitle>Install WhachatCRM on Shopify</DialogTitle>
+                  <DialogTitle>{t("shopifyConnection.installTitle")}</DialogTitle>
                   <DialogDescription>
-                    Install WhachatCRM from the Shopify App Store. Once installed, your store will
-                    automatically connect to WhachatCRM.
+                    {t("shopifyConnection.installDescription")}
                   </DialogDescription>
                 </div>
               </div>
             </DialogHeader>
             <div className="space-y-4 py-2">
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800 space-y-1">
-                <p className="font-medium">Transparent Pricing:</p>
+                <p className="font-medium">{t("shopifyConnection.pricingTitle")}</p>
                 <p className="text-xs">
-                  WhachatCRM keeps billing transparent with no markup on Meta conversation pricing.
-                  Your subscription and Meta messaging charges are separate.
+                  {t("shopifyConnection.pricingDescription")}
                 </p>
               </div>
             </div>
             <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-end">
               <Button variant="outline" onClick={() => setShowShopifyInfo(false)}>
-                Close
+                {t("common.close")}
               </Button>
               <Button
                 type="button"
@@ -1944,9 +1951,9 @@ export function Integrations() {
                 className="bg-green-600 hover:bg-green-700 text-white"
                 data-testid="button-shopify-app-store"
               >
-                <ShoppingCart className="h-4 w-4 mr-2" />
-                Install on Shopify
-                <ExternalLink className="h-3 w-3 ml-2" />
+                <ShoppingCart className="h-4 w-4 me-2" />
+                {t("shopifyConnection.installAction")}
+                <ExternalLink className="h-3 w-3 ms-2" />
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -2342,7 +2349,7 @@ export function Integrations() {
                     />
                     <div className="min-w-0">
                       <DialogTitle>{managingIntegration.name}</DialogTitle>
-                      <DialogDescription>{managingIntegration.description}</DialogDescription>
+                      <DialogDescription>{managingIntegration.id === "shopify" ? t("shopifyConnection.description") : managingIntegration.description}</DialogDescription>
                       {managingIntegration.id === "woocommerce" &&
                         managingConnected &&
                         typeof (managingConnected.config as Record<string, unknown>)?.storeUrl === "string" && (

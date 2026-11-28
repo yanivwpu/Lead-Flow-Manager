@@ -1,3 +1,5 @@
+import { shopifyAvailabilityLabel, shopifyProductStatusLabel } from "@/lib/shopifyCatalogPresentation";
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { productInformationGaps } from "@shared/commerceCatalog";
 import { useTranslation } from "react-i18next";
 import type { CommerceProduct } from "@shared/commerceCatalog";
@@ -23,6 +25,7 @@ export function ShopifyCatalogView(props: {
   loading: boolean;
   error?: string;
   query: string;
+  filtered?: boolean;
   onQuery(v: string): void;
   onSync(): void;
   syncing: boolean;
@@ -30,12 +33,17 @@ export function ShopifyCatalogView(props: {
 }) {
   const { t, i18n } = useTranslation();
   const s = props.status;
-  // The first product import is a distinct action, not a retry.
-  const firstSyncLabel = i18n.language.startsWith("he")
-    ? "סנכרון מוצרים"
-    : i18n.language.startsWith("es")
-      ? "Sincronizar productos"
-      : "Sync products";
+  const number = (value: number) => formatRegionalNumber(value, i18n.language);
+  const statusLabel = () => {
+    switch (s?.status) {
+      case "ready": return t("salesCatalog.commerce.ready");
+      case "syncing": return t("salesCatalog.commerce.syncing");
+      case "disconnected": return t("salesCatalog.commerce.disconnected");
+      case "permission_required": return t("salesCatalog.commerce.permission_required");
+      case "error": return t("salesCatalog.commerce.errorStatus");
+      default: return props.loading ? t("salesCatalog.commerce.loading") : t("salesCatalog.commerce.unavailable");
+    }
+  };
   return (
     <div className="space-y-4">
       <section className="rounded-xl border bg-white p-4 sm:p-5">
@@ -43,7 +51,7 @@ export function ShopifyCatalogView(props: {
           <div>
             <h2 className="font-semibold">Shopify</h2>
             <p className="mt-1 text-sm text-gray-600">
-              {t(`salesCatalog.commerce.${s?.status ?? "loading"}`)}
+              {statusLabel()}
             </p>
           </div>
           <Button
@@ -51,7 +59,7 @@ export function ShopifyCatalogView(props: {
             disabled={props.syncing || s?.connection !== "connected"}
             onClick={props.onSync}
           >
-            {s?.lastSyncAt ? t("salesCatalog.commerce.retry") : firstSyncLabel}
+            {props.syncing ? t("salesCatalog.commerce.syncing") : s?.lastSyncAt ? t("salesCatalog.commerce.retry") : t("salesCatalog.commerce.syncProducts")}
           </Button>
         </div>
         {s?.missingScopes.length ? (
@@ -74,30 +82,28 @@ export function ShopifyCatalogView(props: {
         {s && (
           <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500">
             <span>
-              {s.eligibleProductCount} {t("salesCatalog.commerce.products")}
+              {number(s.eligibleProductCount)} {t("salesCatalog.commerce.products")}
             </span>
             {s.publishedProductCount !== undefined && (
               <span>
-                {s.publishedProductCount}{" "}
+                {number(s.publishedProductCount)}{" "}
                 {t("salesCatalog.commerce.publishedProducts")}
               </span>
             )}
             {s.inventoryUnverifiedProductCount !== undefined && (
               <span>
-                {s.inventoryUnverifiedProductCount}{" "}
+                {number(s.inventoryUnverifiedProductCount)}{" "}
                 {t("salesCatalog.commerce.inventoryUnverified")}
               </span>
             )}
             <span>
               {t("salesCatalog.commerce.freshness")}:{" "}
-              {t(
-                `salesCatalog.commerce.${s.freshness === "fresh" ? "fresh" : "stale"}`,
-              )}
+              {s.freshness === "fresh" ? t("salesCatalog.commerce.fresh") : t("salesCatalog.commerce.stale")}
             </span>
             <span>
               {t("salesCatalog.commerce.lastSync")}:{" "}
               {s.lastSyncAt
-                ? new Date(s.lastSyncAt).toLocaleString(i18n.language)
+                ? formatRegionalDate(new Date(s.lastSyncAt), i18n.language, { dateStyle: "medium", timeStyle: "short" })
                 : t("salesCatalog.commerce.notSynced")}
             </span>
           </div>
@@ -119,9 +125,9 @@ export function ShopifyCatalogView(props: {
         <p role="status" className="text-sm text-gray-500">
           {t("salesCatalog.commerce.loading")}
         </p>
-      ) : !props.items.length ? (
+      ) : props.error && !props.items.length ? null : !props.items.length ? (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">
-          {t("salesCatalog.commerce.empty")}
+          {props.filtered ? t("salesCatalog.commerce.noMatches") : t("salesCatalog.commerce.empty")}
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -147,9 +153,9 @@ export function ShopifyCatalogView(props: {
                   <div className="h-16 w-16 shrink-0 rounded-lg bg-gray-100" />
                 )}
                 <div className="min-w-0">
-                  <h3 className="font-semibold text-gray-900">{p.title}</h3>
+                  <h3 dir="auto" className="break-words font-semibold text-gray-900">{p.title}</h3>
                   <p className="mt-1 text-xs text-gray-500">
-                    Shopify · {t(`salesCatalog.commerce.${p.status}`)}
+                    <bdi>Shopify</bdi> · {shopifyProductStatusLabel(t, p.status)}
                   </p>
                 </div>
               </div>
@@ -158,23 +164,21 @@ export function ShopifyCatalogView(props: {
                   {t("salesCatalog.commerce.missingDescription")}
                 </p>
               )}
-              <p className="mt-3 text-sm" dir="ltr">
+              <p className="mt-3 text-start text-sm"><bdi dir="ltr">
                 {p.minPrice ?? "—"}
                 {p.maxPrice && p.maxPrice !== p.minPrice
                   ? ` – ${p.maxPrice}`
                   : ""}{" "}
                 {p.currency ?? ""}
-              </p>
+              </bdi></p>
               <p className="mt-1 text-xs text-gray-500">
-                {p.variantCount} {t("salesCatalog.commerce.variants")} ·{" "}
-                {p.productType}
+                {number(p.variantCount)} {t("salesCatalog.commerce.variants")} ·{" "}
+                <bdi>{p.productType}</bdi>
               </p>
               <p className="mt-2 text-xs font-medium">
-                {t(
-                  `salesCatalog.commerce.${p.published ? "published" : "unpublished"}`,
-                )}
+                {p.published ? t("salesCatalog.commerce.published") : t("salesCatalog.commerce.unpublished")}
                 {" · "}
-                {t(`salesCatalog.commerce.${p.availability ?? "unavailable"}`)}
+                {shopifyAvailabilityLabel(t, p.availability)}
                 {p.freshness === "stale" && (
                   <> · {t("salesCatalog.commerce.stale")}</>
                 )}

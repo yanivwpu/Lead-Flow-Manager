@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { Loader2 } from "lucide-react";
@@ -48,6 +49,7 @@ async function fetchTemplateSnapshot(): Promise<string> {
 }
 
 export function PostCheckout() {
+  const { t, i18n } = useTranslation();
   const [, setLocation] = useLocation();
   const search = useSearch();
   const abortRef = useRef<AbortController | null>(null);
@@ -78,7 +80,7 @@ export function PostCheckout() {
 
   const effectivePollTemplate = pollTemplate && !hideGrowthEngine;
 
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [checkoutFailed, setCheckoutFailed] = useState(false);
   const [showManualContinue, setShowManualContinue] = useState(false);
 
   const manualContinuePath = effectivePollTemplate ? RGE_TEMPLATE_ONBOARDING_PATH : targetPath;
@@ -202,7 +204,7 @@ export function PostCheckout() {
 
         if (!ac.signal.aborted) window.location.assign(redirectTarget);
       } catch {
-        setErrorMsg("Something went wrong confirming your checkout. Redirecting…");
+        setCheckoutFailed(true);
         setTimeout(() => {
           if (!ac.signal.aborted) {
             window.location.assign(pollTemplate && hideGrowthEngine ? SHOPIFY_RGE_BLOCK_REDIRECT : targetPath);
@@ -218,24 +220,24 @@ export function PostCheckout() {
   return (
     <>
       <NoIndexHelmet />
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 px-6">
-      <Loader2 className="h-10 w-10 animate-spin text-brand-green mb-4" />
-      <p className="text-sm font-medium text-gray-800 text-center max-w-md">
-        Finishing checkout… updating your subscription.
+    <main dir={i18n.dir()} className="min-h-screen flex flex-col items-center justify-center bg-gray-50 px-6">
+      <Loader2 aria-hidden="true" className="h-10 w-10 animate-spin text-brand-green mb-4" />
+      <p role="status" className="text-sm font-medium text-gray-800 text-center max-w-md">
+        {t("shopifyConnection.finishCheckout")}
       </p>
-      {errorMsg ? <p className="text-xs text-amber-700 mt-3 text-center max-w-md">{errorMsg}</p> : null}
-      {(errorMsg || showManualContinue) && (
+      {checkoutFailed && <p role="alert" className="text-xs text-amber-700 mt-3 text-center max-w-md">{t("shopifyConnection.checkoutReturnError")}</p>}
+      {(checkoutFailed || showManualContinue) && (
         <Button
           type="button"
           variant="outline"
-          className="mt-6"
+          className="mt-6 h-auto max-w-full whitespace-normal"
           onClick={() => window.location.assign(manualContinuePath)}
           data-testid="button-post-checkout-continue"
         >
-          {effectivePollTemplate ? "Continue to Realtor Growth Engine onboarding" : "Continue to your account"}
+          {effectivePollTemplate ? t("shopifyConnection.continueRealtor") : t("shopifyConnection.continueAccount")}
         </Button>
       )}
-    </div>
+    </main>
     </>
   );
 }

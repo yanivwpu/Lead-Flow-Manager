@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useLayoutEffect } from "react";
 
 /**
@@ -5,6 +6,7 @@ import { useLayoutEffect } from "react";
  * Matches #wcs-shopify-bootstrap-shell in index.html for seamless handoff from pre-React loader.
  */
 export function ShopifyBootstrapScreen() {
+  const { t } = useTranslation();
   useLayoutEffect(() => {
     const shell = document.getElementById("wcs-shopify-bootstrap-shell");
     if (shell) shell.style.display = "none";
@@ -22,7 +24,7 @@ export function ShopifyBootstrapScreen() {
         W
       </div>
       <p className="wcs-bootstrap-text mt-5 text-sm font-medium tracking-tight text-gray-500">
-        Loading workspace…
+        {t("shopifyConnection.bootstrap")}
       </p>
     </div>
   );

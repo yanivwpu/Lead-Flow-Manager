@@ -1,3 +1,4 @@
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useEcommerceTaskCopy } from "@/lib/ecommerceTaskCopy";
 import { useEcommercePilot } from "@/lib/ecommercePilot";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,6 +48,7 @@ type ShopifyTaskPreview = {
  */
 export function ShopifyOrderSupportTasks() {
   const { c, locale, dir } = useEcommerceTaskCopy();
+  const number = (count: number) => formatRegionalNumber(count, locale);
   const { user } = useAuth();
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
@@ -116,7 +118,7 @@ export function ShopifyOrderSupportTasks() {
         <Button type="button" variant="outline" size="sm"
           disabled={isFetching || complete.isPending}
           onClick={() => { void refetch(); }}>
-          <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> {c("Refresh")}
+          <RefreshCw className="h-3.5 w-3.5 me-1.5" aria-hidden="true" /> {c("Refresh")}
         </Button>
       </div>
       {isLoading && <p className="mt-3 text-sm text-slate-500">{c("Loading Shopify tasks…")}</p>}
@@ -124,7 +126,7 @@ export function ShopifyOrderSupportTasks() {
       {tasks?.schemaReady && (
         <>
           <p className="text-xs text-slate-500 mt-3 mb-2" data-testid="shopify-task-counts">
-            {c("Open")}: {tasks.openCount} · {c("Completed")}: {tasks.completedCount}
+            {c("Open")}: {number(tasks.openCount)} · {c("Completed")}: {number(tasks.completedCount)}
           </p>
           {openTasks.length === 0 && <p className="text-sm text-slate-500">{c("No open Shopify support tasks.")}</p>}
           <div className="space-y-2">
@@ -132,7 +134,7 @@ export function ShopifyOrderSupportTasks() {
               <div key={task.id} className="flex flex-wrap justify-between items-center gap-3 rounded-lg border border-slate-200 p-3" data-testid={`shopify-followup-task-${task.id}`}>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-900">{task.orderName ? `${task.orderName} · ${c("Support")}` : c("New order support")}</p>
-                  <p className="text-xs text-slate-500">{task.contactName || c("Shopify customer")} · {new Date(task.createdAt).toLocaleString(locale)}</p>
+                  <p className="text-xs text-slate-500">{task.contactName || c("Shopify customer")} · {formatRegionalDate(new Date(task.createdAt), locale, { dateStyle: "medium", timeStyle: "short" })}</p>
                   {task.contactId && (
                     <button type="button" className="text-xs text-blue-700 hover:underline inline-flex items-center gap-1 mt-1"
                       onClick={() => setLocation(shopifyTaskContactHref(task.contactId, task.orderActivityId))}
@@ -145,7 +147,7 @@ export function ShopifyOrderSupportTasks() {
                 <Button type="button" variant="outline" size="sm"
                   disabled={complete.isPending || isFetching}
                   onClick={() => complete.mutate(task.id)}>
-                  <CheckCircle2 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                  <CheckCircle2 className="h-4 w-4 me-1.5" aria-hidden="true" />
                   {c("Complete")}
                 </Button>
                 </div>
@@ -160,7 +162,7 @@ export function ShopifyOrderSupportTasks() {
           {tasks.completedCount > 0 && (
             <details className="mt-3 rounded-lg border border-slate-200" data-testid="shopify-completed-tasks">
               <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-slate-700">
-                {c("Completed")} ({tasks.completedCount})
+                {c("Completed")} ({number(tasks.completedCount)})
               </summary>
               <div className="space-y-2 border-t border-slate-100 p-3">
                 {completedTasks.length === 0 ? (
@@ -171,13 +173,13 @@ export function ShopifyOrderSupportTasks() {
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-800">{task.orderName ? `${task.orderName} · ${c("Support completed")}` : c("Support completed")}</p>
                       <p className="text-xs text-slate-500">
-                        {task.contactName || c("Shopify customer")} · {new Date(task.createdAt).toLocaleString(locale)}
+                        {task.contactName || c("Shopify customer")} · {formatRegionalDate(new Date(task.createdAt), locale, { dateStyle: "medium", timeStyle: "short" })}
                       </p>
                     </div>
                     {task.contactId && (
                       <Button type="button" size="sm" variant="outline"
                         onClick={() => setLocation(shopifyTaskContactHref(task.contactId, task.orderActivityId))}>
-                        {task.orderActivityId ? c("View order") : c("View customer")} <ArrowUpRight className="ml-1 h-3 w-3" aria-hidden="true" />
+                        {task.orderActivityId ? c("View order") : c("View customer")} <ArrowUpRight className="ms-1 h-3 w-3" aria-hidden="true" />
                       </Button>
                     )}
                   </div>

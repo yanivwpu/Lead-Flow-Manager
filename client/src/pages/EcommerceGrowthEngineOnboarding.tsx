@@ -1,3 +1,5 @@
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
+import { normalizeUserLanguage } from "@shared/userLanguage";
 import { CommerceGuideLink } from "@/components/ecommerce/CommerceGuide";
 import { ShoppingSettings } from "@/components/ShoppingSettings";
 import { Link, useLocation } from "wouter";
@@ -44,7 +46,7 @@ const copy = {
     aboutTitle: "Toda la experiencia Shopify en un solo espacio",
     aboutDescription: "Conversaciones, productos con IA, pedidos y seguimientos.",
     features: [
-      ["Bandeja unificada", "Gestiona conversaciones de los canales conectados."],
+      ["Bandeja de entrada unificada", "Gestiona conversaciones de los canales conectados."],
       ["Compras con IA", "Ayuda con productos e inventario de Shopify."],
       ["Soporte de pedidos", "Consulta pedidos y crea tareas internas."],
       ["Recorridos del cliente", "Prepara recuperación de carritos y poscompra con consentimiento."],
@@ -70,7 +72,7 @@ const copy = {
     aboutTitle: "כל מסע הלקוח של Shopify במקום אחד",
     aboutDescription: "שיחות, המלצות AI, הזמנות ומעקב.",
     features: [
-      ["תיבת הודעות מאוחדת", "ניהול שיחות מערוצים מחוברים."],
+      ["תיבת שיחות מאוחדת", "ניהול שיחות מערוצים מחוברים."],
       ["קניות AI", "מענה ללקוחות לפי מוצרי Shopify והמלאי."],
       ["טיפול בהזמנות", "צפייה בהזמנות ויצירת משימות פנימיות."],
       ["מסעות לקוח", "הכנת שחזור עגלות ומעקב לאחר רכישה בכפוף להסכמה."],
@@ -97,9 +99,8 @@ const aboutPath = "/app/ecommerce-growth-engine?view=about";
 const actionClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2";
 
 export function EcommerceGrowthEngineOnboarding({ mode }: { mode: Mode }) {
-  const { i18n } = useTranslation();
-  const language = (i18n.resolvedLanguage || i18n.language || "en").split("-")[0];
-  const locale = language === "he" || language === "es" ? language : "en";
+  const { t: translate, i18n } = useTranslation();
+  const locale = normalizeUserLanguage(i18n.resolvedLanguage || i18n.language) ?? "en";
   const t = copy[locale];
   const [, navigate] = useLocation();
   const { user } = useAuth();
@@ -132,13 +133,14 @@ export function EcommerceGrowthEngineOnboarding({ mode }: { mode: Mode }) {
       {mode === "about" ? (
         <EcommerceGrowthEngineDetails locale={locale} activated={activated}/>
       ) : (
-        <section className="space-y-4" data-testid="ecommerce-engine-install-steps">
+        <section className="space-y-4" data-testid="ecommerce-engine-install-steps" aria-busy={loading}>
+          {loading && <p role="status" className="px-1 text-sm text-slate-600">{translate("commerceEngine.checkingSetup")}</p>}
           {t.steps.map(([title, detail], index) => (
-            <article key={title} className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <article key={index} className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="flex items-start gap-3">
                 {(index === 0 && connected) || (index === 1 && activated) ?
                   <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600"/> :
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-blue-700">{index+1}</span>}
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-blue-700">{formatRegionalNumber(index + 1, locale)}</span>}
                 <div className="min-w-0 flex-1">
                   <h2 className="font-semibold text-slate-950">{title}</h2>
                   <p className="mt-1 text-sm leading-relaxed text-slate-600">{detail}</p>
@@ -154,6 +156,9 @@ export function EcommerceGrowthEngineOnboarding({ mode }: { mode: Mode }) {
                         disabled={!eligible || activate.isPending} onClick={() => activate.mutate(undefined, {onSuccess: () => navigate("/app/ecommerce-growth-engine?view=setup")})}>
                         {activate.isPending ? t.activating : t.activate}
                       </button>
+                  )}
+                  {index === 1 && !loading && !unavailable && !activated && connected && planEligible && !eligible && (
+                    <p className="mt-2 text-sm text-amber-800" role="status">{translate("commerceEngine.setupRestricted")}</p>
                   )}
                   {index === 1 && activate.isError && <p role="alert" className="mt-2 text-sm text-red-700">{t.failed}</p>}
                   {index === 2 && activated && <Link href="/app/ai-brain" data-testid="ecommerce-install-ai-brain" className={"mt-4 "+actionClass}>{t.knowledgeAction}<ArrowRight className="h-4 w-4 rtl:rotate-180"/></Link>}

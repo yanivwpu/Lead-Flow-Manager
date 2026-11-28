@@ -1,6 +1,6 @@
 import { crmAppointmentStatus, crmAppointmentType, crmChannelLabel, crmInquiryLabel, crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
 import { useTranslation } from "react-i18next";
-import { formatRegionalDate } from "@/lib/regionalFormatting";
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { ContactSuppressionStatus } from "@/components/ContactSuppressionStatus";
 import { useEffect, useState } from "react";
 import { Link, useRoute, useSearch } from "wouter";
@@ -90,6 +90,30 @@ function ContactDetailsContent({ id }: { id: string | undefined }) {
   const fields = ["name", "email", "phone", "tag", "pipelineStage", "assignedTo", "followUp", "followUpDate"] as const;
   const value = (field: typeof fields[number]) => draft[field] ?? String(contact[field] || "");
   const set = (field: string, input: string) => setDraft(previous => ({ ...previous, [field]: input }));
+  const orderStatus = (status: string | null) => {
+    // Legacy webhooks sometimes omit fulfillment status.
+    switch (status?.trim().toLowerCase().replace(/[ -]+/g, "_")) {
+      case "paid": return t("crmDetails.shopifyOrderStatus.paid");
+      case "pending": return t("crmDetails.shopifyOrderStatus.pending");
+      case "authorized": return t("crmDetails.shopifyOrderStatus.authorized");
+      case "partially_paid": return t("crmDetails.shopifyOrderStatus.partially_paid");
+      case "partially_refunded": return t("crmDetails.shopifyOrderStatus.partially_refunded");
+      case "refunded": return t("crmDetails.shopifyOrderStatus.refunded");
+      case "voided": return t("crmDetails.shopifyOrderStatus.voided");
+      case "expired": return t("crmDetails.shopifyOrderStatus.expired");
+      case "fulfilled": return t("crmDetails.shopifyOrderStatus.fulfilled");
+      case "unfulfilled": return t("crmDetails.shopifyOrderStatus.unfulfilled");
+      case "partial":
+      case "partially_fulfilled": return t("crmDetails.shopifyOrderStatus.partially_fulfilled");
+      case "restocked": return t("crmDetails.shopifyOrderStatus.restocked");
+      case "in_progress": return t("crmDetails.shopifyOrderStatus.in_progress");
+      case "on_hold": return t("crmDetails.shopifyOrderStatus.on_hold");
+      case "scheduled": return t("crmDetails.shopifyOrderStatus.scheduled");
+      case "request_declined": return t("crmDetails.shopifyOrderStatus.request_declined");
+      case "open": return t("crmDetails.shopifyOrderStatus.open");
+      default: return t("crmDetails.unavailable");
+    }
+  };
   const activityLabel = (eventType: string) => {
     switch (eventType) {
       case "shopify_order_created": return t("crmDetails.orderCreated");
@@ -144,7 +168,7 @@ function ContactDetailsContent({ id }: { id: string | undefined }) {
       <div className="min-w-0 space-y-4">
         {shopify && <section className={section} aria-label={t("crmDetails.shopifyPurchases")}><h2 className="font-semibold">{t("crmDetails.shopifyPurchases")}</h2>{details.data.commerceCustomer && <p className="text-sm">{details.data.commerceCustomer.store || t("crmDetails.storeUnavailable")}{details.data.commerceCustomer.ordersCount !== null && ` · ${t("crmDetails.orderCount", { count: details.data.commerceCustomer.ordersCount })}`}</p>}<p className="text-xs text-gray-500">{t("crmDetails.orderHistory")}</p>
           {orders.length === 0 ? <p className="text-sm text-gray-500">{t("crmDetails.noOrders")}</p> : orders.map(order => <article key={order.id} id={`shopify-order-${order.id}`} tabIndex={-1}
-            className={`border-t pt-3 space-y-1 text-sm break-words rounded-sm outline-none ${selectedShopifyOrder === order.id ? "ring-2 ring-emerald-500 ring-offset-2" : ""}`}><div className="flex flex-wrap justify-between gap-2"><h3 className="font-medium">{order.number || t("crmDetails.order")}</h3><span>{[order.total, order.currency].filter(Boolean).join(" ") || t("crmDetails.totalUnavailable")}</span></div><p className="text-gray-500">{order.store || t("crmDetails.storeUnavailable")} · {date(order.createdAt)}</p><ul className="list-inside list-disc">{order.products.map((product, index) => <li key={index}>{product.name}{product.quantity !== null && ` × ${product.quantity}`}</li>)}</ul><p>{t("crmDetails.orderPayment", { status: order.paymentStatus || t("crmDetails.unavailable") })} · {t("crmDetails.orderFulfillment", { status: order.fulfillmentStatus || t("crmDetails.unavailable") })}</p></article>)}
+            className={`border-t pt-3 space-y-1 text-sm break-words rounded-sm outline-none ${selectedShopifyOrder === order.id ? "ring-2 ring-emerald-500 ring-offset-2" : ""}`}><div className="flex flex-wrap justify-between gap-2"><h3 className="font-medium"><bdi>{order.number || t("crmDetails.order")}</bdi></h3><span>{order.total || order.currency ? <bdi dir="ltr">{[order.total, order.currency].filter(Boolean).join(" ")}</bdi> : t("crmDetails.totalUnavailable")}</span></div><p className="text-gray-500"><bdi>{order.store || t("crmDetails.storeUnavailable")}</bdi> · {date(order.createdAt)}</p><ul className="list-inside list-disc">{order.products.map((product, index) => <li key={index}><bdi>{product.name}</bdi>{product.quantity !== null && ` × ${formatRegionalNumber(product.quantity, i18n.language)}`}</li>)}</ul><p>{t("crmDetails.orderPayment", { status: orderStatus(order.paymentStatus) })} · {t("crmDetails.orderFulfillment", { status: orderStatus(order.fulfillmentStatus) })}</p></article>)}
         </section>}
         <section className={section} aria-label={t("crmUi.notes")}><h2 className="font-semibold">{t("crmUi.notes")}</h2>
           {notes.isError ? <p role="alert">{t("crmUi.notesFailed")}</p> : notes.isPending ? <p>{t("crmUi.loadingNotes")}</p> : !notes.data?.length ? <p className="text-sm text-gray-500">{t("crmUi.noNotes")}</p> : notes.data.map(item => <article key={item.id} className="border-t pt-2 text-sm"><p dir="auto" className="whitespace-pre-wrap break-words">{item.content}</p><p className="text-xs text-gray-500">{item.createdByName} · {date(item.createdAt)}</p></article>)}

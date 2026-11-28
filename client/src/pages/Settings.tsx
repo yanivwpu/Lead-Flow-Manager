@@ -1,3 +1,4 @@
+import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { formatRegionalDate } from "@/lib/regionalFormatting";
 import { MarketingSenderSetup } from "@/components/settings/MarketingSenderSetup";
 import React, { useEffect, useRef, useState } from "react";
@@ -28,7 +29,6 @@ import {
 } from "@/lib/proAiTrialState";
 import {
   openShopifyManagedPricing,
-  shopifyManagedPricingInstructions,
 } from "@/lib/shopifyCheckout";
 import { SHOPIFY_RECONNECT_REQUIRED_CODE } from "@shared/shopifyBilling";
 import { resolveInAppUpgradeCta } from "@shared/pricingProCta";
@@ -627,19 +627,14 @@ export function Settings() {
       if (shop) localStorage.setItem("shopify_shop", shop);
       const opened = await openShopifyManagedPricing(shop);
       if (!opened) {
-        throw new Error(
-          shopifyManagedPricingInstructions(
-            undefined,
-            "Plan selection is managed by Shopify. Open WhachatCRM in Shopify Admin → Billing / App subscription to choose a plan.",
-          ),
-        );
+        throw new Error("shopify_unopened");
       }
     },
     onError: (error: Error & { code?: string }) => {
       if (error.code === SHOPIFY_RECONNECT_REQUIRED_CODE) {
         toast({
-          title: "Reconnect billing",
-          description: error.message,
+          title: t("shopifyConnection.reconnectBilling"),
+          description: t("shopifyConnection.reconnectBillingHelp"),
           variant: "destructive",
         });
         return;
@@ -650,8 +645,8 @@ export function Settings() {
         return;
       }
       toast({
-        title: "Choose plan in Shopify",
-        description: error.message,
+        title: t("pricingPage.shopifyToastTitle"),
+        description: shopifyBillingNotice(error, t("shopifyConnection.reconnectBillingHelp"), t("pricingPage.shopifyManagedPricingInstructions")),
       });
     },
   });

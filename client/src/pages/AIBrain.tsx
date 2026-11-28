@@ -1,3 +1,4 @@
+import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { AiTestChat } from "@/components/AiTestChat";
 import { useEcommercePilot } from "@/lib/ecommercePilot";
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -28,7 +29,6 @@ import { useHideGrowthEngineForShopify } from "@/lib/shopifyMerchantExperience";
 import { mustUseShopifyBilling } from "@/lib/shopifyBillingContext";
 import {
   openShopifyManagedPricing,
-  shopifyManagedPricingInstructions,
 } from "@/lib/shopifyCheckout";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
@@ -287,8 +287,9 @@ function AIBrainContent() {
       toast({
         title: isShopify ? t("brain3d.chooseShopify") : t("brain3d.checkoutError"),
         description: isShopify
-          ? shopifyManagedPricingInstructions(
-              { error: error?.message },
+          ? shopifyBillingNotice(
+              { code: error?.code, message: error?.message },
+              t("shopifyConnection.reconnectBillingHelp"),
               t("brain3d.checkoutInstructions"),
             )
           : error.message || t("brain3d.checkoutRetry"),

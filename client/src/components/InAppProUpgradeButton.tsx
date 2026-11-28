@@ -1,3 +1,4 @@
+import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -6,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useShopifyShopHint } from "@/lib/shopifyBillingHint";
 import { performInAppProUpgrade } from "@/lib/inAppProUpgrade";
-import { shopifyManagedPricingInstructions } from "@/lib/shopifyCheckout";
 import { resolveInAppUpgradeCta, type InAppUpgradeCtaKind } from "@shared/pricingProCta";
 
 export function inAppUpgradeCtaLabel(
@@ -61,8 +61,9 @@ export function InAppProUpgradeButton({
       toast({
         title: isShopify ? t("pricingPage.shopifyToastTitle") : "Error",
         description: isShopify
-          ? shopifyManagedPricingInstructions(
-              { error: error?.message },
+          ? shopifyBillingNotice(
+              { code: error?.code, message: error?.message },
+              t("shopifyConnection.reconnectBillingHelp"),
               t("pricingPage.shopifyManagedPricingInstructions"),
             )
           : error?.message || "Failed to continue",

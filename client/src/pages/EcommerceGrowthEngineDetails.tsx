@@ -1,3 +1,4 @@
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
 import { Link } from "wouter";
 import {
   ArrowRight, Bot, CheckCircle2, Inbox, MessageCircle,
@@ -165,7 +166,7 @@ const copy = {
     features: [
       ["שחזור עגלות נטושות", "יוצרים קשר מחדש עם לקוחות שנטשו את הקופה. מתכננים תזכורות WhatsApp רלוונטיות בכפוף להסכמה, תבניות מאושרות, הסרה מרשימות ובקרות משלוח."],
       ["עוזר קניות מבוסס AI", "מסייעים למצוא מוצרים, להשוות אפשרויות ולקבל מידע על קטלוג ומלאי."],
-      ["תיבת הודעות מאוחדת", "מנהלים שיחות WhatsApp וערוצים נתמכים נוספים במקום אחד, עם תמיכה אנושית ובינה מלאכותית."],
+      ["תיבת שיחות מאוחדת", "מנהלים שיחות WhatsApp וערוצים נתמכים נוספים במקום אחד, עם תמיכה אנושית ובינה מלאכותית."],
       ["הזמנות ותמיכת Shopify", "צופים בהזמנות שנרשמו ובהיסטוריית הלקוח ומקצים משימות מעקב לצוות."],
       ["מסעות לאחר רכישה", "מתכננים עדכונים, תמיכה, חידוש קשר והזדמנויות לקנייה חוזרת בהתאם להרשאות."],
       ["אוטומציות בהתאמה אישית", "בוחרים תהליכים מוכנים להגדרה, עורכים תוכן ותזמון ומתאימים את המעקב לחנות."],
@@ -217,7 +218,7 @@ export function EcommerceGrowthEngineDetails({ locale, activated }: { locale: "e
   const direction = locale === "he" ? "rtl" : "ltr";
   const Action = ({ testId }: { testId: string }) => (
     <Link href={dest} data-testid={testId} className={ctaClass}>
-      {label}<ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true"/>
+      {label}<ArrowRight className="h-4 w-4 shrink-0 rtl:rotate-180" aria-hidden="true"/>
     </Link>
   );
 
@@ -308,7 +309,7 @@ export function EcommerceGrowthEngineDetails({ locale, activated }: { locale: "e
             return <article key={title} className="relative rounded-xl border border-blue-100 bg-white p-4">
               <div className="flex items-center justify-between">
                 <span className="rounded-lg bg-blue-50 p-2 text-blue-700"><Icon className="h-5 w-5"/></span>
-                <span className="text-xs font-bold text-blue-500">{String(index + 1).padStart(2, "0")}</span>
+                <span className="text-xs font-bold text-blue-500">{formatRegionalNumber(index + 1, locale, { minimumIntegerDigits: 2 })}</span>
               </div>
               <h3 className="mt-4 text-sm font-semibold text-slate-950">{title}</h3>
               <p className="mt-1 text-xs leading-relaxed text-slate-600">{description}</p>
@@ -343,7 +344,7 @@ export function EcommerceGrowthEngineDetails({ locale, activated }: { locale: "e
         <div className="mt-6 grid gap-4 md:grid-cols-3">
           {c.activationSteps.map(([title, description], index) => (
             <div key={title} className="flex gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-blue-700">{index + 1}</span>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-blue-700">{formatRegionalNumber(index + 1, locale)}</span>
               <div>
                 <h3 className="text-sm font-semibold text-slate-950">{title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-slate-600">{description}</p>

@@ -431,6 +431,14 @@
     <div id="wcs-shopify-bootstrap-shell" aria-live="polite" aria-busy="true" role="status">
       <div class="wcs-bootstrap-logo" aria-hidden="true">W</div>
       <p class="wcs-bootstrap-text">Loading workspace…</p>
+      <script>
+        (function () {
+          var language = document.documentElement.lang.split('-')[0];
+          var text = document.querySelector('#wcs-shopify-bootstrap-shell .wcs-bootstrap-text');
+          if (language === 'he') text.textContent = 'סביבת העבודה נטענת…';
+          else if (language === 'es') text.textContent = 'Cargando el espacio de trabajo…';
+        })();
+      </script>
     </div>
     <!-- Instant above-the-fold (no React): visible on "/" without JS; hidden on other paths via wcs-hide-static-marketing. -->
     <div id="whachat-static-shell">

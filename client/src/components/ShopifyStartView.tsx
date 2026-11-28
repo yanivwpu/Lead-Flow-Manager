@@ -1,4 +1,5 @@
 import React from "react";
+import { normalizeUserLanguage } from "@shared/userLanguage";
 import { shopifyOnboardingCopy } from "@/lib/shopifyOnboardingCopy";
 import type { ShopifyOnboardingSnapshot } from "@shared/shopifyOnboarding";
 import { settingsChannelsHref } from "@/lib/settingsChannelsNavigation";
@@ -12,15 +13,17 @@ export type ShopifyStartViewProps = {
   onRetry: () => void;
   onRefresh: () => void;
   reconnectHref?: string;
+  installationError?: string;
 };
 
 /** All success copy is conditional on a current, server-verified snapshot. */
-export function ShopifyStartView({ locale = "en", snapshot, loading, busy, failed, onRetry, onRefresh, reconnectHref }: ShopifyStartViewProps) {
-  const copy = shopifyOnboardingCopy(locale);
+export function ShopifyStartView({ locale = "en", snapshot, loading, busy, failed, onRetry, onRefresh, reconnectHref, installationError }: ShopifyStartViewProps) {
+  const language = normalizeUserLanguage(locale) ?? "en";
+  const copy = shopifyOnboardingCopy(language);
   const state = snapshot?.state;
   const usable = state === "trial_active" || state === "app_ready";
   return (
-    <main dir={locale.startsWith("he") ? "rtl" : "ltr"} className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+    <main lang={language} dir={language === "he" ? "rtl" : "ltr"} className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <section className="w-full max-w-xl rounded-2xl bg-white border p-6 sm:p-10 space-y-5"
         aria-busy={loading || busy} data-testid="shopify-first-use">
         {loading ? <p role="status">{copy.checking}</p> : <>
@@ -37,7 +40,7 @@ export function ShopifyStartView({ locale = "en", snapshot, loading, busy, faile
             {state === "trial_active" ? <p role="status">{copy.trialDescription}</p> : null}
             <a className="block rounded-lg bg-blue-600 px-4 py-3 text-white text-center font-medium hover:bg-blue-700"
               href="/app/ecommerce-growth-engine?view=setup" data-testid="shopify-return-to-engine-setup">
-              {locale.startsWith("he") ? "המשך הגדרת מנוע הצמיחה" : locale.startsWith("es") ? "Continuar configuración del motor" : "Continue E-Commerce Growth Engine setup"}
+              {copy.continueSetup}
             </a>
             <a className="block text-center font-medium text-emerald-700 underline"
               href={settingsChannelsHref({ provider: "whatsapp" })}>{copy.connect}</a>
@@ -49,12 +52,12 @@ export function ShopifyStartView({ locale = "en", snapshot, loading, busy, faile
               {copy.plans}
             </a>
           </> : state === "reconnect_required" ? <>
-            <p>{copy.reopenDescription}</p>
+            <p role={installationError ? "alert" : undefined}>{installationError ?? copy.reopenDescription}</p>
             <a className="block underline" target="_top" href={reconnectHref ?? "https://admin.shopify.com/"}>
               {reconnectHref ? copy.reconnectAction : copy.admin}
             </a>
             <button type="button" className="rounded-lg border px-4 py-2" disabled={busy} onClick={onRefresh}>
-              {copy.checkAgain}
+              {busy ? copy.busy : copy.checkAgain}
             </button>
           </> : state === "support_required" ? <>
             <p>{copy.supportDescription}</p>

@@ -13,7 +13,7 @@ const copy = {
   en: {
     sendingOff: "Automatic sending is disabled.", sendingOn: "Journey delivery is enabled for eligible customers with consent.",
     activate: "Enable journeys", pauseDelivery: "Pause journeys", activationSaved: "Journey preference saved",
-    title: "Choose customer journeys", delay: "Delay (minutes)", choose: "Include in plan", save: "Save plan",
+    title: "Choose customer journeys", delay: "Delay (minutes)", delayInvalid: "Enter a whole number from 0 to 259,200 minutes.", choose: "Include in plan", save: "Save plan",
     saved: "Plan saved", error: "Could not save. Refresh and retry.", preview: "Message example",
     notice: "Examples only; these are not approved templates.",
     readiness: "Before activation: verified Shopify customer and WhatsApp identity, separate consent for each journey, no STOP or deletion, current order status, approved matching templates and duplicate protection.",
@@ -27,7 +27,7 @@ const copy = {
   es: {
     sendingOff: "El envío automático está desactivado.", sendingOn: "El envío está activado para clientes elegibles con consentimiento.",
     activate: "Activar recorridos", pauseDelivery: "Pausar recorridos", activationSaved: "Preferencia guardada",
-    title: "Elige recorridos para clientes", delay: "Espera (minutos)", choose: "Incluir en el plan", save: "Guardar plan",
+    title: "Elige recorridos para clientes", delay: "Espera (minutos)", delayInvalid: "Introduce un número entero de 0 a 259.200 minutos.", choose: "Incluir en el plan", save: "Guardar plan",
     saved: "Plan guardado", error: "No se pudo guardar. Actualiza y reintenta.", preview: "Ejemplo de mensaje",
     notice: "Solo ejemplos; no son plantillas aprobadas.",
     readiness: "Antes de activar: identidad Shopify y WhatsApp verificada, consentimiento por recorrido, sin STOP ni eliminación, estado actual del pedido, plantillas aprobadas y protección contra duplicados.",
@@ -41,7 +41,7 @@ const copy = {
   he: {
     sendingOff: "שליחה אוטומטית מושבתת.", sendingOn: "שליחת המסעות פעילה ללקוחות זכאים שנתנו הסכמה.",
     activate: "הפעלת מסעות", pauseDelivery: "השהיית מסעות", activationSaved: "ההעדפה נשמרה",
-    title: "בחירת מסעות לקוח", delay: "השהיה (דקות)", choose: "כלול בתוכנית", save: "שמירת תוכנית",
+    title: "בחירת מסעות לקוח", delay: "השהיה (דקות)", delayInvalid: "יש להזין מספר שלם בין 0 ל-259,200 דקות.", choose: "כלול בתוכנית", save: "שמירת תוכנית",
     saved: "התוכנית נשמרה", error: "השמירה נכשלה. יש לרענן ולנסות שוב.", preview: "דוגמת הודעה",
     notice: "דוגמאות בלבד; אלו אינן תבניות מאושרות.",
     readiness: "לפני הפעלה: אימות זהות לקוח Shopify ו־WhatsApp, הסכמה נפרדת לכל מסע, ללא STOP או מחיקה, מצב הזמנה עדכני, תבניות מאושרות ומניעת כפילויות.",
@@ -186,9 +186,10 @@ function PlanRow({ journey, initial, label, example, t, onSaved, templates, init
     <h4 className="text-sm font-semibold text-slate-950">{label}</h4>
     <label className="flex items-center gap-2 text-sm font-medium text-slate-800"><input type="checkbox" checked={selected} disabled={status === "saving"}
       onChange={e => { setSelected(e.target.checked); setStatus("idle"); }}/>{t.choose}</label>
-    <label className="block text-sm">{t.delay}<input className="ms-2 w-28 rounded-md border border-slate-300 bg-white px-2 py-1.5" type="number"
+    <label className="block text-sm">{t.delay}<input className="ms-2 w-28 rounded-md border border-slate-300 bg-white px-2 py-1.5" type="number" aria-invalid={!valid}
       min={0} max={259200} step={1} value={delay} disabled={status === "saving"}
       onChange={e => { setDelay(e.target.value); setStatus("idle"); }}/></label>
+    {!valid && <p role="alert" className="text-xs text-red-700">{t.delayInvalid}</p>}
     <p className="text-xs text-slate-600">{JOURNEY_POLICY[journey].category === "UTILITY" ? t.utility : t.marketing}</p>
     <details className="rounded-lg border border-slate-200 bg-white/85 p-3 text-sm"><summary className="cursor-pointer font-medium text-slate-700">{t.preview}</summary><p className="mt-2 text-slate-600">{example}</p></details>
     <div className="space-y-3 rounded-lg border border-blue-200 bg-white p-3 shadow-sm" data-testid={`post-purchase-message-${journey}`}>
@@ -202,7 +203,7 @@ function PlanRow({ journey, initial, label, example, t, onSaved, templates, init
           </option>)}
         </select>
       </label>
-      {currentTemplate && <p className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">{currentTemplate.bodyText}</p>}
+      {currentTemplate && <p dir="auto" className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">{currentTemplate.bodyText}</p>}
       {approved.length === 0 && <p className="text-xs text-slate-600">{t.noApproved}</p>}
       <a href="/app/templates?tab=templates" className="inline-block text-xs text-blue-700 underline">{t.editMessage}</a>
       <p className="text-xs text-slate-500">{t.messageHint}</p>

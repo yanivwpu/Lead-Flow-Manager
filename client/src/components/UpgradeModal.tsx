@@ -1,8 +1,8 @@
+import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSubscriptionApiUrl, useShopifyShopHint } from "@/lib/shopifyBillingHint";
 import { mustUseShopifyBilling } from "@/lib/shopifyBillingContext";
-import { shopifyManagedPricingInstructions } from "@/lib/shopifyCheckout";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -284,8 +284,9 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
         toast({
           title: isShopify ? t(`${p}.shopifyToastTitle`) : "Error",
           description: isShopify
-            ? shopifyManagedPricingInstructions(
-                { error: error?.message },
+            ? shopifyBillingNotice(
+                { code: error?.code, message: error?.message },
+                t("shopifyConnection.reconnectBillingHelp"),
                 t(`${p}.shopifyManagedPricingInstructions`),
               )
             : error?.message || "Failed to start checkout",

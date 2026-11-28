@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import en from "../client/src/locales/en.json";
 import { readFileSync } from "node:fs";
 import { findRateLimitRule } from "../server/rateLimitMiddleware";
 import {
@@ -47,8 +48,9 @@ test("Merchant chooses individual sources; unverified suggestions aren't added b
   assert.match(ui,/setSelectedShopifyUrls\(\[\]\)/);
   assert.match(ui,/selectedShopifySuggestions\.slice\(0, 12\)/);
   assert.match(ui,/selectedShopifySuggestions\.length === 0/);
-  assert.match(ui,/Unverified URL/);
-  assert.match(ui,/Configured in Shopify/);
+  assert.match(ui,/item\.status === "shopify_confirmed" \? t\("knowledge3d.configuredShopify"\) : t\("knowledge3d.unverifiedUrl"\)/);
+  assert.equal(en.knowledge3d.unverifiedUrl, "Unverified URL");
+  assert.equal(en.knowledge3d.configuredShopify, "Configured in Shopify");
   assert.match(route,/scopeHandles\.includes\("read_legal_policies"\)/);
   assert.match(route,/SHOPIFY_POLICIES_QUERY/);
   assert.match(route,/normalizeShopifyShopDomain\(metadata\?\.shop\?\.myshopifyDomain\)/);
@@ -66,7 +68,8 @@ test("Shopify source discovery reuses AI Brain's existing read, add, analyze and
   assert.ok(ui.includes("shopifyConnectionQuery.data?.connected === true"));
   assert.match(ui,/button-add-shopify-knowledge-pages/);
   assert.match(ui,/addSourceMutation\.mutateAsync\(item\.url\)/);
-  assert.match(ui,/review the facts/i);
+  assert.match(ui,/description: t\("knowledge3d.approveOnly"\)/);
+  assert.match(en.knowledge3d.approveOnly, /review the facts, then publish only approved knowledge/i);
   assert.ok(!route.includes("publishKnowledgeFacts(req.user!.id);\n      const metadata"));
 });
 

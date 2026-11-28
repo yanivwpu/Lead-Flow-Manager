@@ -1,3 +1,4 @@
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { isExplicitRealEstateShoppingOverride } from "@shared/aiDomainEligibility";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -12,9 +13,9 @@ export function ShoppingActivityView({state,latestInboundText}:{state?:Partial<S
  // unrelated new property inquiry; keep persisted Shopping state unchanged.
  if (!state?.version || isExplicitRealEstateShoppingOverride(latestInboundText)) return null;
  return <aside dir={i18n.dir()} className="border-b px-4 py-2 text-sm bg-muted/30" aria-label={t("shopping.activity")}>
-  <strong>{t("shopping.activity")}</strong> · {t(`shopping.steps.${state.step}`)}
-  {state.checkout&&<div>{t(`shopping.checkoutStatus.${state.checkout.status}`)}</div>}
-  {state.selected&&<div>{state.selected.productTitle} / {state.selected.variantTitle} × {state.quantity}{state.step!=="pending"&&<> · {state.selected.currency} {state.selected.price} · {t("shopping.priceChecked")} {new Date(state.selected.verifiedAt).toLocaleTimeString()}</>}</div>}
-  {!state.selected&&state.choices?.map(c=><span className="block" key={c.variantId}>{c.productTitle} / {c.variantTitle}</span>)}
+  <strong>{t("shopping.activity")}</strong> · {t(`shopping.steps.${state.step}`, { defaultValue: t("shopping.unknownStatus") })}
+  {state.checkout&&<div>{t(`shopping.checkoutStatus.${state.checkout.status}`, { defaultValue: t("shopping.unknownStatus") })}</div>}
+  {state.selected&&<div><bdi>{state.selected.productTitle}</bdi> / <bdi>{state.selected.variantTitle}</bdi>{state.quantity != null && <> × {formatRegionalNumber(state.quantity, i18n.language)}</>}{state.step!=="pending"&&<> · <bdi dir="ltr">{state.selected.currency} {state.selected.price}</bdi> · {t("shopping.priceChecked")} {formatRegionalDate(new Date(state.selected.verifiedAt), i18n.language, { timeStyle: "short" })}</>}</div>}
+  {!state.selected&&state.choices?.map(c=><span className="block" key={c.variantId}><bdi>{c.productTitle}</bdi> / <bdi>{c.variantTitle}</bdi></span>)}
  </aside>;
 }

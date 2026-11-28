@@ -1,3 +1,4 @@
+import { normalizeUserLanguage } from "@shared/userLanguage";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Helmet } from "react-helmet";
@@ -30,13 +31,10 @@ export function useEcommercePilot() {
 
 export function EcommercePilotBoundary({ children }: { children: ReactNode }) {
   const { available, checking } = useEcommercePilot();
-  const { i18n } = useTranslation();
-  const locale = (i18n.resolvedLanguage || i18n.language || "en").split("-")[0];
-  const copy = locale === "he" ? ["בודקים גישה…", "העמוד אינו זמין."] :
-    locale === "es" ? ["Comprobando acceso…", "Esta página no está disponible."] :
-    ["Checking access…", "This page is not available."];
+  const { t, i18n } = useTranslation();
+  const locale = normalizeUserLanguage(i18n.resolvedLanguage || i18n.language) ?? "en";
   return <><Helmet><meta name="robots" content="noindex,nofollow" /></Helmet>
-    {available ? children : <p className="p-6 text-sm text-slate-600" role="status" dir={locale === "he" ? "rtl" : "ltr"}>{copy[checking ? 0 : 1]}</p>}</>;
+    {available ? children : <p className="p-6 text-sm text-slate-600" role="status" dir={locale === "he" ? "rtl" : "ltr"}>{checking ? t("commerceEngine.accessChecking") : t("commerceEngine.accessUnavailable")}</p>}</>;
 }
 
 /** Activated merchants see the same workspace as pilots, without receiving pilot-only API access. */
@@ -44,17 +42,12 @@ export function EcommerceWorkspaceBoundary({ children }: { children: ReactNode }
   const pilot = useEcommercePilot();
   const activation = useEcommerceMerchantActivationStatus();
   const { user, sessionAligned } = useAuth();
-  const { i18n } = useTranslation();
-  const locale = (i18n.resolvedLanguage || i18n.language || "en").split("-")[0];
+  const { t, i18n } = useTranslation();
+  const locale = normalizeUserLanguage(i18n.resolvedLanguage || i18n.language) ?? "en";
   const allowed = !!user?.id && sessionAligned &&
     (pilot.available || (activation.data?.activated === true && activation.data?.eligible === true));
   const loading = sessionAligned && !!user?.id && (pilot.checking || activation.isPending);
-  const message = locale === "he"
-    ? loading ? "בודקים גישה…" : "יש להפעיל את מנוע המסחר האלקטרוני מתוך תבניות."
-    : locale === "es"
-      ? loading ? "Comprobando acceso…" : "Activa el motor de comercio electrónico desde Plantillas."
-      : loading ? "Checking access…" : "Activate E-Commerce Growth Engine from Templates.";
   return <><Helmet><meta name="robots" content="noindex,nofollow" /></Helmet>
-    {allowed ? children : <p className="p-6 text-sm text-slate-600" role="status" dir={locale === "he" ? "rtl" : "ltr"}>{message}</p>}
+    {allowed ? children : <p className="p-6 text-sm text-slate-600" role="status" dir={locale === "he" ? "rtl" : "ltr"}>{loading ? t("commerceEngine.accessChecking") : t("commerceEngine.activateFromTemplates")}</p>}
   </>;
 }
