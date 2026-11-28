@@ -174,8 +174,8 @@ export async function sendEmailDetailed({ to, subject, html, text, replyTo, priv
   } catch (error) {
     const message = privateShopify ? "email_delivery_failed" : error instanceof Error ? error.message : String(error);
     console.error(
-      `[Email] Network or unexpected error while calling Resend — recipient: ${recipientLog}, subject: "${subjectLog}"`,
-      sanitizeEmailProviderError(message),
+      '[Email] Network or unexpected error while calling Resend — recipient: %s, subject: "%s", error: %s',
+      recipientLog, subjectLog, sanitizeEmailProviderError(message),
     );
     return { ok: false, providerMessageId: null, error: sanitizeEmailProviderError(message), acceptanceUnknown: true };
   }
