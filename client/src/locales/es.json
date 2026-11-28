@@ -1,5 +1,15 @@
 {
   "agentNetwork": {
+    "outsideAction": "Referir a un agente externo",
+    "email": "Correo electrónico",
+    "inviteLanguage": "Idioma de la invitación",
+    "permission": "Tengo autorización para contactar a este agente sobre esta oportunidad de referencia.",
+    "external": "Agente externo",
+    "expired": "Caducada",
+    "delivery_sending": "Enviando",
+    "delivery_sent": "Correo enviado",
+    "delivery_failed": "Error de envío",
+    "delivery_unknown": "Entrega sin confirmar",
     "title": "Red de agentes",
     "subtitle": "Conecta con agentes de otros mercados.",
     "directory": "Directorio",
