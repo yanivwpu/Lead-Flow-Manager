@@ -13,10 +13,11 @@ export type ShopifyStartViewProps = {
   onRetry: () => void;
   onRefresh: () => void;
   reconnectHref?: string;
+  installationError?: string;
 };
 
 /** All success copy is conditional on a current, server-verified snapshot. */
-export function ShopifyStartView({ locale = "en", snapshot, loading, busy, failed, onRetry, onRefresh, reconnectHref }: ShopifyStartViewProps) {
+export function ShopifyStartView({ locale = "en", snapshot, loading, busy, failed, onRetry, onRefresh, reconnectHref, installationError }: ShopifyStartViewProps) {
   const language = normalizeUserLanguage(locale) ?? "en";
   const copy = shopifyOnboardingCopy(language);
   const state = snapshot?.state;
@@ -51,12 +52,12 @@ export function ShopifyStartView({ locale = "en", snapshot, loading, busy, faile
               {copy.plans}
             </a>
           </> : state === "reconnect_required" ? <>
-            <p>{copy.reopenDescription}</p>
+            <p role={installationError ? "alert" : undefined}>{installationError ?? copy.reopenDescription}</p>
             <a className="block underline" target="_top" href={reconnectHref ?? "https://admin.shopify.com/"}>
               {reconnectHref ? copy.reconnectAction : copy.admin}
             </a>
             <button type="button" className="rounded-lg border px-4 py-2" disabled={busy} onClick={onRefresh}>
-              {copy.checkAgain}
+              {busy ? copy.busy : copy.checkAgain}
             </button>
           </> : state === "support_required" ? <>
             <p>{copy.supportDescription}</p>

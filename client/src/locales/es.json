@@ -4882,6 +4882,13 @@
     "accessUnavailable": "Esta página no está disponible."
   },
   "shopifyConnection": {
+    "finishCheckout": "Finalizando el pago y actualizando tu suscripción…",
+    "checkoutReturnError": "No se pudo confirmar el pago. Redirigiendo…",
+    "continueAccount": "Continuar a tu cuenta",
+    "continueRealtor": "Continuar con la configuración de Realtor Growth Engine",
+    "reconnectBilling": "Reconectar la facturación",
+    "reconnectBillingHelp": "Abre WhachatCRM desde Shopify Admin para reconectar la facturación.",
+    "installationFailed": "Shopify no pudo completar la instalación. Vuelve a conectar desde Shopify para continuar.",
     "loading": "Cargando el estado de Shopify…",
     "loadError": "No se pudo cargar el estado de Shopify. Actualiza la página e inténtalo de nuevo.",
     "disconnected": "Desconectado",

@@ -1,3 +1,4 @@
+import { formatRegionalDate } from "@/lib/regionalFormatting";
 import { useEcommerceTaskCopy } from "@/lib/ecommerceTaskCopy";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -55,13 +56,13 @@ export function ShopifyTaskScheduleEditor({
   return (
     <div lang={locale} dir={dir} className="mt-3 rounded-lg border border-slate-100 bg-slate-50 p-3 space-y-2" data-testid={`shopify-task-schedule-${task.id}`}>
       {task.dueAt && <p className="text-xs text-slate-600">
-        {c("Due")} {new Date(task.dueAt).toLocaleString(locale)}
-        {overdue ? <span className="ml-2 font-semibold text-red-700">{c("Overdue")}</span> :
-          task.reminderDue ? <span className="ml-2 font-semibold text-amber-700">{c("Due soon")}</span> : null}
+        {c("Due")} {formatRegionalDate(new Date(task.dueAt), locale, { dateStyle: "medium", timeStyle: "short" })}
+        {overdue ? <span className="ms-2 font-semibold text-red-700">{c("Overdue")}</span> :
+          task.reminderDue ? <span className="ms-2 font-semibold text-amber-700">{c("Due soon")}</span> : null}
       </p>}
       {ready ? <>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <label className="text-xs text-slate-700 space-y-1">
+        <div className="grid grid-cols-1 sm:grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
+          <label className="min-w-0 space-y-1 text-xs text-slate-700">
             <span>{c("Assign to")}</span>
             <select className="w-full rounded border border-slate-300 bg-white p-2 text-sm"
               aria-label={c("Shopify task assignee")} value={assignee} onChange={e=>setAssignee(e.target.value)}>
@@ -69,12 +70,12 @@ export function ShopifyTaskScheduleEditor({
               {choices.map(choice=><option key={choice.id} value={choice.id}>{choice.label}</option>)}
             </select>
           </label>
-          <label className="text-xs text-slate-700 space-y-1">
+          <label className="min-w-0 space-y-1 text-xs text-slate-700">
             <span>{c("Due date and time")}</span>
             <input type="datetime-local" className="w-full rounded border border-slate-300 bg-white p-2 text-sm"
               value={due} onChange={e=>setDue(e.target.value)} aria-label={c("Shopify task due date")}/>
           </label>
-          <label className="text-xs text-slate-700 space-y-1">
+          <label className="min-w-0 space-y-1 text-xs text-slate-700">
             <span>{c("In-app reminder")}</span>
             <select className="w-full rounded border border-slate-300 bg-white p-2 text-sm"
               aria-label={c("Shopify task in-app reminder")} value={reminder}

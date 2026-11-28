@@ -4854,6 +4854,13 @@
     "accessUnavailable": "This page is not available."
   },
   "shopifyConnection": {
+    "finishCheckout": "Finishing checkout… updating your subscription.",
+    "checkoutReturnError": "Could not confirm checkout. Redirecting…",
+    "continueAccount": "Continue to your account",
+    "continueRealtor": "Continue to Realtor Growth Engine onboarding",
+    "reconnectBilling": "Reconnect billing",
+    "reconnectBillingHelp": "Open WhachatCRM from Shopify Admin to reconnect billing.",
+    "installationFailed": "Shopify could not complete the installation. Reconnect from Shopify to continue.",
     "loading": "Loading Shopify status…",
     "loadError": "Could not load Shopify status. Refresh the page and try again.",
     "disconnected": "Disconnected",

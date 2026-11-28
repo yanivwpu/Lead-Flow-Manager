@@ -10,7 +10,7 @@ import type { ShopifyOnboardingSnapshot } from "@shared/shopifyOnboarding";
 import { normalizeShopifyShopDomain } from "@shared/shopifyBilling";
 
 export function ShopifyStart() {
-  const { i18n } = useTranslation();
+  const { i18n, t } = useTranslation();
   const { user, isLoading, sessionAligned, refreshSession } = useAuth();
   const cache = useQueryClient();
   const installationFailed = new URLSearchParams(window.location.search).get("installation_error") === "1";
@@ -84,7 +84,7 @@ export function ShopifyStart() {
       ? { state: "reconnect_required" } : query.data ?? null;
   return <>
     <ShopifyStartView locale={i18n.language} snapshot={snapshot} loading={loading} busy={busy}
-    failed={query.isError || retryFailed} reconnectHref={reconnectHref}
+    failed={query.isError || retryFailed} installationError={installationFailed ? t("shopifyConnection.installationFailed") : undefined} reconnectHref={reconnectHref}
     onRetry={() => void retry()} onRefresh={() => void refresh()} />
     {!loading && !installationFailed && (snapshot?.state === "trial_active" || snapshot?.state === "app_ready") &&
       <div className="mx-auto max-w-2xl px-4 pb-8"><ShopifySupportContact /></div>}

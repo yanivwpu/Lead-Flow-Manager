@@ -4882,6 +4882,13 @@
     "accessUnavailable": "העמוד אינו זמין."
   },
   "shopifyConnection": {
+    "finishCheckout": "מסיימים את התשלום ומעדכנים את המינוי…",
+    "checkoutReturnError": "לא ניתן לאמת את התשלום. מעבירים אותך…",
+    "continueAccount": "המשך לחשבון שלך",
+    "continueRealtor": "המשך להגדרת Realtor Growth Engine",
+    "reconnectBilling": "חיבור מחדש של החיוב",
+    "reconnectBillingHelp": "פתחו את WhachatCRM מתוך Shopify Admin כדי לחבר מחדש את החיוב.",
+    "installationFailed": "Shopify לא הצליחה להשלים את ההתקנה. יש להתחבר מחדש מתוך Shopify כדי להמשיך.",
     "loading": "מצב החיבור ל־Shopify נטען…",
     "loadError": "לא ניתן לטעון את מצב החיבור ל־Shopify. רעננו את הדף ונסו שוב.",
     "disconnected": "מנותק",

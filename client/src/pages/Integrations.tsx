@@ -1596,7 +1596,7 @@ export function Integrations() {
                               ) : shopifyStatusFetching && integration.id === "shopify" ? (
                                 <span className="inline-flex items-center gap-2">
                                   <RefreshCw className="h-3.5 w-3.5 animate-spin text-gray-400" />
-                                  Loading…
+                                  {t("shopifyConnection.loading")}
                                 </span>
                               ) : wooConnected ? (
                                 <span className="inline-flex items-center justify-center gap-1.5 text-emerald-800">

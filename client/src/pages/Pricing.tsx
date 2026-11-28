@@ -1,3 +1,4 @@
+import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { ShopifySupportContact } from "@/components/ShopifySupportContact";
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -39,7 +40,6 @@ import {
 import { isActiveProAiTrial as checkActiveProAiTrial, proAiTrialDaysRemaining } from "@/lib/proAiTrialState";
 import {
   openShopifyManagedPricing,
-  shopifyManagedPricingInstructions,
 } from "@/lib/shopifyCheckout";
 import { trackPricingEvent } from "@/lib/ga4Events";
 import {
@@ -340,8 +340,9 @@ export function Pricing() {
       }
       toast({
         title: t(`${p}.shopifyToastTitle`),
-        description: shopifyManagedPricingInstructions(
-          { error: e?.message },
+        description: shopifyBillingNotice(
+          { code: e?.code, message: e?.message },
+          t("shopifyConnection.reconnectBillingHelp"),
           t(`${p}.shopifyManagedPricingInstructions`),
         ),
         variant: "destructive",
