@@ -1,5 +1,6 @@
 {
   "agentNetwork": {
+    "loadMore": "Load more",
     "outsideAction": "Refer an outside agent",
     "email": "Email address",
     "inviteLanguage": "Invitation language",
