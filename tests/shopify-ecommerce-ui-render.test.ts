@@ -32,7 +32,7 @@ const state = { locale: "en",
 after(() => delete (globalThis as any).__ecommerceRender);
 
 const stubs: Record<string, string> = {
-  "react-i18next": "export const useTranslation=()=>({t:globalThis.__ecommerceRender.t,i18n:{resolvedLanguage:globalThis.__ecommerceRender.locale}})",
+  "react-i18next": "export const useTranslation=()=>({t:globalThis.__ecommerceRender.t,i18n:{resolvedLanguage:globalThis.__ecommerceRender.locale,language:globalThis.__ecommerceRender.locale}})",
   "@tanstack/react-query": `export const useQuery=(options)=>{
     const s=globalThis.__ecommerceRender;
     if(options.queryKey.includes('/api/shopify/ecommerce/capabilities'))return {data:{available:s.available},isError:s.grantFailed};
@@ -50,8 +50,8 @@ const stubs: Record<string, string> = {
   "@/components/marketing/MarketingHeader": "export const MarketingHeader=()=>null",
   "@/components/SiteFooter": "export const SiteFooter=()=>null",
 };
-for (const name of ["EcommerceGrowthEnginePreview", "EcommerceGrowthEngineDashboard"]) {
-  await build({ entryPoints: [`client/src/pages/${name}.tsx`], outfile: join(scratch, `${name}.mjs`),
+for (const name of ["EcommerceGrowthEnginePreview", "EcommerceGrowthEngineDashboard", "components/ShopifyCatalogView"]) {
+  await build({ entryPoints: [`client/src/${name.includes("/") ? name : "pages/" + name}.tsx`], outfile: join(scratch, `${name.split("/").at(-1)}.mjs`),
     bundle: true, platform: "node", format: "esm", packages: "external", jsx: "automatic",
     plugins: [{ name: "fixture-hooks", setup(b) {
       b.onResolve({ filter: /.*/ }, args => {
@@ -63,6 +63,8 @@ for (const name of ["EcommerceGrowthEnginePreview", "EcommerceGrowthEngineDashbo
 }
 const { EcommerceGrowthEnginePreviewContent: Preview } = await import(pathToFileURL(join(scratch, "EcommerceGrowthEnginePreview.mjs")).href);
 const { EcommerceGrowthEngineDashboardContent: Dashboard, EcommerceGrowthEngineDashboard: Page } = await import(pathToFileURL(join(scratch, "EcommerceGrowthEngineDashboard.mjs")).href);
+
+const { ShopifyCatalogView: CatalogView } = await import(pathToFileURL(join(scratch, "ShopifyCatalogView.mjs")).href);
 
 const renderDashboard = () => renderToStaticMarkup(React.createElement(Router, { ssrPath: "/app/ecommerce-growth-engine" }, React.createElement(Dashboard)));
 
@@ -226,8 +228,21 @@ test("activated merchant with unsynced catalog sees a localized first-sync actio
   }
   state.query.data={...state.query.data,sourceId:"source-1",initialSyncCompleted:true};
   assert.equal(parseHTML(renderDashboard()).document.querySelector('[data-testid="ecommerce-first-catalog-sync"]'),null);
-  const component=readFileSync("client/src/components/ShopifyCatalogView.tsx","utf8");
-  assert.match(component,/s\?\.lastSyncAt \? t\("salesCatalog\.commerce\.retry"\) : firstSyncLabel/);
+  for (const locale of ["en", "es", "he"]) {
+    state.locale = locale;
+    const renderCatalog = (lastSyncAt: string | null, syncing = false) => parseHTML(renderToStaticMarkup(
+      React.createElement(CatalogView, {
+        status: { status: "ready", connection: "connected", missingScopes: [], sourceId: "source-1",
+          lastSyncAt, eligibleProductCount: 0, inventoryCapability: "unavailable", freshness: "stale", authorizationEnabled: false },
+        items: [], loading: false, query: "", syncing, onQuery() {}, onSelect() {},
+        onSync: () => assert.fail("Rendering must never start catalog sync"),
+      }),
+    )).document.querySelector("button");
+    assert.equal(renderCatalog(null)?.textContent, state.t("salesCatalog.commerce.syncProducts"));
+    assert.equal(renderCatalog("2026-11-01")?.textContent, state.t("salesCatalog.commerce.retry"));
+    assert.equal(renderCatalog(null, true)?.textContent, state.t("salesCatalog.commerce.syncing"));
+    assert.ok(renderCatalog(null, true)?.hasAttribute("disabled"));
+  }
   state.query.data={connected:true,shop:"fixture.myshopify.com",syncEnabled:true};
   state.activation={eligible:false,activated:false,connected:false,planEligible:false};
 });

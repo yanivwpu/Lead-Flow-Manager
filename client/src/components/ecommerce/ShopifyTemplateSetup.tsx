@@ -1,4 +1,5 @@
-import { formatRegionalNumber } from "@/lib/regionalFormatting";
+import { useTranslation } from "react-i18next";
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
@@ -83,8 +84,8 @@ const copy = {
   },
 } as const;
 
-export function ShopifyTemplateSetupPanel({ locale, data, saving = false, failed = false, refreshing = false, refreshedAt = null, onAuthorize, onRefresh,onPlan,onDelivery,onTemplate }: {
-  locale: string; data?: Setup; saving?: boolean; failed?: boolean; refreshing?: boolean; refreshedAt?: number|null; onAuthorize: () => void; onRefresh: () => void;
+export function ShopifyTemplateSetupPanel({ locale, data, loadingLabel, saving = false, failed = false, refreshing = false, refreshedAt = null, onAuthorize, onRefresh,onPlan,onDelivery,onTemplate }: {
+  locale: string; data?: Setup; loadingLabel?: string; saving?: boolean; failed?: boolean; refreshing?: boolean; refreshedAt?: number|null; onAuthorize: () => void; onRefresh: () => void;
   onTemplate?:(journey:import('@shared/shopifyGrowthTemplates').ShopifyTemplateJourney,templateId:string|null)=>void;
   onPlan?:(journey:PostPurchaseJourney,selected:boolean)=>void;
   onDelivery?:(journey:'postPurchase'|'checkoutRecovery',enabled:boolean)=>void;
@@ -92,10 +93,10 @@ export function ShopifyTemplateSetupPanel({ locale, data, saving = false, failed
   const language = locale.split("-")[0], t = copy[language as keyof typeof copy] ?? copy.en;
   const connectionAttention=data?.rows.find(row=>['meta_credentials_expired','meta_management_permission_required','meta_connection_changed'].includes(row.reason));
   return <section lang={language} dir={language === "he" ? "rtl" : "ltr"} data-testid="shopify-template-setup"
-    className="space-y-5 rounded-2xl border border-blue-100 bg-white p-4 shadow-sm sm:p-6">
+    aria-busy={Boolean(loadingLabel)} className="space-y-5 rounded-2xl border border-blue-100 bg-white p-4 shadow-sm sm:p-6">
     <h2 className="text-base font-semibold text-slate-950">{t.title}</h2>
     <p className="text-sm text-slate-600">{t.detail}</p>
-    {!data && <p role="status" className="text-sm text-slate-600">{t.error}</p>}
+    {!data && <p role="status" className="text-sm text-slate-600">{loadingLabel ?? t.error}</p>}
     {data && !data.available && <p role="status" className="text-sm text-slate-600">{t.rollout}</p>}
     {connectionAttention&&<p role="status" className="text-sm text-amber-800">{(t.reasons as Record<string,string>)[connectionAttention.reason]}</p>}
     {data && (!data.connected||connectionAttention) && <a href="/app/settings?tab=channels" className="inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">{t.connect}</a>}
@@ -120,7 +121,7 @@ export function ShopifyTemplateSetupPanel({ locale, data, saving = false, failed
               <option value="">{t.none}</option>
               {row?.choices?.map(choice=><option key={choice.id} value={choice.id}>{choice.name} ({choice.language})</option>)}
             </select>
-            <span className="mt-2 block text-xs text-slate-600">{row?.choices?.find(choice=>choice.id===row.templateId)?.bodyText}</span>
+            <span dir="auto" className="mt-2 block whitespace-pre-wrap break-words text-xs text-slate-600">{row?.choices?.find(choice=>choice.id===row.templateId)?.bodyText}</span>
           </label>}
           {template.journey!=='checkoutRecovery'&&onPlan&&<label className="flex items-center gap-2 pt-2 text-sm">
             <input type="checkbox" checked={data.postPurchasePlans?.[template.journey]?.selected??false} disabled={saving||data.delivery?.postPurchase.merchantEnabled}
@@ -163,7 +164,7 @@ export function ShopifyTemplateSetupPanel({ locale, data, saving = false, failed
       {data?.authorized && <a href="/app/templates?tab=templates" className="underline">{t.library}</a>}
     </div>
     <p role="status" aria-live="polite" data-testid="template-refresh-feedback" className="text-xs text-slate-600">
-      {refreshing ? t.refreshing : refreshedAt != null ? `${t.refreshed}: ${new Date(refreshedAt).toLocaleTimeString(language)}` : ""}
+      {refreshing ? t.refreshing : refreshedAt != null ? `${t.refreshed}: ${formatRegionalDate(new Date(refreshedAt), language, { timeStyle: "short" })}` : ""}
       {data?.rows.some(row => row.status === "awaiting_approval") && ` ${t.pendingHint}`}
     </p>
     <p className="text-xs text-slate-600">{t.safe}</p>
@@ -171,6 +172,7 @@ export function ShopifyTemplateSetupPanel({ locale, data, saving = false, failed
 }
 
 export function ShopifyTemplateSetup({ locale }: { locale: string }) {
+  const { t } = useTranslation(undefined, { lng: locale });
   const { user, sessionAligned } = useAuth(), client = useQueryClient();
   const [saving, setSaving] = useState(false), [failed, setFailed] = useState(false);
   const [refreshing,setRefreshing]=useState(false), [refreshedAt,setRefreshedAt]=useState<number|null>(null);
@@ -224,7 +226,7 @@ export function ShopifyTemplateSetup({ locale }: { locale: string }) {
     }catch{setFailed(true);}finally{setSaving(false);}
   }
   return <><ShopifyTemplateSetupPanel locale={locale} data={sessionAligned && !query.isError ? setupData : undefined}
-    saving={saving} failed={failed || query.isError} refreshing={refreshing} refreshedAt={refreshedAt} onAuthorize={() => void authorize()}
+    loadingLabel={query.isLoading ? t("commerceEngine.templateChecking") : undefined} saving={saving} failed={failed || query.isError} refreshing={refreshing} refreshedAt={refreshedAt} onAuthorize={() => void authorize()}
     onRefresh={() => { void refreshStatus(); }}
     onTemplate={(journey,templateId)=>void update('template-selection',{action:'select_journey_template',journey,templateId})}
     onPlan={(journey,selected)=>void update('journey-plan',{action:'save_post_purchase_plan',journey,

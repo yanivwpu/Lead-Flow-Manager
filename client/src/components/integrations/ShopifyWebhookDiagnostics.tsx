@@ -1,4 +1,5 @@
-import { ShopifyWebhookHealthSummary } from "./ShopifyWebhookHealthSummary";
+import { useTranslation } from "react-i18next";
+import { ShopifyWebhookHealthSummary, webhookStatusLabel } from "./ShopifyWebhookHealthSummary";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ type DiagnosticsBodyProps = {
 };
 
 function ShopifyWebhookDiagnosticsBody({ enabled, onReregisterComplete }: DiagnosticsBodyProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [lastAttempts, setLastAttempts] = useState<ReregisterResponse["attempts"] | null>(null);
 
@@ -77,17 +79,17 @@ function ShopifyWebhookDiagnosticsBody({ enabled, onReregisterComplete }: Diagno
           a.status === "skipped_protected_data",
       ).length;
       toast({
-        title: blocked > 0 ? "Webhooks partially registered" : "Webhooks updated",
+        title: blocked > 0 ? t("shopifyWebhook.partial") : t("shopifyWebhook.updated"),
         description:
           blocked > 0
-            ? "Some topics could not be registered. Review scope and protected data notes below."
-            : "Shopify webhook subscriptions were refreshed.",
+            ? t("shopifyWebhook.partialHelp")
+            : t("shopifyWebhook.updatedHelp"),
         variant: blocked > 0 ? "destructive" : "default",
       });
     },
     onError: (err: Error) => {
       toast({
-        title: "Could not re-register webhooks",
+        title: t("shopifyWebhook.registerError"),
         description: err.message,
         variant: "destructive",
       });
@@ -110,7 +112,7 @@ function ShopifyWebhookDiagnosticsBody({ enabled, onReregisterComplete }: Diagno
       )}
       data-testid="shopify-webhook-diagnostics"
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p
             className={cn(
@@ -118,7 +120,7 @@ function ShopifyWebhookDiagnosticsBody({ enabled, onReregisterComplete }: Diagno
               !report ? "text-gray-900" : panelHealthy ? "text-emerald-900" : "text-amber-950",
             )}
           >
-            Webhook registration
+            {t("shopifyWebhook.title")}
           </p>
           {report?.shop && (
             <p
@@ -131,7 +133,7 @@ function ShopifyWebhookDiagnosticsBody({ enabled, onReregisterComplete }: Diagno
             </p>
           )}
         </div>
-        <div className="flex gap-1 shrink-0">
+        <div className="flex flex-wrap gap-1">
           <Button
             type="button"
             variant="outline"
@@ -141,8 +143,8 @@ function ShopifyWebhookDiagnosticsBody({ enabled, onReregisterComplete }: Diagno
             onClick={() => refetch()}
             data-testid="button-shopify-webhook-refresh"
           >
-            <RefreshCw className={cn("h-3 w-3 mr-1", isFetching && "animate-spin")} />
-            Refresh
+            <RefreshCw className={cn("h-3 w-3 me-1", isFetching && "animate-spin")} />
+            {t("common.refresh")}
           </Button>
           <Button
             type="button"
@@ -155,26 +157,30 @@ function ShopifyWebhookDiagnosticsBody({ enabled, onReregisterComplete }: Diagno
           >
             {reregisterMutation.isPending ? (
               <>
-                <RefreshCw className="h-3 w-3 mr-1 animate-spin" />
-                Registering…
+                <RefreshCw className="h-3 w-3 me-1 animate-spin" />
+                {t("shopifyWebhook.registering")}
               </>
             ) : (
-              "Re-register webhooks"
+              t("shopifyWebhook.register")
             )}
           </Button>
         </div>
       </div>
 
-      {isLoading && <p className="text-xs text-muted-foreground">Checking Shopify webhooks…</p>}
+      {isLoading && <p className="text-xs text-muted-foreground">{t("shopifyWebhook.checking")}</p>}
 
       {inlineError && !isLoading && (
         <p className="text-xs text-gray-700" role="status">
-          {inlineError}
+          {t("shopifyWebhook.loadError")}
         </p>
       )}
 
       {report && <ShopifyWebhookHealthSummary report={report} />}
-      {lastAttempts && <div className="text-xs">Last registration attempts: {lastAttempts.map(a => `${a.topic}: ${a.status}${a.message ? ` — ${a.message}` : ""}`).join("; ")}</div>}
+      {lastAttempts && <div className="break-words text-xs">{t("shopifyWebhook.attempts")}
+        <ul>{lastAttempts.map(attempt => <li key={attempt.topic}>
+          <bdi dir="ltr">{attempt.topic}</bdi>: {webhookStatusLabel(t, attempt.status)} {attempt.message && <bdi>{attempt.message}</bdi>}
+        </li>)}</ul>
+      </div>}
 
     </div>
   );
@@ -187,6 +193,7 @@ type AdvancedToolsProps = {
 
 /** Collapsed by default; auto-expanded in local dev. Only mount when Shopify is linked. */
 export function ShopifyWebhookAdvancedTools({ enabled, onReregisterComplete }: AdvancedToolsProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(import.meta.env.DEV);
 
   if (!enabled) return null;
@@ -198,11 +205,11 @@ export function ShopifyWebhookAdvancedTools({ enabled, onReregisterComplete }: A
           type="button"
           variant="ghost"
           size="sm"
-          className="h-8 px-2 text-xs text-gray-600 hover:text-gray-900 -ml-2"
+          className="h-8 px-2 text-xs text-gray-600 hover:text-gray-900 -ms-2"
           data-testid="button-shopify-advanced-toggle"
         >
-          <ChevronRight className={cn("h-3.5 w-3.5 mr-1 transition-transform", open && "rotate-90")} />
-          Advanced — webhook health &amp; registration
+          <ChevronRight className={cn("h-3.5 w-3.5 me-1 transition-transform", open ? "rotate-90" : "rtl:rotate-180")} />
+          {t("shopifyWebhook.advanced")}
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent className="pt-2">
