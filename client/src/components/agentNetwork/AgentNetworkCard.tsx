@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Users, Search, Send, Check, X, RefreshCw, Settings2 } from "lucide-react";
+import { Users, Search, Send, Check, X, RefreshCw, Settings2, MailPlus } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { withUserQueryScope } from "@/lib/accountQueryScope";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -15,8 +15,8 @@ const base="/api/templates/realtor-growth-engine/network";
 const version="2026-11-28-v1";
 type Profile={displayName:string;brokerage:string;country:string;region:string;city:string};
 type Agent=Profile & {id:string};
-type Referral={id:string;senderName:string;recipientName:string;description:string;proposedPercent:string|null;status:"pending"|"accepted"|"declined";createdAt:string;respondedAt:string|null;senderSeenAt:string|null;outgoing:boolean};
-type Snapshot={member:(Profile & {active:boolean;version:string})|null;referrals:Referral[]};
+type Referral={external:boolean;deliveryStatus:"sending"|"sent"|"failed"|"unknown"|null;expired:boolean;id:string;senderName:string;recipientName:string;description:string;proposedPercent:string|null;status:"pending"|"accepted"|"declined";createdAt:string;respondedAt:string|null;senderSeenAt:string|null;outgoing:boolean};
+type Snapshot={externalEnabled:boolean;member:(Profile & {active:boolean;version:string})|null;referrals:Referral[]};
 const fields=["displayName","brokerage","country","region","city"] as const;
 const empty:Profile={displayName:"",brokerage:"",country:"",region:"",city:""};
 
@@ -34,6 +34,11 @@ export function AgentNetworkCard(){
   const [description,setDescription]=useState("");
   const [percent,setPercent]=useState("");
   const [expanded,setExpanded]=useState(false);
+  const [outside,setOutside]=useState(false);
+  const [outsideName,setOutsideName]=useState("");
+  const [outsideEmail,setOutsideEmail]=useState("");
+  const [outsideLocale,setOutsideLocale]=useState<"en"|"he"|"es">("en");
+  const [permission,setPermission]=useState(false);
   const key=withUserQueryScope([base],user?.id);
   const snapshot=useQuery<Snapshot>({queryKey:key,enabled:!!user?.id,staleTime:0,refetchInterval:30000});
   const member=snapshot.data?.member;
@@ -76,21 +81,28 @@ export function AgentNetworkCard(){
         <div className="flex flex-wrap justify-end gap-2"><Button type="button" size="sm" variant="ghost" onClick={()=>setEditing(false)}>{tx("cancel")}</Button><Button type="submit" size="sm" disabled={busy||!validProfile}>{joined?tx("save"):tx("join")}</Button></div>
       </form>}
       {expanded&&snapshot.data&&!editing&&<><div className="flex flex-wrap items-center gap-1 border-b pb-2">
-        {(["directory","incoming","sent"] as const).filter(x=>joined||x!=="directory").map(x=><Button key={x} size="sm" variant={tab===x?"secondary":"ghost"} onClick={()=>{setTab(x);setTarget(null);mutation.reset();}} aria-pressed={tab===x}>{tx(x)}{x==="incoming"&&pending>0&&<Badge variant="secondary">{pending}</Badge>}{x==="sent"&&unread>0&&<Badge variant="secondary">{unread}</Badge>}</Button>)}
+        {(["directory","incoming","sent"] as const).filter(x=>joined||x!=="directory").map(x=><Button key={x} size="sm" variant={tab===x?"secondary":"ghost"} onClick={()=>{setTab(x);setTarget(null);setOutside(false);mutation.reset();}} aria-pressed={tab===x}>{tx(x)}{x==="incoming"&&pending>0&&<Badge variant="secondary">{pending}</Badge>}{x==="sent"&&unread>0&&<Badge variant="secondary">{unread}</Badge>}</Button>)}
         {joined&&<div className="ms-auto flex items-center gap-1"><Button size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("edit")} title={tx("edit")} onClick={startEdit}><Settings2 className="h-4 w-4"/></Button><Button size="sm" variant="ghost" disabled={busy} onClick={()=>{if(window.confirm(tx("leaveConfirm")))mutation.mutate({method:"DELETE",url:base+"/membership"},{onSuccess:()=>setTab("sent")});}}>{tx("leave")}</Button></div>}
       </div>
       {tab==="directory"&&joined&&<><form className="flex gap-2" onSubmit={e=>{e.preventDefault();setQuery(search.trim());}}><Input aria-label={tx("search")} placeholder={tx("search")} maxLength={120} value={search} onChange={e=>setSearch(e.target.value)} className="h-8 min-w-0"/><Button type="submit" size="sm" variant="outline"><Search className="h-4 w-4"/><span className="sr-only">{tx("find")}</span></Button></form>
         {directory.isLoading&&<p className="text-xs">{tx("loading")}</p>}
         {directory.isError&&<p role="alert" className="text-sm text-destructive">{tx("error")}</p>}
         {directory.data?.length===0&&<p className="text-sm text-muted-foreground">{tx("noAgents")}</p>}
-        <div className="max-h-80 divide-y overflow-y-auto">{directory.data?.map(a=><div key={a.id} className="flex items-center gap-2 py-2"><div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{a.displayName}</p><p className="break-words text-xs text-muted-foreground">{[a.brokerage,a.city,a.region,a.country].join(" · ")}</p></div><Button size="sm" variant="outline" onClick={()=>{setTarget(a);setDescription("");setPercent("");mutation.reset();}}><Send className="h-3.5 w-3.5"/>{tx("refer")}</Button></div>)}</div>
+        <div className="max-h-80 divide-y overflow-y-auto">{directory.data?.map(a=><div key={a.id} className="flex items-center gap-2 py-2"><div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{a.displayName}</p><p className="break-words text-xs text-muted-foreground">{[a.brokerage,a.city,a.region,a.country].join(" · ")}</p></div><Button size="sm" variant="outline" onClick={()=>{setTarget(a);setOutside(false);setDescription("");setPercent("");mutation.reset();}}><Send className="h-3.5 w-3.5"/>{tx("refer")}</Button></div>)}</div>
         {target&&<form className="space-y-2 rounded-md border p-3" onSubmit={e=>{e.preventDefault();send();}}><p className="text-sm font-semibold">{tx("proposal")} — {target.displayName}</p><label className="block text-xs">{tx("description")}<Textarea required maxLength={1500} value={description} onChange={e=>setDescription(e.target.value)}/></label><p className="text-xs text-muted-foreground">{tx("privacy")}</p><label className="block text-xs">{tx("percent")}<Input type="number" min="0" max="100" step="0.01" value={percent} onChange={e=>setPercent(e.target.value)}/></label><div className="flex justify-end gap-2"><Button size="sm" type="button" variant="ghost" onClick={()=>setTarget(null)}>{tx("cancel")}</Button><Button size="sm" type="submit" disabled={busy||!description.trim()||!validPercent}>{tx("send")}</Button></div></form>}
-        <p className="text-xs text-muted-foreground">{tx("outside")}</p>
+        {snapshot.data.externalEnabled&&<><Button size="sm" variant="outline" onClick={()=>{setOutside(v=>!v);setTarget(null);setDescription("");setPercent("");setOutsideName("");setOutsideEmail("");setPermission(false);setOutsideLocale(i18n.resolvedLanguage==="he"?"he":i18n.resolvedLanguage==="es"?"es":"en");mutation.reset();}}><MailPlus className="h-4 w-4"/>{tx("outsideAction")}</Button>
+        {outside&&<form className="space-y-2 rounded-md border p-3" onSubmit={e=>{e.preventDefault();if(!permission||!validPercent||!description.trim())return;mutation.mutate({method:"POST",url:base+"/external-referrals",data:{recipientName:outsideName,recipientEmail:outsideEmail,description:description.trim(),proposedPercent:percent.trim()===""?null:Number(percent),locale:outsideLocale,permission:true}},{onSuccess:()=>{setOutside(false);setTab("sent");setDescription("");setPercent("");setOutsideName("");setOutsideEmail("");setPermission(false);}});}}>
+          <div className="grid gap-2 sm:grid-cols-2"><label className="block text-xs">{tx("name")}<Input required maxLength={120} value={outsideName} onChange={e=>setOutsideName(e.target.value)}/></label><label className="block text-xs">{tx("email")}<Input type="email" required maxLength={254} dir="ltr" value={outsideEmail} onChange={e=>setOutsideEmail(e.target.value)}/></label></div>
+          <label className="block text-xs">{tx("inviteLanguage")}<select className="block h-9 w-full rounded-md border bg-background px-2" value={outsideLocale} onChange={e=>setOutsideLocale(e.target.value as "en"|"he"|"es")}><option value="en">English</option><option value="he">עברית</option><option value="es">Español</option></select></label>
+          <label className="block text-xs">{tx("description")}<Textarea required maxLength={1500} value={description} onChange={e=>setDescription(e.target.value)}/></label><p className="text-xs text-muted-foreground">{tx("privacy")}</p><label className="block text-xs">{tx("percent")}<Input type="number" min="0" max="100" step="0.01" value={percent} onChange={e=>setPercent(e.target.value)}/></label>
+          <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={permission} onChange={e=>setPermission(e.target.checked)} className="mt-1"/>{tx("permission")}</label>
+          <div className="flex justify-end gap-2"><Button type="button" size="sm" variant="ghost" onClick={()=>setOutside(false)}>{tx("cancel")}</Button><Button type="submit" size="sm" disabled={busy||!permission||!validPercent||!description.trim()||!outsideName.trim()||!outsideEmail.trim()}>{tx("send")}</Button></div>
+        </form>}</>}
       </>}
       {(tab==="incoming"||tab==="sent")&&<><div className="flex items-center justify-between"><span className="text-xs text-muted-foreground">{tx("history")}</span>{tab==="sent"&&unread>0&&<Button size="sm" variant="ghost" disabled={busy} onClick={()=>mutation.mutate({method:"POST",url:base+"/referrals/seen"})}>{tx("markRead")}</Button>}</div>
         {referrals.filter(r=>r.outgoing===(tab==="sent")).length===0&&<p className="text-sm text-muted-foreground">{tx("noReferrals")}</p>}
         <div className="max-h-96 divide-y overflow-y-auto">{referrals.filter(r=>r.outgoing===(tab==="sent")).map(r=><article key={r.id} className="space-y-1 py-3">
-          <div className="flex flex-wrap items-center gap-2"><p className="min-w-0 flex-1 break-words text-sm font-semibold">{r.outgoing?r.recipientName:r.senderName}</p><Badge variant="outline" className={r.status==="accepted"?"border-emerald-200 text-emerald-800":r.status==="declined"?"border-rose-200 text-rose-800":"border-amber-200 text-amber-800"}>{tx(r.status)}</Badge>{r.outgoing&&r.respondedAt&&!r.senderSeenAt&&<Badge variant="secondary">{tx("newResponse")}</Badge>}</div>
+          <div className="flex flex-wrap items-center gap-2"><p className="min-w-0 flex-1 break-words text-sm font-semibold">{r.outgoing?r.recipientName:r.senderName}</p><Badge variant="outline" className={r.status==="accepted"?"border-emerald-200 text-emerald-800":r.status==="declined"?"border-rose-200 text-rose-800":"border-amber-200 text-amber-800"}>{tx(r.expired?"expired":r.status)}</Badge>{r.external&&<Badge variant="outline">{tx("external")}</Badge>}{r.external&&r.deliveryStatus&&r.status==="pending"&&<Badge variant="outline">{tx("delivery_"+r.deliveryStatus)}</Badge>{r.outgoing&&r.respondedAt&&!r.senderSeenAt&&<Badge variant="secondary">{tx("newResponse")}</Badge>}</div>
           <p className="whitespace-pre-wrap break-words text-sm">{r.description}</p><p className="text-xs text-muted-foreground">{date(r.createdAt)}{r.proposedPercent!==null&&" · "+r.proposedPercent+"%"}{r.respondedAt&&" · "+tx("responseDate")+": "+date(r.respondedAt)}</p>
           {!r.outgoing&&r.status==="pending"&&<div className="flex gap-2">{(["accepted","declined"] as const).map(status=><Button size="sm" variant="outline" key={status} disabled={busy} onClick={()=>{if(window.confirm(tx("confirmResponse")))mutation.mutate({method:"POST",url:base+"/referrals/"+r.id+"/respond",data:{status}});}}>{status==="accepted"?<Check className="h-4 w-4"/>:<X className="h-4 w-4"/>}{tx(status==="accepted"?"accept":"decline")}</Button>)}</div>}
         </article>)}</div>
