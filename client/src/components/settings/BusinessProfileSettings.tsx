@@ -1,3 +1,6 @@
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, CheckCircle2, ExternalLink, Loader2, Upload } from "lucide-react";
@@ -10,19 +13,20 @@ import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth-context";
 import {
   buildBusinessProfileSaveBody,
-  formatBusinessProfileSaveError,
   type BusinessProfileResponse,
 } from "@shared/businessProfileSchema";
 import {
   BUSINESS_PROFILE_LOGO_ACCEPT,
+  BUSINESS_PROFILE_LOGO_ERROR_CODE,
+  publicBusinessProfileLogoErrorMessage,
   runBusinessProfileLogoUpload,
   xhrUploadBusinessProfileLogo,
   type BusinessProfileLogoUploadLock,
 } from "@shared/businessProfileLogo";
 
-async function readImageFile(file: File, maxBytes: number): Promise<string> {
-  if (file.size > maxBytes) {
-    throw new Error(`Please use an image under ${Math.round(maxBytes / 1_000_000)}MB`);
+async function readImageFile(file: File): Promise<string> {
+  if (file.size > 2_000_000) {
+    throw new Error("photoTooLarge");
   }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -30,7 +34,7 @@ async function readImageFile(file: File, maxBytes: number): Promise<string> {
       const base64String = reader.result as string;
       const base64Content = base64String.includes(",") ? base64String.split(",")[1] : base64String;
       if (base64Content.length > 2_800_000) {
-        reject(new Error("The processed image is too large. Please try a smaller file."));
+        reject(new Error("processedTooLarge"));
         return;
       }
       resolve(base64String);
@@ -46,7 +50,27 @@ function profileInitials(name: string): string {
   return (parts[0]?.charAt(0) || "W").toUpperCase();
 }
 
+function businessProfileSaveMessage(t: TFunction, payload: {
+  fieldErrors?: Record<string, unknown>;
+  error?: string | Record<string, unknown>;
+} | null): string {
+  const fields = payload?.fieldErrors ?? payload?.error;
+  if (!fields || typeof fields !== "object") return t("accountSettings.saveFailed");
+  const labels = {
+    displayName: t("accountSettings.displayName"),
+    businessName: t("accountSettings.company"),
+    publicPhone: t("common.phone"),
+    publicEmail: t("common.email"),
+    publicWebsite: t("accountSettings.website"),
+    aboutText: t("accountSettings.about"),
+    companyLogo: t("accountSettings.logo"),
+  };
+  const invalid = Object.entries(labels).filter(([field]) => Object.prototype.hasOwnProperty.call(fields, field)).map(([, label]) => label);
+  return invalid.length ? t("accountSettings.invalidFields", { fields: invalid.join(", ") }) : t("accountSettings.saveFailed");
+}
+
 export function BusinessProfileSettings() {
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -65,7 +89,7 @@ export function BusinessProfileSettings() {
   const dirtyRef = useRef(false);
   const logoUploadLock = useRef<BusinessProfileLogoUploadLock>({ inFlight: false });
 
-  const { data: profile, isLoading } = useQuery({
+  const { data: profile, isLoading, isError } = useQuery({
     queryKey: ["/api/business-profile"],
     queryFn: async () => {
       const res = await fetch("/api/business-profile", { credentials: "include" });
@@ -100,18 +124,14 @@ export function BusinessProfileSettings() {
         body: JSON.stringify({ avatarUrl }),
       });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(typeof err.error === "string" ? err.error : "Failed to update avatar");
+        throw new Error("Could not update avatar");
       }
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       queryClient.invalidateQueries({ queryKey: ["/api/business-profile"] });
-      toast({ title: "Profile photo updated" });
-    },
-    onError: (error: Error) => {
-      toast({ title: "Upload failed", description: error.message, variant: "destructive" });
+      toast({ title: t("accountSettings.photoUpdated") });
     },
   });
 
@@ -132,10 +152,10 @@ export function BusinessProfileSettings() {
             companyLogo,
           }),
         ),
-      });
+      }).catch(() => { throw new Error(t("accountSettings.saveFailed")); });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(formatBusinessProfileSaveError(err));
+        const payload = await res.json().catch(() => null);
+        throw new Error(businessProfileSaveMessage(t, payload));
       }
       return res.json() as Promise<BusinessProfileResponse>;
     },
@@ -146,10 +166,10 @@ export function BusinessProfileSettings() {
       queryClient.invalidateQueries({ queryKey: ["/api/business-profile"] });
       queryClient.invalidateQueries({ queryKey: ["/api/widget-settings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/ai/workspace-intelligence"] });
-      toast({ title: "Business profile saved", description: "Your business details were updated." });
+      toast({ title: t("accountSettings.profileSaved"), description: t("accountSettings.profileSavedHelp") });
     },
     onError: (error: Error) => {
-      toast({ title: "Save failed", description: error.message, variant: "destructive" });
+      toast({ title: t("accountSettings.saveFailedTitle"), description: error.message, variant: "destructive" });
     },
   });
 
@@ -158,20 +178,24 @@ export function BusinessProfileSettings() {
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        const dataUrl = await readImageFile(file, 2_000_000);
+        const dataUrl = await readImageFile(file);
         setAvatarPreview(dataUrl);
         await updateAvatarMutation.mutateAsync(dataUrl);
       } catch (error) {
         toast({
-          title: "Upload failed",
-          description: error instanceof Error ? error.message : "Could not upload photo",
+          title: t("accountSettings.uploadFailed"),
+          description: error instanceof Error && error.message === "photoTooLarge"
+            ? t("accountSettings.photoTooLarge")
+            : error instanceof Error && error.message === "processedTooLarge"
+              ? t("accountSettings.processedTooLarge")
+              : t("accountSettings.photoFailed"),
           variant: "destructive",
         });
       } finally {
         e.target.value = "";
       }
     },
-    [updateAvatarMutation],
+    [t, updateAvatarMutation],
   );
 
   const handleLogoChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -203,15 +227,15 @@ export function BusinessProfileSettings() {
   const initials = profileInitials(displayName || user?.name || "W");
 
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-6 shadow-sm" data-testid="business-profile-settings">
+    <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-6 shadow-sm" dir={i18n.dir()} data-testid="business-profile-settings">
       <div className="flex items-center gap-3 mb-4 sm:mb-6">
         <div className="h-9 w-9 sm:h-10 sm:w-10 bg-indigo-50 rounded-lg flex items-center justify-center flex-shrink-0">
           <Building2 className="h-4 w-4 sm:h-5 sm:w-5 text-indigo-600" />
         </div>
         <div className="min-w-0">
-          <h2 className="text-base sm:text-lg font-bold text-gray-900">Business Profile</h2>
+          <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("accountSettings.profile")}</h2>
           <p className="text-xs sm:text-sm text-gray-500">
-            Public branding for listing flyers, share pages, and customer-facing content.
+            {t("accountSettings.profileHelp")}
           </p>
         </div>
       </div>
@@ -219,13 +243,15 @@ export function BusinessProfileSettings() {
       {isLoading ? (
         <div className="flex items-center gap-2 text-sm text-gray-500 py-6">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading business profile…
+          {t("accountSettings.loadingProfile")}
         </div>
+      ) : isError && !profile ? (
+        <p role="alert" className="py-6 text-sm text-destructive">{t("accountSettings.loadFailed")}</p>
       ) : (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row gap-6">
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Profile photo</Label>
+              <Label className="text-sm font-medium">{t("accountSettings.photo")}</Label>
               <div className="flex items-center gap-3">
                 <div className="relative">
                   {displayAvatar ? (
@@ -243,8 +269,8 @@ export function BusinessProfileSettings() {
                 </div>
                 <div>
                   <Button type="button" variant="outline" size="sm" onClick={() => avatarInputRef.current?.click()}>
-                    <Upload className="h-3.5 w-3.5 mr-1.5" />
-                    Upload photo
+                    <Upload className="h-3.5 w-3.5 me-1.5" />
+                    {t("accountSettings.uploadPhoto")}
                   </Button>
                   <input ref={avatarInputRef} type="file" className="hidden" accept="image/*" onChange={handleAvatarChange} />
                 </div>
@@ -252,8 +278,8 @@ export function BusinessProfileSettings() {
             </div>
 
             <div className="space-y-2 flex-1">
-              <Label className="text-sm font-medium">Company logo</Label>
-              <div className="flex items-center gap-3">
+              <Label className="text-sm font-medium">{t("accountSettings.logo")}</Label>
+              <div className="flex flex-wrap items-center gap-3">
                 {companyLogo ? (
                   <img src={companyLogo} alt="" className="h-12 max-w-[140px] object-contain border border-gray-100 rounded-md p-1 bg-white" />
                 ) : (
@@ -269,13 +295,13 @@ export function BusinessProfileSettings() {
                 >
                   {logoProgress !== null ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                      Uploading {logoProgress}%
+                      <Loader2 className="h-3.5 w-3.5 me-1.5 animate-spin" />
+                      {t("accountSettings.uploadProgress", { progress: formatRegionalNumber(logoProgress / 100, i18n.language, { style: "percent" }) })}
                     </>
                   ) : (
                     <>
-                      <Upload className="h-3.5 w-3.5 mr-1.5" />
-                      {companyLogo ? "Replace logo" : "Upload logo"}
+                      <Upload className="h-3.5 w-3.5 me-1.5" />
+                      {companyLogo ? t("accountSettings.replaceLogo") : t("accountSettings.uploadLogo")}
                     </>
                   )}
                 </Button>
@@ -293,7 +319,7 @@ export function BusinessProfileSettings() {
                     }}
                     data-testid="button-business-profile-logo-remove"
                   >
-                    Remove
+                    {t("accountSettings.remove")}
                   </Button>
                 )}
                 <input
@@ -311,7 +337,11 @@ export function BusinessProfileSettings() {
                 </div>
               )}
               {logoError && (
-                <p className="text-xs text-destructive" data-testid="business-profile-logo-error">{logoError}</p>
+                <p className="text-xs text-destructive" data-testid="business-profile-logo-error">{logoError === publicBusinessProfileLogoErrorMessage(BUSINESS_PROFILE_LOGO_ERROR_CODE.TOO_LARGE) ? t("accountSettings.logoTooLarge")
+                  : logoError === publicBusinessProfileLogoErrorMessage(BUSINESS_PROFILE_LOGO_ERROR_CODE.UNAUTHORIZED) ? t("accountSettings.logoSignIn")
+                  : logoError === publicBusinessProfileLogoErrorMessage(BUSINESS_PROFILE_LOGO_ERROR_CODE.STORAGE_UNAVAILABLE) ? t("accountSettings.logoStorage")
+                  : logoError === publicBusinessProfileLogoErrorMessage(BUSINESS_PROFILE_LOGO_ERROR_CODE.INVALID_TYPE) || logoError === publicBusinessProfileLogoErrorMessage(BUSINESS_PROFILE_LOGO_ERROR_CODE.NO_FILE)
+                    ? t("accountSettings.logoInvalid") : t("accountSettings.uploadFailed")}</p>
               )}
               <p className="text-xs text-gray-500">Shown on public listing page headers. JPG, PNG, or WebP up to 5 MB. W logo is used if none is uploaded.</p>
             </div>
@@ -319,7 +349,7 @@ export function BusinessProfileSettings() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="bp-display-name">Display name</Label>
+              <Label htmlFor="bp-display-name">{t("accountSettings.displayName")}</Label>
               <Input
                 id="bp-display-name"
                 value={displayName}
@@ -327,11 +357,11 @@ export function BusinessProfileSettings() {
                   dirtyRef.current = true;
                   setDisplayName(e.target.value);
                 }}
-                placeholder={user?.name || "Your name"}
+                placeholder={user?.name || t("accountSettings.yourName")}
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bp-business-name">Company / Brokerage / Agency</Label>
+              <Label htmlFor="bp-business-name">{t("accountSettings.company")}</Label>
               <Input
                 id="bp-business-name"
                 value={businessName}
@@ -339,13 +369,14 @@ export function BusinessProfileSettings() {
                   dirtyRef.current = true;
                   setBusinessName(e.target.value);
                 }}
-                placeholder="Summit Realty"
+                placeholder={t("accountSettings.companyExample")}
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bp-phone">Phone</Label>
+              <Label htmlFor="bp-phone">{t("common.phone")}</Label>
               <Input
                 id="bp-phone"
+                dir="ltr"
                 value={publicPhone}
                 onChange={(e) => {
                   dirtyRef.current = true;
@@ -355,9 +386,10 @@ export function BusinessProfileSettings() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bp-email">Email</Label>
+              <Label htmlFor="bp-email">{t("common.email")}</Label>
               <Input
                 id="bp-email"
+                dir="ltr"
                 type="email"
                 value={publicEmail}
                 onChange={(e) => {
@@ -368,9 +400,10 @@ export function BusinessProfileSettings() {
               />
             </div>
             <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="bp-website">Website</Label>
+              <Label htmlFor="bp-website">{t("accountSettings.website")}</Label>
               <Input
                 id="bp-website"
+                dir="ltr"
                 value={publicWebsite}
                 onChange={(e) => {
                   dirtyRef.current = true;
@@ -380,7 +413,7 @@ export function BusinessProfileSettings() {
               />
             </div>
             <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="bp-about">About</Label>
+              <Label htmlFor="bp-about">{t("accountSettings.about")}</Label>
               <Textarea
                 id="bp-about"
                 value={aboutText}
@@ -388,36 +421,36 @@ export function BusinessProfileSettings() {
                   dirtyRef.current = true;
                   setAboutText(e.target.value);
                 }}
-                placeholder="Optional about me / about us blurb"
+                placeholder={t("accountSettings.aboutPlaceholder")}
                 rows={3}
               />
             </div>
           </div>
 
           <div className="rounded-lg border border-gray-200 bg-gray-50/80 p-4 space-y-2">
-            <p className="text-sm font-medium text-gray-900">Schedule Showing (Calendly)</p>
+            <p className="text-sm font-medium text-gray-900">{t("accountSettings.scheduleShowing")}</p>
             {profile?.calendlyConnected ? (
               <div className="flex items-start gap-2 text-sm text-gray-700">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
                 <div>
                   <p>
-                    Connected
+                    {t("accountSettings.connected")}
                     {profile.calendlyEventTypeName ? (
                       <> — <span className="font-medium">{profile.calendlyEventTypeName}</span></>
                     ) : null}
                   </p>
                   <p className="text-xs text-gray-500 mt-1">
-                    This scheduling link is used automatically for &quot;Schedule Showing&quot; on public listing pages.
+                    {t("accountSettings.calendlyConnectedHelp")}
                   </p>
                 </div>
               </div>
             ) : (
               <div className="text-sm text-gray-600 space-y-2">
-                <p>Connect Calendly to allow customers to book appointments directly.</p>
+                <p>{t("accountSettings.calendlyConnectHelp")}</p>
                 <Button asChild variant="outline" size="sm">
                   <Link href="/app/integrations">
-                    Connect in Integrations
-                    <ExternalLink className="h-3.5 w-3.5 ml-1.5" />
+                    {t("accountSettings.connectInIntegrations")}
+                    <ExternalLink className="h-3.5 w-3.5 ms-1.5" />
                   </Link>
                 </Button>
               </div>
@@ -434,11 +467,11 @@ export function BusinessProfileSettings() {
             >
               {saveMutation.isPending ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Saving…
+                  <Loader2 className="h-4 w-4 me-2 animate-spin" />
+                  {t("accountSettings.saving")}
                 </>
               ) : (
-                "Save Business Profile"
+                t("accountSettings.saveProfile")
               )}
             </Button>
           </div>
