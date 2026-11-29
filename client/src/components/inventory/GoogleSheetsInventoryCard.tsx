@@ -1,8 +1,9 @@
-import { Fragment, useState } from "react";
+import { closeSheetsEditor, updateSheetsDraft, useSheetsEditorDraft, type SheetsEditorScope } from "@/lib/rgeSheetsEditorSession";
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { requiredSheetFields, sheetFields, type SheetMapping, type SheetPreview } from "@shared/inventory/googleSheetsInventory";
+import { requiredSheetFields, sheetFields, type SheetMapping } from "@shared/inventory/googleSheetsInventory";
 
 const endpoint = "/api/inventory/google-sheets";
 export type SheetsConnection = {
@@ -37,11 +38,10 @@ export async function fetchSheetsConnection({ signal }: { signal: AbortSignal })
   return data;
 }
 
-export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onClose, oauthResult, embedded }: {
+export function GoogleSheetsInventoryCard({ connection, onConnectionChange, scope, embedded }: {
   connection: SheetsConnection;
   onConnectionChange: (connection: SheetsConnection) => void;
-  onClose: () => void;
-  oauthResult?: string;
+  scope: SheetsEditorScope;
   embedded: boolean;
 }) {
   const { t } = useTranslation();
@@ -129,17 +129,10 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
     noValidRows: t("rgeSheets.errors.noValidRows"),
     unexpected: t("rgeSheets.errors.unexpected"),
   };
-  const [url, setUrl] = useState(() => connection.dataset ?
-    "https://docs.google.com/spreadsheets/d/" + connection.dataset.spreadsheetId + "/edit" : "");
-  const [tabs, setTabs] = useState<Tab[]>([]);
-  const [tabId, setTabId] = useState<number>();
-  const [headers, setHeaders] = useState<string[]>([]);
-  const [mapping, setMapping] = useState<SheetMapping>({});
-  const [result, setResult] = useState<{ preview: SheetPreview; proof: string }>();
-  const [authorized, setAuthorized] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState(oauthResult === "authorized" ? "" : oauthResult ?? "");
+  const draft = useSheetsEditorDraft(scope);
+  if (!draft) return null;
+  const { url, tabs, tabId, headers, mapping, result, authorized, busy, message, error } = draft;
+  const update = (patch: Partial<typeof draft>) => updateSheetsDraft(scope, patch);
   const fieldLabel = (field: string) => fieldLabels[field];
 
   function request<T>(path = "", body?: object, method?: string) {
@@ -147,35 +140,29 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
   }
 
   async function act(task: () => Promise<void>) {
-    setBusy(true);
-    setError("");
-    setMessage("");
+    update({ busy: true, error: "", message: "" });
     try {
       await task();
     } catch (reason) {
       const code = reason instanceof Error ? reason.message : "unexpected";
-      setError(code);
+      update({ error: code });
       if (code === "reconnectRequired" || code === "scopeRequired") {
         onConnectionChange({ ...connection, status: "error" });
         resetPreview();
       }
       if (code === "previewChanged") resetPreview();
-      if (code === "workspaceChanged" || code === "accessRequired") onClose();
+      if (code === "workspaceChanged" || code === "accessRequired") closeSheetsEditor(scope);
     } finally {
-      setBusy(false);
+      update({ busy: false });
     }
   }
 
   function resetPreview() {
-    setResult(undefined);
-    setAuthorized(false);
+    update({ result: undefined, authorized: false });
   }
 
   function resetTab() {
-    setTabId(undefined);
-    setHeaders([]);
-    setMapping({});
-    resetPreview();
+    update({ tabId: undefined, headers: [], mapping: {}, result: undefined, authorized: false });
   }
 
   function download() {
@@ -193,7 +180,7 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
     <div className={embedded ? undefined : "rounded-lg border border-gray-200 bg-white p-3"} data-testid="rge-google-sheets">
       {!embedded && <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{t("rgeSheets.title")}</h3>
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => closeSheetsEditor(scope)}>
           {t("rgeSheets.close")}
         </Button>
       </div>}
@@ -208,15 +195,15 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
             <Button type="button" size="sm" variant="outline" onClick={() => act(async () => {
               await request("", undefined, "DELETE");
               onConnectionChange({ ...connection, status: "disconnected_by_user", dataset: undefined });
-              setUrl("");
-              setTabs([]);
+              update({ url: "" });
+              update({ tabs: [] });
               resetTab();
             })}>{t("rgeSheets.disconnect")}</Button>
           ) : null}
           <Button type="button" size="sm" variant="outline" onClick={download}>{t("rgeSheets.download")}</Button>
           <Button type="button" size="sm" variant="outline" onClick={() => act(async () => {
             await navigator.clipboard.writeText(sheetFields.map(fieldLabel).join("\t"));
-            setMessage("copied");
+            update({ message: "copied" });
           })}>{t("rgeSheets.copy")}</Button>
         </div>
         {connection && !connection.available && <p className="text-sm">{t("rgeSheets.errors.oauthUnavailable")}</p>}
@@ -227,13 +214,13 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
             <div className="flex flex-wrap items-end gap-2">
               <label className="min-w-48 flex-1 space-y-1 text-sm">
                 <span>{t("rgeSheets.url")}</span>
-                <Input dir="ltr" type="url" value={url} onChange={event => { setUrl(event.target.value); setTabs([]); resetTab(); }} />
+                <Input dir="ltr" type="url" value={url} onChange={event => { update({ url: event.target.value, tabs: [] }); resetTab(); }} />
               </label>
               <Button type="button" size="sm" disabled={!url.trim()} onClick={() => act(async () => {
                 resetTab();
                 const data = await request<{ tabs: Tab[] }>("/tabs", { url });
-                setTabs(data.tabs);
-                if (!data.tabs.length) setError("tabMissing");
+                update({ tabs: data.tabs });
+                if (!data.tabs.length) update({ error: "tabMissing" });
               })}>{t("rgeSheets.loadTabs")}</Button>
             </div>
             {tabs.length > 0 && (
@@ -249,9 +236,7 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
                     const stored = connection.dataset;
                     const previous = stored && url.trim().startsWith("https://docs.google.com/spreadsheets/d/" + stored.spreadsheetId + "/") &&
                       stored.tabId === id ? stored.mapping : {};
-                    setTabId(id);
-                    setHeaders(data.headers);
-                    setMapping(Object.keys(previous).length ? previous : data.mapping);
+                    update({ tabId: id, headers: data.headers, mapping: Object.keys(previous).length ? previous : data.mapping });
                   });
                 }}>
                   <option value="">{t("rgeSheets.chooseTab")}</option>
@@ -268,11 +253,11 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
                       {fieldLabel(field)}{requiredSheetFields.includes(field) ? " *" : ""}
                       <select aria-label={fieldLabel(field)} className="min-w-0 rounded-md border bg-background p-1" value={mapping[field] ?? ""} onChange={event => {
                         const value = event.target.value;
-                        setMapping(previous => {
-                          const next = { ...previous };
+                        updateSheetsDraft(scope, ({ mapping }) => {
+                          const next = { ...mapping };
                           if (value === "") delete next[field];
                           else next[field] = Number(value);
-                          return next;
+                          return { mapping: next };
                         });
                         resetPreview();
                       }}>
@@ -288,7 +273,7 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
                 <Button type="button" size="sm" disabled={requiredSheetFields.some(field => mapping[field] === undefined)}
                   onClick={() => act(async () => {
                     resetPreview();
-                    setResult(await request("/preview", { url, tabId, mapping }));
+                    update({ result: await request("/preview", { url, tabId, mapping }) });
                   })}>{t("rgeSheets.preview")}</Button>
               </>
             )}
@@ -331,14 +316,14 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
               </details>
             )}
             <label className="flex items-start gap-2">
-              <input type="checkbox" checked={authorized} onChange={event => setAuthorized(event.target.checked)} />
+              <input type="checkbox" checked={authorized} onChange={event => update({ authorized: event.target.checked })} />
               {t("rgeSheets.attest")}
             </label>
             <Button type="button" size="sm" disabled={!authorized || !result.preview.valid} onClick={() => act(async () => {
               const saved = await request<Pick<SheetsConnection, "status" | "dataset">>("/confirm", { url, tabId, mapping, authorization: true, proof: result.proof });
               resetPreview();
               onConnectionChange({ ...connection, ...saved });
-              setMessage("saved");
+              update({ message: "saved" });
             })}>{t("rgeSheets.confirm")}</Button>
           </div>
         )}
