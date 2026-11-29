@@ -788,6 +788,9 @@ function AIBrainContent() {
                     );
                   })}
                 </div>
+                <p className="text-xs text-slate-600" data-testid="text-whatsapp-ai-mode">
+                  {t("brain3d.whatsappAiMode")}
+                </p>
                 {starterOnly && (
                   <p className="text-xs text-slate-500">
                     {t("brain3d.autoPlan")}

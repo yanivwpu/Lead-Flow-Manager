@@ -271,6 +271,9 @@ export interface IStorage {
   createWorkflow(workflow: InsertWorkflow): Promise<Workflow>;
   updateWorkflow(id: string, updates: Partial<Workflow>): Promise<Workflow | undefined>;
   deleteWorkflow(id: string): Promise<void>;
+  recordW2InboundExecution(input: {
+    workflowId: string; chatId: string; conversationId: string; messageId: string; signals: string[];
+  }): Promise<void>;
   incrementWorkflowExecution(id: string, connection?: Pick<typeof db, "update">): Promise<void>;
   
   // Workflow execution log methods
@@ -1333,6 +1336,29 @@ export class DbStorage implements IStorage {
 
   async deleteWorkflow(id: string): Promise<void> {
     await db.delete(workflows).where(eq(workflows.id, id));
+  }
+
+  async recordW2InboundExecution({ workflowId, chatId, conversationId, messageId, signals }: {
+    workflowId: string; chatId: string; conversationId: string; messageId: string; signals: string[];
+  }): Promise<void> {
+    await db.transaction(async (tx) => {
+      // Serialize history checks and counter updates for this workflow, including
+      // replays from another process. The persisted message ID is the receipt.
+      const owner = await tx.execute(sql`SELECT id FROM ${workflows} WHERE id = ${workflowId} FOR UPDATE`);
+      if (!owner.rows.length) return;
+      const existing = await tx.execute(sql`SELECT 1 FROM ${workflowExecutions}
+        WHERE workflow_id = ${workflowId} AND trigger_data->>'trigger' = 'inbound_message'
+          AND trigger_data->>'messageId' = ${messageId}
+        LIMIT 1`);
+      if (existing.rows.length) return;
+      await this.logWorkflowExecution({
+        workflowId, chatId, conversationId,
+        triggerData: { trigger: "inbound_message", messageId, signals },
+        actionsExecuted: [],
+        status: "success",
+      }, tx);
+      await this.incrementWorkflowExecution(workflowId, tx);
+    });
   }
 
   async incrementWorkflowExecution(id: string, connection: Pick<typeof db, "update"> = db): Promise<void> {
