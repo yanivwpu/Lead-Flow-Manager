@@ -1,3 +1,4 @@
+import { closeSheetsEditor, openSheetsEditor, useSheetsEditorScope } from "@/lib/rgeSheetsEditorSession";
 import { fetchSheetsConnection, GoogleSheetsInventoryCard, type SheetsConnection } from "./GoogleSheetsInventoryCard";
 import { lastSuccessfulSyncIso } from "@/lib/inventorySourceConnectionUi";
 import type { TFunction } from "i18next";
@@ -235,15 +236,25 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     refetchOnWindowFocus: "always",
     retry: 1,
   });
-  const [sheetsEditor, setSheetsEditor] = useState<{
-    workspaceId: string;
-    workspaceRevision: string | null;
-    oauthResult?: string;
-  }>();
+  const sheetsEditor = useSheetsEditorScope();
+
+  function showSheetsEditor(connection: SheetsConnection, oauthResult?: string) {
+    if (!user?.id) return;
+    const url = connection.dataset
+      ? "https://docs.google.com/spreadsheets/d/" + connection.dataset.spreadsheetId + "/edit" : "";
+    openSheetsEditor({ accountId: user.id, workspaceId: connection.workspaceId, workspaceRevision }, url, oauthResult);
+  }
 
   useEffect(() => {
-    setSheetsEditor(current => current && current.workspaceRevision === workspaceRevision &&
-      current.workspaceId === sheets?.workspaceId ? current : undefined);
+    if (sheetsEditor && (sheetsEditor.accountId !== user?.id ||
+      sheetsEditor.workspaceRevision !== workspaceRevision ||
+      (sheets !== undefined && sheetsEditor.workspaceId !== sheets?.workspaceId) ||
+      status?.canUse === false)) {
+      closeSheetsEditor(sheetsEditor);
+    }
+  }, [sheetsEditor, user?.id, workspaceRevision, sheets, status?.canUse]);
+
+  useEffect(() => {
     // The OAuth return needs the latest connection result, even if a prior visit cached a denial.
     if (!isFetchedAfterMount || isFetching || !isSuccess) return;
     const location = new URL(window.location.href);
@@ -251,8 +262,8 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     if (!oauthResult) return;
     location.searchParams.delete("sheets");
     window.history.replaceState(window.history.state, "", location);
-    if (sheets) setSheetsEditor({ workspaceId: sheets.workspaceId, workspaceRevision, oauthResult });
-  }, [isFetchedAfterMount, isFetching, isSuccess, sheets, workspaceRevision]);
+    if (sheets) showSheetsEditor(sheets, oauthResult);
+  }, [isFetchedAfterMount, isFetching, isSuccess, sheets, workspaceRevision, user?.id]);
 
   function updateSheetsConnection(next: SheetsConnection) {
     queryClient.setQueryData<SheetsConnection | null>(sheetsKey, current =>
@@ -292,7 +303,6 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     setConnectingProvider(null);
     setReplacingSecret(false);
     setShowConnectorPicker(false);
-    setSheetsEditor(undefined);
     setDisconnectSourceId(null);
     setForm({ ...EMPTY_INVENTORY_SOURCE_FORM });
     setMaxListingsDraft(null);
@@ -687,14 +697,14 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     disabled: !sheets.available,
   }, ...connectorAvailability] : connectorAvailability;
   const sheetsEditorOpen = !!sheets && sheetsEditor?.workspaceId === sheets.workspaceId &&
-    sheetsEditor.workspaceRevision === workspaceRevision;
+    sheetsEditor.workspaceRevision === workspaceRevision && sheetsEditor.accountId === user?.id &&
+    sheetsEditor.pathname === window.location.pathname;
   const showConnectors = !hasConnectedSource || showConnectorPicker;
   const editorOpen = formOpen && isListingSyncProvider && providerAvailable;
 
   const sheetsConfiguration = status.canUse && sheets && sheetsEditorOpen ? (
-    <GoogleSheetsInventoryCard key={sheets.workspaceId} connection={sheets} embedded={sheetsConnected}
-      onConnectionChange={updateSheetsConnection}
-      onClose={() => setSheetsEditor(undefined)} oauthResult={sheetsEditor?.oauthResult} />
+    <GoogleSheetsInventoryCard key={sheets.workspaceId} connection={sheets} embedded={sheetsConnected} scope={sheetsEditor}
+      onConnectionChange={updateSheetsConnection} />
   ) : null;
 
   const inner = (
@@ -759,7 +769,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                           <p className="text-xs text-muted-foreground">{t("rgeSheets.syncInactive")}</p>
                         </div>
                         <Button type="button" size="sm" variant="outline" aria-expanded={sheetsEditorOpen}
-                          onClick={() => setSheetsEditor(sheetsEditorOpen ? undefined : { workspaceId: sheets.workspaceId, workspaceRevision })}>
+                          onClick={() => sheetsEditorOpen ? closeSheetsEditor(sheetsEditor) : showSheetsEditor(sheets)}>
                           {sheetsEditorOpen ? t("rgeSheets.close") : t("rgeSheets.setup")}
                         </Button>
                       </div>
@@ -1086,7 +1096,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                           disabled={connector.disabled}
                           onClick={() => {
                             if (connector.id === "google_sheets" && sheets) {
-                              setSheetsEditor({ workspaceId: sheets.workspaceId, workspaceRevision });
+                              showSheetsEditor(sheets);
                             } else {
                               openConnectProvider(connector.id);
                             }
