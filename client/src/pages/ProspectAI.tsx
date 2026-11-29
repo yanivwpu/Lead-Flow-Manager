@@ -1,4 +1,6 @@
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearch } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -48,7 +50,8 @@ import { useSubscription } from "@/lib/subscription-context";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import {
   nextProspectAiQuotaUpgradePlan,
-  prospectAiQuotaExceededUserMessage,
+  getProspectAiMonthlyQuota,
+  prospectAiPlanDisplayName,
 } from "@shared/prospectAI";
 import type { SubscriptionPlan } from "@shared/schema";
 import {
@@ -63,7 +66,6 @@ import {
   useProspectAiWonCustomers,
   useProspectAiWonStats,
   useSendDiscoverToReview,
-  discoveryAttentionLabel,
   type ProspectAiDiscoverResult,
   type ProspectAiDiscoveryExcludedSample,
   type ProspectAiStatus,
@@ -75,7 +77,6 @@ import {
   PROSPECT_ACTIVITY_EVENT_LABELS,
   PROSPECT_AI_PAGE_SUBTITLES,
   PROSPECT_AI_PRIMARY_TABS,
-  PROSPECT_AI_TAB_LABELS,
   buildActivityAiAssistantModel,
   buildProspectActivityTimeline,
   formatProspectActivityTime,
@@ -126,12 +127,12 @@ function parseTab(raw: string | null): WorkspaceTab {
   return "discover";
 }
 
-function resultLabel(row: ProspectAiDiscoverResult): string {
+function resultLabel(row: ProspectAiDiscoverResult, fallback: string): string {
   return (
     row.businessName ||
     row.name ||
     (typeof row.title === "string" ? row.title : null) ||
-    "Untitled prospect"
+    fallback
   );
 }
 
@@ -144,6 +145,46 @@ function resolveStatusPlan(plan: string | null | undefined): SubscriptionPlan {
   return "free";
 }
 
+function quotaLimitMessage(t: TFunction, language: string, plan: SubscriptionPlan) {
+  const next = nextProspectAiQuotaUpgradePlan(plan);
+  const detail = next ? t("prospectAiDiscovery.quotaUpgrade", {
+    plan: prospectAiPlanDisplayName(next),
+    total: formatRegionalNumber(getProspectAiMonthlyQuota(next), language),
+  }) : t("prospectAiDiscovery.quotaResetNext");
+  return `${t("prospectAiDiscovery.exhausted")} ${detail}`;
+}
+
+function discoveryReasonLabel(t: TFunction, reason?: string | null) {
+  switch (reason) {
+    case "social_profile_as_website": return t("prospectAiDiscovery.socialWebsite");
+    case "uncertain_category":
+    case "category_uncertain": return t("prospectAiDiscovery.categoryUncertain");
+    case "uncertain_industry_relevance": return t("prospectAiDiscovery.industryUncertain");
+    case "limited_business_details": return t("prospectAiDiscovery.limitedDetails");
+    case "likely_duplicate": return t("prospectAiDiscovery.duplicates");
+    case "possible_existing_workspace_match": return t("prospectAiDiscovery.possibleMatch");
+    case "possible_branch_duplicate":
+    case "possible_branch": return t("prospectAiDiscovery.possibleBranch");
+    case "industry_mismatch": return t("prospectAiDiscovery.industryMismatch");
+    default: return reason?.replace(/_/g, " ") || t("prospectAiDiscovery.attention");
+  }
+}
+
+function discoveryStopLabel(t: TFunction, reason?: string) {
+  switch (reason) {
+    case "target_reached": return t("prospectAiDiscovery.targetReached");
+    case "source_exhausted": return t("prospectAiDiscovery.sourceExhausted");
+    case "rate_limited": return t("prospectAiDiscovery.rateLimited");
+    case "timeout": return t("prospectAiDiscovery.timedOut");
+    case "user_cancelled": return t("prospectAiDiscovery.discoveryCancelled");
+    case "provider_error": return t("prospectAiDiscovery.providerError");
+    case "no_more_unique_results": return t("prospectAiDiscovery.noMoreUnique");
+    case "quota_exhausted": return t("prospectAiDiscovery.limitReached");
+    case "max_provider_calls": return t("prospectAiDiscovery.maxCalls");
+    default: return reason?.replace(/_/g, " ") || "—";
+  }
+}
+
 function QuotaMeter({
   status,
   onUpgrade,
@@ -151,6 +192,8 @@ function QuotaMeter({
   status: ProspectAiStatus;
   onUpgrade?: () => void;
 }) {
+  const { t, i18n } = useTranslation();
+  const number = (value: number) => formatRegionalNumber(value, i18n.language);
   const used = Math.max(0, status.used ?? 0);
   const monthlyQuota = Math.max(0, status.monthlyQuota ?? 0);
   const remaining = Math.max(0, status.remaining ?? monthlyQuota - used);
@@ -161,7 +204,7 @@ function QuotaMeter({
     !exhausted && monthlyQuota > 0 && (remaining / monthlyQuota <= 0.15 || remaining <= 15);
   const plan = resolveStatusPlan(status.plan);
   const canUpgrade = Boolean(nextProspectAiQuotaUpgradePlan(plan));
-  const exhaustedMessage = prospectAiQuotaExceededUserMessage(plan);
+  const exhaustedMessage = quotaLimitMessage(t, i18n.language, plan);
 
   return (
     <div
@@ -171,20 +214,18 @@ function QuotaMeter({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 text-pretty">
-            Prospect Discoveries
+            {t("prospectAiDiscovery.quota")}
           </p>
           <p className="mt-1 text-sm text-gray-800">
-            <span className="font-semibold tabular-nums text-gray-900">{used}</span>
-            {" / "}
-            <span className="tabular-nums">{monthlyQuota}</span> used this month
+            {t("prospectAiDiscovery.quotaUsed", { used: number(used), quota: number(monthlyQuota) })}
             {!exhausted ? (
               <span className="text-gray-500">
                 {" · "}
-                <span className="tabular-nums text-gray-700">{remaining}</span> remaining
+                {t("prospectAiDiscovery.remaining", { total: number(remaining) })}
               </span>
             ) : null}
           </p>
-          <p className="mt-0.5 text-xs text-gray-500">Resets each billing month</p>
+          <p className="mt-0.5 text-xs text-gray-500">{t("prospectAiDiscovery.reset")}</p>
         </div>
         <Badge variant="outline" className="capitalize shrink-0">
           {status.plan || "Plan"}
@@ -193,7 +234,7 @@ function QuotaMeter({
       <Progress
         value={pct}
         className="mt-3 h-2"
-        aria-label={`${used} / ${monthlyQuota} Prospect Discoveries used this month`}
+        aria-label={t("prospectAiDiscovery.quotaUsed", { used: number(used), quota: number(monthlyQuota) })}
       />
       {exhausted ? (
         <div className="mt-3 space-y-2">
@@ -208,13 +249,13 @@ function QuotaMeter({
               onClick={onUpgrade}
               data-testid="prospect-ai-quota-upgrade"
             >
-              Upgrade plan
+              {t("prospectAiDiscovery.upgrade")}
             </Button>
           ) : null}
         </div>
       ) : nearing ? (
         <p className="mt-3 text-sm text-amber-800">
-          You’re nearing your monthly Prospect Discovery limit.
+          {t("prospectAiDiscovery.nearing")}
         </p>
       ) : null}
     </div>
@@ -372,6 +413,7 @@ function ActivationScreen({
 
 function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
   const { t, i18n } = useTranslation();
+  const number = (value: number) => formatRegionalNumber(value, i18n.language);
   const statusQuery = useProspectAiStatus();
   const status = statusQuery.data ?? initialStatus;
   const [, setNavLocation] = useLocation();
@@ -468,14 +510,14 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
         body: "{}",
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || data.reason || "Restore failed");
+      if (!res.ok) throw new Error(data.error || data.reason || t("prospectAiDiscovery.restoreFailed"));
       return data;
     },
     onSuccess: () => {
-      toast({ title: "Prospect restored to Active Review" });
+      toast({ title: t("prospectAiDiscovery.restored") });
     },
     onError: (err: Error) => {
-      toast({ title: "Restore failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiDiscovery.restoreFailed"), description: err.message, variant: "destructive" });
     },
   });
   const visibleRows = useMemo(() => {
@@ -566,19 +608,19 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
         const target = data.diagnostics?.targetCount ?? targetCount;
         const stop = data.diagnostics?.stopReason;
         toast({
-          title: stop === "user_cancelled" ? "Discovery cancelled" : "Discovery complete",
+          title: stop === "user_cancelled" ? t("prospectAiDiscovery.discoveryCancelled") : t("prospectAiDiscovery.discoveryComplete"),
           description:
             stop === "user_cancelled"
-              ? `${saved} new prospect${saved === 1 ? "" : "s"} saved before cancel.`
-              : `${saved} new prospects ready for Review from ${data.diagnostics?.rawResults ?? "—"} raw results (target ${target}).`,
+              ? t("prospectAiDiscovery.savedBeforeCancel", { total: number(saved) })
+              : t("prospectAiDiscovery.completedSummary", { saved: number(saved), raw: data.diagnostics?.rawResults == null ? "—" : number(data.diagnostics.rawResults), target: number(target) }),
         });
       },
       onError: (err: Error) => {
         const msg = err.message || "";
         if (err.name === "AbortError" || /aborted|cancel/i.test(msg)) {
           toast({
-            title: "Discovery cancelled",
-            description: "Stopped requesting more Google results. Quota is only used for saved prospects.",
+            title: t("prospectAiDiscovery.discoveryCancelled"),
+            description: t("prospectAiDiscovery.cancelDetail"),
           });
           return;
         }
@@ -588,7 +630,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
         }
         if (/already running/i.test(msg) || /concurrent/i.test(msg)) {
           toast({
-            title: "Discovery already running",
+            title: t("prospectAiDiscovery.discoveryRunning"),
             description: msg,
             variant: "destructive",
           });
@@ -598,14 +640,14 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
         if (code === "quota_exceeded" || /monthly Prospect AI discovery limit/i.test(msg)) {
           if (canUpgradeQuota) setUpgradeOpen(true);
           toast({
-            title: "Discovery limit reached",
+            title: t("prospectAiDiscovery.limitReached"),
             description: msg,
             variant: "destructive",
           });
           return;
         }
         toast({
-          title: "Discovery failed",
+          title: t("prospectAiDiscovery.discoveryFailed"),
           description: msg,
           variant: "destructive",
         });
@@ -622,10 +664,10 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
         setConfirmSendOpen(false);
         const sent = data.sent ?? count;
         toast({
-          title: "Sent to Review",
+          title: t("prospectAiDiscovery.sent"),
           description: data.analysisStarted
-            ? `${sent} prospects added. AI qualification has started automatically.`
-            : `${sent} prospects added to Review. Qualification will begin shortly.`,
+            ? t("prospectAiDiscovery.sentStarted", { total: number(sent) })
+            : t("prospectAiDiscovery.sentQueued", { total: number(sent) }),
         });
         const remaining = results.filter((r) => !sentIds.includes(r.id));
         setResults(remaining);
@@ -649,7 +691,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
       },
       onError: (err: Error) =>
         toast({
-          title: "Send failed",
+          title: t("prospectAiDiscovery.sendFailed"),
           description: err.message,
           variant: "destructive",
         }),
@@ -666,13 +708,13 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
         setSelectedIds(new Set());
         setRestoredFromBatch(false);
         toast({
-          title: "Results cleared",
-          description: "Discovery quota is unchanged.",
+          title: t("prospectAiDiscovery.cleared"),
+          description: t("prospectAiDiscovery.quotaUnchanged"),
         });
       },
       onError: (err: Error) =>
         toast({
-          title: "Could not clear results",
+          title: t("prospectAiDiscovery.clearFailed"),
           description: err.message,
           variant: "destructive",
         }),
@@ -699,11 +741,10 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
           </div>
           <div className="min-w-0">
             <h2 className="text-lg font-semibold tracking-tight text-gray-900 text-pretty sm:text-xl sm:font-bold">
-              Discover Businesses
+              {t("prospectAiDiscovery.businesses")}
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-gray-600 text-pretty">
-              Find net-new businesses for Review. Existing CRM matches, duplicates, and invalid
-              listings do not count toward your target.
+              {t("prospectAiDiscovery.discoveryHelp")}
             </p>
           </div>
         </div>
@@ -720,31 +761,31 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
             />
           </div>
           <div className="min-w-0">
-            <Label htmlFor="pai-location">Location</Label>
+            <Label htmlFor="pai-location">{t("prospectAiDiscovery.location")}</Label>
             <Input
               id="pai-location"
               className="mt-1.5 h-10"
-              placeholder="e.g. Austin, TX"
+              placeholder={t("prospectAiDiscovery.locationExample")}
               value={location}
               onChange={(e) => setLocation(e.target.value)}
             />
           </div>
           <div className="min-w-0">
-            <Label htmlFor="pai-radius">Search Radius (miles)</Label>
+            <Label htmlFor="pai-radius">{t("prospectAiDiscovery.radius")}</Label>
             <Input
               id="pai-radius"
               type="number"
               min={1}
               step="any"
               className="mt-1.5 h-10"
-              placeholder="e.g. 10"
+              placeholder={t("prospectAiDiscovery.radiusExample")}
               value={radiusMiles}
               onChange={(e) => setRadiusMiles(e.target.value)}
               data-testid="prospect-ai-search-radius-miles"
             />
           </div>
           <div className="min-w-0">
-            <Label htmlFor="pai-target">Target new prospects</Label>
+            <Label htmlFor="pai-target">{t("prospectAiDiscovery.target")}</Label>
             <select
               id="pai-target"
               className="mt-1.5 flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
@@ -759,7 +800,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
             </select>
           </div>
           <div className="min-w-0">
-            <Label htmlFor="pai-geo">Location coverage</Label>
+            <Label htmlFor="pai-geo">{t("prospectAiDiscovery.coverage")}</Label>
             <select
               id="pai-geo"
               className="mt-1.5 flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
@@ -769,15 +810,15 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
               }
               data-testid="prospect-ai-location-expansion"
             >
-              <option value="exact">Exact location only</option>
-              <option value="nearby">Nearby cities (Recommended)</option>
-              <option value="metro">Metro area</option>
+              <option value="exact">{t("prospectAiDiscovery.exact")}</option>
+              <option value="nearby">{t("prospectAiDiscovery.nearby")}</option>
+              <option value="metro">{t("prospectAiDiscovery.metro")}</option>
             </select>
           </div>
           <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end lg:block">
             <div className="min-w-0 flex-1">
               <Label htmlFor="pai-discover" className="invisible hidden select-none lg:inline-block">
-                Discover Prospects
+                {t("prospectAiDiscovery.discoverTitle")}
               </Label>
               <Button
                 id="pai-discover"
@@ -801,13 +842,13 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
               >
                 {discover.isPending ? (
                   <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Searching Google Places…
+                    <Loader2 className="me-2 h-4 w-4 animate-spin" />
+                    {t("prospectAiDiscovery.searching")}
                   </>
                 ) : (
                   <>
-                    <Search className="mr-2 h-4 w-4" />
-                    Start Discovery
+                    <Search className="me-2 h-4 w-4" />
+                    {t("prospectAiDiscovery.start")}
                   </>
                 )}
               </Button>
@@ -820,21 +861,19 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                 onClick={cancelDiscover}
                 data-testid="prospect-ai-discover-cancel"
               >
-                Cancel
+                {t("common.cancel")}
               </Button>
             ) : null}
           </div>
         </div>
         {quotaExhausted ? (
           <p className="mt-3 text-sm text-amber-900" data-testid="prospect-ai-discover-quota-gate">
-            {prospectAiQuotaExceededUserMessage(statusPlan)}
+            {quotaLimitMessage(t, i18n.language, statusPlan)}
           </p>
         ) : null}
         {discover.isPending ? (
           <p className="mt-3 text-xs text-amber-800" data-testid="prospect-discover-progress">
-            Preparing search → Searching Google Places → Checking pages → Removing duplicates →
-            Checking your workspace → Validating → Saving new prospects. Live per-page counts are not
-            streamed yet; Cancel stops further Google requests.
+            {t("prospectAiDiscovery.progress")}
           </p>
         ) : null}
       </div>
@@ -849,47 +888,40 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
               data-testid="prospect-discover-diagnostics"
             >
               <p className="font-medium text-gray-900">
-                {diagnostics.netNewUsable ?? diagnostics.saved ?? results.length} new prospects ready
-                for Review
-                {diagnostics.rawResults != null
-                  ? ` from ${diagnostics.rawResults} raw results`
-                  : ""}
-                .
+                {t("prospectAiDiscovery.resultReady", { total: number(diagnostics.netNewUsable ?? diagnostics.saved ?? results.length) })}
+                {diagnostics.rawResults != null && <> · {t("prospectAiDiscovery.raw", { total: number(diagnostics.rawResults) })}</>}
               </p>
               <ul className="mt-2 grid gap-1 text-xs text-gray-600 sm:grid-cols-2">
-                <li>Target requested: {diagnostics.targetCount ?? targetCount}</li>
-                <li>Ready for Review: {readyResults.length}</li>
+                <li>{t("prospectAiDiscovery.requested")}: {diagnostics.targetCount ?? targetCount}</li>
+                <li>{t("prospectAiDiscovery.ready")}: {readyResults.length}</li>
                 {needsAttentionCount > 0 ||
                 (diagnostics.usableNeedsAttention ?? diagnostics.needsAttention ?? 0) > 0 ? (
                   <li>
-                    Review notes after send:{" "}
+                    {t("prospectAiDiscovery.notesAfterSend")}:{" "}
                     {diagnostics.usableNeedsAttention ??
                       diagnostics.needsAttention ??
-                      needsAttentionCount}{" "}
-                    (category / website / details)
+                      needsAttentionCount}
                   </li>
                 ) : null}
                 <li>
-                  Possible Duplicates: {diagnostics.possibleDuplicates ?? possibleDuplicateSamples.length}
+                  {t("prospectAiDiscovery.duplicates")}: {diagnostics.possibleDuplicates ?? possibleDuplicateSamples.length}
                 </li>
-                <li>Already Exists: {diagnostics.alreadyInWorkspace ?? 0}</li>
-                <li>Already Archived: {diagnostics.alreadyArchived ?? alreadyArchivedSamples.length}</li>
+                <li>{t("prospectAiDiscovery.exists")}: {diagnostics.alreadyInWorkspace ?? 0}</li>
+                <li>{t("prospectAiDiscovery.archived")}: {diagnostics.alreadyArchived ?? alreadyArchivedSamples.length}</li>
                 <li>
-                  Rejected:{" "}
+                  {t("prospectAiDiscovery.rejected")}:{" "}
                   {(diagnostics.rejectedClosed ?? 0) +
                     (diagnostics.rejectedInvalid ?? 0) +
                     (diagnostics.rejectedQuality ?? 0) +
                     (diagnostics.rejectedRelevance ?? 0)}
                 </li>
                 <li>
-                  Quota consumed:{" "}
+                  {t("prospectAiDiscovery.consumed")}:{" "}
                   {diagnostics.quotaConsumed ?? diagnostics.netNewUsable ?? diagnostics.saved ?? results.length}
                 </li>
                 <li>
-                  Search completed:{" "}
-                  {(diagnostics.stopReason || "unknown")
-                    .replace(/_/g, " ")
-                    .replace(/\b\w/g, (c) => c.toUpperCase())}
+                  {t("prospectAiDiscovery.searchCompleted")}:{" "}
+                  {discoveryStopLabel(t, diagnostics.stopReason)}
                 </li>
               </ul>
               <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
@@ -897,21 +929,18 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                   className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-emerald-800 hover:underline"
                   data-testid="prospect-discover-search-details"
                 >
-                  Search details
+                  {t("prospectAiDiscovery.searchDetails")}
                   <ChevronDown className={cn("h-3.5 w-3.5 transition", detailsOpen && "rotate-180")} />
                 </CollapsibleTrigger>
                 <CollapsibleContent className="mt-2 space-y-1 text-xs text-gray-600">
                   {diagnostics.expandedLocations?.length ? (
-                    <p>Areas searched: {diagnostics.expandedLocations.join(", ")}</p>
+                    <p>{t("prospectAiDiscovery.areas")}: {diagnostics.expandedLocations.join(", ")}</p>
                   ) : null}
                   <p>
-                    Used {diagnostics.queryVariationsAttempted?.length ?? 0} query variations across{" "}
-                    {diagnostics.pagesFetched ?? 0} Google Places pages (
-                    {diagnostics.providerCalls ?? 0} calls).
+                    {t("prospectAiDiscovery.providerUsage", { queries: number(diagnostics.queryVariationsAttempted?.length ?? 0), pages: number(diagnostics.pagesFetched ?? 0), calls: number(diagnostics.providerCalls ?? 0) })}
                   </p>
                   <p>
-                    Qualification and email enrichment happen after Send to Review — they are not
-                    included in this discovered count.
+                    {t("prospectAiDiscovery.qualificationLater")}
                   </p>
                 </CollapsibleContent>
               </Collapsible>
@@ -920,24 +949,24 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
           <div className="flex flex-wrap gap-2" data-testid="prospect-discover-groups">
             {(
               [
-                ["ready", `Ready for Review (${readyResults.length})`],
+                ["ready", `${t("prospectAiDiscovery.ready")} (${readyResults.length})`],
                 [
                   "possible_duplicate",
-                  `Possible Duplicates (${
+                  `${t("prospectAiDiscovery.duplicates")} (${
                     diagnostics?.possibleDuplicates ?? possibleDuplicateSamples.length
                   })`,
                 ],
                 [
                   "already_exists",
-                  `Already Exists (${diagnostics?.alreadyInWorkspace ?? alreadyExistsSamples.length})`,
+                  `${t("prospectAiDiscovery.exists")} (${diagnostics?.alreadyInWorkspace ?? alreadyExistsSamples.length})`,
                 ],
                 [
                   "already_archived",
-                  `Already Archived (${diagnostics?.alreadyArchived ?? alreadyArchivedSamples.length})`,
+                  `${t("prospectAiDiscovery.archived")} (${diagnostics?.alreadyArchived ?? alreadyArchivedSamples.length})`,
                 ],
                 [
                   "rejected",
-                  `Rejected (${
+                  `${t("prospectAiDiscovery.rejected")} (${
                     (diagnostics?.rejectedClosed ?? 0) +
                     (diagnostics?.rejectedInvalid ?? 0) +
                     (diagnostics?.rejectedQuality ?? 0) +
@@ -960,14 +989,14 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-gray-600">
-              <span className="font-semibold text-gray-900">{results.length}</span> saved for Review
+              {t("prospectAiDiscovery.savedReview", { total: number(results.length) })}
               {restoredFromBatch ? (
-                <span className="text-amber-800"> · Not yet sent to Review</span>
+                <span className="text-amber-800"> · {t("prospectAiDiscovery.notSent")}</span>
               ) : null}
               {selectedIds.size > 0 ? (
                 <>
                   {" · "}
-                  <span className="font-medium">{selectedIds.size}</span> selected
+                  {t("prospectAiDiscovery.selected", { total: number(selectedIds.size) })}
                 </>
               ) : null}
             </p>
@@ -979,7 +1008,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                 onClick={() => setConfirmClearOpen(true)}
                 data-testid="prospect-ai-clear-results"
               >
-                Clear results
+                {t("prospectAiDiscovery.clear")}
               </Button>
               <Button
                 size="sm"
@@ -989,7 +1018,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                 data-testid="prospect-ai-send-to-review"
               >
                 {sendToReview.isPending ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 className="me-2 h-4 w-4 animate-spin" />
                 ) : null}
                 Send to Review
               </Button>
@@ -998,14 +1027,13 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
           <AlertDialog open={confirmSendOpen} onOpenChange={setConfirmSendOpen}>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Send to Review?</AlertDialogTitle>
+                <AlertDialogTitle>{t("prospectAiDiscovery.sendConfirm")}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Send {selectedIds.size} prospect{selectedIds.size === 1 ? "" : "s"} to Review.
-                  AI will qualify them automatically — no need to start analysis yourself.
+                  {t("prospectAiDiscovery.sendDescription", { total: number(selectedIds.size) })}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel disabled={sendToReview.isPending}>Cancel</AlertDialogCancel>
+                <AlertDialogCancel disabled={sendToReview.isPending}>{t("common.cancel")}</AlertDialogCancel>
                 <AlertDialogAction
                   disabled={sendToReview.isPending}
                   onClick={(e) => {
@@ -1016,11 +1044,11 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                 >
                   {sendToReview.isPending ? (
                     <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Sending…
+                      <Loader2 className="me-2 h-4 w-4 animate-spin" />
+                      {t("prospectAiDiscovery.sending")}
                     </>
                   ) : (
-                    "Send to Review"
+                    t("prospectAiDiscovery.sendReview")
                   )}
                 </AlertDialogAction>
               </AlertDialogFooter>
@@ -1029,13 +1057,13 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
           <AlertDialog open={confirmClearOpen} onOpenChange={setConfirmClearOpen}>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Clear discovery results?</AlertDialogTitle>
+                <AlertDialogTitle>{t("prospectAiDiscovery.clearConfirm")}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Remove these unsent prospects from Discover. This does not refund discovery quota.
+                  {t("prospectAiDiscovery.clearDescription")}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel disabled={discardBatch.isPending}>Cancel</AlertDialogCancel>
+                <AlertDialogCancel disabled={discardBatch.isPending}>{t("common.cancel")}</AlertDialogCancel>
                 <AlertDialogAction
                   disabled={discardBatch.isPending}
                   onClick={(e) => {
@@ -1043,7 +1071,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                     confirmClearResults();
                   }}
                 >
-                  {discardBatch.isPending ? "Clearing…" : "Clear results"}
+                  {discardBatch.isPending ? t("prospectAiDiscovery.clearing") : t("prospectAiDiscovery.clear")}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -1051,14 +1079,13 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
           <AlertDialog open={confirmReplaceOpen} onOpenChange={setConfirmReplaceOpen}>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Replace unsent results?</AlertDialogTitle>
+                <AlertDialogTitle>{t("prospectAiDiscovery.replaceConfirm")}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  You still have {results.length} discovered prospects not sent to Review. Running a
-                  new discovery will clear them (quota is not refunded).
+                  {t("prospectAiDiscovery.replaceDescription", { total: number(results.length) })}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel disabled={discover.isPending}>Cancel</AlertDialogCancel>
+                <AlertDialogCancel disabled={discover.isPending}>{t("common.cancel")}</AlertDialogCancel>
                 <AlertDialogAction
                   disabled={discover.isPending}
                   onClick={(e) => {
@@ -1067,7 +1094,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                   }}
                   className="bg-brand-green hover:bg-brand-green/90"
                 >
-                  {discover.isPending ? "Discovering…" : "Replace & discover"}
+                  {discover.isPending ? t("prospectAiDiscovery.discovering") : t("prospectAiDiscovery.replace")}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -1080,9 +1107,9 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Why</TableHead>
-                    <TableHead>Match / details</TableHead>
+                    <TableHead>{t("common.name")}</TableHead>
+                    <TableHead>{t("prospectAiDiscovery.why")}</TableHead>
+                    <TableHead>{t("prospectAiDiscovery.match")}</TableHead>
                     {resultFilter === "already_archived" ? <TableHead /> : null}
                   </TableRow>
                 </TableHeader>
@@ -1099,22 +1126,22 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                         <TableCell className="font-medium">{row.name || "—"}</TableCell>
                         <TableCell className="text-sm text-gray-600">
                           {resultFilter === "already_archived"
-                            ? "Already archived — not counted toward quota"
-                            : discoveryAttentionLabel(row.reason)}
+                            ? t("prospectAiDiscovery.archivedQuota")
+                            : discoveryReasonLabel(t, row.reason)}
                         </TableCell>
                         <TableCell className="text-sm text-gray-600">
                           {row.existingRecordLabel
-                            ? `Matches: ${row.existingRecordLabel}${
+                            ? `${t("prospectAiDiscovery.matches")}: ${row.existingRecordLabel}${
                                 row.matchType ? ` (${row.matchType.replace(/_/g, " ")})` : ""
                               }`
                             : row.matchType
                               ? row.matchType.replace(/_/g, " ")
                               : resultFilter === "possible_duplicate"
-                                ? "Not counted toward quota — confirm later if distinct"
+                                ? t("prospectAiDiscovery.duplicateQuota")
                                 : "—"}
                         </TableCell>
                         {resultFilter === "already_archived" ? (
-                          <TableCell className="text-right">
+                          <TableCell className="text-end">
                             {row.existingRecordId ? (
                               <Button
                                 type="button"
@@ -1127,7 +1154,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                                 }
                                 data-testid="prospect-discover-restore-archived"
                               >
-                                Restore
+                                {t("prospectAiDiscovery.restore")}
                               </Button>
                             ) : null}
                           </TableCell>
@@ -1148,7 +1175,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                         colSpan={resultFilter === "already_archived" ? 4 : 3}
                         className="text-sm text-gray-500"
                       >
-                        None in this run
+                        {t("prospectAiDiscovery.none")}
                         {resultFilter === "already_exists" &&
                         (diagnostics?.alreadyInWorkspace ?? 0) >
                           alreadyExistsSamples.length
@@ -1170,14 +1197,14 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                       <Checkbox
                         checked={allSelected}
                         onCheckedChange={toggleAll}
-                        aria-label="Select all"
+                        aria-label={t("prospectAiDiscovery.selectAll")}
                       />
                     </TableHead>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Location</TableHead>
-                    <TableHead>Contact</TableHead>
-                    {needsAttentionCount > 0 ? <TableHead>Review note</TableHead> : null}
+                    <TableHead>{t("common.name")}</TableHead>
+                    <TableHead>{t("prospectAiDiscovery.type")}</TableHead>
+                    <TableHead>{t("prospectAiDiscovery.location")}</TableHead>
+                    <TableHead>{t("prospectAiDiscovery.contact")}</TableHead>
+                    {needsAttentionCount > 0 ? <TableHead>{t("prospectAiDiscovery.reviewNote")}</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1187,24 +1214,24 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                         <Checkbox
                           checked={selectedIds.has(row.id)}
                           onCheckedChange={() => toggleOne(row.id)}
-                          aria-label={`Select ${resultLabel(row)}`}
+                          aria-label={t("prospectAiDiscovery.selectProspect", { name: resultLabel(row, t("prospectAiDiscovery.untitled")) })}
                         />
                       </TableCell>
-                      <TableCell className="font-medium">{resultLabel(row)}</TableCell>
+                      <TableCell className="font-medium"><bdi>{resultLabel(row, t("prospectAiDiscovery.untitled"))}</bdi></TableCell>
                       <TableCell>{row.businessType || "—"}</TableCell>
                       <TableCell>
                         <span className="inline-flex items-center gap-1 text-sm text-gray-600">
                           <MapPin className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-                          {row.address || row.location || "—"}
+                          <bdi>{row.address || row.location || "—"}</bdi>
                         </span>
                       </TableCell>
                       <TableCell className="text-sm text-gray-600">
-                        {row.email || row.phone || row.website || "—"}
+                        <bdi dir="ltr">{row.email || row.phone || row.website || "—"}</bdi>
                       </TableCell>
                       {needsAttentionCount > 0 ? (
                         <TableCell className="text-sm text-amber-800">
                           {row.disposition === "needs_attention"
-                            ? discoveryAttentionLabel(row.attentionReason)
+                            ? discoveryReasonLabel(t, row.attentionReason)
                             : "—"}
                         </TableCell>
                       ) : null}
@@ -1221,18 +1248,18 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-medium text-gray-800">Import from CRM</p>
+              <p className="text-sm font-medium text-gray-800">{t("prospectAiDiscovery.importCrm")}</p>
               <Badge
                 variant="outline"
                 className="border-gray-200 bg-white px-1.5 py-0 text-[10px] font-medium uppercase tracking-wide text-gray-500 shadow-none"
               >
-                Optional
+                {t("prospectAiDiscovery.optional")}
               </Badge>
             </div>
             <p className="mt-1 text-sm text-gray-500">
-              Already have contacts?
+              {t("prospectAiDiscovery.alreadyContacts")}
               <br />
-              Import them into Prospect AI instead of discovering new businesses.
+              {t("prospectAiDiscovery.importDescription")}
             </p>
           </div>
           <Button
@@ -1243,7 +1270,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
             onClick={() => setGhlOpen((v) => !v)}
             data-testid="prospect-ai-toggle-ghl"
           >
-            {ghlOpen ? "Hide import" : "Import from CRM"}
+            {ghlOpen ? t("prospectAiDiscovery.hideImport") : t("prospectAiDiscovery.importCrm")}
           </Button>
         </div>
         {ghlOpen ? (
@@ -1637,6 +1664,15 @@ function Workspace({
   autoFocusDiscover?: boolean;
   onOpenGuide: () => void;
 }) {
+  const { t, i18n } = useTranslation();
+  const tabLabels = {
+    discover: t("prospectAiDiscovery.discover"),
+    review: t("prospectAiDiscovery.review"),
+    campaign: t("prospectAiDiscovery.campaign"),
+    inbox: t("prospectAiDiscovery.inbox"),
+    activity: t("prospectAiDiscovery.activity"),
+    won: t("prospectAiDiscovery.won"),
+  };
   const searchString = useSearch();
   const activeTab = useMemo(
     () => parseTab(new URLSearchParams(searchString).get("tab")),
@@ -1675,7 +1711,7 @@ function Workspace({
       <header className="w-full space-y-0">
         <div className="inline-flex items-center gap-1 text-brand-green">
           <Star className="h-3 w-3 fill-current" aria-hidden />
-          <span className="text-[10px] font-semibold uppercase tracking-wide">Growth Engine</span>
+          <span className="text-[10px] font-semibold uppercase tracking-wide">{t("prospectAiDiscovery.growthEngine")}</span>
         </div>
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <div className="min-w-0">
@@ -1683,7 +1719,7 @@ function Workspace({
               Prospect AI
             </h1>
             <p className="max-w-xl text-xs text-gray-600 text-pretty">
-              Your AI employee for customer acquisition.
+              {t("prospectAiDiscovery.workspaceIntro")}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-4 pt-1">
@@ -1693,7 +1729,7 @@ function Workspace({
               onClick={onOpenGuide}
               data-testid="prospect-ai-guide-link"
             >
-              Prospect AI Guide
+              {t("prospectAiDiscovery.guide")}
             </button>
             <button
               type="button"
@@ -1704,13 +1740,13 @@ function Workspace({
               onClick={() => handleTabChange("activity")}
               data-testid="prospect-ai-activity-link"
             >
-              {PROSPECT_AI_TAB_LABELS.activity}
+              {tabLabels.activity}
             </button>
           </div>
         </div>
       </header>
 
-      <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full min-w-0 space-y-2">
+      <Tabs dir={i18n.dir()} value={activeTab} onValueChange={handleTabChange} className="w-full min-w-0 space-y-2">
         <TabsList className="h-auto w-full flex-nowrap justify-start gap-x-4 overflow-x-auto border-b border-gray-200 bg-transparent p-0 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {PROSPECT_AI_PRIMARY_TABS.map((value) => (
             <TabsTrigger
@@ -1718,7 +1754,7 @@ function Workspace({
               value={value}
               className="h-8 shrink-0 rounded-none border-b-2 border-transparent px-0 pb-1.5 text-sm whitespace-nowrap data-[state=active]:border-brand-green data-[state=active]:bg-transparent data-[state=active]:shadow-none"
             >
-              {PROSPECT_AI_TAB_LABELS[value]}
+              {tabLabels[value]}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -1751,9 +1787,11 @@ function Workspace({
 }
 
 function Shell({ children }: { children: ReactNode }) {
+  const { i18n } = useTranslation();
   return (
     <div
       className="min-h-full w-full min-w-0 bg-gradient-to-b from-gray-50 via-white to-emerald-50/30"
+      dir={i18n.dir()}
       data-prospect-ai-layout="shell"
     >
       {children}
@@ -1762,6 +1800,7 @@ function Shell({ children }: { children: ReactNode }) {
 }
 
 export function ProspectAI() {
+  const { t } = useTranslation();
   const statusQuery = useProspectAiStatus();
   const { user } = useAuth();
   const [localStatus, setLocalStatus] = useState<ProspectAiStatus | null>(null);
@@ -1791,10 +1830,10 @@ export function ProspectAI() {
       <Shell>
         <div className="mx-auto max-w-lg px-4 py-16 text-center">
           <p className="text-sm text-red-600">
-            {(statusQuery.error as Error)?.message || "Could not load Prospect AI status."}
+            {(statusQuery.error as Error)?.message || t("prospectAiDiscovery.statusError")}
           </p>
           <Button className="mt-4" variant="outline" onClick={() => void statusQuery.refetch()}>
-            Retry
+            {t("common.tryAgain")}
           </Button>
         </div>
       </Shell>

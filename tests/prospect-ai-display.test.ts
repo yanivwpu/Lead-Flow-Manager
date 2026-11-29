@@ -122,7 +122,8 @@ assert.ok(activityAssistant.lines.some((l) => /20 businesses were discovered/.te
 assert.ok(activityAssistant.lines.some((l) => /entered campaigns/.test(l.text)));
 
 const prospectAiSrc = readFileSync(join(root, "client/src/pages/ProspectAI.tsx"), "utf8");
-assert.ok(prospectAiSrc.includes("PROSPECT_AI_TAB_LABELS.activity"));
+assert.ok(prospectAiSrc.includes('activity: t("prospectAiDiscovery.activity")'));
+assert.ok(prospectAiSrc.includes("tabLabels.activity"));
 assert.ok(prospectAiSrc.includes("Prospect Activity"));
 assert.ok(!prospectAiSrc.includes("Prospect History"));
 assert.ok(!prospectAiSrc.includes('["activity", "History"]'));

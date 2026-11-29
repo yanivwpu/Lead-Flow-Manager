@@ -158,9 +158,9 @@ import { runProspectAiDiscoveryOrchestrator } from "../server/prospectAI/discove
   assert.ok(ui.includes("prospect-ai-target-count"));
   assert.ok(ui.includes("prospect-ai-location-expansion"));
   assert.ok(ui.includes("prospect-discover-diagnostics"));
-  assert.ok(ui.includes("Search Radius (miles)"));
-  assert.ok(ui.includes("Nearby cities (Recommended)"));
-  assert.ok(ui.includes("Find net-new businesses for Review"));
+  assert.ok(ui.includes('t("prospectAiDiscovery.radius")'));
+  assert.ok(ui.includes('t("prospectAiDiscovery.nearby")'));
+  assert.ok(ui.includes('t("prospectAiDiscovery.discoveryHelp")'));
   assert.ok(!ui.includes("Uses your monthly Prospect Discoveries quota"));
 }
 

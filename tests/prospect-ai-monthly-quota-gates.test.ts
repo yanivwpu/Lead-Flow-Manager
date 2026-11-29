@@ -119,9 +119,9 @@ test("server enforcement + tenant isolation wiring", () => {
 
 test("UI shows remaining quota and disables Start Discovery when exhausted", () => {
   const ui = readFileSync(join(process.cwd(), "client/src/pages/ProspectAI.tsx"), "utf8");
-  assert.ok(ui.includes("Prospect Discoveries"));
-  assert.ok(ui.includes("used this month"));
-  assert.ok(ui.includes("Start Discovery"));
+  assert.ok(ui.includes('t("prospectAiDiscovery.quota")'));
+  assert.ok(ui.includes('t("prospectAiDiscovery.quotaUsed",'));
+  assert.ok(ui.includes('t("prospectAiDiscovery.start")'));
   assert.ok(ui.includes("quotaExhausted"));
   assert.ok(ui.includes("prospect-ai-quota-exhausted") || ui.includes("prospectAiQuotaExceededUserMessage"));
   assert.ok(ui.includes('reason="prospect_ai_discoveries"'));

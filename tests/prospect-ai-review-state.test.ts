@@ -852,7 +852,8 @@ const pageSrc = readFileSync(join(root, "client/src/pages/ProspectAI.tsx"), "utf
 assert.ok(pageSrc.includes("PROSPECT_AI_PRIMARY_TABS"));
 assert.ok(pageSrc.includes("InboxTab") || pageSrc.includes('value="inbox"'));
 assert.ok(pageSrc.includes("prospect-ai-activity-link"));
-assert.ok(pageSrc.includes("PROSPECT_AI_TAB_LABELS.activity"));
+assert.ok(pageSrc.includes('activity: t("prospectAiDiscovery.activity")'));
+assert.ok(pageSrc.includes("tabLabels.activity"));
 assert.ok(!pageSrc.includes('["activity", PROSPECT_AI_TAB_LABELS.activity]'));
 assert.ok(pageSrc.includes('value="activity"')); // secondary destination still mounted
 
