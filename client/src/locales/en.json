@@ -4977,6 +4977,7 @@
     "scopeNote": "Required permissions: {{scopes}}."
   },
   "rgeSheets": {
+    "title": "Google Sheets",
     "description": "Connect your own property inventory. No MLS access required.",
     "permission": "Google grants read-only access to spreadsheets your account can open. RGE reads the spreadsheet you choose, and previews only the property columns you map.",
     "setup": "Manage",
