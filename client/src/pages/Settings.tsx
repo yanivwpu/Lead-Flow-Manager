@@ -1,5 +1,5 @@
 import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
-import { formatRegionalDate, formattingLocale } from "@/lib/regionalFormatting";
+import { formatRegionalDate, formatRegionalNumber, formattingLocale } from "@/lib/regionalFormatting";
 import { MarketingSenderSetup } from "@/components/settings/MarketingSenderSetup";
 import React, { useEffect, useRef, useState } from "react";
 import { Bell, Mail, Smartphone, Shield, LogOut, Phone, Plus, Trash2, Loader2, CreditCard, ExternalLink, Zap, CheckCircle2, XCircle, MessageSquare, Copy, Check, AlertTriangle, Users, UserPlus, Crown, Clock, Building2, FileText } from "lucide-react";
@@ -504,8 +504,8 @@ export function Settings() {
         .then(data => {
           if (data.synced && data.plan !== 'free') {
             toast({
-              title: "Subscription Activated!",
-              description: `You're now on the ${data.plan.charAt(0).toUpperCase() + data.plan.slice(1)} plan.`,
+              title: t("operationsSettings.activated"),
+              description: t("operationsSettings.activatedPlan", { plan: data.plan.charAt(0).toUpperCase() + data.plan.slice(1) }),
             });
           }
           queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
@@ -576,7 +576,7 @@ export function Settings() {
 
   const shopHint = useShopifyShopHint();
 
-  const { data: subscriptionData, isLoading: subscriptionLoading } = useQuery<SubscriptionData>({
+  const { data: subscriptionData, isLoading: subscriptionLoading, isError: subscriptionError } = useQuery<SubscriptionData>({
     queryKey: ["/api/subscription", shopHint ?? ""],
     queryFn: async () => {
       const res = await fetch(getSubscriptionApiUrl(), { credentials: "include" });
@@ -610,11 +610,11 @@ export function Settings() {
   });
   const activeProAiTrial = isActiveProAiTrial(subscriptionData);
   const trialDaysLeft = proAiTrialDaysRemaining(subscriptionData);
+  const planName = subscriptionData?.limits?.planName;
+  const displayedPlan = planName && planName !== "Free" ? planName : t("operationsSettings.freePlan");
   const billingPlanLabel = subscriptionData?.subscription?.isPaidSubscriber
-    ? (subscriptionData?.limits?.planName || subscriptionData?.limits?.plan || "Free")
-    : activeProAiTrial
-      ? "Free (billing not selected)"
-      : subscriptionData?.limits?.planName || "Free";
+    ? (planName ? displayedPlan : subscriptionData?.limits?.plan || displayedPlan)
+    : activeProAiTrial ? t("operationsSettings.freeNoBilling") : displayedPlan;
 
   const isInShopify =
     billingUsesShopify ||
@@ -653,7 +653,7 @@ export function Settings() {
     },
   });
 
-  const { data: teamMembers = [], isLoading: teamLoading } = useQuery<TeamMember[]>({
+  const { data: teamMembers = [], isLoading: teamLoading, isError: teamError } = useQuery<TeamMember[]>({
     queryKey: ["/api/team"],
   });
 
@@ -696,7 +696,7 @@ export function Settings() {
         );
         setUpgradeModalOpen(true);
       } else {
-        toast({ title: "Error", description: error.message, variant: "destructive" });
+        toast({ title: t("operationsSettings.inviteFailed"), variant: "destructive" });
       }
     },
   });
@@ -709,7 +709,7 @@ export function Settings() {
       return data;
     },
     onSuccess: data => toast({ title: t(data.deliveryStatus === "sent" ? "teamInvite.sent" : "teamInvite.deliveryFailed") }),
-    onError: (err: Error) => toast({ title: err.message, variant: "destructive" }),
+    onError: () => toast({ title: t("teamInvite.deliveryFailed"), variant: "destructive" }),
   });
 
   const removeMemberMutation = useMutation({
@@ -724,8 +724,9 @@ export function Settings() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/team"] });
       queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
-      toast({ title: "Removed", description: "Team member has been removed." });
+      toast({ title: t("operationsSettings.removed") });
     },
+    onError: () => toast({ title: t("operationsSettings.removeFailed"), variant: "destructive" }),
   });
 
   const portalMutation = useMutation({
@@ -742,6 +743,7 @@ export function Settings() {
         window.location.href = data.url;
       }
     },
+    onError: () => toast({ title: t("operationsSettings.portalFailed"), variant: "destructive" }),
   });
 
   const cancelMutation = useMutation({
@@ -764,8 +766,8 @@ export function Settings() {
         return;
       }
       toast({
-        title: "Open billing portal",
-        description: data.message || "Manage or cancel your subscription in Stripe. Your plan stays active until Stripe confirms cancellation.",
+        title: t("operationsSettings.openPortal"),
+        description: t("operationsSettings.cancelHelp"),
       });
     },
   });
@@ -963,8 +965,8 @@ export function Settings() {
                 <Users className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-bold text-gray-900">Team Members</h2>
-                <p className="text-xs sm:text-sm text-gray-500">Manage your team.</p>
+                <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("operationsSettings.team")}</h2>
+                <p className="text-xs sm:text-sm text-gray-500">{t("operationsSettings.teamHelp")}</p>
               </div>
             </div>
 
@@ -972,9 +974,12 @@ export function Settings() {
               <div className="flex justify-center py-4">
                 <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
               </div>
+            ) : teamError && !teamMembers.length ? (
+              <p role="alert" className="text-sm text-gray-600">{t("operationsSettings.teamUnavailable")}</p>
             ) : (
               <div className="space-y-4">
                 <div className="space-y-2">
+                  {teamMembers.length === 0 && <p className="text-sm text-gray-600">{t("operationsSettings.teamEmpty")}</p>}
                   {teamMembers.map((member) => (
                     <div key={member.id} className="flex flex-wrap gap-2 items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-100">
                       <div className="flex items-center gap-3 min-w-0">
@@ -987,7 +992,7 @@ export function Settings() {
                         </div>
                         <div className="min-w-0">
                           <p className="font-medium text-gray-900 truncate">{member.name || member.email.split("@")[0]}</p>
-                          <p className="text-xs text-gray-500 truncate">{member.email}</p>
+                          <p className="text-xs text-gray-500 truncate"><bdi dir="ltr">{member.email}</bdi></p>
                           <p className="text-xs text-gray-500">{t(`teamInvite.${member.status}`)} · {t(`teamInvite.${member.role}`)}</p>
                         </div>
                       </div>
@@ -995,7 +1000,7 @@ export function Settings() {
                         <Button variant="outline" size="sm" disabled={resendInvitationMutation.isPending} onClick={() => resendInvitationMutation.mutate(member.id)}>{t("teamInvite.resend")}</Button>
                       )}
                       {member.role !== "owner" && member.ownerId === user?.id && (
-                        <Button variant="ghost" size="sm" onClick={() => removeMemberMutation.mutate(member.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50">
+                        <Button variant="ghost" size="sm" aria-label={t("operationsSettings.removeMember", { name: member.name || member.email })} onClick={() => removeMemberMutation.mutate(member.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50">
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       )}
@@ -1004,11 +1009,11 @@ export function Settings() {
                 </div>
 
                 {teamMembers.some(m => m.role === "owner" && m.memberId === user?.id) && <div className="pt-2 border-t border-gray-200">
-                  <p className="text-sm font-medium text-gray-700 mb-2">Invite a team member</p>
+                  <p className="text-sm font-medium text-gray-700 mb-2">{t("operationsSettings.inviteTitle")}</p>
                   {atTeamLimit && effectivePlan === "free" && (
                     <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
                       <p className="mb-2">
-                        Free includes 1 user. Upgrade to Pro to invite unlimited users.
+                        {t("operationsSettings.freeLimit")}
                       </p>
                       <Button
                         type="button"
@@ -1028,7 +1033,7 @@ export function Settings() {
                   {atTeamLimit && effectivePlan === "starter" && (
                     <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
                       <p className="mb-2">
-                        Starter includes up to 3 users. Upgrade to Pro for unlimited users.
+                        {t("operationsSettings.starterLimit")}
                       </p>
                       <Button
                         type="button"
@@ -1040,15 +1045,18 @@ export function Settings() {
                           setUpgradeModalOpen(true);
                         }}
                       >
-                        Upgrade to Pro
+                        {t("operationsSettings.upgradePro")}
                       </Button>
                     </div>
                   )}
                   <div className="flex flex-col sm:flex-row gap-2">
                     <Input
                       type="email"
-                      placeholder="Email address"
+                      dir="ltr"
+                      aria-label={t("common.email")}
+                      placeholder={t("common.email")}
                       value={inviteEmail}
+                      data-testid="input-team-invite-email"
                       onChange={(e) => setInviteEmail(e.target.value)}
                       className="flex-1"
                       disabled={subscriptionLoading || atTeamLimit}
@@ -1067,7 +1075,7 @@ export function Settings() {
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
                         <>
-                          <UserPlus className="h-4 w-4 mr-1" /> Invite
+                          <UserPlus className="h-4 w-4 me-1" /> {t("operationsSettings.invite")}
                         </>
                       )}
                     </Button>
@@ -1084,8 +1092,8 @@ export function Settings() {
                 <CreditCard className="h-4 w-4 sm:h-5 sm:w-5 text-slate-600" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-bold text-gray-900">Subscription</h2>
-                <p className="text-xs sm:text-sm text-gray-500">Manage your plan and billing with transparent messaging costs.</p>
+                <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("operationsSettings.subscription")}</h2>
+                <p className="text-xs sm:text-sm text-gray-500">{t("operationsSettings.subscriptionHelp")}</p>
               </div>
             </div>
 
@@ -1093,6 +1101,8 @@ export function Settings() {
               <div className="flex justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
               </div>
+            ) : subscriptionError && !subscriptionData ? (
+              <p role="alert" className="text-sm text-gray-600">{t("operationsSettings.subscriptionUnavailable")}</p>
             ) : (
               <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1100,36 +1110,35 @@ export function Settings() {
                   <div className="flex items-center gap-2 mb-3">
                     <Crown className="h-4 w-4 text-blue-600" />
                     <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">
-                      {activeProAiTrial ? "Trial access" : "Current Plan"}
+                      {activeProAiTrial ? t("operationsSettings.trialAccess") : t("operationsSettings.currentPlan")}
                     </span>
                   </div>
                   {activeProAiTrial ? (
                     <>
-                      <p className="text-2xl font-bold text-gray-900 mb-1">Pro trial with AI Brain</p>
+                      <p className="text-2xl font-bold text-gray-900 mb-1">{t("operationsSettings.proTrial")}</p>
                       <p className="text-sm text-emerald-800 font-medium mb-1">
                         {trialDaysLeft > 0
-                          ? `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} remaining`
-                          : "Active trial"}
+                          ? t("operationsSettings.trialDays", { count: trialDaysLeft, days: formatRegionalNumber(trialDaysLeft, i18n.language) })
+                          : t("operationsSettings.activeTrial")}
                       </p>
                       <p className="text-xs text-gray-500 leading-relaxed">
-                        You have full Pro and AI Brain access during your 14-day trial.
-                        {billingUsesShopify
-                          ? " Choose a Shopify plan anytime to continue after the trial."
-                          : " Choose a paid plan anytime to continue after the trial."}
+                        {t("operationsSettings.trialHelp")}{" "}
+                        {billingUsesShopify ? t("operationsSettings.shopifyAfterTrial") : t("operationsSettings.paidAfterTrial")}
                       </p>
                       <p className="text-xs text-gray-400 mt-2">
-                        Billing plan: {billingPlanLabel}
+                        {t("operationsSettings.billingPlan", { plan: billingPlanLabel })}
                       </p>
                     </>
                   ) : (
                     <>
                       <p className="text-2xl font-bold text-gray-900 mb-1">
-                        {subscriptionData?.limits?.planName || "Free"}
+                        {displayedPlan}
                       </p>
                       {subscriptionData?.subscription?.currentPeriodEnd && (
                         <p className="text-xs text-gray-400">
-                          Next billing:{" "}
-                          {formatRegionalDate(new Date(subscriptionData.subscription.currentPeriodEnd), i18n.language, { year: "numeric", month: "numeric", day: "numeric" })}
+                          {t("operationsSettings.nextBilling", {
+                            date: formatRegionalDate(new Date(subscriptionData.subscription.currentPeriodEnd), i18n.language, { dateStyle: "medium" }),
+                          })}
                         </p>
                       )}
                     </>
@@ -1145,11 +1154,11 @@ export function Settings() {
                         data-testid="button-shopify-choose-plan"
                       >
                         {shopifyBillingMutation.isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                          <Loader2 className="h-4 w-4 animate-spin me-2" />
                         ) : (
-                          <Zap className="h-4 w-4 mr-2" />
+                          <Zap className="h-4 w-4 me-2" />
                         )}
-                        Choose plan in Shopify
+                        {t("operationsSettings.shopifyChoose")}
                       </Button>
                     )}
                     {!billingUsesShopify &&
@@ -1171,10 +1180,10 @@ export function Settings() {
                       className="w-full block"
                     >
                       <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold">
-                        <Zap className="h-4 w-4 mr-2" />
+                        <Zap className="h-4 w-4 me-2" />
                         {activeProAiTrial
-                          ? "View plans for after trial"
-                          : "View Plans"}
+                          ? t("operationsSettings.plansAfterTrial")
+                          : t("operationsSettings.viewPlans")}
                       </Button>
                     </Link>
                     )}
@@ -1184,10 +1193,10 @@ export function Settings() {
                 <div className="p-5 bg-white rounded-xl border border-gray-200 flex flex-col h-full shadow-sm">
                   <div className="flex items-center gap-2 mb-3">
                     <CreditCard className="h-4 w-4 text-gray-400" />
-                    <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">Billing Portal</span>
+                    <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">{t("operationsSettings.portal")}</span>
                   </div>
-                  <p className="text-base font-semibold text-gray-900 mb-1">Manage Subscription</p>
-                  <p className="text-xs text-gray-500 mb-4">Update payment method or download invoices.</p>
+                  <p className="text-base font-semibold text-gray-900 mb-1">{t("operationsSettings.manageSubscription")}</p>
+                  <p className="text-xs text-gray-500 mb-4">{t("operationsSettings.managePayment")}</p>
                   
                   <div className="mt-auto pt-6">
                     {billingUsesShopify ? (
@@ -1199,11 +1208,11 @@ export function Settings() {
                         data-testid="button-shopify-manage-plan"
                       >
                         {shopifyBillingMutation.isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                          <Loader2 className="h-4 w-4 animate-spin me-2" />
                         ) : (
-                          <ExternalLink className="h-4 w-4 mr-2" />
+                          <ExternalLink className="h-4 w-4 me-2" />
                         )}
-                        Manage plan in Shopify
+                        {t("operationsSettings.shopifyManage")}
                       </Button>
                     ) : !billingUsesShopify &&
                       subscriptionData?.subscription?.isPaidSubscriber ? (
@@ -1217,27 +1226,26 @@ export function Settings() {
                           <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
                           <>
-                            <ExternalLink className="h-4 w-4 mr-2" />
-                            Manage in Stripe
+                            <ExternalLink className="h-4 w-4 me-2" />
+                            {t("operationsSettings.manageStripe")}
                           </>
                         )}
                       </Button>
                     ) : (
                       <div className="w-full py-2.5 px-4 bg-gray-50 border border-gray-100 rounded-lg text-center text-xs text-gray-400 italic font-medium">
-                        Subscription management available on paid plans
+                        {t("operationsSettings.paidManagement")}
                       </div>
                     )}
                   </div>
                 </div>
               </div>
               <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-4 text-sm text-emerald-950">
-                <p className="font-semibold">No WhachatCRM markup on Meta conversation pricing.</p>
+                <p className="font-semibold">{t("operationsSettings.metaNoMarkup")}</p>
                 <p className="mt-1 text-emerald-900/90">
-                  You pay Meta/WhatsApp conversation fees directly based on Meta's pricing model. WhachatCRM does not add
-                  additional per-message markups.
+                  {t("operationsSettings.metaFees")}
                 </p>
                 <p className="mt-1 text-xs text-emerald-800/80">
-                  Your WhachatCRM subscription and Meta messaging charges are separate.
+                  {t("operationsSettings.metaSeparate")}
                 </p>
               </div>
               </div>

@@ -1,3 +1,5 @@
+import type { TFunction } from "i18next";
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -53,167 +55,158 @@ interface UpgradeContent {
   benefits: string[];
 }
 
-const UPGRADE_CONTENT: Record<
+function getUpgradeContent(t: TFunction): Record<
   Exclude<UpgradeReason, "automations_paid_plan">,
   UpgradeContent
-> = {
-  conversation_limit: {
-    icon: <MessageSquare className="h-8 w-8 text-amber-500" />,
-    title: "Conversation limit reached",
-    description:
-      "You've reached your monthly conversation limit for this plan.\nUpgrade your plan to continue creating new conversations, or wait until your next billing cycle for access to reset.",
-    targetPlan: "pro",
-    ctaText: "Upgrade Plan",
-    benefits: ["Better conversation capacity", "Send messages to customers", "Follow-ups enabled"],
-  },
-  free_reply: {
-    icon: <Zap className="h-8 w-8 text-brand-green" />,
-    title: "Upgrade to send messages",
-    description: "Free plan users can receive messages, but sending requires a paid plan.",
-    targetPlan: "pro",
-    ctaText: "Upgrade to Pro",
-    benefits: ["Reply to all your customers", "Better conversation capacity", "Notes, tags & pipeline"],
-  },
-  add_user: {
-    icon: <Users className="h-8 w-8 text-blue-500" />,
-    title: "Team members require Pro plan",
-    description: "Add your team to collaborate on customer conversations.",
-    targetPlan: "pro",
-    ctaText: "Upgrade to Pro",
-    benefits: ["Unlimited users", "Larger conversation capacity", "Team inbox & collaboration"],
-  },
-  add_whatsapp_number: {
-    icon: <Phone className="h-8 w-8 text-emerald-600" />,
-    title: "Additional numbers require Pro plan",
-    description: "Manage multiple WhatsApp Business numbers for different brands.",
-    targetPlan: "pro",
-    ctaText: "Upgrade to Pro",
-    benefits: ["Multi-channel scaling features", "Larger conversation capacity", "Unlimited users"],
-  },
-  add_team_member: {
-    icon: <Users className="h-8 w-8 text-blue-500" />,
-    title: "Team member limit reached",
-    description: "Upgrade to invite more team members to collaborate.",
-    targetPlan: "pro",
-    ctaText: "Upgrade Now",
-    benefits: [
-      "Unlimited users",
-      "Shared team inbox",
-      "Larger conversation capacity",
-    ],
-  },
-  conversation_assignment: {
-    icon: <Users className="h-8 w-8 text-blue-500" />,
-    title: "Assignment requires Pro",
-    description: "Conversation assignment is available on the Pro plan.",
-    targetPlan: "pro",
-    ctaText: "Upgrade to Pro",
-    benefits: ["Assign chats to team members", "Pipeline and collaboration", "Larger conversation capacity"],
-  },
-  automations_upgrade_pro: {
-    icon: <Sparkles className="h-8 w-8 text-purple-500" />,
-    title: "Unlock advanced workflows",
-    description: "Upgrade to Pro for advanced workflows, Growth Engine automations, and AI-assisted triggers where enabled.",
-    targetPlan: "pro",
-    ctaText: "Upgrade to Pro",
-    benefits: [
-      "Connected app and form triggers",
-      "Larger conversation capacity",
-      "Full team and channel features",
-    ],
-  },
-  team_invite_upgrade_starter: {
-    icon: <Users className="h-8 w-8 text-blue-500" />,
-    title: "Invite more team members",
-    description:
-      "Free includes 1 user. Upgrade to Pro to invite unlimited users.",
-    targetPlan: "pro",
-    ctaText: "Upgrade to Pro",
-    benefits: [
-      "Unlimited users",
-      "Better conversation capacity",
-      "Shared team inbox",
-    ],
-  },
-  team_invite_upgrade_pro: {
-    icon: <Users className="h-8 w-8 text-blue-500" />,
-    title: "Invite more team members",
-    description:
-      "Your current plan includes a limited number of users. Upgrade to Pro for unlimited users.",
-    targetPlan: "pro",
-    ctaText: "Upgrade to Pro",
-    benefits: [
-      "Unlimited users",
-      "Larger conversation capacity",
-      "Assignment & advanced CRM",
-    ],
-  },
-  prospect_ai_discoveries: {
-    icon: <Sparkles className="h-8 w-8 text-emerald-600" />,
-    title: "Prospect Discovery limit reached",
-    description:
-      "You've reached your monthly Prospect AI discovery limit. Upgrade for more discoveries each month.",
-    targetPlan: "pro",
-    ctaText: "Upgrade Plan",
-    benefits: [
-      `Pro: ${PROSPECT_AI_MONTHLY_QUOTAS.pro} discoveries/month`,
-      "AI Chatbot & Website Chat Widget",
-      "Unlimited users",
-      `${PLAN_LIMITS.pro.conversationsPerMonth.toLocaleString("en-US")} active conversations`,
-    ],
-  },
-};
+> {
+  return {
+    conversation_limit: {
+      icon: <MessageSquare className="h-8 w-8 text-amber-500" />,
+      title: t("operationsSettings.quotaTitle"),
+      description:
+        "You've reached your monthly conversation limit for this plan.\nUpgrade your plan to continue creating new conversations, or wait until your next billing cycle for access to reset.",
+      targetPlan: "pro",
+      ctaText: "Upgrade Plan",
+      benefits: [t("operationsSettings.capacity"), t("operationsSettings.sendCustomers"), t("operationsSettings.followUps")],
+    },
+    free_reply: {
+      icon: <Zap className="h-8 w-8 text-brand-green" />,
+      title: t("operationsSettings.freeReplyTitle"),
+      description: t("operationsSettings.freeReplyHelp"),
+      targetPlan: "pro",
+      ctaText: "Upgrade to Pro",
+      benefits: [t("operationsSettings.replyCustomers"), t("operationsSettings.capacity"), t("operationsSettings.crmNotes")],
+    },
+    add_user: {
+      icon: <Users className="h-8 w-8 text-blue-500" />,
+      title: t("operationsSettings.teamRequiresPro"),
+      description: t("operationsSettings.teamCollab"),
+      targetPlan: "pro",
+      ctaText: "Upgrade to Pro",
+      benefits: [t("operationsSettings.unlimited"), t("operationsSettings.capacity"), t("operationsSettings.teamInbox")],
+    },
+    add_whatsapp_number: {
+      icon: <Phone className="h-8 w-8 text-emerald-600" />,
+      title: t("operationsSettings.extraNumber"),
+      description: t("operationsSettings.numberBrands"),
+      targetPlan: "pro",
+      ctaText: "Upgrade to Pro",
+      benefits: [t("operationsSettings.multiChannel"), t("operationsSettings.capacity"), t("operationsSettings.unlimited")],
+    },
+    add_team_member: {
+      icon: <Users className="h-8 w-8 text-blue-500" />,
+      title: t("operationsSettings.teamLimitTitle"),
+      description: t("operationsSettings.teamLimitHelp"),
+      targetPlan: "pro",
+      ctaText: "Upgrade Now",
+      benefits: [
+        t("operationsSettings.unlimited"),
+        t("operationsSettings.sharedInbox"),
+        t("operationsSettings.capacity"),
+      ],
+    },
+    conversation_assignment: {
+      icon: <Users className="h-8 w-8 text-blue-500" />,
+      title: t("operationsSettings.assignmentTitle"),
+      description: t("operationsSettings.assignmentHelp"),
+      targetPlan: "pro",
+      ctaText: "Upgrade to Pro",
+      benefits: [t("operationsSettings.assignChats"), t("operationsSettings.pipelineCollab"), t("operationsSettings.capacity")],
+    },
+    automations_upgrade_pro: {
+      icon: <Sparkles className="h-8 w-8 text-purple-500" />,
+      title: t("operationsSettings.advancedTitle"),
+      description: t("operationsSettings.advancedHelp"),
+      targetPlan: "pro",
+      ctaText: "Upgrade to Pro",
+      benefits: [
+        t("operationsSettings.appTriggers"),
+        t("operationsSettings.capacity"),
+        t("operationsSettings.teamChannel"),
+      ],
+    },
+    team_invite_upgrade_starter: {
+      icon: <Users className="h-8 w-8 text-blue-500" />,
+      title: t("operationsSettings.inviteMore"),
+      description:
+        t("operationsSettings.freeLimit"),
+      targetPlan: "pro",
+      ctaText: "Upgrade to Pro",
+      benefits: [
+        t("operationsSettings.unlimited"),
+        t("operationsSettings.capacity"),
+        t("operationsSettings.sharedInbox"),
+      ],
+    },
+    team_invite_upgrade_pro: {
+      icon: <Users className="h-8 w-8 text-blue-500" />,
+      title: t("operationsSettings.inviteMore"),
+      description:
+        t("operationsSettings.limitedTeam"),
+      targetPlan: "pro",
+      ctaText: "Upgrade to Pro",
+      benefits: [
+        t("operationsSettings.unlimited"),
+        t("operationsSettings.capacity"),
+        t("operationsSettings.advancedCrm"),
+      ],
+    },
+    prospect_ai_discoveries: {
+      icon: <Sparkles className="h-8 w-8 text-emerald-600" />,
+      title: "Prospect Discovery limit reached",
+      description:
+        "You've reached your monthly Prospect AI discovery limit. Upgrade for more discoveries each month.",
+      targetPlan: "pro",
+      ctaText: "Upgrade Plan",
+      benefits: [
+        `Pro: ${PROSPECT_AI_MONTHLY_QUOTAS.pro} discoveries/month`,
+        "AI Chatbot & Website Chat Widget",
+        t("operationsSettings.unlimited"),
+        `${PLAN_LIMITS.pro.conversationsPerMonth.toLocaleString("en-US")} active conversations`,
+      ],
+    },
+  };
+}
 
 const PLAN_PRICES: Record<TargetPlan, string> = {
   pro: "$49",
 };
 
-const AUTOMATIONS_PAID_PLAN_COPY = {
-  icon: <Sparkles className="h-8 w-8 text-purple-500" />,
-  title: "Automations require Pro",
-  description: "Automations are available on the Pro plan.",
-  proBenefits: [
-    "Workflows, sequences, and AI-assisted triggers where enabled",
-    "Larger conversation capacity",
-    "Unlimited users",
-  ],
-};
-
-function formatResetDate(dateStr: string): string {
-  const date = new Date(dateStr);
-  if (isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+function getAutomationsPaidPlanCopy(t: TFunction) {
+  return {
+    icon: <Sparkles className="h-8 w-8 text-purple-500" />,
+    title: t("operationsSettings.automationTitle"),
+    description: t("operationsSettings.automationHelp"),
+    proBenefits: [
+      t("operationsSettings.workflowBenefits"),
+      t("operationsSettings.capacity"),
+      t("operationsSettings.unlimited"),
+    ],
+  };
 }
 
-function buildConversationLimitDescription(limitInfo?: ConversationLimitInfo): React.ReactNode {
+function buildConversationLimitDescription(t: TFunction, language: string, limitInfo?: ConversationLimitInfo): React.ReactNode {
   if (!limitInfo) {
     return (
       <>
-        <span className="block">You've reached your monthly conversation limit for this plan.</span>
-        <span className="block mt-2">
-          Upgrade your plan to continue creating new conversations, or wait until your next billing cycle for access to
-          reset.
-        </span>
+        <span className="block">{t("operationsSettings.quotaReached")}</span>
+        <span className="block mt-2">{t("operationsSettings.quotaNext")}</span>
       </>
     );
   }
 
-  const resetDateFormatted = limitInfo.resetDate ? formatResetDate(limitInfo.resetDate) : null;
+  const resetDate = limitInfo.resetDate ? new Date(limitInfo.resetDate) : null;
+  const limit = formatRegionalNumber(limitInfo.limit, language);
 
   return (
     <>
-      <span className="block">
-        Your {limitInfo.planName} plan includes {limitInfo.limit} conversations per month.
-      </span>
-      <span className="block mt-1">
-        You've used {limitInfo.used} of {limitInfo.limit} conversations for this billing cycle.
-      </span>
-      <span className="block mt-2">
-        To continue creating new conversations right away, upgrade your plan. Otherwise, you can wait until your next
-        billing cycle for your conversation limit to reset.
-      </span>
-      {resetDateFormatted && (
-        <span className="block mt-2 font-medium text-gray-700">Your allowance resets on {resetDateFormatted}.</span>
+      <span className="block">{t("operationsSettings.quotaPlan", { plan: limitInfo.planName, limit })}</span>
+      <span className="block mt-1">{t("operationsSettings.quotaUsed", { used: formatRegionalNumber(limitInfo.used, language), limit })}</span>
+      <span className="block mt-2">{t("operationsSettings.quotaNext")}</span>
+      {resetDate && Number.isFinite(resetDate.getTime()) && (
+        <span className="block mt-2 font-medium text-gray-700">{t("operationsSettings.quotaReset", {
+          date: formatRegionalDate(resetDate, language, { dateStyle: "long" }),
+        })}</span>
       )}
     </>
   );
@@ -223,7 +216,8 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
   const [loadingPlan, setLoadingPlan] = useState<TargetPlan | null>(null);
   const shopHint = useShopifyShopHint();
   const { toast } = useToast();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const automationsCopy = getAutomationsPaidPlanCopy(t);
   const p = "pricingPage";
 
   const isConversationLimit = reason === "conversation_limit";
@@ -247,11 +241,11 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
 
   const content = useMemo(() => {
     if (isAutomationsPaidPlan) return null;
-    const base = UPGRADE_CONTENT[reason];
+    const base = getUpgradeContent(t)[reason];
     if (reason === "automations_upgrade_pro" && isShopify) {
       return {
         ...base,
-        description: "Upgrade to Pro for advanced workflows and AI-assisted triggers where enabled.",
+        description: t("operationsSettings.advancedShopify"),
       };
     }
     if (reason === "prospect_ai_discoveries") {
@@ -263,7 +257,7 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
       };
     }
     return base;
-  }, [isAutomationsPaidPlan, reason, isShopify, currentPlan]);
+  }, [isAutomationsPaidPlan, reason, isShopify, currentPlan, t]);
 
   const runCheckout = async (plan: TargetPlan) => {
     setLoadingPlan(plan);
@@ -282,14 +276,14 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
     } catch (error: any) {
       if (error?.message !== "session_expired") {
         toast({
-          title: isShopify ? t(`${p}.shopifyToastTitle`) : "Error",
+          title: isShopify ? t(`${p}.shopifyToastTitle`) : t("operationsSettings.upgradeFailed"),
           description: isShopify
             ? shopifyBillingNotice(
                 { code: error?.code, message: error?.message },
                 t("shopifyConnection.reconnectBillingHelp"),
                 t(`${p}.shopifyManagedPricingInstructions`),
               )
-            : error?.message || "Failed to start checkout",
+            : undefined,
           variant: isShopify ? "default" : "destructive",
         });
       }
@@ -299,21 +293,21 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md" data-testid="modal-upgrade">
+      <DialogContent dir={i18n.dir()} className="sm:max-w-md" data-testid="modal-upgrade">
         <DialogHeader className="text-center sm:text-center">
           <div className="flex justify-center mb-4">
             <div className="h-16 w-16 bg-gray-50 rounded-full flex items-center justify-center">
-              {isAutomationsPaidPlan ? AUTOMATIONS_PAID_PLAN_COPY.icon : content!.icon}
+              {isAutomationsPaidPlan ? automationsCopy.icon : content!.icon}
             </div>
           </div>
           <DialogTitle className="text-xl font-bold text-gray-900" data-testid="text-upgrade-title">
-            {isAutomationsPaidPlan ? AUTOMATIONS_PAID_PLAN_COPY.title : content!.title}
+            {isAutomationsPaidPlan ? automationsCopy.title : content!.title}
           </DialogTitle>
-          <DialogDescription className="text-gray-600 mt-2 text-left" data-testid="text-upgrade-description">
+          <DialogDescription className="text-gray-600 mt-2 text-start" data-testid="text-upgrade-description">
             {isConversationLimit ? (
-              buildConversationLimitDescription(limitInfo)
+              buildConversationLimitDescription(t, i18n.language, limitInfo)
             ) : isAutomationsPaidPlan ? (
-              <span className="whitespace-pre-line">{AUTOMATIONS_PAID_PLAN_COPY.description}</span>
+              <span className="whitespace-pre-line">{automationsCopy.description}</span>
             ) : (
               <span className="whitespace-pre-line">{content!.description}</span>
             )}
@@ -326,10 +320,10 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Pro</p>
               <div className="flex items-baseline gap-1 mb-3">
                 <span className="text-2xl font-bold text-gray-900">{PLAN_PRICES.pro}</span>
-                <span className="text-gray-500 text-sm">/month</span>
+                <span className="text-gray-500 text-sm">{t("operationsSettings.monthly")}</span>
               </div>
               <ul className="space-y-2 mb-4">
-                {AUTOMATIONS_PAID_PLAN_COPY.proBenefits.map((benefit, i) => (
+                {automationsCopy.proBenefits.map((benefit, i) => (
                   <li key={i} className="flex items-center gap-2 text-sm text-gray-700">
                     <Check className="h-4 w-4 text-brand-green flex-shrink-0" />
                     {benefit}
@@ -356,7 +350,7 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
             <div className="bg-gray-50 rounded-lg p-4 my-4">
               <div className="flex items-baseline justify-center gap-1 mb-3">
                 <span className="text-3xl font-bold text-gray-900">{PLAN_PRICES[content!.targetPlan]}</span>
-                <span className="text-gray-500">/month</span>
+                <span className="text-gray-500">{t("operationsSettings.monthly")}</span>
               </div>
               <ul className="space-y-2">
                 {content!.benefits.map((benefit, i) => (
@@ -380,9 +374,9 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
                   <Loader2 className="h-5 w-5 animate-spin" />
                 ) : (
                   <>
-                    <Zap className="h-5 w-5 mr-2" />
+                    <Zap className="h-5 w-5 me-2" />
                     {inAppCtaKind === "upgrade_pro"
-                      ? `${inAppUpgradeCtaLabel(inAppCtaKind, t)} — ${PLAN_PRICES[content!.targetPlan]}/mo`
+                      ? `${inAppUpgradeCtaLabel(inAppCtaKind, t)} — ${PLAN_PRICES[content!.targetPlan]}${t("operationsSettings.monthly")}`
                       : inAppUpgradeCtaLabel(inAppCtaKind, t)}
                   </>
                 )}
@@ -394,7 +388,7 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
                 disabled={loadingPlan !== null}
                 data-testid="button-upgrade-modal-dismiss"
               >
-                Maybe Later
+                {t("operationsSettings.later")}
               </Button>
             </DialogFooter>
           </>
@@ -409,7 +403,7 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
               disabled={loadingPlan !== null}
               data-testid="button-upgrade-modal-dismiss"
             >
-              Maybe Later
+              {t("operationsSettings.later")}
             </Button>
           </DialogFooter>
         )}

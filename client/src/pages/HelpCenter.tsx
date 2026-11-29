@@ -17,6 +17,8 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { MARKETING_URL } from "@/lib/marketingUrl";
 
 function FeedbackSection({ articleId, articleTitle }: { articleId: string; articleTitle: string }) {
+  const { t } = useTranslation();
+  const [feedbackError, setFeedbackError] = useState(false);
   const [feedback, setFeedback] = useState<'yes' | 'no' | null>(null);
   const [showFeedbackForm, setShowFeedbackForm] = useState(false);
   const [feedbackText, setFeedbackText] = useState("");
@@ -37,8 +39,9 @@ function FeedbackSection({ articleId, articleTitle }: { articleId: string; artic
     if (!feedbackText.trim()) return;
     
     setSending(true);
+    setFeedbackError(false);
     try {
-      await fetch('/api/help-feedback', {
+      const response = await fetch('/api/help-feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -47,12 +50,17 @@ function FeedbackSection({ articleId, articleTitle }: { articleId: string; artic
           feedback: feedbackText
         })
       });
-    } catch (error) {
-      console.error('Error sending feedback:', error);
+      if (!response.ok) {
+        setFeedbackError(true);
+        return;
+      }
+      setSubmitted(true);
+      setShowFeedbackForm(false);
+    } catch {
+      setFeedbackError(true);
+    } finally {
+      setSending(false);
     }
-    setSending(false);
-    setSubmitted(true);
-    setShowFeedbackForm(false);
   };
 
   if (feedback === 'yes') {
@@ -60,7 +68,7 @@ function FeedbackSection({ articleId, articleTitle }: { articleId: string; artic
       <div className="mt-8 pt-6 border-t border-gray-200 pb-16">
         <div className="flex items-center gap-3 text-pink-500">
           <Heart className="h-8 w-8 fill-current animate-pulse" />
-          <span className="text-lg font-medium">Thank you! We're glad it helped.</span>
+          <span className="text-lg font-medium">{t("operationsSettings.helpYesThanks")}</span>
         </div>
       </div>
     );
@@ -71,7 +79,7 @@ function FeedbackSection({ articleId, articleTitle }: { articleId: string; artic
       <div className="mt-8 pt-6 border-t border-gray-200 pb-16">
         <div className="flex items-center gap-3 text-gray-600">
           <Heart className="h-6 w-6 text-brand-green" />
-          <span className="text-base font-medium">Thank you for your feedback! We'll work on improving.</span>
+          <span className="text-base font-medium">{t("operationsSettings.helpFeedbackThanks")}</span>
         </div>
       </div>
     );
@@ -81,19 +89,19 @@ function FeedbackSection({ articleId, articleTitle }: { articleId: string; artic
     <div className="mt-8 pt-6 border-t border-gray-200 pb-16">
       {!feedback && (
         <>
-          <p className="text-sm text-gray-500 mb-2">Was this helpful?</p>
+          <p className="text-sm text-gray-500 mb-2">{t("operationsSettings.helpHelpful")}</p>
           <div className="flex gap-2">
             <button 
               onClick={handleYes}
               className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-green-100 hover:text-green-700 rounded-lg transition-colors"
             >
-              Yes, thanks!
+              {t("operationsSettings.helpYes")}
             </button>
             <button 
               onClick={handleNo}
               className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
             >
-              Not really
+              {t("operationsSettings.helpNo")}
             </button>
           </div>
         </>
@@ -102,9 +110,10 @@ function FeedbackSection({ articleId, articleTitle }: { articleId: string; artic
       {showFeedbackForm && (
         <div className="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
           <div className="flex items-center justify-between mb-3">
-            <p className="text-sm font-medium text-gray-700">Oh.. How can we improve?</p>
+            <p className="text-sm font-medium text-gray-700">{t("operationsSettings.helpImprove")}</p>
             <button 
-              onClick={() => { setFeedback(null); setShowFeedbackForm(false); }}
+              aria-label={t("common.close")}
+              onClick={() => { setFeedback(null); setShowFeedbackForm(false); setFeedbackError(false); }}
               className="text-gray-400 hover:text-gray-600"
             >
               <X className="h-4 w-4" />
@@ -113,16 +122,18 @@ function FeedbackSection({ articleId, articleTitle }: { articleId: string; artic
           <Textarea
             value={feedbackText}
             onChange={(e) => setFeedbackText(e.target.value)}
-            placeholder="Tell us what was missing or unclear..."
+            aria-label={t("operationsSettings.helpImprove")}
+            placeholder={t("operationsSettings.helpPlaceholder")}
             className="mb-3 resize-none"
             rows={3}
           />
+          {feedbackError && <p role="alert" className="mb-2 text-sm text-red-700">{t("operationsSettings.helpFailed")}</p>}
           <button
             onClick={handleSubmitFeedback}
             disabled={sending || !feedbackText.trim()}
             className="px-4 py-2 text-sm font-medium text-white bg-brand-green hover:bg-green-600 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {sending ? 'Sending...' : 'Send Feedback'}
+            {sending ? t("operationsSettings.helpSending") : t("operationsSettings.helpSend")}
           </button>
         </div>
       )}
@@ -143,7 +154,9 @@ export function HelpCenter() {
   
   // Get translated content
   const HELP_ARTICLES = useMemo(() => getHelpArticles(currentLang), [currentLang]);
+  const visibleArticle = selectedArticle ? HELP_ARTICLES.find(article => article.id === selectedArticle.id) ?? selectedArticle : null;
   const CATEGORIES = useMemo(() => getHelpCategories(currentLang), [currentLang]);
+  const categoryName = CATEGORIES.find(category => category.id === selectedCategory)?.name;
   const UI = useMemo(() => getHelpUITranslations(currentLang), [currentLang]);
 
   const scrollToTop = () => {
@@ -159,7 +172,7 @@ export function HelpCenter() {
       article.keywords.some(k => k.toLowerCase().includes(searchQuery.toLowerCase())) ||
       article.content.toLowerCase().includes(searchQuery.toLowerCase());
     
-    const matchesCategory = !selectedCategory || article.category === selectedCategory;
+    const matchesCategory = !selectedCategory || article.category === categoryName;
     
     return matchesSearch && matchesCategory;
   });
@@ -284,6 +297,7 @@ export function HelpCenter() {
                 <Input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label={UI.searchPlaceholder}
                   placeholder={UI.searchPlaceholder}
                   className={cn("h-12 text-base", isRTL ? "pr-10" : "pl-10")}
                   data-testid="input-search-help"
@@ -294,8 +308,8 @@ export function HelpCenter() {
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-8">
                   {CATEGORIES.map((cat) => (
                     <button
-                      key={cat.name}
-                      onClick={() => { setSelectedCategory(cat.name); scrollToTop(); }}
+                      key={cat.id}
+                      onClick={() => { setSelectedCategory(cat.id); scrollToTop(); }}
                       className="flex flex-col items-center gap-2 p-4 rounded-lg border border-gray-200 hover:border-brand-green hover:bg-green-50/50 transition-colors text-center"
                       data-testid={`button-category-${cat.name.toLowerCase().replace(/\s/g, '-')}`}
                     >
@@ -317,7 +331,7 @@ export function HelpCenter() {
                     {UI.allCategories}
                   </button>
                   <ChevronRight className={cn("h-4 w-4 text-gray-400", isRTL && "rotate-180")} />
-                  <span className="text-sm font-medium text-gray-700">{selectedCategory}</span>
+                  <span className="text-sm font-medium text-gray-700">{categoryName}</span>
                 </div>
               )}
 
@@ -361,11 +375,11 @@ export function HelpCenter() {
               </button>
 
               <div className={cn("flex items-center gap-2 text-sm text-gray-500 mb-4", isRTL && "flex-row-reverse")}>
-                <span>{selectedArticle.category}</span>
+                <span>{visibleArticle?.category ?? selectedArticle.category}</span>
               </div>
 
               <article className="prose prose-gray max-w-none">
-                {renderMarkdown(selectedArticle.content)}
+                {renderMarkdown(visibleArticle?.content ?? selectedArticle.content)}
               </article>
 
               <FeedbackSection articleId={selectedArticle.id} articleTitle={selectedArticle.title} />
