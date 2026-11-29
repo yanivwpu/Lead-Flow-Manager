@@ -74,7 +74,8 @@ run("Publish listings publicly is removed from generic Business Profile", () => 
 });
 
 run("Publish listings publicly lives on RGE Public Agent Page settings", () => {
-  assert.match(agent, /Publish listings publicly/);
+  assert.match(agent, /t\("rgeAgent.publishListings"\)/);
+  assert.equal(en.rgeAgent.publishListings, "Publish listings publicly");
   assert.match(agent, /publish-listings-publicly-toggle/);
   assert.match(agent, /publishListingsPublicly/);
 });
