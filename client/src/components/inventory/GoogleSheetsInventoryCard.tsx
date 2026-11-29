@@ -219,6 +219,7 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
           })}>{t("rgeSheets.copy")}</Button>
         </div>
         {connection && !connection.available && <p className="text-sm">{t("rgeSheets.errors.oauthUnavailable")}</p>}
+        <p className="text-xs text-muted-foreground">{t("rgeSheets.copyHelp")}</p>
         <p className="text-xs text-muted-foreground">{t("rgeSheets.templateHelp")}</p>
         {canRead && (
           <>
