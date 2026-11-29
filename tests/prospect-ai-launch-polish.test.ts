@@ -91,12 +91,12 @@ run("onboarding maps Review & Accept to Qualified / Archive", () => {
 
 run("Inbox empty + Review Re-run use polished copy", () => {
   const inbox = readFileSync(join(root, "client/src/pages/ProspectAI.tsx"), "utf8");
-  assert.match(inbox, /No replies yet\./);
+  assert.match(inbox, /t\("prospectAiOutreach.noRepliesYet"\)/);
   const panel = readFileSync(
     join(root, "client/src/components/settings/ProspectIntelligencePanel.tsx"),
     "utf8",
   );
-  assert.match(panel, /Re-run AI Review/);
+  assert.match(panel, /t\("prospectAiOutreach.reRunAiReview"\)/);
   assert.doesNotMatch(panel, /Re-run Analysis/);
   assert.match(panel, /Save Message/);
 });

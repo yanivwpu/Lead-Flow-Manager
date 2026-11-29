@@ -133,7 +133,7 @@ run("panel shows one primary status badge and Ready for Campaign copy", () => {
     "utf8",
   );
   assert.ok(panelSrc.includes("resolveProspectDetailPrimaryStatus"));
-  assert.ok(panelSrc.includes("{primary.label}"));
+  assert.ok(panelSrc.includes("{prospectOutreachLabel(t, primary.label)}"));
   assert.ok(errorsSrc.includes('"Ready for Campaign"'));
   assert.ok(!panelSrc.includes("Ready for Email campaign"));
   assert.ok(!panelSrc.includes("Ready for Email Campaign"));

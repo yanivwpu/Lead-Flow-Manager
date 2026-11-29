@@ -1,3 +1,4 @@
+import { prospectOutreachLabel } from "@/lib/prospectOutreachPresentation";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -1015,14 +1016,14 @@ function ProspectIntelligenceDetailDialog({
       toast({
         title:
           decision === "qualified"
-            ? "Marked Qualified"
+            ? t("prospectAiOutreach.markedQualified")
             : decision === "not_qualified"
-              ? "Marked Not Qualified"
-              : "Marked Needs Review",
+              ? t("prospectAiOutreach.markedNotQualified")
+              : t("prospectAiOutreach.markedNeedsReview"),
       });
     },
     onError: (err: Error) =>
-      toast({ title: "Could not update qualification", description: err.message, variant: "destructive" }),
+      toast({ title: t("prospectAiOutreach.couldNotUpdateQualification"), description: err.message, variant: "destructive" }),
   });
 
   const detailIsNotQualified = workState === "not_qualified";
@@ -1054,14 +1055,14 @@ function ProspectIntelligenceDetailDialog({
         queryKey: ["/api/growth-tools/prospect-intelligence/bulk-analyze/active"],
       });
       toast({
-        title: vars?.deliberateRerun ? "Re-run AI Review queued" : "AI Review queued",
+        title: vars?.deliberateRerun ? t("prospectAiOutreach.reRunAiReviewQueued") : t("prospectAiOutreach.aiReviewQueued"),
         description: vars?.deliberateRerun
           ? "Replacing the current review on the shared qualification worker."
           : "Retrying on the shared qualification worker.",
       });
     },
     onError: (err: Error) => {
-      toast({ title: "Could not queue AI Review", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiOutreach.couldNotQueueAiReview"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -1146,7 +1147,7 @@ function ProspectIntelligenceDetailDialog({
                   className={solid || tone}
                   data-testid={primary.testId}
                 >
-                  {primary.label}
+                  {prospectOutreachLabel(t, primary.label)}
                 </Badge>
               );
             })()}
@@ -1162,8 +1163,7 @@ function ProspectIntelligenceDetailDialog({
             data-testid="pi-qualification-enrichment-split"
           >
             <div data-testid="pi-qualification-summary">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">
-                Qualification
+              <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">{t("prospectAiOutreach.qualification")}
               </p>
               <p className="mt-0.5 font-medium text-gray-900">
                 {detailQualificationDecision === "qualified"
@@ -1174,8 +1174,7 @@ function ProspectIntelligenceDetailDialog({
               </p>
               {String(intel.recommendedOffer || "").toLowerCase() === "not_a_fit" &&
               detailQualificationDecision !== "not_qualified" ? (
-                <p className="mt-0.5 text-xs text-gray-500" data-testid="pi-ai-not-fit-note">
-                  AI suggested not a fit — human decision takes precedence.
+                <p className="mt-0.5 text-xs text-gray-500" data-testid="pi-ai-not-fit-note">{t("prospectAiOutreach.aiSuggestedNotAFitHuman")}
                 </p>
               ) : null}
             </div>
@@ -1266,8 +1265,7 @@ function ProspectIntelligenceDetailDialog({
               className="rounded-lg border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-amber-900"
               data-testid="pi-analysis-refresh-preserved-banner"
             >
-              <p className="text-sm font-medium">
-                Latest refresh failed; previous AI Review preserved.
+              <p className="text-sm font-medium">{t("prospectAiOutreach.latestRefreshFailedPreviousAiReview")}
               </p>
               {String(intel?.lastRefreshFailureMessage || "").trim() ? (
                 <p className="mt-0.5 text-xs text-amber-800">
@@ -1284,7 +1282,7 @@ function ProspectIntelligenceDetailDialog({
             >
               {analysisStatus === "failed" ? (
                 <>
-                  <p className="font-medium">AI Review couldn't be completed</p>
+                  <p className="font-medium">{t("prospectAiOutreach.aiReviewCouldntBeCompleted")}</p>
                   <p className="mt-0.5 text-xs text-amber-800" data-testid="pi-analysis-failed-reason">
                     {userFacingProspectAiReviewError(intel?.errorMessage)}
                   </p>
@@ -1304,8 +1302,7 @@ function ProspectIntelligenceDetailDialog({
                       <CollapsibleTrigger
                         className="inline-flex items-center gap-1 text-xs font-medium text-amber-900/80 hover:underline"
                         data-testid="pi-analysis-technical-details"
-                      >
-                        Technical details
+                      >{t("prospectAiOutreach.technicalDetails")}
                         <ChevronDown
                           className={cn("h-3.5 w-3.5 transition", techDetailsOpen && "rotate-180")}
                         />
@@ -1328,13 +1325,13 @@ function ProspectIntelligenceDetailDialog({
                   </p>
                   <p className="mt-0.5 text-xs text-amber-800">
                     {String(intel?.aiReviewFailureKind || "").trim()
-                      ? "AI Review is retrying after a temporary issue."
-                      : "AI Review is in progress."}
+                      ? t("prospectAiOutreach.aiReviewIsRetryingAfterA")
+                      : t("prospectAiOutreach.aiReviewIsInProgress")}
                   </p>
                 </>
               ) : (
                 <>
-                  <p className="font-medium">AI Review has not completed yet.</p>
+                  <p className="font-medium">{t("prospectAiOutreach.aiReviewHasNotCompletedYet")}</p>
                   <p className="mt-0.5 text-xs text-amber-800">
                     Fields will populate when analysis finishes.
                   </p>
@@ -1520,9 +1517,9 @@ function ProspectIntelligenceDetailDialog({
               <span className="text-gray-500">{t("prospectAiManagement.reviewStatus")}</span>{" "}
               <span className={approveUi.isApproved ? "font-medium text-emerald-700" : ""}>
                 {analysisStatus === "processing"
-                  ? "Analyzing"
+                  ? t("prospectAiOutreach.analyzing")
                   : analysisStatus === "failed"
-                    ? "Analysis failed"
+                    ? t("prospectAiOutreach.analysisFailed")
                     : intel.reviewStatus || "pending"}
               </span>
             </p>
@@ -1575,14 +1572,14 @@ function ProspectIntelligenceDetailDialog({
           </div>
 
           <div>
-            <p className="font-medium text-gray-900">Suggested outreach angle</p>
+            <p className="font-medium text-gray-900">{t("prospectAiOutreach.suggestedOutreachAngle")}</p>
             <p className="mt-1 text-gray-700">
               {cellOrPending(intel.suggestedOutreachAngle, intel.analysisStatus)}
             </p>
           </div>
 
           <div>
-            <p className="font-medium text-gray-900">Email Subject</p>
+            <p className="font-medium text-gray-900">{t("prospectAiOutreach.emailSubject")}</p>
             {analysisIncomplete ? (
               <p className="mt-2 text-gray-600">{analysisPendingText || "AI analysis pending"}</p>
             ) : (
@@ -1591,13 +1588,13 @@ function ProspectIntelligenceDetailDialog({
                 value={editSubject}
                 onChange={(e) => setEditSubject(e.target.value)}
                 data-testid="pi-email-subject"
-                placeholder="Email subject"
+                placeholder={t("prospectAiOutreach.emailSubject2")}
               />
             )}
           </div>
 
           <div>
-            <p className="font-medium text-gray-900">Suggested first message</p>
+            <p className="font-medium text-gray-900">{t("prospectAiOutreach.suggestedFirstMessage")}</p>
             {analysisIncomplete ? (
               <p className="mt-2 text-gray-600">{analysisPendingText || "AI analysis pending"}</p>
             ) : (
@@ -1650,7 +1647,7 @@ function ProspectIntelligenceDetailDialog({
               className="rounded-lg border border-emerald-100 bg-emerald-50/60 p-3"
               data-testid="pi-outreach-panel"
             >
-              <p className="font-medium text-emerald-900">Outreach</p>
+              <p className="font-medium text-emerald-900">{t("prospectAiOutreach.outreach")}</p>
               {approveUi.showViewThread ? (
                 <p className="mt-1 text-emerald-800">
                   {displayStatus === "replied"
@@ -1677,7 +1674,7 @@ function ProspectIntelligenceDetailDialog({
             className="flex flex-wrap items-center gap-1.5"
             data-testid="pi-qualification-controls"
             role="group"
-            aria-label="Qualification decision"
+            aria-label={t("prospectAiOutreach.qualificationDecision")}
           >
             <Button
               type="button"
@@ -1728,8 +1725,7 @@ function ProspectIntelligenceDetailDialog({
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <RefreshCw className="mr-2 h-4 w-4" />
-              )}
-              Retry Qualification
+              )}{t("prospectAiOutreach.retryQualification")}
             </Button>
           ) : null}
           {!detailIsNotQualified ? (() => {
@@ -1757,8 +1753,7 @@ function ProspectIntelligenceDetailDialog({
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <RefreshCw className="mr-2 h-4 w-4" />
-                )}
-                Re-run AI Review
+                )}{t("prospectAiOutreach.reRunAiReview")}
               </Button>
             );
           })() : null}
@@ -1789,8 +1784,7 @@ function ProspectIntelligenceDetailDialog({
               })
             }
             data-testid="pi-save-message"
-          >
-            Save Message
+          >{t("prospectAiOutreach.saveMessage")}
           </Button> : null}
           {!detailIsNotQualified && detailCanEnrich && !detailRetryable ? (
             <Button
@@ -1824,8 +1818,8 @@ function ProspectIntelligenceDetailDialog({
             <p className="basis-full text-xs text-gray-500" data-testid="pi-campaign-blocked-reason">
               {detailQualifiedExplain?.message ||
                 (detailIsDecisionQualified
-                  ? "Campaign send is blocked for this prospect."
-                  : "Resolve Needs Review or mark Qualified to send.")}
+                  ? t("prospectAiOutreach.campaignSendIsBlockedForThis")
+                  : t("prospectAiOutreach.resolveNeedsReviewOrMarkQualified"))}
             </p>
           ) : null}
           {!detailIsNotQualified && approveUi.showSendOutreach ? (
@@ -1835,7 +1829,7 @@ function ProspectIntelligenceDetailDialog({
               onClick={openNativeEmailOutreach}
               data-testid="pi-send-outreach-email"
             >
-              <Mail className="mr-2 h-4 w-4" /> Send outreach email
+              <Mail className="mr-2 h-4 w-4" />{t("prospectAiOutreach.sendOutreachEmail")}
             </Button>
           ) : null}
           {!detailIsNotQualified && approveUi.showViewThread ? (
@@ -2669,7 +2663,7 @@ export function ProspectIntelligencePanel(props: {
     if (!idsToEnrich.length) {
       toast({
         title: "Enrich failed",
-        description: "No eligible prospects in the selection.",
+        description: t("prospectAiOutreach.noEligibleProspectsInTheSelection"),
         variant: "destructive",
       });
       return;
@@ -3588,7 +3582,7 @@ export function ProspectIntelligencePanel(props: {
                       {analyzing ? (
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-xs text-gray-400">
-                            {aiReviewRetrying ? "Retrying…" : "Reviewing…"}
+                            {aiReviewRetrying ? t("prospectAiOutreach.retrying") : t("prospectAiOutreach.reviewing")}
                           </span>
                           <ProspectWebsiteGlobeIcon
                             websiteUrl={row.websiteUrl}
@@ -3607,7 +3601,7 @@ export function ProspectIntelligencePanel(props: {
                         <div className="space-y-0.5" data-testid={`pi-row-summary-${row.contactId}`}>
                           <div className="flex flex-wrap items-center gap-1.5 text-xs leading-tight">
                             <MatchStars stars={rowSummary.matchStars} />
-                            <span className="font-medium text-gray-900">{rowSummary.matchLabel}</span>
+                            <span className="font-medium text-gray-900">{prospectOutreachLabel(t, rowSummary.matchLabel)}</span>
                             <ProspectWebsiteGlobeIcon
                               websiteUrl={row.websiteUrl}
                               websiteUrlUsed={intel.websiteUrlUsed}
@@ -3744,8 +3738,7 @@ export function ProspectIntelligencePanel(props: {
         <DialogContent dir={i18n.dir()} data-testid="pi-send-campaign-dialog">
           <DialogHeader>
             <DialogTitle>{t("prospectAiManagement.sendToCampaign")}</DialogTitle>
-            <DialogDescription className="sr-only">
-              Confirm sending selected prospects to Campaigns
+            <DialogDescription className="sr-only">{t("prospectAiOutreach.confirmSendingSelectedProspectsToCampaigns")}
             </DialogDescription>
           </DialogHeader>
           {queuePreview ? (

@@ -1,3 +1,5 @@
+import { prospectOutreachLabel } from "@/lib/prospectOutreachPresentation";
+import { useTranslation } from "react-i18next";
 import {
   PROSPECT_MESSAGE_CREATION_MODE_LABELS,
   type ProspectMessageCreationMode,
@@ -24,15 +26,15 @@ type Props = {
 };
 
 export function MessageStrategySummary({ mode }: Props) {
+  const { t } = useTranslation();
   const points = SUMMARY_POINTS[mode];
   return (
     <div
       className="rounded-lg border border-gray-200 bg-gray-50/80 px-3 py-2.5"
       data-testid="pi-message-strategy-summary"
-      aria-label="Message Strategy summary"
+      aria-label={t("prospectAiOutreach.messageStrategySummary")}
     >
-      <p className="text-xs font-semibold text-gray-900">
-        Message Strategy · {PROSPECT_MESSAGE_CREATION_MODE_LABELS[mode]}
+      <p className="text-xs font-semibold text-gray-900">{t("prospectAiOutreach.messageStrategy")} {prospectOutreachLabel(t, PROSPECT_MESSAGE_CREATION_MODE_LABELS[mode])}
       </p>
       <ul className="mt-1.5 space-y-0.5">
         {points.map((point) => (

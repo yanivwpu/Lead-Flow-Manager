@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -26,6 +27,7 @@ export function ProspectVariablePicker({
   groups = PROSPECT_MESSAGE_VARIABLE_GROUPS,
   triggerLabel = "Insert Personalized Field",
 }: Props) {
+  const { t } = useTranslation();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -34,7 +36,7 @@ export function ProspectVariablePicker({
           size="sm"
           variant="outline"
           className="h-8 text-xs"
-          aria-label="Insert Personalized Field"
+          aria-label={t("prospectAiOutreach.insertPersonalizedField")}
           data-testid="pi-insert-variable"
         >
           {triggerLabel}

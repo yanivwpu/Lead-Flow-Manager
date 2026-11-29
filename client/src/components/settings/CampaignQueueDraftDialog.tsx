@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { MarketingEmailPreview } from "./MarketingEmailPreview";
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -37,9 +38,10 @@ export function CampaignQueueDraftDialog({
   onOpenChange,
   onChanged,
 }: Props) {
+  const { t, i18n } = useTranslation();
   const [detail, setDetail] = useState<ProspectOutreachQueueItemDetail | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<"missing" | "unavailable" | null>(null);
   const [editing, setEditing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [editSubject, setEditSubject] = useState("");
@@ -69,10 +71,11 @@ export function CampaignQueueDraftDialog({
             status: res.status,
             error: technical,
           });
-          if (res.status === 404) {
-            throw new Error("This draft could not be found.");
+          if (!cancelled) {
+            setLoadError(res.status === 404 ? "missing" : "unavailable");
+            setDetail(null);
           }
-          throw new Error("Unable to load this draft. Please try again.");
+          return;
         }
         if (cancelled) return;
         const item = (data as { item: ProspectOutreachQueueItemDetail }).item;
@@ -83,16 +86,8 @@ export function CampaignQueueDraftDialog({
         setPreviewing(false);
       } catch (err) {
         if (cancelled) return;
-        const message =
-          err instanceof Error &&
-          (err.message === "This draft could not be found." ||
-            err.message === "Unable to load this draft. Please try again.")
-            ? err.message
-            : "Unable to load this draft. Please try again.";
-        if (!(err instanceof Error) || err.message !== message) {
-          console.error("[CampaignQueueDraftDialog] load error:", err);
-        }
-        setLoadError(message);
+        console.error("[CampaignQueueDraftDialog] load error:", err);
+        setLoadError("unavailable");
         setDetail(null);
       } finally {
         if (!cancelled) setLoading(false);
@@ -120,11 +115,11 @@ export function CampaignQueueDraftDialog({
       setEditSubject(data.item.subjectSnapshot || "");
       setEditMessage(data.item.messageSnapshot || "");
       setEditing(false);
-      toast({ title: "Draft saved" });
+      toast({ title: t("prospectAiOutreach.draftSaved") });
       onChanged();
     },
     onError: (err: Error) =>
-      toast({ title: "Save failed", description: err.message, variant: "destructive" }),
+      toast({ title: t("prospectAiOutreach.saveFailed"), description: err.message, variant: "destructive" }),
   });
 
   const regenerateMutation = useMutation({
@@ -142,7 +137,7 @@ export function CampaignQueueDraftDialog({
         toast({ title: "Draft regenerated from Campaign AI guidance" });
       } else if (data.failed > 0) {
         toast({
-          title: "Regenerate failed",
+          title: t("prospectAiOutreach.regenerateFailed"),
           description: "AI could not rewrite this draft. Try again.",
           variant: "destructive",
         });
@@ -155,7 +150,7 @@ export function CampaignQueueDraftDialog({
       onChanged();
     },
     onError: (err: Error) =>
-      toast({ title: "Regenerate failed", description: err.message, variant: "destructive" }),
+      toast({ title: t("prospectAiOutreach.regenerateFailed"), description: err.message, variant: "destructive" }),
   });
 
   const deleteMutation = useMutation({
@@ -178,7 +173,7 @@ export function CampaignQueueDraftDialog({
       onChanged();
     },
     onError: (err: Error) =>
-      toast({ title: "Delete failed", description: err.message, variant: "destructive" }),
+      toast({ title: t("prospectAiOutreach.deleteFailed"), description: err.message, variant: "destructive" }),
   });
 
   const subject = editing ? editSubject : detail?.subjectSnapshot || "";
@@ -198,10 +193,10 @@ export function CampaignQueueDraftDialog({
 
         {loading ? (
           <div className="flex items-center gap-2 py-8 text-sm text-gray-600">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading draft…
+            <Loader2 className="h-4 w-4 animate-spin" /> {t("prospectAiOutreach.loadDraft")}
           </div>
         ) : loadError ? (
-          <p className="py-6 text-sm text-red-600">{loadError}</p>
+          <p className="py-6 text-sm text-red-600">{loadError === "missing" ? t("prospectAiOutreach.draftNotFound") : t("prospectAiOutreach.loadDraftError")}</p>
         ) : detail ? (
           <div className="space-y-4 text-sm">
             {itemId && !editing && detail.selectedChannel === "email" && <MarketingEmailPreview key={detail.draftRevision || JSON.stringify([detail.subjectSnapshot, detail.messageSnapshot])} itemId={itemId} revision={detail.draftRevision || JSON.stringify([detail.subjectSnapshot, detail.messageSnapshot])} />}
@@ -222,7 +217,7 @@ export function CampaignQueueDraftDialog({
               data-testid="po-draft-prospect-info"
             >
               <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                Prospect
+                {t("prospectAiOutreach.prospect")}
               </p>
               <dl className="mt-2 grid gap-1.5 sm:grid-cols-2">
                 <div>
@@ -230,7 +225,7 @@ export function CampaignQueueDraftDialog({
                   <dd className="text-gray-900">{detail.prospectName || "—"}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-gray-500">Recipient</dt>
+                  <dt className="text-xs text-gray-500">{t("prospectAiOutreach.recipient")}</dt>
                   <dd className="break-all text-gray-900">{detail.recipientIdentity || "—"}</dd>
                 </div>
                 <div>
@@ -307,7 +302,7 @@ export function CampaignQueueDraftDialog({
             ) : (
               <>
                 <div>
-                  <p className="font-medium text-gray-900">Subject</p>
+                  <p className="font-medium text-gray-900">{t("prospectAiOutreach.subject")}</p>
                   {editing ? (
                     <Input
                       className="mt-1.5"
@@ -322,7 +317,7 @@ export function CampaignQueueDraftDialog({
                   )}
                 </div>
                 <div>
-                  <p className="font-medium text-gray-900">Email body</p>
+                  <p className="font-medium text-gray-900">{t("prospectAiOutreach.emailBody")}</p>
                   {editing ? (
                     <Textarea
                       className="mt-1.5"
@@ -359,7 +354,7 @@ export function CampaignQueueDraftDialog({
                   data-testid="po-draft-edit"
                 >
                   <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                  Edit draft
+                  {t("prospectAiOutreach.editDraft")}
                 </Button>
               ) : null}
               {editable && editing ? (
@@ -388,7 +383,7 @@ export function CampaignQueueDraftDialog({
                     setEditing(false);
                   }}
                 >
-                  Cancel
+                  {t("prospectAiOutreach.cancel")}
                 </Button>
               ) : null}
               <Button
@@ -399,7 +394,7 @@ export function CampaignQueueDraftDialog({
                 data-testid="po-draft-preview-toggle"
               >
                 <Eye className="mr-1.5 h-3.5 w-3.5" />
-                {previewing ? "Hide draft text" : "Preview draft text"}
+                {previewing ? t("prospectAiOutreach.hideDraft") : t("prospectAiOutreach.previewDraft")}
               </Button>
               {editable ? (
                 <Button
@@ -435,12 +430,12 @@ export function CampaignQueueDraftDialog({
                   data-testid="po-draft-delete"
                 >
                   <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                  Delete draft
+                  {t("prospectAiOutreach.deleteDraft")}
                 </Button>
               ) : null}
               {!editable ? (
                 <p className="w-full text-xs text-gray-500" data-testid="po-draft-readonly">
-                  This draft is read-only (already sending or sent).
+                  {t("prospectAiOutreach.draftReadOnly")}
                 </p>
               ) : null}
             </div>

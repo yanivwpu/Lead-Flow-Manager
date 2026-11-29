@@ -1,4 +1,5 @@
-import { formatRegionalNumber } from "@/lib/regionalFormatting";
+import { prospectOutreachLabel } from "@/lib/prospectOutreachPresentation";
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -74,12 +75,10 @@ import {
 } from "@/lib/prospectAi";
 import { formatProspectAiRate } from "@shared/prospectAI";
 import {
-  PROSPECT_ACTIVITY_EVENT_LABELS,
   PROSPECT_AI_PAGE_SUBTITLES,
   PROSPECT_AI_PRIMARY_TABS,
   buildActivityAiAssistantModel,
   buildProspectActivityTimeline,
-  formatProspectActivityTime,
   mapProspectActivityApiToFeedItems,
   type ProspectActivityFeedKind,
 } from "@shared/prospectAiDisplay";
@@ -1285,6 +1284,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
 }
 
 function ActivityTab() {
+  const { t, i18n } = useTranslation();
   const [kindFilter, setKindFilter] = useState<"all" | ProspectActivityFeedKind>("all");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const activityQuery = useProspectAiActivity();
@@ -1350,8 +1350,8 @@ function ActivityTab() {
   return (
     <ProspectAiTabBody data-testid="prospect-activity-tab">
       <div className="space-y-0">
-        <h2 className="text-base font-semibold tracking-tight text-gray-900">Prospect Activity</h2>
-        <p className="text-xs text-gray-600">{PROSPECT_AI_PAGE_SUBTITLES.activity}</p>
+        <h2 className="text-base font-semibold tracking-tight text-gray-900">{t("prospectAiOutreach.prospectActivity")}</h2>
+        <p className="text-xs text-gray-600">{t("prospectAiOutreach.activityDescription")}</p>
       </div>
 
       <AiGrowthAssistantCard model={assistantModel} className="w-full max-w-xl" />
@@ -1359,11 +1359,11 @@ function ActivityTab() {
       <div className="flex w-full max-w-full flex-nowrap gap-1.5 overflow-x-auto pb-0.5">
         {(
           [
-            ["all", "All"],
-            ["discovery", PROSPECT_ACTIVITY_EVENT_LABELS.discovery],
-            ["import", PROSPECT_ACTIVITY_EVENT_LABELS.import],
-            ["campaign", PROSPECT_ACTIVITY_EVENT_LABELS.campaign],
-            ["outreach", PROSPECT_ACTIVITY_EVENT_LABELS.outreach],
+            ["all", t("prospectAiOutreach.all")],
+            ["discovery", t("prospectAiManagement.discovery")],
+            ["import", t("prospectAiManagement.import")],
+            ["campaign", t("prospectAiOutreach.campaign")],
+            ["outreach", t("prospectAiOutreach.outreach")],
           ] as const
         ).map(([value, label]) => (
           <Button
@@ -1381,33 +1381,35 @@ function ActivityTab() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-gray-500">Loading activity…</p>
+        <p className="text-sm text-gray-500">{t("prospectAiOutreach.loadingActivity")}</p>
       ) : timeline.length === 0 ? (
         <ProspectAiEmptyState data-testid="prospect-activity-empty">
-          <p className="text-sm text-gray-600">No activity yet.</p>
+          <p className="text-sm text-gray-600">{t("prospectAiOutreach.noActivityYet")}</p>
         </ProspectAiEmptyState>
       ) : (
         <div className="w-full space-y-6" data-testid="prospect-activity-timeline">
           {timeline.map((group) => (
             <section key={group.dateKey} className="w-full space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                {group.dateLabel}
+                {group.dateKey === "unknown" ? t("prospectAiOutreach.unknownDate")
+                  : group.dateLabel === "Today" || group.dateLabel === "Yesterday" ? prospectOutreachLabel(t, group.dateLabel)
+                  : formatRegionalDate(new Date(group.items[0].at), i18n.language, { dateStyle: "medium" })}
               </h3>
-              <ul className="space-y-2 border-l border-gray-200 pl-4">
+              <ul className="space-y-2 border-s border-gray-200 ps-4">
                 {group.items.map((item) => (
                   <li key={item.id} className="relative">
                     <span
-                      className="absolute -left-[1.15rem] top-1.5 h-2 w-2 rounded-full bg-brand-green"
+                      className="absolute -start-[1.15rem] top-1.5 h-2 w-2 rounded-full bg-brand-green"
                       aria-hidden
                     />
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <time className="text-xs tabular-nums text-gray-500">
-                        {formatProspectActivityTime(item.at)}
+                        {formatRegionalDate(new Date(item.at), i18n.language, { timeStyle: "short" })}
                       </time>
-                      <span className="text-sm text-gray-900">{item.title}</span>
+                      <span className="text-sm text-gray-900">{prospectOutreachLabel(t, item.title)}</span>
                       {item.status ? (
                         <Badge variant="outline" className="text-[10px] font-normal">
-                          {item.status}
+                          {prospectOutreachLabel(t, item.status.charAt(0).toUpperCase() + item.status.slice(1))}
                         </Badge>
                       ) : null}
                     </div>
@@ -1428,8 +1430,7 @@ function ActivityTab() {
             className="h-8 gap-1 px-2 text-xs text-gray-600"
             data-testid="activity-details-toggle"
           >
-            <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", detailsOpen && "rotate-180")} />
-            Import & discovery details
+            <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", detailsOpen && "rotate-180")} />{t("prospectAiOutreach.importDiscoveryDetails")}
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="space-y-6 pt-2">
@@ -1444,6 +1445,7 @@ function ActivityTab() {
 }
 
 function InboxTab() {
+  const { t, i18n } = useTranslation();
   const listQuery = useQuery({
     queryKey: ["/api/growth-tools/prospect-intelligence", "inbox-tab"],
     queryFn: async () => {
@@ -1482,18 +1484,18 @@ function InboxTab() {
   return (
     <ProspectAiTabBody className="space-y-6" data-testid="prospect-inbox-tab">
       <div className="space-y-0">
-        <h2 className="text-base font-semibold tracking-tight text-gray-900">Inbox</h2>
+        <h2 className="text-base font-semibold tracking-tight text-gray-900">{t("prospectAiOutreach.inbox")}</h2>
         <p className="text-xs text-gray-600">{PROSPECT_AI_PAGE_SUBTITLES.inbox}</p>
       </div>
 
       {listQuery.isLoading ? (
         <div className="flex w-full flex-col items-center justify-center gap-2 py-10">
           <Loader2 className="h-6 w-6 animate-spin text-brand-green" />
-          <p className="text-sm text-gray-500">Loading replies…</p>
+          <p className="text-sm text-gray-500">{t("prospectAiOutreach.loadingReplies")}</p>
         </div>
       ) : conversations.length === 0 ? (
         <ProspectAiEmptyState data-testid="prospect-inbox-empty">
-          <p className="text-sm text-gray-600">No replies yet.</p>
+          <p className="text-sm text-gray-600">{t("prospectAiOutreach.noRepliesYet")}</p>
         </ProspectAiEmptyState>
       ) : (
         <ul className="w-full divide-y divide-gray-100 rounded-xl border border-gray-200/90 bg-white">
@@ -1517,8 +1519,7 @@ function InboxTab() {
                   href={href}
                   className="shrink-0 text-sm font-medium text-brand-green hover:underline"
                   data-testid={`prospect-inbox-open-${row.contactId}`}
-                >
-                  Open conversation
+                >{t("prospectAiOutreach.openConversation")}
                 </Link>
               </li>
             );
@@ -1529,16 +1530,12 @@ function InboxTab() {
   );
 }
 
-function formatWonDate(iso?: string | null): string {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleDateString();
-  } catch {
-    return iso;
-  }
+function formatWonDate(iso: string | null | undefined, language: string) {
+  return iso ? formatRegionalDate(new Date(iso), language, { dateStyle: "medium" }) : "—";
 }
 
 function WonTab() {
+  const { t, i18n } = useTranslation();
   const [filter, setFilter] = useState<"this_month" | "last_30_days" | "all_time">("all_time");
   const statsQuery = useProspectAiWonStats();
   const customersQuery = useProspectAiWonCustomers(filter);
@@ -1549,36 +1546,33 @@ function WonTab() {
     <ProspectAiTabBody className="space-y-8" data-testid="prospect-ai-won-tab">
       <div className="grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: "Outreach Sent", value: stats?.outreachSent ?? 0 },
-          { label: "Replied", value: stats?.replied ?? 0 },
-          { label: "Qualified", value: stats?.qualified ?? 0 },
-          { label: "Won", value: stats?.won ?? 0 },
+          { label: t("prospectAiOutreach.outreachSent"), value: stats?.outreachSent ?? 0 },
+          { label: t("prospectAiOutreach.replied"), value: stats?.replied ?? 0 },
+          { label: t("prospectAiOutreach.qualified"), value: stats?.qualified ?? 0 },
+          { label: t("prospectAiOutreach.won"), value: stats?.won ?? 0 },
         ].map((c) => (
           <div
             key={c.label}
             className="rounded-xl border border-emerald-100 bg-emerald-50/40 px-4 py-3 text-center"
           >
-            <p className="text-2xl font-semibold text-gray-900">{c.value}</p>
+            <p className="text-2xl font-semibold text-gray-900">{formatRegionalNumber(c.value, i18n.language)}</p>
             <p className="text-xs font-medium text-gray-600">{c.label}</p>
           </div>
         ))}
       </div>
 
       <div className="flex w-full flex-wrap gap-4 text-sm text-gray-600">
-        <p>
-          Reply rate:{" "}
+        <p>{t("prospectAiOutreach.replyRate")}{" "}
           <span className="font-medium text-gray-900">
             {formatProspectAiRate(stats?.replyRate ?? null)}
           </span>
         </p>
-        <p>
-          Win rate:{" "}
+        <p>{t("prospectAiOutreach.winRate")}{" "}
           <span className="font-medium text-gray-900">
             {formatProspectAiRate(stats?.winRate ?? null)}
           </span>
         </p>
-        <p>
-          Qualified-to-Won:{" "}
+        <p>{t("prospectAiOutreach.qualifiedToWon")}{" "}
           <span className="font-medium text-gray-900">
             {formatProspectAiRate(stats?.qualifiedToWon ?? null)}
           </span>
@@ -1586,13 +1580,13 @@ function WonTab() {
       </div>
 
       <div className="flex w-full flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-gray-900">Won Customers</h3>
+        <h3 className="text-base font-semibold text-gray-900">{t("prospectAiOutreach.wonCustomers")}</h3>
         <div className="flex flex-wrap gap-2">
           {(
             [
               ["this_month", "This month"],
               ["last_30_days", "Last 30 days"],
-              ["all_time", "All time"],
+              ["all_time", t("prospectAiOutreach.allTime")],
             ] as const
           ).map(([value, label]) => (
             <Button
@@ -1612,24 +1606,24 @@ function WonTab() {
       {customersQuery.isLoading ? (
         <div className="flex w-full flex-col items-center justify-center gap-2 py-10">
           <Loader2 className="h-6 w-6 animate-spin text-brand-green" />
-          <p className="text-sm text-gray-500">Loading wins…</p>
+          <p className="text-sm text-gray-500">{t("prospectAiOutreach.loadingWins")}</p>
         </div>
       ) : customers.length === 0 ? (
         <ProspectAiEmptyState data-testid="prospect-won-empty">
-          <p className="text-sm text-gray-600">No customers won yet.</p>
+          <p className="text-sm text-gray-600">{t("prospectAiOutreach.noCustomersWonYet")}</p>
         </ProspectAiEmptyState>
       ) : (
         <div className="w-full min-w-0 overflow-x-auto rounded-xl border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Contact / Business</TableHead>
-                <TableHead>Source</TableHead>
-                <TableHead>Campaign</TableHead>
-                <TableHead>First outreach</TableHead>
-                <TableHead>Won date</TableHead>
-                <TableHead>Marked by</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>{t("prospectAiOutreach.contactBusiness")}</TableHead>
+                <TableHead>{t("prospectAiOutreach.source")}</TableHead>
+                <TableHead>{t("prospectAiOutreach.campaign")}</TableHead>
+                <TableHead>{t("prospectAiOutreach.firstOutreach")}</TableHead>
+                <TableHead>{t("prospectAiOutreach.wonDate")}</TableHead>
+                <TableHead>{t("prospectAiOutreach.markedBy")}</TableHead>
+                <TableHead>{t("prospectAiOutreach.status")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1639,12 +1633,12 @@ function WonTab() {
                   <TableCell>{row.source || "Prospect AI"}</TableCell>
                   <TableCell className="max-w-[140px] truncate">{row.campaign || "—"}</TableCell>
                   <TableCell className="text-xs whitespace-nowrap">
-                    {formatWonDate(row.firstOutreachAt)}
+                    {formatWonDate(row.firstOutreachAt, i18n.language)}
                   </TableCell>
-                  <TableCell className="text-xs whitespace-nowrap">{formatWonDate(row.wonAt)}</TableCell>
+                  <TableCell className="text-xs whitespace-nowrap">{formatWonDate(row.wonAt, i18n.language)}</TableCell>
                   <TableCell>{row.markedByName || "—"}</TableCell>
                   <TableCell>
-                    <Badge className="bg-emerald-600 text-[10px]">Won</Badge>
+                    <Badge className="bg-emerald-600 text-[10px]">{t("prospectAiOutreach.won")}</Badge>
                   </TableCell>
                 </TableRow>
               ))}

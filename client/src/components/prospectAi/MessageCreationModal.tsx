@@ -1,3 +1,5 @@
+import { prospectOutreachLabel } from "@/lib/prospectOutreachPresentation";
+import { useTranslation } from "react-i18next";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,11 +61,12 @@ function AiComposeSettings({
   linkError: string | null;
   setLinkError: (value: string | null) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">
-          <Label>Language</Label>
+          <Label>{t("prospectAiOutreach.language")}</Label>
           <Select
             value={draft.language}
             onValueChange={(value) =>
@@ -86,7 +89,7 @@ function AiComposeSettings({
           </Select>
         </div>
         <div className="space-y-1.5">
-          <Label>Tone</Label>
+          <Label>{t("prospectAiOutreach.tone")}</Label>
           <Select
             value={draft.tone}
             onValueChange={(value) =>
@@ -102,14 +105,14 @@ function AiComposeSettings({
             <SelectContent>
               {PROSPECT_OUTREACH_TONES.map((tone) => (
                 <SelectItem key={tone} value={tone}>
-                  {tone.charAt(0).toUpperCase() + tone.slice(1)}
+                  {prospectOutreachLabel(t, tone.charAt(0).toUpperCase() + tone.slice(1))}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
         <div className="space-y-1.5">
-          <Label>Length</Label>
+          <Label>{t("prospectAiOutreach.length")}</Label>
           <Select
             value={draft.length}
             onValueChange={(value) =>
@@ -125,7 +128,7 @@ function AiComposeSettings({
             <SelectContent>
               {PROSPECT_OUTREACH_LENGTHS.map((length) => (
                 <SelectItem key={length} value={length}>
-                  {length.charAt(0).toUpperCase() + length.slice(1)}
+                  {prospectOutreachLabel(t, length.charAt(0).toUpperCase() + length.slice(1))}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -141,11 +144,11 @@ function AiComposeSettings({
           }
           data-testid="pi-outreach-personalize"
         />
-        <span>Personalize using prospect information</span>
+        <span>{t("prospectAiOutreach.personalizeUsingProspectInformation")}</span>
       </label>
 
       <div className="space-y-1.5">
-        <Label htmlFor="pi-outreach-link">Include link (optional)</Label>
+        <Label htmlFor="pi-outreach-link">{t("prospectAiOutreach.includeLinkOptional")}</Label>
         <Input
           id="pi-outreach-link"
           type="url"
@@ -173,7 +176,7 @@ function AiComposeSettings({
           }
           data-testid="pi-outreach-include-link"
         />
-        <span>Let AI include this link naturally in the message</span>
+        <span>{t("prospectAiOutreach.letAiIncludeThisLinkNaturally")}</span>
       </label>
     </>
   );
@@ -187,11 +190,12 @@ export function MessageCreationModal({
   onSave,
   previewContactId = null,
 }: Props) {
+  const { t, i18n } = useTranslation();
   const [draft, setDraft] = useState<ProspectMessageCreationSettings>({
     ...PROSPECT_MESSAGE_CREATION_DEFAULTS,
   });
   const [linkError, setLinkError] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<"templateRequired" | "templateAiConflict" | null>(null);
   /** Prevents re-applying first-use starter after the user clears or edits it. */
   const templateStarterAppliedRef = useRef(false);
   const savedHadTemplateRef = useRef(false);
@@ -230,13 +234,13 @@ export function MessageCreationModal({
     setFormError(null);
     if (draft.mode === "use_my_template" || draft.mode === "ai_assisted_template") {
       if (!draft.templateBody.trim()) {
-        setFormError("Add a Message Template before saving.");
+        setFormError("templateRequired");
         return;
       }
     }
     if (draft.mode === "use_my_template" && /\{\{\s*ai_/i.test(`${draft.templateSubject}\n${draft.templateBody}`)) {
       setFormError(
-        "Use My Template cannot include AI personalization sections. Switch to AI Personalization, or remove those sections.",
+        "templateAiConflict",
       );
       return;
     }
@@ -267,15 +271,13 @@ export function MessageCreationModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
+      <DialogContent dir={i18n.dir()}
         className="max-h-[90vh] max-w-2xl overflow-y-auto"
         data-testid="pi-message-creation-modal"
       >
         <DialogHeader>
-          <DialogTitle>Message Creation</DialogTitle>
-          <DialogDescription>
-            Choose your Message Strategy for this campaign — how much AI should write versus how
-            much of your own wording to keep. AI drafts follow the platform writing standard; review factual claims and the complete recipient preview before approving.
+          <DialogTitle>{t("prospectAiOutreach.messageCreation")}</DialogTitle>
+          <DialogDescription>{t("prospectAiOutreach.chooseYourMessageStrategyForThis")}
           </DialogDescription>
         </DialogHeader>
 
@@ -284,7 +286,7 @@ export function MessageCreationModal({
 
           {draft.mode === "ai_compose" ? (
             <div className="space-y-1.5">
-              <Label htmlFor="pi-outreach-custom">What to emphasize</Label>
+              <Label htmlFor="pi-outreach-custom">{t("prospectAiOutreach.whatToEmphasize")}</Label>
               <Textarea
                 id="pi-outreach-custom"
                 rows={5}
@@ -292,7 +294,7 @@ export function MessageCreationModal({
                 onChange={(e) =>
                   setDraft((prev) => ({ ...prev, customInstructions: e.target.value }))
                 }
-                placeholder="Emphasize free trial. Mention Realtor Growth Engine for brokerages. CTA: book a 10-minute walkthrough. Avoid talking about AI jargon."
+                placeholder={t("prospectAiOutreach.emphasizeFreeTrialMentionRealtorGrowth")}
                 data-testid="pi-outreach-custom-instructions"
               />
             </div>
@@ -312,7 +314,7 @@ export function MessageCreationModal({
 
           {draft.mode === "ai_assisted_template" ? (
             <div className="space-y-1.5">
-              <Label htmlFor="pi-assisted-emphasis">Optional guidance for AI sections</Label>
+              <Label htmlFor="pi-assisted-emphasis">{t("prospectAiOutreach.optionalGuidanceForAiSections")}</Label>
               <Textarea
                 id="pi-assisted-emphasis"
                 rows={3}
@@ -320,7 +322,7 @@ export function MessageCreationModal({
                 onChange={(e) =>
                   setDraft((prev) => ({ ...prev, customInstructions: e.target.value }))
                 }
-                placeholder="Guidance for the AI personalization sections only (tone of opening, CTA style). Does not rewrite your Message Template."
+                placeholder={t("prospectAiOutreach.guidanceForTheAiPersonalizationSections")}
                 data-testid="pi-outreach-custom-instructions"
               />
             </div>
@@ -343,7 +345,7 @@ export function MessageCreationModal({
 
           {formError ? (
             <p className="text-xs text-red-600" data-testid="pi-message-creation-error">
-              {formError}
+              {formError === "templateRequired" ? t("prospectAiOutreach.templateRequired") : t("prospectAiOutreach.templateAiConflict")}
             </p>
           ) : null}
         </div>
@@ -354,8 +356,7 @@ export function MessageCreationModal({
             variant="outline"
             onClick={() => onOpenChange(false)}
             disabled={saving}
-          >
-            Cancel
+          >{t("prospectAiOutreach.cancel")}
           </Button>
           <Button
             type="button"
@@ -364,7 +365,7 @@ export function MessageCreationModal({
             onClick={handleSave}
             data-testid="pi-outreach-instructions-save"
           >
-            {saving ? "Saving…" : "Save Message Strategy"}
+            {saving ? t("prospectAiOutreach.saving") : t("prospectAiOutreach.saveMessageStrategy")}
           </Button>
         </DialogFooter>
       </DialogContent>

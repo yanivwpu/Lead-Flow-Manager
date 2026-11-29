@@ -1,3 +1,5 @@
+import { prospectOutreachLabel } from "@/lib/prospectOutreachPresentation";
+import { useTranslation } from "react-i18next";
 import { Label } from "@/components/ui/label";
 import {
   PROSPECT_MESSAGE_CREATION_MODE_LABELS,
@@ -20,12 +22,12 @@ type Props = {
 };
 
 export function MessageCreationModePicker({ value, onChange }: Props) {
+  const { t } = useTranslation();
   const legendId = "pi-message-creation-mode-legend";
 
   return (
     <fieldset className="space-y-2" data-testid="pi-message-creation-mode-picker">
-      <Label id={legendId} className="text-sm font-medium text-gray-900">
-        How would you like to create your messages?
+      <Label id={legendId} className="text-sm font-medium text-gray-900">{t("prospectAiOutreach.howWouldYouLikeToCreate")}
       </Label>
       <div
         role="radiogroup"
@@ -68,13 +70,13 @@ export function MessageCreationModePicker({ value, onChange }: Props) {
                     selected ? "font-semibold" : "font-medium",
                   )}
                 >
-                  {PROSPECT_MESSAGE_CREATION_MODE_LABELS[mode]}
+                  {prospectOutreachLabel(t, PROSPECT_MESSAGE_CREATION_MODE_LABELS[mode])}
                   {selected ? (
-                    <span className="sr-only"> (selected)</span>
+                    <span className="sr-only">{t("prospectAiOutreach.selected")}</span>
                   ) : null}
                 </span>
                 <span id={helpId} className="mt-0.5 block text-xs text-gray-500">
-                  {MODE_HELP[mode]}
+                  {prospectOutreachLabel(t, MODE_HELP[mode])}
                 </span>
               </span>
             </label>

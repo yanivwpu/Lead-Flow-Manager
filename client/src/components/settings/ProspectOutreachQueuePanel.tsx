@@ -1,3 +1,7 @@
+import type { TFunction } from "i18next";
+import { prospectOutreachLabel } from "@/lib/prospectOutreachPresentation";
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
+import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -35,7 +39,6 @@ import {
   partitionProspectCampaignItems,
 } from "@shared/prospectCampaignBatches";
 import {
-  PROSPECT_AI_PAGE_SUBTITLES,
   PROSPECT_CAMPAIGN_CONTROL_LABELS,
   PROSPECT_CAMPAIGN_METRIC_LABELS,
   PROSPECT_CAMPAIGN_STATUS_FILTERS,
@@ -45,7 +48,6 @@ import {
 } from "@shared/prospectAiDisplay";
 import {
   formatProspectQueueItemError,
-  PROSPECT_CAMPAIGN_RECONNECT_EMAIL_MESSAGE,
 } from "@shared/prospectBulkOutreach";
 import {
   countQueuedDraftsWithUnresolvedTokens,
@@ -58,7 +60,6 @@ import {
 } from "@shared/emailMailboxAvailability";
 import { isSenderNotConnectedFailure } from "@shared/prospectOutreachFailureScope";
 import {
-  formatDraftCampaignReadyCopy,
   PROSPECT_CAMPAIGN_LIFECYCLE_LABELS,
   resolveProspectCampaignLifecycleStatus,
   resolveProspectCampaignPrimaryControl,
@@ -70,7 +71,6 @@ import {
 import { CampaignQueueDraftDialog } from "@/components/settings/CampaignQueueDraftDialog";
 import { AiGrowthAssistantCard } from "@/components/prospectAi/AiGrowthAssistantCard";
 import { MessageCreationModal } from "@/components/prospectAi/MessageCreationModal";
-import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -81,10 +81,11 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 function statusBadge(
+  t: TFunction,
   status: string,
   opts?: { isNextQueued?: boolean; scheduledAt?: string | null },
 ) {
-  const label = prospectCampaignQueueStatusLabel(status);
+  const label = prospectOutreachLabel(t, prospectCampaignQueueStatusLabel(status));
   const countdown =
     status === "queued" && opts?.isNextQueued ? (
       <NextQueuedCountdownSuffix scheduledAt={opts.scheduledAt} enabled />
@@ -120,6 +121,7 @@ export function ProspectOutreachQueuePanel({
   /** When true, omit outer top border and use Campaigns title (Prospect AI workspace). */
   embedded?: boolean;
 } = {}) {
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [instructionsOpen, setInstructionsOpen] = useState(false);
@@ -171,17 +173,17 @@ export function ProspectOutreachQueuePanel({
     mutationFn: () =>
       fetchJson("/api/growth-tools/prospect-outreach/queue/start", { method: "POST" }),
     onSuccess: () => {
-      toast({ title: "Sending started" });
+      toast({ title: t("prospectAiOutreach.sendingStarted") });
       invalidate();
     },
-    onError: (err: Error) => toast({ title: "Start failed", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: t("prospectAiOutreach.startFailed"), description: err.message, variant: "destructive" }),
   });
 
   const pauseMutation = useMutation({
     mutationFn: () =>
       fetchJson("/api/growth-tools/prospect-outreach/queue/pause", { method: "POST" }),
     onSuccess: () => {
-      toast({ title: "Sending paused" });
+      toast({ title: t("prospectAiOutreach.sendingPaused") });
       invalidate();
     },
   });
@@ -190,7 +192,7 @@ export function ProspectOutreachQueuePanel({
     mutationFn: () =>
       fetchJson("/api/growth-tools/prospect-outreach/queue/resume", { method: "POST" }),
     onSuccess: () => {
-      toast({ title: "Sending resumed" });
+      toast({ title: t("prospectAiOutreach.sendingResumed") });
       // Invalidate this browser only — other clients catch up via 5s refetchInterval.
       // Resume arms the queue; rows stay Ready/queued until the worker marks them Sent.
       invalidate();
@@ -201,14 +203,14 @@ export function ProspectOutreachQueuePanel({
       }
     },
     onError: (err: Error) =>
-      toast({ title: "Resume failed", description: err.message, variant: "destructive" }),
+      toast({ title: t("prospectAiOutreach.resumeFailed"), description: err.message, variant: "destructive" }),
   });
 
   const removeMutation = useMutation({
     mutationFn: (itemId: string) =>
       fetchJson(`/api/growth-tools/prospect-outreach/queue/${itemId}/remove`, { method: "POST" }),
     onSuccess: () => {
-      toast({ title: "Removed from queue" });
+      toast({ title: t("prospectAiOutreach.removedFromQueue") });
       invalidate();
     },
   });
@@ -217,7 +219,7 @@ export function ProspectOutreachQueuePanel({
     mutationFn: (itemId: string) =>
       fetchJson(`/api/growth-tools/prospect-outreach/queue/${itemId}/retry`, { method: "POST" }),
     onSuccess: () => {
-      toast({ title: "Requeued for retry" });
+      toast({ title: t("prospectAiOutreach.requeuedForRetry") });
       invalidate();
     },
   });
@@ -241,7 +243,7 @@ export function ProspectOutreachQueuePanel({
       invalidate();
     },
     onError: (err: Error) =>
-      toast({ title: "Bulk delete failed", description: err.message, variant: "destructive" }),
+      toast({ title: t("prospectAiOutreach.bulkDeleteFailed"), description: err.message, variant: "destructive" }),
   });
 
   const bulkRegenerateMutation = useMutation({
@@ -266,7 +268,7 @@ export function ProspectOutreachQueuePanel({
     },
     onError: (err: Error) =>
       toast({
-        title: "Bulk regenerate failed",
+        title: t("prospectAiOutreach.bulkRegenerateFailed"),
         description: err.message,
         variant: "destructive",
       }),
@@ -280,7 +282,7 @@ export function ProspectOutreachQueuePanel({
         body: JSON.stringify(body),
       }),
     onSuccess: () => {
-      toast({ title: "Send limits saved" });
+      toast({ title: t("prospectAiOutreach.sendLimitsSaved") });
       invalidate();
     },
   });
@@ -298,20 +300,20 @@ export function ProspectOutreachQueuePanel({
     onSuccess: (_data, vars) => {
       const mode = vars.mode;
       toast({
-        title: "Message Creation saved",
+        title: t("prospectAiOutreach.messageCreationSaved"),
         description:
           mode === "use_my_template"
-            ? "Queued drafts were re-merged from your Message Template (no AI rewrite)."
+            ? t("prospectAiOutreach.queuedDraftsWereReMergedFrom")
             : mode === "ai_assisted_template"
-              ? "Queued drafts were refreshed — only AI personalization sections were generated."
-              : "Existing personalized drafts were rewritten to match AI Writes Everything settings.",
+              ? t("prospectAiOutreach.queuedDraftsWereRefreshedOnlyAi")
+              : t("prospectAiOutreach.existingPersonalizedDraftsWereRewrittenTo"),
       });
       setInstructionsOpen(false);
       invalidate();
     },
     onError: (err: Error) => {
       toast({
-        title: "Could not save Message Creation",
+        title: t("prospectAiOutreach.couldNotSaveMessageCreation"),
         description: err.message,
         variant: "destructive",
       });
@@ -524,10 +526,10 @@ export function ProspectOutreachQueuePanel({
           {row.subjectSnapshot || "—"}
         </TableCell>
         <TableCell className="text-xs whitespace-nowrap">
-          {row.scheduledAt ? format(new Date(row.scheduledAt), "MMM d, h:mm a") : "—"}
+          {row.scheduledAt ? formatRegionalDate(new Date(row.scheduledAt), i18n.language, { dateStyle: "medium", timeStyle: "short" }) : "—"}
         </TableCell>
         <TableCell>
-          {statusBadge(row.queueStatus, {
+          {statusBadge(t, row.queueStatus, {
             isNextQueued: row.id === nextQueuedId,
             scheduledAt: row.scheduledAt,
           })}
@@ -538,7 +540,7 @@ export function ProspectOutreachQueuePanel({
         </TableCell>
         <TableCell className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
           {row.historySource === "inbox_outreach" ? (
-            <span className="text-[10px] text-gray-400">Inbox send</span>
+            <span className="text-[10px] text-gray-400">{t("prospectAiOutreach.inboxSend")}</span>
           ) : null}
           {row.historySource !== "inbox_outreach" &&
           ["queued", "paused", "failed"].includes(row.queueStatus) ? (
@@ -547,7 +549,7 @@ export function ProspectOutreachQueuePanel({
               size="sm"
               variant="ghost"
               onClick={() => removeMutation.mutate(row.id)}
-              title="Remove before send"
+              title={t("prospectAiOutreach.removeBeforeSend")}
             >
               <Trash2 className="h-4 w-4" />
             </Button>
@@ -558,7 +560,7 @@ export function ProspectOutreachQueuePanel({
               size="sm"
               variant="ghost"
               onClick={() => retryMutation.mutate(row.id)}
-              title="Retry"
+              title={t("prospectAiOutreach.retry")}
             >
               <RefreshCw className="h-4 w-4" />
             </Button>
@@ -589,20 +591,20 @@ export function ProspectOutreachQueuePanel({
                           : false
                     }
                     onCheckedChange={(v) => toggleSelectAllVisible(v === true)}
-                    aria-label="Select all editable drafts"
+                    aria-label={t("prospectAiOutreach.selectAllEditableDrafts")}
                     data-testid="po-select-all"
                     disabled={selectableActiveIds.length === 0}
                   />
                 </TableHead>
               ) : null}
-              <TableHead>Prospect</TableHead>
-              <TableHead>Channel</TableHead>
-              <TableHead>Outreach</TableHead>
-              <TableHead>Subject</TableHead>
-              <TableHead>Scheduled</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Attempts</TableHead>
-              <TableHead>Error</TableHead>
+              <TableHead>{t("prospectAiOutreach.prospect")}</TableHead>
+              <TableHead>{t("prospectAiOutreach.channel")}</TableHead>
+              <TableHead>{t("prospectAiOutreach.outreach")}</TableHead>
+              <TableHead>{t("prospectAiOutreach.subject")}</TableHead>
+              <TableHead>{t("prospectAiOutreach.scheduled")}</TableHead>
+              <TableHead>{t("prospectAiOutreach.status")}</TableHead>
+              <TableHead>{t("prospectAiOutreach.attempts")}</TableHead>
+              <TableHead>{t("prospectAiOutreach.error")}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -630,11 +632,6 @@ export function ProspectOutreachQueuePanel({
     return { all, queued: ready, sent, failed } as Record<string, number>;
   }, [allActiveItems, allHistoryItems]);
 
-  const draftReadyCopy = useMemo(
-    () => formatDraftCampaignReadyCopy(dash?.queued ?? allActiveItems.filter((r) => r.queueStatus === "queued").length),
-    [allActiveItems, dash?.queued],
-  );
-
   const assistantModel = useMemo(
     () =>
       buildCampaignsAiAssistantModel({
@@ -652,16 +649,17 @@ export function ProspectOutreachQueuePanel({
   return (
     <section
       className={embedded ? "w-full min-w-0 space-y-2.5" : "mt-10 w-full min-w-0 space-y-5 border-t pt-8"}
+      dir={i18n.dir()}
       data-testid="prospect-outreach-queue"
       data-prospect-ai-layout="tab-body"
     >
       {embedded ? (
         <div className="space-y-0">
-          <h2 className="text-base font-semibold tracking-tight text-gray-900">Campaigns</h2>
-          <p className="text-xs text-gray-600">{PROSPECT_AI_PAGE_SUBTITLES.campaign}</p>
+          <h2 className="text-base font-semibold tracking-tight text-gray-900">{t("prospectAiOutreach.campaigns")}</h2>
+          <p className="text-xs text-gray-600">{t("prospectAiOutreach.campaignDescription")}</p>
         </div>
       ) : (
-        <h3 className="text-base font-semibold text-gray-900">Campaigns</h3>
+        <h3 className="text-base font-semibold text-gray-900">{t("prospectAiOutreach.campaigns")}</h3>
       )}
 
       <AiGrowthAssistantCard
@@ -669,7 +667,7 @@ export function ProspectOutreachQueuePanel({
         className="w-full max-w-3xl"
         trailing={
           <div
-            className="w-full rounded-lg border border-violet-100/90 bg-white/70 px-2.5 py-2 text-left sm:min-w-[9.5rem] sm:w-auto"
+            className="w-full rounded-lg border border-violet-100/90 bg-white/70 px-2.5 py-2 text-start sm:min-w-[9.5rem] sm:w-auto"
             data-testid="pi-outreach-instructions-control"
             data-configured={
               settings?.outreachInstructionsConfigured === true ? "true" : "false"
@@ -678,8 +676,7 @@ export function ProspectOutreachQueuePanel({
             {/* Empty `{}` / defaults-only → not configured → always show Configure */}
             {settings?.outreachInstructionsConfigured === true ? (
               <>
-                <p className="text-[11px] font-semibold text-violet-950">
-                  ✓ Message Creation Set
+                <p className="text-[11px] font-semibold text-violet-950">{t("prospectAiOutreach.messageCreationSet")}
                 </p>
                 <Button
                   type="button"
@@ -688,15 +685,13 @@ export function ProspectOutreachQueuePanel({
                   className="mt-1.5 h-7 px-2 text-[11px]"
                   onClick={() => setInstructionsOpen(true)}
                   data-testid="pi-outreach-instructions-edit"
-                >
-                  Edit
+                >{t("prospectAiOutreach.edit")}
                 </Button>
               </>
             ) : (
               <>
-                <p className="text-[11px] font-semibold text-violet-950">Message Creation</p>
-                <p className="mt-0.5 text-[10px] leading-snug text-violet-900/70">
-                  AI Writes Everything, Use My Template, or AI Personalization
+                <p className="text-[11px] font-semibold text-violet-950">{t("prospectAiOutreach.messageCreation")}</p>
+                <p className="mt-0.5 text-[10px] leading-snug text-violet-900/70">{t("prospectAiOutreach.aiWritesEverythingUseMyTemplate")}
                 </p>
                 <Button
                   type="button"
@@ -705,8 +700,7 @@ export function ProspectOutreachQueuePanel({
                   className="mt-1.5 h-7 px-2 text-[11px]"
                   onClick={() => setInstructionsOpen(true)}
                   data-testid="pi-outreach-instructions-configure"
-                >
-                  Configure
+                >{t("prospectAiOutreach.configure")}
                 </Button>
               </>
             )}
@@ -724,16 +718,16 @@ export function ProspectOutreachQueuePanel({
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map((card) => (
-          <div key={card.label} className="rounded-xl border border-gray-100 bg-gray-50 p-3 text-center">
-            <p className="text-xl font-bold text-gray-900 tabular-nums">{card.value}</p>
-            <p className="text-xs text-gray-500">{card.label}</p>
+          <div key={prospectOutreachLabel(t, card.label)} className="rounded-xl border border-gray-100 bg-gray-50 p-3 text-center">
+            <p className="text-xl font-bold text-gray-900 tabular-nums">{formatRegionalNumber(card.value, i18n.language)}</p>
+            <p className="text-xs text-gray-500">{prospectOutreachLabel(t, card.label)}</p>
           </div>
         ))}
       </div>
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
         <div>
-          <label className="text-xs text-gray-500">Daily send limit</label>
+          <label className="text-xs text-gray-500">{t("prospectAiOutreach.dailySendLimit")}</label>
           <Input
             type="number"
             className="mt-1 w-28"
@@ -745,7 +739,7 @@ export function ProspectOutreachQueuePanel({
           />
         </div>
         <div>
-          <label className="text-xs text-gray-500">Min delay (sec)</label>
+          <label className="text-xs text-gray-500">{t("prospectAiOutreach.minDelaySec")}</label>
           <Input
             type="number"
             className="mt-1 w-28"
@@ -756,7 +750,7 @@ export function ProspectOutreachQueuePanel({
           />
         </div>
         <div>
-          <label className="text-xs text-gray-500">Max delay (sec)</label>
+          <label className="text-xs text-gray-500">{t("prospectAiOutreach.maxDelaySec")}</label>
           <Input
             type="number"
             className="mt-1 w-28"
@@ -781,14 +775,14 @@ export function ProspectOutreachQueuePanel({
             });
           }}
         >
-          {PROSPECT_CAMPAIGN_CONTROL_LABELS.saveLimits}
+          {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_CONTROL_LABELS.saveLimits)}
         </Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <span
             className="inline-flex h-6 items-center rounded-md bg-gray-100 px-2 text-[11px] font-medium text-gray-800"
             data-testid="po-campaign-lifecycle"
           >
-            {PROSPECT_CAMPAIGN_LIFECYCLE_LABELS[campaignLifecycle]}
+            {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_LIFECYCLE_LABELS[campaignLifecycle])}
           </span>
           {primaryControl === "start" ? (
             <Button
@@ -819,7 +813,7 @@ export function ProspectOutreachQueuePanel({
               ) : (
                 <Play className="mr-2 h-4 w-4" />
               )}
-              {PROSPECT_CAMPAIGN_CONTROL_LABELS.startSending}
+              {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_CONTROL_LABELS.startSending)}
             </Button>
           ) : null}
           {primaryControl === "pause" ? (
@@ -830,7 +824,7 @@ export function ProspectOutreachQueuePanel({
               onClick={() => pauseMutation.mutate()}
               data-testid="po-queue-pause"
             >
-              <Pause className="mr-2 h-4 w-4" /> {PROSPECT_CAMPAIGN_CONTROL_LABELS.pauseSending}
+              <Pause className="mr-2 h-4 w-4" /> {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_CONTROL_LABELS.pauseSending)}
             </Button>
           ) : null}
           {primaryControl === "resume" ? (
@@ -851,7 +845,7 @@ export function ProspectOutreachQueuePanel({
               ) : (
                 <RefreshCw className="mr-2 h-4 w-4" />
               )}
-              {PROSPECT_CAMPAIGN_CONTROL_LABELS.resumeSending}
+              {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_CONTROL_LABELS.resumeSending)}
             </Button>
           ) : null}
         </div>
@@ -867,17 +861,16 @@ export function ProspectOutreachQueuePanel({
 
       {globalSenderBlocker ? (
         <p className="text-sm text-amber-800" data-testid="po-queue-sender-blocker">
-          {PROSPECT_CAMPAIGN_RECONNECT_EMAIL_MESSAGE}{" "}
-          <a href="/app/settings?tab=channels" className="font-medium underline underline-offset-2">
-            Open Channel Settings
+          {t("prospectAiOutreach.reconnectEmail")}{" "}
+          <a href="/app/settings?tab=channels" className="font-medium underline underline-offset-2">{t("prospectAiOutreach.openChannelSettings")}
           </a>
         </p>
       ) : null}
       {campaignLifecycle === "draft" && hasReadyRows && !globalSenderBlocker ? (
         <div className="space-y-0.5 text-sm text-gray-700" data-testid="po-queue-waiting-start">
-          <p className="font-medium text-gray-900">{draftReadyCopy.title}</p>
-          <p>{draftReadyCopy.readyLine}</p>
-          <p className="text-gray-600">{draftReadyCopy.actionLine}</p>
+          <p className="font-medium text-gray-900">{t("prospectAiOutreach.draftReady")}</p>
+          <p>{t("prospectAiOutreach.readyCount", { total: formatRegionalNumber(dash?.queued ?? allActiveItems.filter(r => r.queueStatus === "queued").length, i18n.language) })}</p>
+          <p className="text-gray-600">{t("prospectAiOutreach.reviewBeforeSending")}</p>
         </div>
       ) : null}
 
@@ -888,7 +881,7 @@ export function ProspectOutreachQueuePanel({
         >
           {(() => {
             const n = countQueuedDraftsWithUnresolvedTokens(allActiveItems);
-            return `${n} ready draft${n === 1 ? "" : "s"} still contain unresolved {{tokens}}. Open those rows to edit or regenerate before Start Sending — recipients may otherwise see raw placeholders.`;
+            return t("prospectAiOutreach.unresolvedWarning", { total: formatRegionalNumber(n, i18n.language) });
           })()}
         </p>
       ) : null}
@@ -897,7 +890,7 @@ export function ProspectOutreachQueuePanel({
         className="flex max-w-full flex-nowrap gap-1 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         data-testid="po-status-tabs"
         role="tablist"
-        aria-label="Campaign status"
+        aria-label={t("prospectAiOutreach.campaignStatus")}
       >
         {PROSPECT_CAMPAIGN_STATUS_FILTERS.map(({ id, label }) => {
           const count = statusFilterCounts[id] ?? 0;
@@ -917,7 +910,7 @@ export function ProspectOutreachQueuePanel({
               onClick={() => setStatusFilter(id)}
               data-testid={`po-filter-${id}`}
             >
-              {label}
+              {prospectOutreachLabel(t, label)}
               <span
                 className={cn(
                   "ms-1 tabular-nums",
@@ -952,8 +945,7 @@ export function ProspectOutreachQueuePanel({
               <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
             ) : (
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-            )}
-            Regenerate selected
+            )}{t("prospectAiOutreach.regenerateSelected")}
           </Button>
           <Button
             type="button"
@@ -972,8 +964,7 @@ export function ProspectOutreachQueuePanel({
             }}
             data-testid="po-bulk-delete"
           >
-            <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-            Delete selected
+            <Trash2 className="mr-1.5 h-3.5 w-3.5" />{t("prospectAiOutreach.deleteSelected")}
           </Button>
           <Button
             type="button"
@@ -982,29 +973,27 @@ export function ProspectOutreachQueuePanel({
             className="h-7 text-[11px]"
             onClick={() => setSelectedIds(new Set())}
             data-testid="po-bulk-clear"
-          >
-            Clear
+          >{t("prospectAiOutreach.clear")}
           </Button>
         </div>
       ) : null}
 
       {allActiveItems.length === 0 && allHistoryItems.length === 0 ? (
-        <p className="text-sm text-gray-500">No campaigns yet.</p>
+        <p className="text-sm text-gray-500">{t("prospectAiOutreach.noCampaignsYet")}</p>
       ) : (
         <div className="space-y-6" data-testid="po-campaign-sections">
           {showActiveSection ? (
             <div className="space-y-2" data-testid="po-campaign-active">
               <div>
-                <h3 className="text-sm font-semibold text-gray-900">Active sending</h3>
-                <p className="text-xs text-gray-500">
-                  Ready, Sending, and Failed — click a row to review or edit the draft.
+                <h3 className="text-sm font-semibold text-gray-900">{t("prospectAiOutreach.activeSending")}</h3>
+                <p className="text-xs text-gray-500">{t("prospectAiOutreach.readySendingAndFailedClickA")}
                 </p>
               </div>
               {activeItems.length === 0 ? (
                 <p className="text-sm text-gray-500">
                   {statusFilter === "all"
-                    ? "No prospects ready to send."
-                    : "No prospects match this filter in the active queue."}
+                    ? t("prospectAiOutreach.noProspectsReadyToSend")
+                    : t("prospectAiOutreach.noProspectsMatchThisFilterIn")}
                 </p>
               ) : (
                 queueTable(activeItems, { showCheckbox: true })
@@ -1015,13 +1004,12 @@ export function ProspectOutreachQueuePanel({
           {showHistorySection ? (
             <div className="space-y-2" data-testid="po-campaign-history">
               <div>
-                <h3 className="text-sm font-semibold text-gray-900">Campaign history</h3>
-                <p className="text-xs text-gray-500">
-                  Sent outreach grouped by campaign run. Expand a batch to inspect prospects.
+                <h3 className="text-sm font-semibold text-gray-900">{t("prospectAiOutreach.campaignHistory")}</h3>
+                <p className="text-xs text-gray-500">{t("prospectAiOutreach.sentOutreachGroupedByCampaignRun")}
                 </p>
               </div>
               {batches.length === 0 ? (
-                <p className="text-sm text-gray-500">No sent campaigns yet.</p>
+                <p className="text-sm text-gray-500">{t("prospectAiOutreach.noSentCampaignsYet")}</p>
               ) : (
                 <div className="space-y-2" data-testid="po-campaign-batches">
                   {batches.map((batch) => {
@@ -1059,22 +1047,21 @@ export function ProspectOutreachQueuePanel({
                         {expanded ? (
                           <div className={cn("border-t", batch.items.length === 0 && "p-3")}>
                             {batch.items.length === 0 ? (
-                              <p className="p-3 text-xs text-gray-500">
-                                No sent prospects in this batch match the current filter.
+                              <p className="p-3 text-xs text-gray-500">{t("prospectAiOutreach.noSentProspectsInThisBatch")}
                               </p>
                             ) : (
                               <div className="overflow-auto">
                                 <Table>
                                   <TableHeader>
                                     <TableRow>
-                                      <TableHead>Prospect</TableHead>
-                                      <TableHead>Channel</TableHead>
-                                      <TableHead>Outreach</TableHead>
-                                      <TableHead>Subject</TableHead>
-                                      <TableHead>Scheduled</TableHead>
-                                      <TableHead>Status</TableHead>
-                                      <TableHead>Attempts</TableHead>
-                                      <TableHead>Error</TableHead>
+                                      <TableHead>{t("prospectAiOutreach.prospect")}</TableHead>
+                                      <TableHead>{t("prospectAiOutreach.channel")}</TableHead>
+                                      <TableHead>{t("prospectAiOutreach.outreach")}</TableHead>
+                                      <TableHead>{t("prospectAiOutreach.subject")}</TableHead>
+                                      <TableHead>{t("prospectAiOutreach.scheduled")}</TableHead>
+                                      <TableHead>{t("prospectAiOutreach.status")}</TableHead>
+                                      <TableHead>{t("prospectAiOutreach.attempts")}</TableHead>
+                                      <TableHead>{t("prospectAiOutreach.error")}</TableHead>
                                       <TableHead />
                                     </TableRow>
                                   </TableHeader>
