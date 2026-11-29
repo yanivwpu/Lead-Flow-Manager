@@ -1,3 +1,4 @@
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -41,20 +42,11 @@ const MANUAL_VALUE = "__manual__";
 function localTemplatePreview(draft: ProspectMessageCreationSettings): {
   subject: string;
   body: string;
-  note: string;
 } {
   const values = buildProspectMessageVariableMap(buildSampleProspectMessageVariableSource());
   const subject = mergeProspectTemplate(draft.templateSubject, values);
   const body = mergeProspectTemplate(draft.templateBody, values);
-  const aiKeys = extractAiPlaceholderKeys(subject, body);
-  return {
-    subject,
-    body,
-    note:
-      aiKeys.length > 0
-        ? `Sample preview only — ${aiKeys.length} AI personalization section(s) still need a live prospect fill.`
-        : "Sample prospect: Alex Rivera / Rivera Realty.",
-  };
+  return { subject, body };
 }
 
 function prospectLabel(item: ProspectIntelligenceListItem): string {
@@ -67,11 +59,11 @@ function prospectLabel(item: ProspectIntelligenceListItem): string {
 }
 
 export function ProspectMessagePreview({ draft, contactId }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [selection, setSelection] = useState<string>(contactId || SAMPLE_VALUE);
   const [manualContactId, setManualContactId] = useState("");
   const [preview, setPreview] = useState<PreviewResult | null>(null);
-  const [localNote, setLocalNote] = useState<string | null>(null);
+  const [samplePreview, setSamplePreview] = useState(false);
 
   useEffect(() => {
     if (contactId) setSelection(contactId);
@@ -118,7 +110,7 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
           body: local.body,
           unresolvedTokens: extractAiPlaceholderKeys(local.subject, local.body),
         });
-        setLocalNote(local.note);
+        setSamplePreview(true);
         return null;
       }
       const res = await fetch("/api/growth-tools/prospect-outreach/preview-message", {
@@ -131,8 +123,8 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Preview failed");
-      setLocalNote(null);
+      if (!res.ok) throw new Error(data.error || "");
+      setSamplePreview(false);
       setPreview(data.preview as PreviewResult);
       return data.preview as PreviewResult;
     },
@@ -205,7 +197,7 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
 
       {previewMutation.isError ? (
         <p className="text-xs text-red-600">
-          {(previewMutation.error as Error)?.message || "Preview failed"}
+          {(previewMutation.error as Error)?.message || t("prospectAiOutreach.previewFailed")}
         </p>
       ) : null}
 
@@ -217,8 +209,11 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
           <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">{t("prospectAiOutreach.previewMessage")}
           </p>
           <p className="text-[11px] text-gray-500">
-            {preview.prospectName || "Prospect"}
-            {localNote ? ` · ${localNote}` : null}
+            {samplePreview
+              ? preview.unresolvedTokens.length
+                ? t("prospectAiOutreach.samplePreviewNeedsAi", { total: formatRegionalNumber(preview.unresolvedTokens.length, i18n.language) })
+                : t("prospectAiOutreach.samplePreviewIdentity")
+              : preview.prospectName || t("prospectAiOutreach.prospectFallback")}
           </p>
           <p className="text-sm font-medium text-gray-900" data-testid="pi-preview-subject">{t("prospectAiOutreach.subject2")} {preview.subject || t("prospectAiOutreach.noSubject")}
           </p>

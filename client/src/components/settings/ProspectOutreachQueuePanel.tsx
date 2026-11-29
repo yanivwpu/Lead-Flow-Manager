@@ -33,8 +33,6 @@ import type {
 } from "@shared/prospectBulkOutreach";
 import type { ProspectMessageCreationSettings } from "@shared/prospectMessageCreation";
 import {
-  formatProspectCampaignBatchSummary,
-  formatProspectCampaignBatchTitle,
   groupProspectCampaignBatches,
   partitionProspectCampaignItems,
 } from "@shared/prospectCampaignBatches";
@@ -505,7 +503,7 @@ export function ProspectOutreachQueuePanel({
               <Checkbox
                 checked={selectedIds.has(row.id)}
                 onCheckedChange={(v) => toggleRowSelected(row.id, v === true)}
-                aria-label={`Select ${row.prospectName || "prospect"}`}
+                aria-label={row.prospectName ? t("prospectAiManagement.selectCustomer", { name: row.prospectName }) : t("prospectAiManagement.selectUnnamedProspect")}
                 data-testid={`po-row-checkbox-${row.id}`}
               />
             ) : null}
@@ -954,8 +952,7 @@ export function ProspectOutreachQueuePanel({
             onClick={() => {
               const n = selectedEditableIds.length;
               const ok = window.confirm(
-                `Delete ${n} selected draft${n === 1 ? "" : "s"} from this campaign?\n\n` +
-                  "Already Sent items are never deleted. This cannot be undone.",
+                t("prospectAiOutreach.confirmDeleteDrafts", { total: formatRegionalNumber(n, i18n.language) }),
               );
               if (!ok) return;
               bulkRemoveMutation.mutate(selectedEditableIds);
@@ -1020,7 +1017,7 @@ export function ProspectOutreachQueuePanel({
                       >
                         <button
                           type="button"
-                          className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-gray-50"
+                          className="flex w-full items-center gap-2 px-3 py-2.5 text-start hover:bg-gray-50"
                           onClick={() => toggleBatch(batch.batchId)}
                           aria-expanded={expanded}
                         >
@@ -1031,14 +1028,26 @@ export function ProspectOutreachQueuePanel({
                           )}
                           <div className="min-w-0 flex-1">
                             <div className="text-sm font-medium text-gray-900">
-                              {formatProspectCampaignBatchTitle(batch.transferredAt)}
+                              {Number.isNaN(Date.parse(batch.transferredAt))
+                                ? t("prospectAiOutreach.campaignBatch")
+                                : formatRegionalDate(new Date(batch.transferredAt), i18n.language, { dateStyle: "long", timeStyle: "short" })}
                               <span className="ms-1.5 font-normal text-gray-500">
-                                · {batch.counts.total}{" "}
-                                {batch.counts.total === 1 ? "prospect" : "prospects"}
+                                · {t("prospectAiOutreach.batchProspects", { total: formatRegionalNumber(batch.counts.total, i18n.language) })}
                               </span>
                             </div>
                             <div className="text-xs text-gray-500">
-                              {formatProspectCampaignBatchSummary(batch.counts)}
+                              {[
+                                [t("prospectAiOutreach.sent"), batch.counts.sent],
+                                [t("prospectAiOutreach.failed"), batch.counts.failed],
+                                [t("prospectAiOutreach.batchOther"), batch.counts.other],
+                                [t("prospectAiOutreach.readyToSend"), batch.counts.ready],
+                                [t("prospectAiOutreach.sending"), batch.counts.sending],
+                                [t("prospectAiOutreach.paused"), batch.counts.paused],
+                              ].flatMap(([label, count]) => typeof count === "number" && count > 0
+                                ? [`${label} ${formatRegionalNumber(count, i18n.language)}`]
+                                : []).join(" · ") || t("prospectAiOutreach.batchProspects", {
+                                  total: formatRegionalNumber(batch.counts.total, i18n.language),
+                                })}
                             </div>
                           </div>
                         </button>

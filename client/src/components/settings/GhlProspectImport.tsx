@@ -1,5 +1,5 @@
 import { prospectImportStatus } from "@/lib/prospectImportPresentation";
-import { formatRegionalDate } from "@/lib/regionalFormatting";
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -624,8 +624,9 @@ export function GhlProspectImport({
               <SelectContent>
                 {PROSPECT_IMPORT_PROVIDERS.map((p) => (
                   <SelectItem key={p} value={p} disabled={p !== "gohighlevel" && p !== "csv" && p !== "shopify"}>
-                    {PROSPECT_IMPORT_PROVIDER_LABELS[p]}
-                    {p !== "gohighlevel" && p !== "csv" && p !== "shopify" ? " (coming soon)" : ""}
+                    {p !== "gohighlevel" && p !== "csv" && p !== "shopify"
+                      ? t("prospectAiManagement.providerComingSoon", { provider: PROSPECT_IMPORT_PROVIDER_LABELS[p] })
+                      : PROSPECT_IMPORT_PROVIDER_LABELS[p]}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -874,7 +875,7 @@ export function GhlProspectImport({
               <Input
                 value={templateNameToSave}
                 onChange={(e) => setTemplateNameToSave(e.target.value)}
-                placeholder="e.g. Agency Outreach July 2026"
+                placeholder={t("prospectAiManagement.exampleBatch")}
               />
             </div>
             <Button
@@ -951,7 +952,7 @@ export function GhlProspectImport({
             <p className="text-sm font-semibold text-blue-900">{t("prospectAiManagement.dryRunNoDatabaseWrites")}</p>
             {preview.stats.ghlReportedTotal != null ? (
               <p className="mt-1 text-xs text-blue-800">
-                CRM reported total contacts: {preview.stats.ghlReportedTotal.toLocaleString()}
+                {t("prospectAiManagement.crmReportedTotal", { total: formatRegionalNumber(preview.stats.ghlReportedTotal, i18n.language) })}
               </p>
             ) : null}
             <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-sm">
@@ -1037,6 +1038,7 @@ export function GhlProspectImport({
                 <TableRow>
                   <TableHead className="w-10">
                     <Checkbox
+                      aria-label={t("prospectAiManagement.selectAll")}
                       checked={importAll || selectedIds.size === preview.contacts.length}
                       onCheckedChange={(c) => toggleAllRows(c === true)}
                     />
@@ -1053,6 +1055,7 @@ export function GhlProspectImport({
                   <TableRow key={row.externalId} className={row.isDuplicate ? "bg-amber-50/50" : undefined}>
                     <TableCell>
                       <Checkbox
+                        aria-label={t("prospectAiManagement.selectCustomer", { name: row.name })}
                         checked={importAll || selectedIds.has(row.externalId)}
                         onCheckedChange={() => toggleRow(row.externalId)}
                       />
@@ -1063,7 +1066,7 @@ export function GhlProspectImport({
                     <TableCell>
                       {row.isDuplicate ? (
                         <Badge variant="outline" className="text-amber-700">
-                          Dup ({row.duplicateReason})
+                          {row.duplicateReason ? t("prospectAiManagement.duplicateDetails", { reason: row.duplicateReason }) : t("prospectAiManagement.duplicate")}
                         </Badge>
                       ) : (
                         <Badge variant="secondary">{t("prospectAiManagement.new")}</Badge>
@@ -1101,7 +1104,7 @@ export function GhlProspectImport({
             <Input
               value={batchName}
               onChange={(e) => setBatchName(e.target.value)}
-              placeholder="e.g. Agency Outreach July 2026"
+              placeholder={t("prospectAiManagement.exampleBatch")}
               required
             />
           </div>
@@ -1228,19 +1231,18 @@ export function GhlProspectImport({
               </div>
               <p className="flex items-center gap-2 text-sm text-brand-green">
                 <Check className="h-4 w-4" />
-                Contacts are in your YaBa workspace with tag {internalTag}.
+                {t("prospectAiManagement.importedWithTag", { tag: internalTag })}
               </p>
               <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 text-sm text-emerald-950">
-                <p className="font-medium">AI qualification started automatically</p>
+                <p className="font-medium">{t("prospectAiManagement.qualificationStarted")}</p>
                 <p className="mt-1 text-emerald-900/80">
-                  Prospects appear in AI Review as Imported → Analyzing → Needs Review. Your first
-                  step is Review — no Analyze click needed.
+                  {t("prospectAiManagement.qualificationStartedHelp")}
                 </p>
               </div>
             </>
           ) : null}
           {activeJob.status === "failed" ? (
-            <p className="text-sm text-red-600">{activeJob.errorMessage || "Import failed"}</p>
+            <p className="text-sm text-red-600">{activeJob.errorMessage || t("prospectAiManagement.providerImportFailed")}</p>
           ) : null}
         </section>
       )}

@@ -56,7 +56,6 @@ import type {
 import {
   formatProspectSelectAllLabel,
   formatProspectReviewSelectionSummary,
-  PROSPECT_AI_PAGE_SUBTITLES,
   PROSPECT_SELECTION_LABELS,
   shouldShowSelectEntireScopeAction,
 } from "@shared/prospectAiDisplay";
@@ -3006,7 +3005,7 @@ export function ProspectIntelligencePanel(props: {
       {props.embedded ? (
         <div className="space-y-0">
           <h2 className="text-base font-semibold tracking-tight text-gray-900">{t("prospectAiManagement.review")}</h2>
-          <p className="text-xs text-gray-600">{PROSPECT_AI_PAGE_SUBTITLES.review}</p>
+          <p className="text-xs text-gray-600">{t("prospectAiOutreach.reviewSubtitle")}</p>
         </div>
       ) : (
         <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">

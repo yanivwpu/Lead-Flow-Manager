@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
 import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -15,7 +16,7 @@ async function request<T>(url:string,body?:unknown):Promise<T>{
     body:body?JSON.stringify(body):undefined,
   });
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(String(data.error||"Request failed"));
+  if(!response.ok)throw new Error(String(data.error || ""));
   return data as T;
 }
 function consentLabel(t: TFunction, state:string) {
@@ -41,7 +42,7 @@ export function ShopifyCustomerProspectImport(){
       const {preview:p}=await request<{preview:ShopifyProspectCustomerPreview}>(`${BASE}/shopify/preview?offset=${offset}`);
       setPreview(p);setSelected(new Set(p.rows.filter(r=>!r.alreadyInReview).map(r=>r.contactId)));
       setStep("review");
-    }catch(e){setError(e instanceof Error?e.message:t("prospectAiManagement.couldNotLoadCustomers"));}
+    }catch(e){setError(e instanceof Error && e.message ? e.message :t("prospectAiManagement.couldNotLoadCustomers"));}
     finally{setBusy(false);}
   }
   async function submit(){
@@ -57,7 +58,7 @@ export function ShopifyCustomerProspectImport(){
       void queryClient.invalidateQueries({queryKey:[`${BASE}/history`]});
       void queryClient.invalidateQueries({queryKey:[`${BASE}/dashboard`]});
       void queryClient.invalidateQueries({queryKey:["/api/growth-tools/prospect-intelligence"]});
-    }catch(e){setError(e instanceof Error?e.message:t("prospectAiManagement.couldNotImportSelectedCustomers"));}
+    }catch(e){setError(e instanceof Error && e.message ? e.message :t("prospectAiManagement.couldNotImportSelectedCustomers"));}
     finally{setBusy(false);}
   }
   const toggle=(id:string,on:boolean)=>setSelected(previous=>{
@@ -73,9 +74,9 @@ export function ShopifyCustomerProspectImport(){
       </p>
     </div>
     <div className="flex flex-wrap gap-2 text-xs">
-      {["Connected store","Preview","Confirm","Complete"].map((label,i)=>
+      {[t("prospectAiManagement.shopifyConnectedStore"), t("prospectAiManagement.shopifyPreview"), t("prospectAiManagement.shopifyConfirm"), t("prospectAiManagement.shopifyComplete")].map((label,i)=>
         <span key={label} className={`rounded-full px-3 py-1 ${["source","review","confirm","complete"][i]===step?"bg-emerald-700 text-white":"border bg-white text-gray-600"}`}>
-          {i+1}. {label}
+          {formatRegionalNumber(i + 1, i18n.language)}. {label}
         </span>
       )}
     </div>
@@ -87,11 +88,11 @@ export function ShopifyCustomerProspectImport(){
       <p className="text-sm text-gray-700">{t("prospectAiManagement.store")} <strong>{preview.shop}</strong></p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {([
-          ["Synced",preview.syncedTotal],["Shown",preview.shown],
-          ["Already in Review",preview.alreadyInReview],["Available",preview.available],
-        ] as const).map(([label,n])=><div key={label} className="rounded-lg border bg-white p-3 text-center"><p className="text-lg font-semibold">{n}</p><p className="text-xs text-gray-600">{label}</p></div>)}
+          [t("prospectAiManagement.shopifySynced"),preview.syncedTotal],[t("prospectAiManagement.shopifyShown"),preview.shown],
+          [t("prospectAiManagement.shopifyAlreadyInReview"),preview.alreadyInReview],[t("prospectAiManagement.available"),preview.available],
+        ] as const).map(([label,n])=><div key={label} className="rounded-lg border bg-white p-3 text-center"><p className="text-lg font-semibold">{formatRegionalNumber(n, i18n.language)}</p><p className="text-xs text-gray-600">{label}</p></div>)}
       </div>
-      {preview.nextOffset!==null&&<p className="text-sm text-amber-700">Showing batch {Math.floor(preview.offset/250)+1}. Import or skip these customers, then choose Next 250 to preview another batch.</p>}
+      {preview.nextOffset!==null&&<p className="text-sm text-amber-700">{t("prospectAiManagement.shopifyBatchHelp", { batch: formatRegionalNumber(Math.floor(preview.offset / 250) + 1, i18n.language) })}</p>}
       <p className="text-xs text-gray-600">{t("prospectAiManagement.consentStatusesAreInformationalSubscribedToEmail")}</p>
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={selected.size>0&&selected.size===preview.rows.filter(r=>!r.alreadyInReview).length}
@@ -101,8 +102,8 @@ export function ShopifyCustomerProspectImport(){
         <table className="w-full text-start text-xs"><thead className="sticky top-0 bg-gray-100">
           <tr><th className="p-2">{t("prospectAiManagement.select")}</th><th className="p-2">{t("prospectAiManagement.customer")}</th><th className="p-2">{t("prospectAiManagement.emailConsent")}</th><th className="p-2">{t("prospectAiManagement.smsConsent")}</th><th className="p-2">{t("prospectAiManagement.status")}</th></tr>
         </thead><tbody>{preview.rows.map(row=><tr className="border-t" key={row.contactId}>
-          <td className="p-2"><Checkbox disabled={row.alreadyInReview} checked={selected.has(row.contactId)} onCheckedChange={on=>toggle(row.contactId,on===true)}/></td>
-          <td className="p-2"><span className="font-medium">{row.name}</span><div className="text-gray-500">{row.email||row.phone||"No contact details"}</div></td>
+          <td className="p-2"><Checkbox aria-label={t("prospectAiManagement.selectCustomer", { name: row.name })} disabled={row.alreadyInReview} checked={selected.has(row.contactId)} onCheckedChange={on=>toggle(row.contactId,on===true)}/></td>
+          <td className="p-2"><span className="font-medium">{row.name}</span><div className="text-gray-500">{row.email || row.phone ? <bdi dir="ltr">{row.email || row.phone}</bdi> : t("prospectAiManagement.noContactDetails")}</div></td>
           <td className="p-2">{consentLabel(t, row.emailConsent)}</td><td className="p-2">{consentLabel(t, row.smsConsent)}</td>
           <td className="p-2">{row.alreadyInReview?t("prospectAiManagement.alreadyLinked"):t("prospectAiManagement.available")}</td>
         </tr>)}</tbody></table>
@@ -117,10 +118,10 @@ export function ShopifyCustomerProspectImport(){
       </div>
     </>}
     {step==="confirm"&&preview&&<>
-      <p className="text-sm font-medium">{selected.size} customers selected from {preview.shop}</p>
+      <p className="text-sm font-medium">{t("prospectAiManagement.shopifySelected", { total: formatRegionalNumber(selected.size, i18n.language), shop: preview.shop })}</p>
       <label className="block text-sm">{t("prospectAiManagement.batchName2")}<Input className="mt-1" value={batchName} maxLength={120} onChange={e=>setBatchName(e.target.value)}/></label>
       <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-        <strong>{t("prospectAiManagement.reviewOnlyImport")}</strong> No new Shopify customers will be created in CRM; existing customer details remain with the merchant. No AI analysis, marketing campaigns or messages will be initiated.
+        <strong>{t("prospectAiManagement.reviewOnlyImport")}</strong> {t("prospectAiManagement.shopifyReviewOnlyHelp")}
       </div>
       <label className="flex items-start gap-2 text-sm">
         <Checkbox checked={merchantConfirm} onCheckedChange={v=>setMerchantConfirm(v===true)}/>
@@ -139,7 +140,7 @@ export function ShopifyCustomerProspectImport(){
     </>}
     {step==="complete"&&result&&<div className="rounded-lg border bg-white p-4">
       <p className="font-semibold text-emerald-800">{t("prospectAiManagement.shopifyCustomerReviewImportCompleted")}</p>
-      <p className="mt-1 text-sm">{t("prospectAiManagement.linked")} {result.imported}{t("prospectAiManagement.skippedAlreadyLinked")} {result.skipped}{t("prospectAiManagement.errors2")} {result.errors}</p>
+      <p className="mt-1 text-sm">{t("prospectAiManagement.linked")} {formatRegionalNumber(result.imported, i18n.language)}{t("prospectAiManagement.skippedAlreadyLinked")} {formatRegionalNumber(result.skipped, i18n.language)}{t("prospectAiManagement.errors2")} {formatRegionalNumber(result.errors, i18n.language)}</p>
       <p className="mt-2 text-sm text-gray-600">{t("prospectAiManagement.reviewTheseRecordsInProspectAiCrm")}</p>
       <Button type="button" variant="outline" className="mt-3" onClick={()=>void load()}>{t("prospectAiManagement.previewAnotherBatch")}</Button>
     </div>}

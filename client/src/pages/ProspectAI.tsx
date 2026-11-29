@@ -75,7 +75,6 @@ import {
 } from "@/lib/prospectAi";
 import { formatProspectAiRate } from "@shared/prospectAI";
 import {
-  PROSPECT_AI_PAGE_SUBTITLES,
   PROSPECT_AI_PRIMARY_TABS,
   buildActivityAiAssistantModel,
   buildProspectActivityTimeline,
@@ -1485,7 +1484,7 @@ function InboxTab() {
     <ProspectAiTabBody className="space-y-6" data-testid="prospect-inbox-tab">
       <div className="space-y-0">
         <h2 className="text-base font-semibold tracking-tight text-gray-900">{t("prospectAiOutreach.inbox")}</h2>
-        <p className="text-xs text-gray-600">{PROSPECT_AI_PAGE_SUBTITLES.inbox}</p>
+        <p className="text-xs text-gray-600">{t("prospectAiOutreach.inboxSubtitle")}</p>
       </div>
 
       {listQuery.isLoading ? (
@@ -1584,8 +1583,8 @@ function WonTab() {
         <div className="flex flex-wrap gap-2">
           {(
             [
-              ["this_month", "This month"],
-              ["last_30_days", "Last 30 days"],
+              ["this_month", t("prospectAiOutreach.thisMonth")],
+              ["last_30_days", t("prospectAiOutreach.last30Days")],
               ["all_time", t("prospectAiOutreach.allTime")],
             ] as const
           ).map(([value, label]) => (
