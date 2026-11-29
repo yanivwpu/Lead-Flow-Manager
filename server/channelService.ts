@@ -1,3 +1,5 @@
+import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
+import { classifyRgeWhatsAppTurn } from "@shared/rgeWhatsAppReplyPolicy";
 import { coordinatedSend, insideCoordinatedSend, beforeInboxProviderDispatch } from "./inboxSendCoordination";
 import {canonicalMatchedShopifyPhone} from "@shared/shopifyContactPrivacy";
 import { runTrackedWork } from "./runtimeDrain";
@@ -1658,6 +1660,17 @@ class ChannelService {
       chatbotState: { status: "skipped", reason: "recipient_opt_out", willFire: false },
       automationState: { status: "skipped", reason: "recipient_opt_out" }, errors: [],
     });
+
+    if (channel === "whatsapp" && classifyRgeWhatsAppTurn(content).kind === "fair_housing" &&
+        (await storage.getTemplateInstall(userId, RGE_TEMPLATE_ID))?.installStatus === "installed") {
+      return buildInboundResult({
+        success: true, contact, conversation, message, channel, isNewConversation,
+        sourceEventId: externalMessageId || null,
+        workflowState: { status: "skipped", reason: "fair_housing_request_not_applied" },
+        chatbotState: { status: "skipped", reason: "fair_housing_request_not_applied", willFire: false },
+        automationState: { status: "skipped", reason: "fair_housing_request_not_applied" }, errors: [],
+      });
+    }
 
     {
       const inboundTrimmed = (content || "").trim();

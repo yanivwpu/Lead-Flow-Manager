@@ -1,3 +1,4 @@
+import { classifyRgeWhatsAppTurn } from "@shared/rgeWhatsAppReplyPolicy";
 import { isInventoryContactEligible, isRgeContactEligible, requiresRgeContactIntent, requiresBuyerPropertyIntent } from "./inventory/inventoryContactEligibility";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
 import { storage } from "./storage";
@@ -1064,7 +1065,8 @@ export async function triggerNewChatWorkflows(
   chat: Chat,
   contact?: Contact,
   conversationId?: string,
-  inboundMessage?: string
+  inboundMessage?: string,
+  suppressRgeIntro = false,
 ): Promise<void> {
   try {
     const limits = await subscriptionService.getUserLimits(userId);
@@ -1074,8 +1076,14 @@ export async function triggerNewChatWorkflows(
     }
     const workflows = await storage.getActiveWorkflowsByTrigger(userId, "new_chat");
     for (const workflow of workflows) {
+      if (isRgeNewLeadWorkflow(workflow) && classifyRgeWhatsAppTurn(inboundMessage || "").kind === "fair_housing" &&
+          conversationId && (await storage.getConversation(conversationId))?.channel === "whatsapp") continue;
       await executeWorkflowActions(
-        workflow,
+        suppressRgeIntro && isRgeNewLeadWorkflow(workflow) ? {
+          ...workflow,
+          actions: (workflow.actions as Array<{ type: string; templateKey?: string }>).filter((action) =>
+            action.type !== "send_message_template" || action.templateKey !== "intro_fast_reply"),
+        } : workflow,
         chat,
         { trigger: "new_chat", inboundText: inboundMessage ?? "" },
         contact,
@@ -1285,6 +1293,8 @@ export async function triggerKeywordWorkflows(
     for (const workflow of workflows) {
       const templateKey = (workflow.triggerConditions as { templateKey?: string } | undefined)?.templateKey;
       if (isRgeBuyerQualificationWorkflow(workflow)) continue;
+      if (conversationChannel === "whatsapp" && templateKey !== "W7" && isGrowthEngineWorkflow(workflow) &&
+          classifyRgeWhatsAppTurn(message).kind === "fair_housing") continue;
       if (templateKey === "W3" && (sysCalendlyInbound || conversationChannel === "calendly")) {
         continue;
       }
@@ -1369,10 +1379,11 @@ export async function runW2QualificationEngine(
   chat: Chat,
   message: string,
   contact: Contact | undefined,
-  context: { conversationId: string; messageId: string; chatbotOwnsReply: boolean },
+  context: { conversationId: string; messageId: string; chatbotOwnsReply: boolean; suppressQualificationQuestion?: boolean },
 ): Promise<W2Result> {
   const skipped = { scoreAdjustment: 0, qualificationQuestion: null, fieldUpdates: {}, signalsDetected: [] };
-  if (!message.trim() || !contact || contact.userId !== userId || chat.userId !== userId) return skipped;
+  if (!message.trim() || !contact || contact.userId !== userId || chat.userId !== userId ||
+      classifyRgeWhatsAppTurn(message).kind === "fair_housing") return skipped;
   const access = await evaluateGrowthEngineAccess(userId, { readOnly: true });
   if (!access.ok) return skipped;
   // Older installs have a W2 workflow row. Newer installs run the same engine without one.
@@ -1586,7 +1597,7 @@ export async function runW2QualificationEngine(
     ? (contact.pipelineStage === "Unqualified" || contact.tag === "Do Not Contact")
     : (chat.pipelineStage === "Unqualified" || chat.tag === "Do Not Contact");
 
-  if (isQualifiedLead && !alreadyUnqualified && !hasBookingIntent && !context.chatbotOwnsReply &&
+  if (isQualifiedLead && !alreadyUnqualified && !hasBookingIntent && !context.chatbotOwnsReply && !context.suppressQualificationQuestion &&
       (isBuyer || signals.some((signal) => signal !== "REPEAT_ENGAGEMENT"))) {
     const lastAsked = existingCustomFields._lastQualificationAskedAt;
     const twelveHoursAgo = Date.now() - 12 * 60 * 60 * 1000;

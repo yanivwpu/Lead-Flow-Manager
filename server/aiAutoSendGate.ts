@@ -203,6 +203,7 @@ export function evaluateFullAutoSend(params: {
   conversationHistory: ChatTurn[];
   suggestion: string;
   confidence: number;
+  verifiedRgeWhatsAppIntent?: boolean;
   businessKnowledge?: BusinessKnowledgeForScoring;
   /** Set when the draft contradicts or ignores published business facts. */
   groundingViolations?: string[];
@@ -360,7 +361,8 @@ export function evaluateFullAutoSend(params: {
     lastInbound,
   });
 
-  const strongIntent = detectStrongAutoIntent(joinedInbound, lastInbound);
+  const strongIntent = (params.channel === "whatsapp" && params.verifiedRgeWhatsAppIntent === true) ||
+    detectStrongAutoIntent(joinedInbound, lastInbound);
   const knowledgeQuestion = webchat && isClearKnowledgeQuestion(lastInbound);
   const minConfidence = webchat ? WEBCHAT_AUTO_SEND_MIN_CONFIDENCE : AUTO_SEND_MIN_CONFIDENCE;
   const modelProvided = params.confidenceProvided !== false && typeof params.confidence === "number";

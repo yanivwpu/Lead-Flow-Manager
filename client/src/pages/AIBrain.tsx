@@ -41,6 +41,8 @@ import {
 } from "@/components/aibrain/CustomerQuestions";
 
 interface AISettings {
+  rgeWhatsAppAutoEnabled?: boolean;
+  rgeWhatsAppAuto?: { installed: boolean; available: boolean; enabled: boolean; state: string; reason: string | null };
   aiMode: string;
   handoffKeywords: string[];
   aiPersona: string;
@@ -791,6 +793,31 @@ function AIBrainContent() {
                 <p className="text-xs text-slate-600" data-testid="text-whatsapp-ai-mode">
                   {t("brain3d.whatsappAiMode")}
                 </p>
+                {(aiSettings as AISettings | undefined)?.rgeWhatsAppAuto?.installed && (
+                  <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <input
+                        type="checkbox"
+                        data-testid="rge-whatsapp-unattended-opt-in"
+                        checked={(aiSettings as AISettings).rgeWhatsAppAuto?.enabled === true}
+                        disabled={saveSettingsMutation.isPending || !(aiSettings as AISettings).rgeWhatsAppAuto?.available}
+                        onChange={(event) => saveSettingsMutation.mutate({ rgeWhatsAppAutoEnabled: event.target.checked })}
+                      />
+                      {t("brain3d.whatsappUnattendedOptIn")}
+                    </label>
+                    <p className="text-xs text-slate-600">{t("brain3d.whatsappUnattendedHelp")}</p>
+                    <p className="text-xs font-medium text-slate-700" role="status">
+                      {(aiSettings as AISettings).rgeWhatsAppAuto?.state === "enabled"
+                        ? t("brain3d.whatsappUnattendedEnabled")
+                        : (aiSettings as AISettings).rgeWhatsAppAuto?.state === "unavailable"
+                          ? t("brain3d.whatsappUnattendedUnavailable") : t("brain3d.whatsappUnattendedPaused")}
+                      {(aiSettings as AISettings).rgeWhatsAppAuto?.reason && (
+                        <> · {t(`brain3d.whatsappHold.${(aiSettings as AISettings).rgeWhatsAppAuto?.reason}`,
+                          { defaultValue: t("brain3d.whatsappHold.other") })}</>
+                      )}
+                    </p>
+                  </div>
+                )}
                 {starterOnly && (
                   <p className="text-xs text-slate-500">
                     {t("brain3d.autoPlan")}

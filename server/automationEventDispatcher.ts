@@ -143,6 +143,7 @@ export type InboundMessagingAutomationParams = {
   contact?: Contact;
   conversationId?: string;
   /** When true, skip keyword workflows (e.g. chatbot owns reply) */
+  suppressRgeIntro?: boolean;
   skipKeywordWorkflows?: boolean;
 };
 
@@ -186,9 +187,9 @@ export async function dispatchCommerceEventAutomation(
 export async function dispatchInboundMessagingAutomation(
   params: InboundMessagingAutomationParams
 ): Promise<void> {
-  const { userId, isNewChat, updatedChat, messageBody, contact, conversationId, skipKeywordWorkflows } = params;
+  const { userId, isNewChat, updatedChat, messageBody, contact, conversationId, skipKeywordWorkflows, suppressRgeIntro } = params;
   if (isNewChat) {
-    triggerNewChatWorkflows(userId, updatedChat, contact, conversationId, messageBody).catch((err) =>
+    triggerNewChatWorkflows(userId, updatedChat, contact, conversationId, messageBody, suppressRgeIntro).catch((err) =>
       console.error("[AutomationDispatcher] new_chat workflows:", err)
     );
   }

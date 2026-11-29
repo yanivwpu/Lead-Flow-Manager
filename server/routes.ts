@@ -1,3 +1,5 @@
+import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus, wantsUnattendedRgeWhatsApp } from "./rgeWhatsAppAutoReply";
+import { classifyRgeWhatsAppTurn, fairHousingConcern, housingLanguage, housingReplies } from "@shared/rgeWhatsAppReplyPolicy";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { replyState } from "./inboxSendCoordination";
@@ -2459,6 +2461,9 @@ export async function registerRoutes(
       }
       console.log(`[Inbound] Webhook returned 200 — channel: ${channel}, messageSid: ${parsed.messageSid}, userId: ${userId}`);
 
+      let w2OwnsWhatsAppTurn = false;
+      const preferUnattended = channel === "whatsapp" && !hasTwilioMedia && !inboxChatbotWillFire &&
+        await canPreferUnattendedRgeWhatsApp(userId, parsed.body || "").catch(() => false);
       // Trigger workflow automations (Pro feature) — centralized dispatcher
       const updatedChat = await storage.getChat(chat.id);
       if (updatedChat) {
@@ -2471,6 +2476,7 @@ export async function registerRoutes(
           messageBody: inboundBody,
           contact: inboxContact,
           conversationId: inboxConversation.id,
+          suppressRgeIntro: preferUnattended,
           skipKeywordWorkflows: inboxChatbotWillFire && !bookingIntent,
         }).catch((err) => console.error("[AutomationDispatcher] inbound workflows:", err));
         // W2 Financial Qualification Engine (Realtor Growth Engine)
@@ -2484,10 +2490,12 @@ export async function registerRoutes(
                 console.log(`[W2] Outbound suppressed (Twilio) — chatbot owns this reply for userId: ${userId}`);
               }
 
+              if (channel === "whatsapp" && classifyRgeWhatsAppTurn(inboundBody).kind === "fair_housing") return;
               const w2 = await runW2QualificationEngine(userId, updatedChat, inboundBody, inboxContact, {
                 conversationId: inboxConversation.id,
                 messageId: inboxMessage.id,
                 chatbotOwnsReply: inboxChatbotWillFire,
+                suppressQualificationQuestion: preferUnattended,
               });
               if (w2.signalsDetected.length > 0) {
                 console.log(`[W2] Signals detected for chat ${updatedChat.id}: ${w2.signalsDetected.join(", ")} score+=${w2.scoreAdjustment}`);
@@ -2496,6 +2504,7 @@ export async function registerRoutes(
               try {
                 const routing = await runServiceRoutingEngine(userId, updatedChat, parsed.body, inboxContact);
                 const routingMsg = routing.offerMessage || routing.routingMessage;
+                w2OwnsWhatsAppTurn = Boolean(w2.qualificationQuestion || routingMsg);
                 if (!inboxChatbotWillFire && inboxContact?.id && updatedChat.whatsappPhone) {
                   const snap = inboxContact.lastIncomingAt ?? null;
                   const { scheduleW2FollowUpTimers } = await import("./automationTimerHandlers");
@@ -2530,6 +2539,15 @@ export async function registerRoutes(
             }
           } catch (err) { console.error("[W2] Engine error:", err); }
         })();
+      }
+
+      if (channel === "whatsapp" && updatedChat && !hasTwilioMedia && parsed.body?.trim()) {
+        await enqueueRgeWhatsAppReply(userId, {
+          contactId: inboxContact.id, conversationId: inboxConversation.id, messageId: inboxMessage.id,
+          provider: "twilio", destination: matchedPhone, sender: normalizedFrom,
+          receivedAtMs: inboxMessage.createdAt?.getTime() ?? NaN,
+          owner: inboxChatbotWillFire ? "chatbot" : w2OwnsWhatsAppTurn ? "workflow" : null,
+        }, !preferUnattended && isNewChat && inboxIsNewConv, parsed.body).catch(() => console.error("[RGE WhatsApp AI] enqueue failed"));
       }
 
       // Auto-reply & Business Hours are now handled inside
@@ -3370,7 +3388,9 @@ export async function registerRoutes(
         }
       }
 
-      res.status(200).send("EVENT_RECEIVED");
+      const holdMetaAckForRge = Boolean(metaInboxContact?.userId && metaInboxMessageId && incomingMessage?.type === "text" &&
+        await wantsUnattendedRgeWhatsApp(metaInboxContact.userId).catch(() => false));
+      if (!holdMetaAckForRge) res.status(200).send("EVENT_RECEIVED");
 
       // Process legacy chat write and other side effects asynchronously (non-critical)
       if (incomingMessage && metaInboxContact && metaInboxConversationId && metaInboxMessageId &&
@@ -3418,6 +3438,9 @@ export async function registerRoutes(
 
             await markMessageAsRead(user.id, incomingMessage.messageId);
 
+            const persisted = metaInboxResult as { chatbotWillFire: boolean; isNewConversation: boolean } | null;
+            const preferUnattended = Boolean(holdMetaAckForRge && !persisted?.chatbotWillFire &&
+              await canPreferUnattendedRgeWhatsApp(user.id, incomingMessage.text || "").catch(() => false));
             if (messages.length === 1 || incomingMessage.text) {
               const metaInboundText = incomingMessage.text || "";
               const metaBookingIntent = detectHighConfidenceBookingIntent(metaInboundText);
@@ -3429,12 +3452,14 @@ export async function registerRoutes(
                 messageBody: metaInboundText,
                 contact: metaInboxContact ?? undefined,
                 conversationId: metaInboxConversationId ?? "",
+                suppressRgeIntro: preferUnattended,
                 skipKeywordWorkflows:
                   ((metaInboxResult as { chatbotWillFire: boolean } | null)?.chatbotWillFire ?? false) &&
                   !metaBookingIntent,
               }).catch((err) => console.error("[AutomationDispatcher] Meta inbound workflows:", err));
             }
 
+            let w2OwnsWhatsAppTurn = false;
             if (incomingMessage.text) {
               // W2 Financial Qualification Engine (Realtor Growth Engine)
               await (async () => {
@@ -3446,12 +3471,14 @@ export async function registerRoutes(
                       devLog(`[W2] Outbound suppressed (Meta) — chatbot owns this reply for userId: ${user.id}`);
                     }
 
+                    if (classifyRgeWhatsAppTurn(incomingMessage.text!).kind === "fair_housing") return;
                     const freshChat = await storage.getChat(chat.id);
                     if (!freshChat) return;
                     const w2 = await runW2QualificationEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact, {
                       conversationId: metaInboxConversationId,
                       messageId: metaInboxMessageId,
                       chatbotOwnsReply: chatbotHandlesReplyMeta,
+                      suppressQualificationQuestion: preferUnattended,
                     });
                     if (w2.signalsDetected.length > 0) {
                       devLog(`[W2] Signals detected for chat ${chat.id}: ${w2.signalsDetected.join(", ")} score+=${w2.scoreAdjustment}`);
@@ -3459,6 +3486,7 @@ export async function registerRoutes(
                     try {
                       const routing = await runServiceRoutingEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact ?? undefined);
                       const routingMsg = routing.offerMessage || routing.routingMessage;
+                      w2OwnsWhatsAppTurn = Boolean(w2.qualificationQuestion || routingMsg);
                       if (!chatbotHandlesReplyMeta && metaInboxContact?.id && incomingMessage.from) {
                         const snap = metaInboxContact.lastIncomingAt ?? null;
                         const { scheduleW2FollowUpTimers } = await import("./automationTimerHandlers");
@@ -3497,12 +3525,24 @@ export async function registerRoutes(
             // Auto-reply & Business Hours are now handled inside
             // channelService.processIncomingMessage for all channels.
 
+            if (incomingMessage.type === "text" && incomingMessage.text?.trim()) {
+              await enqueueRgeWhatsAppReply(user.id, {
+                contactId: metaInboxContact.id, conversationId: metaInboxConversationId, messageId: metaInboxMessageId,
+                provider: "meta", destination: incomingMessage.phoneNumberId, sender: incomingMessage.from,
+                receivedAtMs: Number(incomingMessage.timestamp) * 1000,
+                owner: persisted?.chatbotWillFire ? "chatbot" : w2OwnsWhatsAppTurn ? "workflow" : null,
+              }, !preferUnattended && messages.length === 1 && !!persisted?.isNewConversation, incomingMessage.text)
+                .catch(() => console.error("[RGE WhatsApp AI] enqueue failed"));
+            }
+
             devLog("Meta message processed successfully");
           } catch (legacyErr) {
             console.error("Meta legacy chat write error (non-critical):", legacyErr);
           }
         }
       }
+
+      if (holdMetaAckForRge) res.status(200).send("EVENT_RECEIVED");
 
       if (statusUpdate) {
         devLog("Meta status update:", statusUpdate);
@@ -10935,6 +10975,7 @@ export async function registerRoutes(
           aiPersona: "professional",
         }),
         webchatServerAi,
+        rgeWhatsAppAuto: await rgeWhatsAppAutoStatus(userId),
       });
     } catch (error) {
       console.error("AI settings fetch error:", error);
@@ -10967,6 +11008,16 @@ export async function registerRoutes(
       if (handoffKeywords !== undefined) updates.handoffKeywords = handoffKeywords;
       if (aiPersona !== undefined) updates.aiPersona = aiPersona;
       
+      const { rgeWhatsAppAutoEnabled } = req.body;
+      if (rgeWhatsAppAutoEnabled !== undefined) {
+        if (typeof rgeWhatsAppAutoEnabled !== "boolean") return res.status(400).json({ error: "Invalid WhatsApp AI opt-in" });
+        const status = await rgeWhatsAppAutoStatus(userId);
+        if (rgeWhatsAppAutoEnabled && (!status.available || !access.hasAIBrain || access.plan !== "pro")) {
+          return res.status(403).json({ error: "WhatsApp Auto requires an installed RGE and an eligible AI Brain plan" });
+        }
+        updates.rgeWhatsAppAutoEnabled = rgeWhatsAppAutoEnabled;
+      }
+
       const settings = await storage.upsertAiSettings(userId, updates);
       res.json(settings);
     } catch (error) {
@@ -11525,6 +11576,23 @@ export async function registerRoutes(
           return res.status(404).json(FOREIGN_RESOURCE_BODY);
         }
         resolvedContactId = convOwned.contactId;
+        if (convOwned.channel === "whatsapp") {
+          const install = await storage.getTemplateInstall(userId, "realtor-growth-engine");
+          if (install?.installStatus === "installed") {
+            const waSettings = await storage.getAiSettings(userId);
+            if (requestedMode === "auto" && autoDispatch === true && waSettings?.rgeWhatsAppAutoEnabled &&
+                ["full_auto", "auto"].includes(waSettings.aiMode)) {
+              return res.json({ suggestion: "", autoSendAllowed: false, autoSendReason: "server_whatsapp_owns_reply" });
+            }
+            const latest = (await storage.getMessages(convOwned.id, 12)).reverse().find((message) => message.direction === "inbound");
+            if (latest?.content && fairHousingConcern(latest.content)) {
+              return res.json({
+                suggestion: housingReplies[housingLanguage(latest.content)].fair_housing,
+                autoSendAllowed: false, autoSendReason: "fair_housing_request_not_applied",
+              });
+            }
+          }
+        }
         conversationAiControlForGate = convOwned.aiControl;
         if (convOwned.channelAccountId === AGENT_PAGE_FORM_ACCOUNT && requestedMode === "auto" && autoDispatch === true) {
           return res.json({ suggestion: "", confidence: 0, status: "no_live_session" });
@@ -12110,6 +12178,14 @@ export async function registerRoutes(
           messagingChannel,
         );
         modelGenerationSucceeded = suggestion.modelGenerationSucceeded === true;
+      }
+
+      if (messagingChannel === "whatsapp" && suggestion.suggestion && fairHousingConcern(suggestion.suggestion) &&
+          (await storage.getTemplateInstall(userId, "realtor-growth-engine"))?.installStatus === "installed") {
+        return res.json({
+          suggestion: housingReplies[housingLanguage(lastInbound)].fair_housing,
+          autoSendAllowed: false, autoSendReason: "fair_housing_request_not_applied",
+        });
       }
 
       if (isWebchatChannel(messagingChannel) && isCasualWebchatGreeting(lastInbound)) {
