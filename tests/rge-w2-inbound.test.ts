@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { findW2BudgetAmount, getW2QualificationLanguage } from "../server/w2QualificationLanguage";
 import { db } from "../drizzle/db";
 import { storage } from "../server/storage";
 import { subscriptionService } from "../server/subscriptionService";
@@ -25,8 +28,7 @@ test("the inbound W2 engine records eligible messages against the installed row 
   let history = "";
   let rows = [workflow, booking];
   let scoreReadsRemaining = 0;
-  const executions: Array<Parameters<typeof storage.logWorkflowExecution>[0]> = [];
-  const increments: string[] = [];
+  const executions: Array<Parameters<typeof storage.recordW2InboundExecution>[0]> = [];
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true }));
   t.mock.method(storage, "getWorkflows", async () => rows);
   t.mock.method(storage, "getActiveWorkflowsByTrigger", async () => rows.filter((row) => row.isActive));
@@ -39,9 +41,7 @@ test("the inbound W2 engine records eligible messages against the installed row 
   t.mock.method(storage, "updateContact", async () => contact);
   t.mock.method(storage, "updateChat", async () => chat);
   t.mock.method(storage, "createActivityEvent", async () => undefined);
-  t.mock.method(db, "transaction", async (callback) => callback(db));
-  t.mock.method(storage, "logWorkflowExecution", async (execution) => { executions.push(execution); });
-  t.mock.method(storage, "incrementWorkflowExecution", async (id) => { increments.push(id); });
+  t.mock.method(storage, "recordW2InboundExecution", async (execution) => { executions.push(execution); });
 
   const examples = [
     ["I want to buy a condo. My budget is $500,000 and I can move this month.", "$500,000", /working with a lender/],
@@ -62,8 +62,8 @@ test("the inbound W2 engine records eligible messages against the installed row 
     assert.match(result.qualificationQuestion ?? "", question);
     await setImmediate();
   }
-  assert.deepEqual(increments, ["installed-w2", "installed-w2", "installed-w2"]);
-  assert.deepEqual(executions.map(({ triggerData }) => (triggerData as { messageId: string }).messageId),
+  assert.deepEqual(executions.map(({ workflowId }) => workflowId), ["installed-w2", "installed-w2", "installed-w2"]);
+  assert.deepEqual(executions.map(({ messageId }) => messageId),
     ["inbound-0", "inbound-1", "inbound-2"]);
 
   history = "Call me when you get home. My car budget is $500.";
@@ -92,4 +92,65 @@ test("the inbound W2 engine records eligible messages against the installed row 
   assert.ok(rowless.scoreAdjustment > 0);
   assert.equal(executions.length, 4);
   await setImmediate();
+});
+
+test("W2 budget parsing rejects complete malformed or oversized tokens", () => {
+  const parse = (text: string) => findW2BudgetAmount(text, getW2QualificationLanguage(text));
+  assert.equal(parse("Under $500,000.50."), "$500,000.50");
+  assert.equal(parse("Under 500k"), "500k");
+  assert.equal(parse("I can pay $500K"), "$500K");
+  assert.equal(parse("התקציב שלי ₪ 2,000,000."), "₪ 2,000,000");
+  assert.equal(parse("התקציב שלי 2.5 מיליון"), "2.5 מיליון");
+  assert.equal(parse("Mi presupuesto es 250.000,50 euros"), "250.000,50 euros");
+  assert.equal(parse("Mi presupuesto es €250.000"), "€250.000");
+
+  const commas = ",".repeat(200_000);
+  const zeros = "0".repeat(200_000);
+  const spaces = " ".repeat(200_000);
+  for (const text of [
+    `presupuesto ${commas} euros`,
+    `תקציב ₪${commas}`,
+    `budget ${zeros}k`,
+    `$${spaces}500`,
+    `budget 500${spaces}million`,
+    "budget $12,,000",
+    "presupuesto 12,34,56 euros",
+    "תקציב ₪...123",
+    "under 500kilos",
+  ]) {
+    assert.equal(parse(text), undefined);
+  }
+  assert.equal(parse(`budget ${zeros},000k, corrected to $450,000.`), "$450,000");
+});
+
+test("W2 execution history and count are idempotent for the persisted inbound message", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const fixtureDb = drizzle(pg);
+  await pg.exec(`
+    CREATE TABLE workflows (
+      id varchar PRIMARY KEY, execution_count integer DEFAULT 0, last_executed_at timestamp
+    );
+    CREATE TABLE workflow_executions (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(), workflow_id varchar REFERENCES workflows(id),
+      chat_id varchar, conversation_id varchar, trigger_data jsonb, actions_executed jsonb,
+      status text, error_message text, executed_at timestamp DEFAULT now()
+    );
+    INSERT INTO workflows (id) VALUES ('w2');
+  `);
+  t.mock.method(db, "transaction", fixtureDb.transaction.bind(fixtureDb));
+
+  const execution = { workflowId: "w2", chatId: "chat", conversationId: "thread", messageId: "inbound-1", signals: [] };
+  await Promise.all(Array.from({ length: 4 }, () => storage.recordW2InboundExecution(execution)));
+  const snapshot = () => pg.query(`SELECT execution_count, last_executed_at FROM workflows WHERE id = 'w2'`);
+  const first = (await snapshot()).rows;
+  assert.equal(first[0].execution_count, 1);
+  assert.ok(first[0].last_executed_at);
+  await storage.recordW2InboundExecution(execution);
+  assert.deepEqual((await snapshot()).rows, first, "a replay must not advance last run");
+
+  await storage.recordW2InboundExecution({ ...execution, messageId: "inbound-2" });
+  assert.equal((await snapshot()).rows[0].execution_count, 2);
+  const history = await pg.query(`SELECT trigger_data->>'messageId' AS id FROM workflow_executions ORDER BY trigger_data->>'messageId'`);
+  assert.deepEqual(history.rows, [{ id: "inbound-1" }, { id: "inbound-2" }]);
 });

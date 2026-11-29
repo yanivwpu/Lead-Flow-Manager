@@ -1,5 +1,5 @@
 import { isInventoryContactEligible, isRgeContactEligible, requiresRgeContactIntent, requiresBuyerPropertyIntent } from "./inventory/inventoryContactEligibility";
-import { getW2QualificationLanguage } from "./w2QualificationLanguage";
+import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
 import { storage } from "./storage";
 import { contacts, type Chat, type Workflow, type Contact, type Channel } from "@shared/schema";
 import { RGE_TEMPLATE_ID, isRgeBuyerQualificationWorkflow } from "@shared/rgePaths";
@@ -1466,12 +1466,11 @@ export async function runW2QualificationEngine(
   }
 
   // Budget detection
-  const budgetMatch = (language && message.match(language.amount)) ??
-    message.match(/(?:\$\s*[\d,.]+k?|\b\d+[\d,.]*\s*(?:k|million)\b)/i);
+  const budgetMatch = findW2BudgetAmount(message, language);
   if (budgetMatch) {
     signals.push("BUDGET_MENTIONED");
     score += 20;
-    fieldUpdates.budgetRange = budgetMatch[0].trim();
+    fieldUpdates.budgetRange = budgetMatch;
   } else if (language?.budget.test(message) || matchesAny(msgLower, budgetKw)) {
     signals.push("BUDGET_KEYWORD");
     score += 10;
@@ -1768,16 +1767,12 @@ export async function runW2QualificationEngine(
   }
 
   if (workflow) {
-    await db.transaction(async (tx) => {
-      await storage.logWorkflowExecution({
-        workflowId: workflow.id,
-        chatId: chat.id,
-        conversationId: context.conversationId,
-        triggerData: { trigger: "inbound_message", messageId: context.messageId, signals },
-        actionsExecuted: [],
-        status: "success",
-      }, tx);
-      await storage.incrementWorkflowExecution(workflow.id, tx);
+    await storage.recordW2InboundExecution({
+      workflowId: workflow.id,
+      chatId: chat.id,
+      conversationId: context.conversationId,
+      messageId: context.messageId,
+      signals,
     }).catch((error) => console.error("[W2] Could not record workflow execution", { workflowId: workflow.id, error }));
   }
 
