@@ -56,7 +56,7 @@ import {
 import type { SubscriptionPlan } from "@shared/schema";
 import {
   PROSPECT_AI_PATH,
-  prospectDiscoveriesPlanPanel,
+  normalizeProspectAiPlanLabel,
   useActivateProspectAi,
   useActiveDiscoveryBatch,
   useDiscardDiscoverySearch,
@@ -307,6 +307,7 @@ function ActivationScreen({
 }: {
   onActivated: (status: ProspectAiStatus) => void;
 }) {
+  const { t, i18n } = useTranslation();
   const { data: subscription } = useSubscription();
   const plan =
     subscription?.limits?.effectivePlan ||
@@ -315,7 +316,12 @@ function ActivationScreen({
     subscription?.subscription?.plan ||
     null;
   const activate = useActivateProspectAi();
-  const planPanel = prospectDiscoveriesPlanPanel(plan);
+  const normalizedPlan = normalizeProspectAiPlanLabel(plan);
+  const planLabel = normalizedPlan === "other" ? null : normalizedPlan;
+  const plans: SubscriptionPlan[] = planLabel ? [planLabel] : ["free", "starter", "pro"];
+  const nextPlan = planLabel ? nextProspectAiQuotaUpgradePlan(planLabel) : null;
+  if (nextPlan) plans.push(nextPlan);
+  const allowance = (value: SubscriptionPlan) => formatRegionalNumber(getProspectAiMonthlyQuota(value), i18n.language);
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8 sm:py-10">
@@ -326,23 +332,22 @@ function ActivationScreen({
       <div className="space-y-2.5 text-center">
         <div className="inline-flex items-center gap-1.5 text-brand-green">
           <Star className="h-4 w-4 fill-current" aria-hidden />
-          <span className="text-xs font-semibold uppercase tracking-wide">Growth Engine</span>
+          <span className="text-xs font-semibold uppercase tracking-wide">{t("prospectAiDiscovery.growthEngine")}</span>
         </div>
         <h1 className="font-display text-3xl font-semibold tracking-tight text-gray-900 sm:text-4xl">
           Prospect AI
         </h1>
         <p className="mx-auto max-w-xl text-sm leading-relaxed text-gray-600 sm:text-base">
-          Find new businesses, let AI qualify the best opportunities, launch personalized outreach,
-          and turn conversations into customers.
+          {t("prospectAiManagement.activateIntro")}
         </p>
       </div>
 
       <div className="rounded-2xl border border-gray-200/90 bg-white p-5 shadow-sm sm:p-6">
         <ul className="space-y-2.5 text-sm text-gray-700">
           {[
-            "Discover prospects by business type and location",
-            "Review AI fit insights before you reach out",
-            "Launch campaigns and manage every reply from one inbox",
+            t("prospectAiManagement.activationFind"),
+            t("prospectAiManagement.activationFit"),
+            t("prospectAiManagement.activationInbox"),
           ].map((line) => (
             <li key={line} className="flex gap-2.5">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-green" />
@@ -353,19 +358,18 @@ function ActivationScreen({
 
         <div className="mt-5 rounded-xl border border-gray-100 bg-gray-50/80 px-3.5 py-3">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-            {planPanel.title}
+            {planLabel ? t("prospectAiManagement.includedPlan", { plan: prospectAiPlanDisplayName(planLabel) }) : t("prospectAiManagement.included")}
           </p>
-          <p className="mt-1 text-sm font-medium tabular-nums text-gray-900">{planPanel.primary}</p>
-          {planPanel.secondaryLines?.map((line) => (
-            <p key={line} className="mt-0.5 text-xs tabular-nums text-gray-500">
-              {line}
+          {plans.map((entry, index) => (
+            <p key={entry} className={index === 0 ? "mt-1 text-sm font-medium tabular-nums text-gray-900" : "mt-0.5 text-xs tabular-nums text-gray-500"}>
+              {entry === planLabel ? t("prospectAiManagement.perMonth", { total: allowance(entry) })
+                : t("prospectAiManagement.planAllowance", { plan: prospectAiPlanDisplayName(entry), total: allowance(entry) })}
             </p>
           ))}
           <Link
             href="/pricing"
             className="mt-2 inline-block text-xs font-medium text-brand-green hover:underline"
-          >
-            View plan limits
+          >{t("prospectAiManagement.viewPlanLimits")}
           </Link>
         </div>
 
@@ -375,12 +379,12 @@ function ActivationScreen({
           onClick={() => {
             activate.mutate(undefined, {
               onSuccess: (data) => {
-                toast({ title: "Prospect AI activated" });
+                toast({ title: t("prospectAiManagement.prospectAiActivated") });
                 onActivated({ ...data, activated: true });
               },
               onError: (err: Error) =>
                 toast({
-                  title: "Activation failed",
+                  title: t("prospectAiManagement.activationFailed"),
                   description: err.message,
                   variant: "destructive",
                 }),
@@ -390,21 +394,18 @@ function ActivationScreen({
         >
           {activate.isPending ? (
             <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Activating…
+              <Loader2 className="me-2 h-4 w-4 animate-spin" />{t("prospectAiManagement.activating")}
             </>
           ) : (
-            <>
-              Activate
-              <ArrowRight className="ml-2 h-4 w-4" />
+            <>{t("prospectAiManagement.activate")}
+              <ArrowRight className="ms-2 rtl:rotate-180 h-4 w-4" />
             </>
           )}
         </Button>
       </div>
 
       <p className="text-center text-sm text-gray-500">
-        <Link href={TEMPLATES_GROWTH_ENGINES_TAB_PATH} className="text-brand-green hover:underline">
-          Back to Growth Engines
+        <Link href={TEMPLATES_GROWTH_ENGINES_TAB_PATH} className="text-brand-green hover:underline">{t("prospectAiManagement.backToGrowthEngines")}
         </Link>
       </p>
     </div>

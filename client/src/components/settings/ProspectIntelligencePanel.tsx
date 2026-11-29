@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -93,7 +95,6 @@ import {
   mergeProspectRowsStableOrder,
   prospectReviewCompletionFlash,
   prospectReviewLifecycleLabel,
-  prospectReviewWorkEmptyMessage,
   PROSPECT_TIMELINE_STAGES,
   resolveProspectReviewLifecycle,
   resolveProspectTimelineStates,
@@ -497,6 +498,7 @@ function cellOrPending(
 }
 
 function priorityBadge(
+  t: TFunction,
   priority?: string,
   analysisStatus?: string | null,
   opts?: { decisionQualified?: boolean },
@@ -510,13 +512,13 @@ function priorityBadge(
   }
   switch (priority) {
     case "high":
-      return <Badge className="bg-emerald-600 text-[10px]">High</Badge>;
+      return <Badge className="bg-emerald-600 text-[10px]">{t("prospectAiManagement.high")}</Badge>;
     case "medium":
-      return <Badge className="bg-amber-500 text-[10px]">Medium</Badge>;
+      return <Badge className="bg-amber-500 text-[10px]">{t("prospectAiManagement.medium")}</Badge>;
     case "low":
-      return <Badge variant="secondary" className="text-[10px]">Low</Badge>;
+      return <Badge variant="secondary" className="text-[10px]">{t("prospectAiManagement.low")}</Badge>;
     case "needs_review":
-      return <Badge variant="outline" className="text-[10px]">Needs Review</Badge>;
+      return <Badge variant="outline" className="text-[10px]">{t("prospectAiManagement.needsReview")}</Badge>;
     default:
       return null;
   }
@@ -548,6 +550,7 @@ function ProspectWebsiteFieldEditor(props: {
   currentUrl?: string | null;
   onSaved: (websiteUrl: string) => void;
 }) {
+  const { t } = useTranslation();
   const { contactId, currentUrl, onSaved } = props;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(String(currentUrl || ""));
@@ -594,7 +597,7 @@ function ProspectWebsiteFieldEditor(props: {
         onClick={() => setEditing(true)}
         data-testid="pi-website-edit"
       >
-        <Pencil className="mr-1 h-3 w-3" /> Edit
+        <Pencil className="mr-1 h-3 w-3" />{t("prospectAiManagement.edit")}
       </Button>
     );
   }
@@ -617,7 +620,7 @@ function ProspectWebsiteFieldEditor(props: {
           onClick={() => saveMutation.mutate(draft)}
           data-testid="pi-website-save"
         >
-          {saveMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
+          {saveMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("prospectAiManagement.save")}
         </Button>
         <Button
           type="button"
@@ -648,6 +651,7 @@ function ProspectContactFieldRow(props: {
   contactId: string;
   onSaved: (patch: { email?: string | null; phone?: string | null }) => void;
 }) {
+  const { t } = useTranslation();
   const { kind, label, value, contactId, onSaved } = props;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(String(value || ""));
@@ -662,7 +666,7 @@ function ProspectContactFieldRow(props: {
     kind === "email"
       ? isValidProspectEmail(value) ? "ready" : "missing"
       : isValidProspectPhone(value) ? "ready" : "missing";
-  const missingLabel = kind === "email" ? "Missing email" : "Missing phone";
+  const missingLabel = kind === "email" ? t("prospectAiManagement.missingEmail2") : t("prospectAiManagement.missingPhone");
 
   const saveMutation = useMutation({
     mutationFn: async (nextRaw: string) => {
@@ -756,14 +760,14 @@ function ProspectContactFieldRow(props: {
       setEditing(false);
       onSaved(body);
       toast({
-        title: kind === "email" ? "Email saved" : "Phone saved",
-        description: "Updated WhachatCRM contact.",
+        title: kind === "email" ? t("prospectAiManagement.emailSaved") : t("prospectAiManagement.phoneSaved"),
+        description: t("prospectAiManagement.updatedWhachatcrmContact"),
       });
     },
     onError: (err: Error) => {
       if (err.message === "Save already in progress") return;
       setLocalError(err.message);
-      toast({ title: "Could not save", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.couldNotSave"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -809,7 +813,7 @@ function ProspectContactFieldRow(props: {
               onClick={requestSave}
               data-testid={`pi-contact-${kind}-save`}
             >
-              {saveMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
+              {saveMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("prospectAiManagement.save")}
             </Button>
             <Button
               type="button"
@@ -822,7 +826,7 @@ function ProspectContactFieldRow(props: {
                 setLocalError(null);
                 setDraft(String(value || ""));
               }}
-              aria-label="Cancel"
+              aria-label={t("prospectAiManagement.cancel")}
             >
               <X className="h-3.5 w-3.5" />
             </Button>
@@ -837,7 +841,7 @@ function ProspectContactFieldRow(props: {
             </span>
             {status === "missing" ? (
               <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800 text-[10px] px-1.5 py-0">
-                {kind === "email" ? "Email unavailable" : "Phone unavailable"}
+                {kind === "email" ? t("prospectAiManagement.emailUnavailable") : t("prospectAiManagement.phoneUnavailable")}
               </Badge>
             ) : null}
             <Button
@@ -873,6 +877,7 @@ function ProspectIntelligenceDetailDialog({
   onStartEnrichment,
   enrichPending,
 }: DetailDialogProps) {
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const { user } = useAuth();
@@ -1111,10 +1116,10 @@ function ProspectIntelligenceDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto max-w-2xl">
+      <DialogContent dir={i18n.dir()} className="max-h-[90vh] overflow-y-auto max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
-            <span>{item.name}</span>
+            <bdi>{item.name}</bdi>
             {(() => {
               const primary = resolveProspectDetailPrimaryStatus({
                 analysisStatus: intel.analysisStatus,
@@ -1162,10 +1167,10 @@ function ProspectIntelligenceDetailDialog({
               </p>
               <p className="mt-0.5 font-medium text-gray-900">
                 {detailQualificationDecision === "qualified"
-                  ? "Qualified"
+                  ? t("prospectAiManagement.qualified")
                   : detailQualificationDecision === "not_qualified"
-                    ? "Not Qualified"
-                    : "Needs Review"}
+                    ? t("prospectAiManagement.notQualified")
+                    : t("prospectAiManagement.needsReview")}
               </p>
               {String(intel.recommendedOffer || "").toLowerCase() === "not_a_fit" &&
               detailQualificationDecision !== "not_qualified" ? (
@@ -1374,7 +1379,7 @@ function ProspectIntelligenceDetailDialog({
                 data-website-kind={websiteKind}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <p className="font-medium text-gray-900">Website</p>
+                  <p className="font-medium text-gray-900">{t("prospectAiManagement.website")}</p>
                   <ProspectWebsiteFieldEditor
                     contactId={item.contactId}
                     currentUrl={item.websiteUrl || intel.websiteUrlUsed}
@@ -1399,8 +1404,7 @@ function ProspectIntelligenceDetailDialog({
                   </p>
                 ) : null}
                 {websiteState === "no_website" && websiteKind !== "social" ? (
-                  <p className="mt-1 text-gray-600" data-testid="pi-website-none">
-                    No public website found
+                  <p className="mt-1 text-gray-600" data-testid="pi-website-none">{t("prospectAiManagement.noPublicWebsiteFound")}
                   </p>
                 ) : websiteHref ? (
                   <div className="mt-1 space-y-1.5">
@@ -1457,19 +1461,19 @@ function ProspectIntelligenceDetailDialog({
                     {websiteState === "analyzed" && contacts ? (
                       <div className="mt-2 space-y-0.5 text-xs text-gray-600" data-testid="pi-website-contacts">
                         {contacts.emails?.length ? (
-                          <p>Email: {contacts.emails.slice(0, 3).join(", ")}</p>
+                          <p>{t("prospectAiManagement.email2")} {contacts.emails.slice(0, 3).join(", ")}</p>
                         ) : null}
                         {contacts.phones?.length ? (
-                          <p>Phone: {contacts.phones.slice(0, 3).join(", ")}</p>
+                          <p>{t("prospectAiManagement.phone2")} {contacts.phones.slice(0, 3).join(", ")}</p>
                         ) : null}
                         {contacts.whatsappNumbers?.length ? (
-                          <p>WhatsApp: {contacts.whatsappNumbers.slice(0, 2).join(", ")}</p>
+                          <p>{t("prospectAiManagement.whatsapp")} {contacts.whatsappNumbers.slice(0, 2).join(", ")}</p>
                         ) : null}
                         {contacts.socialProfiles?.length ? (
-                          <p>Social: {contacts.socialProfiles.slice(0, 3).join(", ")}</p>
+                          <p>{t("prospectAiManagement.social")} {contacts.socialProfiles.slice(0, 3).join(", ")}</p>
                         ) : null}
                         {contacts.bookingUrls?.length ? (
-                          <p>Booking: {contacts.bookingUrls.slice(0, 2).join(", ")}</p>
+                          <p>{t("prospectAiManagement.booking")} {contacts.bookingUrls.slice(0, 2).join(", ")}</p>
                         ) : null}
                       </div>
                     ) : null}
@@ -1492,28 +1496,28 @@ function ProspectIntelligenceDetailDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <ProspectContactFieldRow
               kind="email"
-              label="Email"
+              label={t("prospectAiManagement.email")}
               value={item.email}
               contactId={item.contactId}
               onSaved={(patch) => onContactFieldsUpdated(item.contactId, patch)}
             />
             <ProspectContactFieldRow
               kind="phone"
-              label="Phone"
+              label={t("prospectAiManagement.phone")}
               value={item.phone}
               contactId={item.contactId}
               onSaved={(patch) => onContactFieldsUpdated(item.contactId, patch)}
             />
             <p>
-              <span className="text-gray-500">Source:</span>{" "}
+              <span className="text-gray-500">{t("prospectAiManagement.source")}</span>{" "}
               {item.sourceLabel || item.batchName || "—"}
             </p>
-            <p><span className="text-gray-500">Import tag:</span> {item.importTag || "—"}</p>
-            <p><span className="text-gray-500">Import reason:</span> {item.importReason || "—"}</p>
-            <p><span className="text-gray-500">Pipeline:</span> {item.pipelineStage || "—"}</p>
+            <p><span className="text-gray-500">{t("prospectAiManagement.importTag")}</span> {item.importTag || "—"}</p>
+            <p><span className="text-gray-500">{t("prospectAiManagement.importReason")}</span> {item.importReason || "—"}</p>
+            <p><span className="text-gray-500">{t("prospectAiManagement.pipeline")}</span> {item.pipelineStage || "—"}</p>
             <p><span className="text-gray-500">Confidence:</span> {cellOrPending(intel.confidence, intel.analysisStatus)}</p>
             <p data-testid="pi-review-status">
-              <span className="text-gray-500">Review status:</span>{" "}
+              <span className="text-gray-500">{t("prospectAiManagement.reviewStatus")}</span>{" "}
               <span className={approveUi.isApproved ? "font-medium text-emerald-700" : ""}>
                 {analysisStatus === "processing"
                   ? "Analyzing"
@@ -1523,7 +1527,7 @@ function ProspectIntelligenceDetailDialog({
               </span>
             </p>
             <p data-testid="pi-display-status">
-              <span className="text-gray-500">Status:</span>{" "}
+              <span className="text-gray-500">{t("prospectAiManagement.status2")}</span>{" "}
               <span className="font-medium">{prospectReviewLifecycleLabel(lifecycle)}</span>
               <span className="text-gray-400 text-xs ms-2">
                 ({prospectDisplayStatusLabel(displayStatus)})
@@ -1545,25 +1549,25 @@ function ProspectIntelligenceDetailDialog({
 
           <div className="rounded-lg border bg-gray-50 p-3">
             <p className="font-medium text-gray-900">AI Classification</p>
-            <p className="mt-1">Industry: {cellOrPending(intel.industry, intel.analysisStatus)}</p>
-            <p>Business type: {cellOrPending(intel.businessType, intel.analysisStatus)}</p>
+            <p className="mt-1">{t("prospectAiManagement.industry")} {cellOrPending(intel.industry, intel.analysisStatus)}</p>
+            <p>{t("prospectAiManagement.businessType")} {cellOrPending(intel.businessType, intel.analysisStatus)}</p>
             <p>Agency likelihood: {cellOrPending(intel.agencyLikelihood, intel.analysisStatus)}</p>
             <p>Shopify likelihood: {cellOrPending(intel.shopifyMerchantLikelihood, intel.analysisStatus)}</p>
             <p>Real estate likelihood: {cellOrPending(intel.realEstateLikelihood, intel.analysisStatus)}</p>
           </div>
 
           <div className="rounded-lg border bg-blue-50/50 p-3">
-            <p className="font-medium text-gray-900">Fit</p>
+            <p className="font-medium text-gray-900">{t("prospectAiManagement.fit")}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {priorityBadge(intel.priority, intel.analysisStatus, {
+              {priorityBadge(t, intel.priority, intel.analysisStatus, {
                 decisionQualified: detailIsDecisionQualified,
               })}
               {analysisIncomplete ? (
                 <Badge variant="outline">{analysisPendingText || "AI analysis pending"}</Badge>
               ) : (
                 <>
-                  <Badge variant="outline">Score {intel.leadScore ?? 0}</Badge>
-                  <Badge variant="outline">Fit {intel.potentialFit || "unknown"}</Badge>
+                  <Badge variant="outline">{t("prospectAiManagement.score")} {intel.leadScore ?? 0}</Badge>
+                  <Badge variant="outline">{t("prospectAiManagement.fit")} {intel.potentialFit || "unknown"}</Badge>
                   <Badge variant="outline">{offerLabel(intel.recommendedOffer)}</Badge>
                 </>
               )}
@@ -1689,7 +1693,7 @@ function ProspectIntelligenceDetailDialog({
               title="Mark as Qualified (manual override — does not re-run AI)"
             >
               <Check className="mr-1.5 h-3.5 w-3.5" />
-              {detailIsNotQualified ? "Restore as Qualified" : "Qualified"}
+              {detailIsNotQualified ? "Restore as Qualified" : t("prospectAiManagement.qualified")}
             </Button>
             <Button
               type="button"
@@ -1699,8 +1703,7 @@ function ProspectIntelligenceDetailDialog({
               data-testid="pi-qualify-not-qualified"
               title="Mark as Not Qualified (manual override — does not re-run AI)"
             >
-              <X className="mr-1.5 h-3.5 w-3.5" />
-              Not Qualified
+              <X className="mr-1.5 h-3.5 w-3.5" />{t("prospectAiManagement.notQualified")}
             </Button>
           </div>
           {detailIsNotQualified ? (
@@ -1842,7 +1845,7 @@ function ProspectIntelligenceDetailDialog({
               onClick={openLinkedConversation}
               data-testid="pi-view-conversation"
             >
-              <Mail className="mr-2 h-4 w-4" /> Open conversation
+              <Mail className="mr-2 h-4 w-4" />{t("prospectAiManagement.openConversation")}
             </Button>
           ) : null}
         </DialogFooter>
@@ -1857,6 +1860,16 @@ export function ProspectIntelligencePanel(props: {
   /** When true, omit outer top border (Prospect AI workspace tabs). */
   embedded?: boolean;
 }) {
+  const { t, i18n } = useTranslation();
+  const filterLabels = {
+    all: t("prospectAiManagement.allActive"),
+    needs_review: t("prospectAiManagement.needsReview"),
+    qualified: t("prospectAiManagement.qualified"),
+    campaign_ready: t("prospectAiManagement.campaignReady"),
+    not_qualified: t("prospectAiManagement.notQualified"),
+    archived: t("prospectAiManagement.archived"),
+    trashed: t("prospectAiManagement.trash"),
+  };
   const searchString = useSearch();
   const [, setNavLocation] = useLocation();
   const urlBatchKey = useMemo(() => {
@@ -2503,7 +2516,7 @@ export function ProspectIntelligencePanel(props: {
       });
     },
     onError: (err: Error) =>
-      toast({ title: "Could not select all filtered", description: err.message, variant: "destructive" }),
+      toast({ title: t("prospectAiManagement.couldNotSelectAllFiltered"), description: err.message, variant: "destructive" }),
   });
 
   const bulkApproveMutation = useMutation({
@@ -2706,7 +2719,7 @@ export function ProspectIntelligencePanel(props: {
           detail: err.message,
         }),
       );
-      toast({ title: "Preview failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.previewFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -2877,10 +2890,10 @@ export function ProspectIntelligencePanel(props: {
       );
       clearSelection();
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-intelligence"] });
-      toast({ title: "Prospects archived" });
+      toast({ title: t("prospectAiManagement.prospectsArchived") });
     },
     onError: (err: Error) => {
-      toast({ title: "Archive failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.archiveFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -2900,10 +2913,10 @@ export function ProspectIntelligencePanel(props: {
       );
       clearSelection();
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-intelligence"] });
-      toast({ title: "Prospects restored" });
+      toast({ title: t("prospectAiManagement.prospectsRestored") });
     },
     onError: (err: Error) => {
-      toast({ title: "Restore failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.restoreFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -2926,10 +2939,10 @@ export function ProspectIntelligencePanel(props: {
       );
       clearSelection();
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-intelligence"] });
-      toast({ title: "Moved to Trash" });
+      toast({ title: t("prospectAiManagement.movedToTrash") });
     },
     onError: (err: Error) => {
-      toast({ title: "Trash failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.trashFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -2951,10 +2964,10 @@ export function ProspectIntelligencePanel(props: {
       );
       clearSelection();
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-intelligence"] });
-      toast({ title: "Deleted from Prospect AI" });
+      toast({ title: t("prospectAiManagement.deletedFromProspectAi") });
     },
     onError: (err: Error) => {
-      toast({ title: "Delete failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.deleteFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -2998,13 +3011,12 @@ export function ProspectIntelligencePanel(props: {
     >
       {props.embedded ? (
         <div className="space-y-0">
-          <h2 className="text-base font-semibold tracking-tight text-gray-900">Review</h2>
+          <h2 className="text-base font-semibold tracking-tight text-gray-900">{t("prospectAiManagement.review")}</h2>
           <p className="text-xs text-gray-600">{PROSPECT_AI_PAGE_SUBTITLES.review}</p>
         </div>
       ) : (
         <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-          <Sparkles className="h-4 w-4 text-brand-green" />
-          Prospect AI Intelligence
+          <Sparkles className="h-4 w-4 text-brand-green" />{t("prospectAiManagement.prospectAiIntelligence")}
         </h3>
       )}
 
@@ -3048,10 +3060,10 @@ export function ProspectIntelligencePanel(props: {
       >
         <Select value={batchFilter} onValueChange={applyBatchFilter}>
           <SelectTrigger className="h-8 w-[200px] max-w-full text-xs" data-testid="pi-batch-filter">
-            <SelectValue placeholder="Discovery" />
+            <SelectValue placeholder={t("prospectAiManagement.discovery")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Prospects</SelectItem>
+            <SelectItem value="all">{t("prospectAiManagement.allProspects")}</SelectItem>
             {(batchesQuery.data?.batches ?? []).map((batch) => (
               <SelectItem key={batch.key} value={batch.key}>
                 {batch.label}
@@ -3062,48 +3074,48 @@ export function ProspectIntelligencePanel(props: {
           </SelectContent>
         </Select>
         <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-          <SelectTrigger className="h-8 w-[140px] max-w-full text-xs"><SelectValue placeholder="Priority" /></SelectTrigger>
+          <SelectTrigger className="h-8 w-[140px] max-w-full text-xs"><SelectValue placeholder={t("prospectAiManagement.priority")} /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Priorities</SelectItem>
-            <SelectItem value="high">High</SelectItem>
-            <SelectItem value="medium">Medium</SelectItem>
-            <SelectItem value="low">Low</SelectItem>
-            <SelectItem value="needs_review">Needs Review</SelectItem>
+            <SelectItem value="all">{t("prospectAiManagement.allPriorities")}</SelectItem>
+            <SelectItem value="high">{t("prospectAiManagement.high")}</SelectItem>
+            <SelectItem value="medium">{t("prospectAiManagement.medium")}</SelectItem>
+            <SelectItem value="low">{t("prospectAiManagement.low")}</SelectItem>
+            <SelectItem value="needs_review">{t("prospectAiManagement.needsReview")}</SelectItem>
           </SelectContent>
         </Select>
         <Select value={businessFilter} onValueChange={setBusinessFilter}>
-          <SelectTrigger className="h-8 w-[150px] max-w-full text-xs"><SelectValue placeholder="Segment" /></SelectTrigger>
+          <SelectTrigger className="h-8 w-[150px] max-w-full text-xs"><SelectValue placeholder={t("prospectAiManagement.segment")} /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Segments</SelectItem>
-            <SelectItem value="agency">Agency</SelectItem>
+            <SelectItem value="all">{t("prospectAiManagement.allSegments")}</SelectItem>
+            <SelectItem value="agency">{t("prospectAiManagement.agency")}</SelectItem>
             <SelectItem value="shopify">Shopify</SelectItem>
-            <SelectItem value="real_estate">Real Estate</SelectItem>
-            <SelectItem value="needs_review">Needs Review</SelectItem>
+            <SelectItem value="real_estate">{t("prospectAiManagement.realEstate")}</SelectItem>
+            <SelectItem value="needs_review">{t("prospectAiManagement.needsReview")}</SelectItem>
           </SelectContent>
         </Select>
         <Select value={channelFilter} onValueChange={setChannelFilter}>
-          <SelectTrigger className="h-8 w-[150px] max-w-full text-xs"><SelectValue placeholder="Contact info" /></SelectTrigger>
+          <SelectTrigger className="h-8 w-[150px] max-w-full text-xs"><SelectValue placeholder={t("prospectAiManagement.contactInfo")} /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Any Contact Info</SelectItem>
-            <SelectItem value="has_email">Has Email</SelectItem>
-            <SelectItem value="missing_email">Missing Email</SelectItem>
-            <SelectItem value="has_phone">Has Phone</SelectItem>
-            <SelectItem value="missing_phone">Missing Phone</SelectItem>
-            <SelectItem value="missing_website">Missing Website</SelectItem>
-            <SelectItem value="email_eligible">Email Eligible</SelectItem>
-            <SelectItem value="any_eligible">Any Eligible Channel</SelectItem>
+            <SelectItem value="all">{t("prospectAiManagement.anyContactInfo")}</SelectItem>
+            <SelectItem value="has_email">{t("prospectAiManagement.hasEmail2")}</SelectItem>
+            <SelectItem value="missing_email">{t("prospectAiManagement.missingEmail")}</SelectItem>
+            <SelectItem value="has_phone">{t("prospectAiManagement.hasPhone2")}</SelectItem>
+            <SelectItem value="missing_phone">{t("prospectAiManagement.missingPhone2")}</SelectItem>
+            <SelectItem value="missing_website">{t("prospectAiManagement.missingWebsite")}</SelectItem>
+            <SelectItem value="email_eligible">{t("prospectAiManagement.emailEligible")}</SelectItem>
+            <SelectItem value="any_eligible">{t("prospectAiManagement.anyEligibleChannel")}</SelectItem>
           </SelectContent>
         </Select>
         <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
           <SelectTrigger className="h-8 w-[150px] max-w-full text-xs" data-testid="pi-action-status-sort">
-            <SelectValue placeholder="Status" />
+            <SelectValue placeholder={t("prospectAiManagement.status")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="action">Status (default)</SelectItem>
-            <SelectItem value="name">Name</SelectItem>
-            <SelectItem value="leadScore">Fit Score</SelectItem>
-            <SelectItem value="priority">Priority</SelectItem>
-            <SelectItem value="confidence">Confidence</SelectItem>
+            <SelectItem value="action">{t("prospectAiManagement.statusDefault")}</SelectItem>
+            <SelectItem value="name">{t("prospectAiManagement.name")}</SelectItem>
+            <SelectItem value="leadScore">{t("prospectAiManagement.fitScore")}</SelectItem>
+            <SelectItem value="priority">{t("prospectAiManagement.priority")}</SelectItem>
+            <SelectItem value="confidence">{t("prospectAiManagement.confidence")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -3112,7 +3124,7 @@ export function ProspectIntelligencePanel(props: {
         className="flex max-w-full flex-nowrap gap-1 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         data-testid="pi-status-tabs"
         role="tablist"
-        aria-label="Review status"
+        aria-label={t("prospectAiManagement.reviewStatus2")}
       >
         {PROSPECT_REVIEW_WORK_FILTER_CHIPS.map((chip) => {
           const count = workFilterCounts[chip.id] ?? 0;
@@ -3132,7 +3144,7 @@ export function ProspectIntelligencePanel(props: {
               onClick={() => setWorkFilter(chip.id)}
               data-testid={`pi-filter-${chip.id}`}
             >
-              {chip.label}
+              {filterLabels[chip.id]}
               <span
                 className={cn(
                   "ms-1 tabular-nums",
@@ -3157,10 +3169,10 @@ export function ProspectIntelligencePanel(props: {
               data-testid="pi-filter-more"
             >
               {workFilter === "archived"
-                ? "Archived"
+                ? t("prospectAiManagement.archived")
                 : workFilter === "trashed"
-                  ? "Trash"
-                  : "More"}
+                  ? t("prospectAiManagement.trash")
+                  : t("prospectAiManagement.more")}
               <ChevronDown className="ms-1 h-3 w-3" aria-hidden />
             </button>
           </DropdownMenuTrigger>
@@ -3171,7 +3183,7 @@ export function ProspectIntelligencePanel(props: {
                 onSelect={() => setWorkFilter(filter.id)}
                 data-testid={`pi-filter-${filter.id}`}
               >
-                <span className="flex-1">{filter.label}</span>
+                <span className="flex-1">{filterLabels[filter.id]}</span>
                 <span className="ms-3 text-xs tabular-nums text-gray-400">
                   {workFilterCounts[filter.id] ?? 0}
                 </span>
@@ -3196,7 +3208,7 @@ export function ProspectIntelligencePanel(props: {
               data-testid="pi-select-entire-scope"
             >
               {selectAllFilteredMutation.isPending
-                ? "Resolving…"
+                ? t("prospectAiManagement.resolving")
                 : formatProspectSelectAllLabel({
                     count: matchingScopeCount,
                     batchActive,
@@ -3330,7 +3342,7 @@ export function ProspectIntelligencePanel(props: {
             <Mail className="mr-1 h-3.5 w-3.5" />{" "}
             {selectionEligibility.qualified > 0
               ? `Send ${selectionEligibility.qualified} to Campaign`
-              : "Send to Campaign"}
+              : t("prospectAiManagement.sendToCampaign")}
           </Button>
             </>
           ) : null}
@@ -3343,8 +3355,7 @@ export function ProspectIntelligencePanel(props: {
               disabled={!selectedCount || archiveMutation.isPending}
               onClick={() => setArchiveDialogOpen(true)}
               data-testid="pi-bulk-archive"
-            >
-              Archive{selectedCount > 0 ? ` ${selectedCount}` : ""}
+            >{t("prospectAiManagement.archive")}{selectedCount > 0 ? ` ${selectedCount}` : ""}
             </Button>
           ) : null}
           {workFilter === "archived" || workFilter === "trashed" ? (
@@ -3356,8 +3367,7 @@ export function ProspectIntelligencePanel(props: {
               disabled={!selectedCount || restoreMutation.isPending}
               onClick={() => restoreMutation.mutate()}
               data-testid="pi-bulk-restore"
-            >
-              Restore{selectedCount > 0 ? ` ${selectedCount}` : ""}
+            >{t("prospectAiManagement.restore")}{selectedCount > 0 ? ` ${selectedCount}` : ""}
             </Button>
           ) : null}
           {workFilter !== "trashed" ? (
@@ -3377,8 +3387,7 @@ export function ProspectIntelligencePanel(props: {
                 }
               }}
               data-testid="pi-bulk-trash"
-            >
-              Move to Trash
+            >{t("prospectAiManagement.moveToTrash")}
             </Button>
           ) : (
             <Button
@@ -3394,8 +3403,8 @@ export function ProspectIntelligencePanel(props: {
                 );
                 if (String(typed || "").trim() !== String(n)) {
                   toast({
-                    title: "Delete cancelled",
-                    description: "Confirmation count did not match.",
+                    title: t("prospectAiManagement.deleteCancelled"),
+                    description: t("prospectAiManagement.confirmationCountDidNotMatch"),
                     variant: "destructive",
                   });
                   return;
@@ -3403,8 +3412,7 @@ export function ProspectIntelligencePanel(props: {
                 permanentDeleteMutation.mutate();
               }}
               data-testid="pi-bulk-delete-permanent"
-            >
-              Delete from Prospect AI
+            >{t("prospectAiManagement.deleteFromProspectAi")}
             </Button>
           )}
         </div>
@@ -3425,10 +3433,25 @@ export function ProspectIntelligencePanel(props: {
         </p>
       ) : null}
 
-      {items.length === 0 ? (
+      {listQuery.isPending ? (
+        <p role="status">{t("prospectAiManagement.loadProspects")}</p>
+      ) : listQuery.isError && !listQuery.data ? (
+        <p role="alert">{t("prospectAiManagement.loadProspectsError")}</p>
+      ) : items.length === 0 ? (
         <ProspectAiEmptyState data-testid="pi-review-empty">
           <p className="text-sm font-medium text-gray-800">
-            {prospectReviewWorkEmptyMessage(workFilter, rawItems.length > 0)}
+            {rawItems.length ? ({
+              needs_review: t("prospectAiManagement.emptyNeedsReview"),
+              qualified: t("prospectAiManagement.emptyQualified"),
+              not_qualified: t("prospectAiManagement.emptyRejected"),
+              campaign_ready: t("prospectAiManagement.emptyCampaign"),
+              archived: t("prospectAiManagement.emptyArchived"),
+              trashed: t("prospectAiManagement.emptyTrash"),
+              enriching: t("prospectAiManagement.emptyEnriching"),
+              needs_attention: t("prospectAiManagement.emptyAttention"),
+              all: t("prospectAiManagement.emptyActive"),
+            } as Record<string, string>)[workFilter] ?? t("prospectAiManagement.emptyActive")
+              : t("prospectAiManagement.emptyAll")}
           </p>
         </ProspectAiEmptyState>
       ) : (
@@ -3451,16 +3474,16 @@ export function ProspectIntelligencePanel(props: {
                       if (el) el.indeterminate = someVisibleSelected;
                     }}
                     onChange={toggleVisibleHeaderCheckbox}
-                    aria-label="Select all rows on this page"
+                    aria-label={t("prospectAiManagement.selectAllRowsOnThisPage")}
                     className="h-4 w-4 rounded border-gray-300"
                     data-testid="pi-header-select-visible"
                     title={PROSPECT_SELECTION_LABELS.selectPageHint}
                   />
                 </TableHead>
-                <TableHead>Business</TableHead>
-                <TableHead>AI summary</TableHead>
-                <TableHead>Signals</TableHead>
-                <TableHead className={PROSPECT_AI_PROGRESS_COL_CLASS}>Progress</TableHead>
+                <TableHead>{t("prospectAiManagement.business")}</TableHead>
+                <TableHead>{t("prospectAiManagement.aiSummary")}</TableHead>
+                <TableHead>{t("prospectAiManagement.signals")}</TableHead>
+                <TableHead className={PROSPECT_AI_PROGRESS_COL_CLASS}>{t("prospectAiManagement.progress")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -3532,12 +3555,12 @@ export function ProspectIntelligencePanel(props: {
                         type="checkbox"
                         checked={effectiveSelectedIds.has(row.contactId)}
                         onChange={() => {}}
-                        aria-label={`Select ${row.name}`}
+                        aria-label={t("prospectAiManagement.selectProspect", {name: row.name})}
                         className="h-4 w-4 rounded border-gray-300"
                       />
                     </TableCell>
                     <TableCell className="min-w-0">
-                      <div className="font-medium text-gray-900 transition-colors">{row.name}</div>
+                      <div className="font-medium text-gray-900 transition-colors"><bdi>{row.name}</bdi></div>
                       {row.company ? (
                         <div className="truncate text-xs text-gray-500">
                           {row.company}
@@ -3574,7 +3597,7 @@ export function ProspectIntelligencePanel(props: {
                         </div>
                       ) : waitingAnalyze ? (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs text-gray-400">Queued…</span>
+                          <span className="text-xs text-gray-400">{t("prospectAiManagement.queued")}</span>
                           <ProspectWebsiteGlobeIcon
                             websiteUrl={row.websiteUrl}
                             websiteUrlUsed={intel.websiteUrlUsed}
@@ -3718,9 +3741,9 @@ export function ProspectIntelligencePanel(props: {
       )}
 
       <Dialog open={queuePreviewOpen} onOpenChange={setQueuePreviewOpen}>
-        <DialogContent data-testid="pi-send-campaign-dialog">
+        <DialogContent dir={i18n.dir()} data-testid="pi-send-campaign-dialog">
           <DialogHeader>
-            <DialogTitle>Send to Campaign</DialogTitle>
+            <DialogTitle>{t("prospectAiManagement.sendToCampaign")}</DialogTitle>
             <DialogDescription className="sr-only">
               Confirm sending selected prospects to Campaigns
             </DialogDescription>
@@ -3732,7 +3755,7 @@ export function ProspectIntelligencePanel(props: {
               </p>
               {queuePreview.willQueue > 0 ? (
                 <p className="text-emerald-800" data-testid="pi-send-campaign-ready">
-                  ✓ {queuePreview.willQueue} Campaign Ready
+                  ✓ {queuePreview.willQueue}{t("prospectAiManagement.campaignReady")}
                 </p>
               ) : null}
               {queuePreview.skips.length > 0 ? (
@@ -3758,8 +3781,7 @@ export function ProspectIntelligencePanel(props: {
             </div>
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setQueuePreviewOpen(false)}>
-              Cancel
+            <Button type="button" variant="outline" onClick={() => setQueuePreviewOpen(false)}>{t("prospectAiManagement.cancel")}
             </Button>
             <Button
               type="button"

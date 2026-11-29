@@ -889,14 +889,14 @@ assert.ok(!panelSrc.includes("attentionSubFilter"));
 assert.ok(!panelSrc.includes("detailAlreadyNeedsReview"));
 assert.ok(!panelSrc.includes('data-testid="pi-not-qualified-button"'));
 // Send to Campaign modal — human copy, not queue jargon
-assert.ok(panelSrc.includes("Send to Campaign"));
+assert.ok(panelSrc.includes('t("prospectAiManagement.sendToCampaign")'));
 assert.ok(panelSrc.includes("Send {queuePreview?.willQueue ?? 0} to Campaign") || panelSrc.includes("to Campaign"));
 assert.ok(!panelSrc.includes("Queue outreach confirmation"));
 assert.ok(!panelSrc.includes("Preferred channel: Auto"));
 assert.ok(!panelSrc.includes("bulk-enabled channel"));
 assert.ok(!panelSrc.includes("frozen at queue time"));
 assert.ok(panelSrc.includes("groupCampaignSkipReasons"));
-assert.ok(panelSrc.includes("Campaign Ready"));
+assert.ok(panelSrc.includes('t("prospectAiManagement.campaignReady")'));
 
 const campaignsSrc = readFileSync(
   join(root, "client/src/components/settings/ProspectOutreachQueuePanel.tsx"),

@@ -84,8 +84,8 @@ run("onboarding maps Review & Accept to Qualified / Archive", () => {
     join(root, "client/src/components/prospectAi/ProspectAiOnboarding.tsx"),
     "utf8",
   );
-  assert.match(src, /Review & Accept/);
-  assert.match(src, /Mark fits Qualified; Archive the rest/);
+  assert.match(src, /t\("prospectAiManagement.reviewAccept"\)/);
+  assert.match(src, /t\("prospectAiManagement.reviewAcceptBody"\)/);
   assert.doesNotMatch(src, /Accept fits;/);
 });
 

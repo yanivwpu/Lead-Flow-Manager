@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useRef } from "react";
 import {
   ArrowDown,
@@ -33,34 +34,6 @@ type Props = {
   onViewFullGuide: () => void;
   onCloseReference?: () => void;
 };
-
-const STATUS_ROWS = [
-  { icon: CheckCircle2, label: "Qualified", tone: "text-emerald-700 bg-emerald-50 border-emerald-200" },
-  { icon: CircleAlert, label: "Needs Review", tone: "text-amber-800 bg-amber-50 border-amber-200" },
-  { icon: CircleAlert, label: "Missing Email", tone: "text-amber-800 bg-amber-50 border-amber-200" },
-  { icon: CircleAlert, label: "Enrichment Unavailable", tone: "text-amber-800 bg-amber-50 border-amber-200" },
-  { icon: XCircle, label: "Not Qualified", tone: "text-rose-700 bg-rose-50 border-rose-200" },
-] as const;
-
-const WORKFLOW_STEPS = [
-  { icon: Radar, title: "Discover", body: "Choose industry and location to find businesses." },
-  { icon: Search, title: "Send to Review", body: "Move promising results into AI Review." },
-  { icon: CheckCircle2, title: "Review & Accept", body: "Mark fits Qualified; Archive the rest." },
-  { icon: Target, title: "Send to Campaign", body: "Queue Campaign Ready prospects for outreach." },
-  { icon: Pencil, title: "Message Creation", body: "Personalize before you Start Sending." },
-  { icon: Send, title: "Start Sending", body: "Launch outreach on your schedule." },
-  { icon: Inbox, title: "Inbox", body: "Continue conversations with AI Copilot." },
-] as const;
-
-const TIPS = [
-  "Start with one city or niche.",
-  "Begin with a smaller batch.",
-  "Review AI recommendations.",
-  "Manually add verified email addresses for promising prospects.",
-  "Personalize your outreach.",
-  "Archive prospects you don't need.",
-  "Watch replies in the Unified Inbox.",
-] as const;
 
 function FlowArrow({ className }: { className?: string }) {
   return <ArrowDown className={cn("mx-auto h-4 w-4 text-cyan-600/70", className)} aria-hidden />;
@@ -99,6 +72,35 @@ export function ProspectAiOnboarding({
   onViewFullGuide,
   onCloseReference,
 }: Props) {
+  const { t, i18n } = useTranslation();
+  const STATUS_ROWS = [
+    { icon: CheckCircle2, label: t("prospectAiManagement.qualified"), tone: "text-emerald-700 bg-emerald-50 border-emerald-200" },
+    { icon: CircleAlert, label: t("prospectAiManagement.needsReview"), tone: "text-amber-800 bg-amber-50 border-amber-200" },
+    { icon: CircleAlert, label: t("prospectAiManagement.missingEmail"), tone: "text-amber-800 bg-amber-50 border-amber-200" },
+    { icon: CircleAlert, label: t("prospectAiManagement.enrichmentUnavailable"), tone: "text-amber-800 bg-amber-50 border-amber-200" },
+    { icon: XCircle, label: t("prospectAiManagement.notQualified"), tone: "text-rose-700 bg-rose-50 border-rose-200" },
+  ] as const;
+
+  const WORKFLOW_STEPS = [
+    { icon: Radar, title: t("prospectAiManagement.discover"), body: "Choose industry and location to find businesses." },
+    { icon: Search, title: t("prospectAiManagement.sendToReview"), body: "Move promising results into AI Review." },
+    { icon: CheckCircle2, title: t("prospectAiManagement.reviewAccept"), body: t("prospectAiManagement.reviewAcceptBody") },
+    { icon: Target, title: t("prospectAiManagement.sendToCampaign"), body: "Queue Campaign Ready prospects for outreach." },
+    { icon: Pencil, title: t("prospectAiManagement.messageCreation"), body: "Personalize before you Start Sending." },
+    { icon: Send, title: t("prospectAiManagement.startSending"), body: "Launch outreach on your schedule." },
+    { icon: Inbox, title: t("prospectAiManagement.inbox"), body: "Continue conversations with AI Copilot." },
+  ] as const;
+
+  const TIPS = [
+    "Start with one city or niche.",
+    "Begin with a smaller batch.",
+    "Review AI recommendations.",
+    "Manually add verified email addresses for promising prospects.",
+    "Personalize your outreach.",
+    "Archive prospects you don't need.",
+    "Watch replies in the Unified Inbox.",
+  ] as const;
+
   const trackedView = useRef(false);
 
   useEffect(() => {
@@ -117,6 +119,7 @@ export function ProspectAiOnboarding({
   return (
     <div
       className="min-h-full w-full bg-gradient-to-b from-slate-50 via-white to-sky-50/40"
+      dir={i18n.dir()}
       data-testid="prospect-ai-onboarding"
       data-mode={mode}
     >
@@ -126,29 +129,20 @@ export function ProspectAiOnboarding({
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-400/15 ring-1 ring-cyan-300/40">
             <Sparkles className="h-6 w-6 text-cyan-300" aria-hidden />
           </div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-cyan-200/90">
-            Prospect AI · ~2–3 min
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-cyan-200/90">{t("prospectAiManagement.prospectAi23Min")}
           </p>
-          <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-pretty sm:text-4xl">
-            Meet Your AI Sales Team
+          <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-pretty sm:text-4xl">{t("prospectAiManagement.meetYourAiSalesTeam")}
           </h1>
-          <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-sky-100/90 sm:text-base">
-            Prospect AI helps you discover businesses, research publicly available information,
-            qualify the best opportunities, and launch personalized outreach campaigns—all without
-            leaving WhachatCRM.
+          <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-sky-100/90 sm:text-base">{t("prospectAiManagement.prospectAiHelpsYouDiscoverBusinessesResearch")}
           </p>
-          <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-cyan-100/80">
-            We include Prospect AI with every WhachatCRM account because we want every customer—from
-            Free to Pro—to experience the power of AI-powered prospecting and create new business
-            growth opportunities.
+          <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-cyan-100/80">{t("prospectAiManagement.weIncludeProspectAiWithEveryWhachatcrm")}
           </p>
           <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
             <Button
               className="bg-cyan-400 text-slate-950 hover:bg-cyan-300"
               onClick={scrollToHow}
               data-testid="prospect-ai-guide-see-how"
-            >
-              See How It Works
+            >{t("prospectAiManagement.seeHowItWorks")}
             </Button>
             {mode === "first_time" ? (
               <Button
@@ -156,8 +150,7 @@ export function ProspectAiOnboarding({
                 className="text-sky-100 hover:bg-white/10 hover:text-white"
                 onClick={onSkip}
                 data-testid="prospect-ai-guide-skip"
-              >
-                Skip Guide
+              >{t("prospectAiManagement.skipGuide")}
               </Button>
             ) : (
               <Button
@@ -165,40 +158,35 @@ export function ProspectAiOnboarding({
                 className="text-sky-100 hover:bg-white/10 hover:text-white"
                 onClick={onCloseReference}
                 data-testid="prospect-ai-guide-back"
-              >
-                Back to Workspace
+              >{t("prospectAiManagement.backToWorkspace")}
               </Button>
             )}
           </div>
         </header>
 
         <div className="mt-12 space-y-14">
-          <Section id="pai-onboarding-how" eyebrow="How it works" title="How Prospect AI Works">
+          <Section id="pai-onboarding-how" eyebrow={t("prospectAiManagement.how")} title={t("prospectAiManagement.howProspectAiWorks")}>
             <div className="grid gap-4 sm:grid-cols-1">
               <article className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center gap-2 text-cyan-700">
                   <Building2 className="h-5 w-5" aria-hidden />
-                  <h3 className="font-semibold text-gray-900">1. Discover Businesses</h3>
+                  <h3 className="font-semibold text-gray-900">{t("prospectAiManagement.1DiscoverBusinesses")}</h3>
                 </div>
-                <p className="mt-2">
-                  Choose an industry and location. Prospect AI searches publicly available business
-                  information and finds potential customers.
+                <p className="mt-2">{t("prospectAiManagement.chooseAnIndustryAndLocationProspectAi")}
                 </p>
                 <div className="mt-4 flex flex-col items-center gap-1 rounded-xl bg-slate-50 py-4 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  <span>Businesses</span>
+                  <span>{t("prospectAiManagement.businesses")}</span>
                   <FlowArrow />
-                  <span className="text-cyan-700">AI Discovery</span>
+                  <span className="text-cyan-700">{t("prospectAiManagement.aiDiscovery")}</span>
                 </div>
               </article>
 
               <article className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center gap-2 text-cyan-700">
                   <Sparkles className="h-5 w-5" aria-hidden />
-                  <h3 className="font-semibold text-gray-900">2. AI Review</h3>
+                  <h3 className="font-semibold text-gray-900">{t("prospectAiManagement.2AiReview")}</h3>
                 </div>
-                <p className="mt-2">
-                  Prospect AI automatically analyzes every business. You will normally see a mix of
-                  outcomes—this is completely normal. Not every business is the right customer.
+                <p className="mt-2">{t("prospectAiManagement.prospectAiAutomaticallyAnalyzesEveryBusinessYou")}
                 </p>
                 <ul className="mt-4 flex flex-wrap gap-2">
                   {STATUS_ROWS.map((row) => (
@@ -219,59 +207,51 @@ export function ProspectAiOnboarding({
               <article className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-5 shadow-sm">
                 <div className="flex items-center gap-2 text-amber-800">
                   <CircleAlert className="h-5 w-5" aria-hidden />
-                  <h3 className="font-semibold text-gray-900">3. Understanding Real-World Data</h3>
+                  <h3 className="font-semibold text-gray-900">{t("prospectAiManagement.3UnderstandingRealWorldData")}</h3>
                 </div>
                 <p className="mt-2">
-                  Prospect AI works with real public business information—not artificially generated
-                  data. Because every business is different, you may occasionally see missing email
-                  addresses, no official website, limited public information, duplicate businesses, or
-                  businesses marked Not Qualified.
+                  {t("prospectAiManagement.dataLimitations")}
                 </p>
                 <p className="mt-2">
-                  These outcomes are completely normal and do <strong className="font-semibold text-gray-800">not</strong>{" "}
-                  mean Prospect AI is broken. Our goal is to provide honest, real-world opportunities
-                  rather than inventing information just to make every prospect appear complete.
+                  {t("prospectAiManagement.dataIntegrity")}
                 </p>
-                <div className="mt-4 rounded-xl border border-amber-200 bg-white px-4 py-3 text-sm font-medium text-amber-950">
-                  Think of Prospect AI as an AI sales employee—not a perfect database.
+                <div className="mt-4 rounded-xl border border-amber-200 bg-white px-4 py-3 text-sm font-medium text-amber-950">{t("prospectAiManagement.thinkOfProspectAiAsAnAi")}
                 </div>
               </article>
 
               <article className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center gap-2 text-cyan-700">
                   <Mail className="h-5 w-5" aria-hidden />
-                  <h3 className="font-semibold text-gray-900">4. Improve Great Prospects</h3>
+                  <h3 className="font-semibold text-gray-900">{t("prospectAiManagement.4ImproveGreatProspects")}</h3>
                 </div>
                 <p className="mt-2">
                   Sometimes Prospect AI finds an excellent business but cannot locate a public email
                   address. Before discarding it, consider updating the prospect manually.
                 </p>
-                <p className="mt-2">Good places to look:</p>
+                <p className="mt-2">{t("prospectAiManagement.goodPlacesToLook")}</p>
                 <ul className="mt-2 list-disc space-y-1 pl-5">
-                  <li>Business website</li>
-                  <li>Contact page</li>
+                  <li>{t("prospectAiManagement.businessWebsite")}</li>
+                  <li>{t("prospectAiManagement.contactPage")}</li>
                   <li>Facebook</li>
                   <li>Instagram</li>
-                  <li>Google Business Profile</li>
+                  <li>{t("prospectAiManagement.googleBusinessProfile")}</li>
                   <li>LinkedIn</li>
                 </ul>
-                <p className="mt-2">
-                  One manually added email can immediately turn a great prospect into a Campaign Ready
-                  opportunity.
+                <p className="mt-2">{t("prospectAiManagement.oneManuallyAddedEmailCanImmediatelyTurn")}
                 </p>
                 <div className="mt-4 flex flex-col items-center gap-1 rounded-xl bg-slate-50 py-4 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  <span>Missing Email</span>
+                  <span>{t("prospectAiManagement.missingEmail")}</span>
                   <FlowArrow />
-                  <span>Manual Update</span>
+                  <span>{t("prospectAiManagement.manualUpdate")}</span>
                   <FlowArrow />
-                  <span className="text-emerald-700">Campaign Ready</span>
+                  <span className="text-emerald-700">{t("prospectAiManagement.campaignReady")}</span>
                 </div>
               </article>
 
               <article className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center gap-2 text-cyan-700">
                   <MessageSquare className="h-5 w-5" aria-hidden />
-                  <h3 className="font-semibold text-gray-900">5. Launch Campaigns</h3>
+                  <h3 className="font-semibold text-gray-900">{t("prospectAiManagement.5LaunchCampaigns")}</h3>
                 </div>
                 <p className="mt-2">
                   Choose the prospects you accepted. Create your outreach. Review or edit the message.
@@ -282,11 +262,9 @@ export function ProspectAiOnboarding({
             </div>
           </Section>
 
-          <Section title="What is Normal?">
+          <Section title={t("prospectAiManagement.whatIsNormal")}>
             <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-5 sm:p-6">
-              <p>
-                The following outcomes are expected when Prospect AI works with real-world public
-                business information:
+              <p>{t("prospectAiManagement.theFollowingOutcomesAreExpectedWhenProspect")}
               </p>
               <ul className="mt-4 grid gap-2 sm:grid-cols-2">
                 {[
@@ -305,17 +283,13 @@ export function ProspectAiOnboarding({
                   </li>
                 ))}
               </ul>
-              <p className="mt-4">
-                These outcomes demonstrate that Prospect AI is working with real public information
-                instead of generating fake data.
+              <p className="mt-4">{t("prospectAiManagement.theseOutcomesDemonstrateThatProspectAiIs")}
               </p>
             </div>
           </Section>
 
-          <Section title="Your Prospect AI Workflow">
-            <p className="text-gray-600">
-              This is the mental model for every campaign—from first discovery to replies in your
-              inbox.
+          <Section title={t("prospectAiManagement.yourProspectAiWorkflow")}>
+            <p className="text-gray-600">{t("prospectAiManagement.thisIsTheMentalModelForEvery")}
             </p>
             <ol
               className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
@@ -329,8 +303,7 @@ export function ProspectAiOnboarding({
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700">
                     <step.icon className="h-4 w-4" aria-hidden />
                   </div>
-                  <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-cyan-700/80">
-                    Step {idx + 1}
+                  <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-cyan-700/80">{t("prospectAiManagement.step")} {idx + 1}
                   </p>
                   <h3 className="mt-0.5 text-sm font-semibold text-gray-900">{step.title}</h3>
                   <p className="mt-1 text-xs leading-relaxed text-gray-600">{step.body}</p>
@@ -360,7 +333,7 @@ export function ProspectAiOnboarding({
             </div>
           </Section>
 
-          <Section title="Best Practices">
+          <Section title={t("prospectAiManagement.bestPractices")}>
             <ul className="grid gap-2 sm:grid-cols-2">
               {TIPS.map((tip) => (
                 <li
@@ -377,7 +350,7 @@ export function ProspectAiOnboarding({
           <section
             className="rounded-2xl border border-slate-200/90 bg-slate-50/80 px-5 py-5 sm:px-6"
             data-testid="prospect-ai-guide-ai-brain"
-            aria-label="Make Prospect AI even smarter with AI Brain"
+            aria-label={t("prospectAiManagement.makeProspectAiEvenSmarterWithAi")}
           >
             <div className="space-y-3">
               <div className="flex items-start gap-3">
@@ -404,13 +377,9 @@ export function ProspectAiOnboarding({
           </section>
 
           <section className="rounded-3xl border border-cyan-200 bg-gradient-to-br from-cyan-50 to-sky-50 px-6 py-8 text-center sm:px-10">
-            <h2 className="font-display text-2xl font-semibold tracking-tight text-gray-900">
-              You're Ready
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-gray-900">{t("prospectAiManagement.youreReady")}
             </h2>
-            <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-gray-600">
-              Your AI Sales Team is ready to help you discover, qualify and engage new business
-              opportunities. Start with a small campaign, learn what works for your industry, and let
-              Prospect AI save you hours of manual prospecting.
+            <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-gray-600">{t("prospectAiManagement.yourAiSalesTeamIsReadyTo")}
             </p>
             <div className="mt-6 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
               <Button
@@ -418,14 +387,13 @@ export function ProspectAiOnboarding({
                 onClick={onFinishDiscover}
                 data-testid="prospect-ai-guide-finish-discover"
               >
-                {mode === "first_time" ? "Finish & Discover Businesses" : "Discover Businesses"}
+                {mode === "first_time" ? t("prospectAiManagement.finishDiscoverBusinesses") : t("prospectAiManagement.discoverBusinesses")}
               </Button>
               <Button
                 variant="outline"
                 onClick={onViewFullGuide}
                 data-testid="prospect-ai-guide-full-docs"
-              >
-                View Full User Guide
+              >{t("prospectAiManagement.viewFullUserGuide")}
               </Button>
             </div>
           </section>

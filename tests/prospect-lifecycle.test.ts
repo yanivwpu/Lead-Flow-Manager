@@ -161,6 +161,6 @@ test("migration 0077 + startup patch + API + UI wiring", () => {
     join(process.cwd(), "client/src/pages/ProspectAI.tsx"),
     "utf8",
   );
-  assert.ok(discover.includes("Already Archived"));
+  assert.ok(discover.includes('t("prospectAiDiscovery.archived")'));
   assert.ok(discover.includes("prospect-discover-restore-archived"));
 });

@@ -43,15 +43,15 @@ test("onboarding page is a single scrollable experience (not a wizard)", () => {
     join(root, "client/src/components/prospectAi/ProspectAiOnboarding.tsx"),
     "utf8",
   );
-  assert.ok(ui.includes("Meet Your AI Sales Team"));
-  assert.ok(ui.includes("See How It Works"));
-  assert.ok(ui.includes("Skip Guide"));
-  assert.ok(ui.includes("What is Normal?"));
-  assert.ok(ui.includes("Your Prospect AI Workflow"));
+  assert.ok(ui.includes('t("prospectAiManagement.meetYourAiSalesTeam")'));
+  assert.ok(ui.includes('t("prospectAiManagement.seeHowItWorks")'));
+  assert.ok(ui.includes('t("prospectAiManagement.skipGuide")'));
+  assert.ok(ui.includes('t("prospectAiManagement.whatIsNormal")'));
+  assert.ok(ui.includes('t("prospectAiManagement.yourProspectAiWorkflow")'));
   assert.ok(ui.includes("prospect-ai-workflow-illustration"));
-  assert.ok(ui.includes("Finish & Discover Businesses"));
-  assert.ok(ui.includes("View Full User Guide"));
-  assert.ok(ui.includes("AI sales employee"));
+  assert.ok(ui.includes('t("prospectAiManagement.finishDiscoverBusinesses")'));
+  assert.ok(ui.includes('t("prospectAiManagement.viewFullUserGuide")'));
+  assert.ok(ui.includes('t("prospectAiManagement.thinkOfProspectAiAsAnAi")'));
   assert.ok(!ui.includes("Next step") && !ui.includes("stepIndex"));
 });
 
@@ -67,7 +67,7 @@ test("onboarding includes optional AI Brain education before You're Ready", asyn
   );
 
   const brainIdx = ui.indexOf("prospect-ai-guide-ai-brain");
-  const readyIdx = ui.indexOf("You're Ready");
+  const readyIdx = ui.indexOf('t("prospectAiManagement.youreReady")');
   assert.ok(brainIdx >= 0 && readyIdx > brainIdx, "AI Brain section must precede You're Ready");
   assert.ok(ui.includes("PROSPECT_AI_BRAIN_ONBOARDING"));
   assert.ok(ui.includes("PROSPECT_AI_BRAIN_RELATIONSHIP_LINES"));
