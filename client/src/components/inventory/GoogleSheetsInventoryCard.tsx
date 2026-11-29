@@ -37,11 +37,12 @@ export async function fetchSheetsConnection({ signal }: { signal: AbortSignal })
   return data;
 }
 
-export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onClose, oauthResult }: {
+export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onClose, oauthResult, embedded }: {
   connection: SheetsConnection;
   onConnectionChange: (connection: SheetsConnection) => void;
   onClose: () => void;
   oauthResult?: string;
+  embedded: boolean;
 }) {
   const { t } = useTranslation();
   const fieldLabels: Record<string, string> = {
@@ -189,13 +190,13 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, onCl
 
   const canRead = connection?.status === "connected" || connection?.status === "configuring";
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-3" data-testid="rge-google-sheets">
-      <div className="flex items-center justify-between gap-2">
+    <div className={embedded ? undefined : "rounded-lg border border-gray-200 bg-white p-3"} data-testid="rge-google-sheets">
+      {!embedded && <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{t("rgeSheets.title")}</h3>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>
           {t("rgeSheets.close")}
         </Button>
-      </div>
+      </div>}
       <fieldset disabled={busy} className="mt-3 min-w-0 space-y-3 border-t pt-3" aria-busy={busy}>
         <p className="text-sm">{t("rgeSheets.permission")}</p>
         <div className="flex flex-wrap gap-2">

@@ -691,6 +691,12 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
   const showConnectors = !hasConnectedSource || showConnectorPicker;
   const editorOpen = formOpen && isListingSyncProvider && providerAvailable;
 
+  const sheetsConfiguration = status.canUse && sheets && sheetsEditorOpen ? (
+    <GoogleSheetsInventoryCard key={sheets.workspaceId} connection={sheets} embedded={sheetsConnected}
+      onConnectionChange={updateSheetsConnection}
+      onClose={() => setSheetsEditor(undefined)} oauthResult={sheetsEditor?.oauthResult} />
+  ) : null;
+
   const inner = (
     <div className={cn("space-y-4", className)}>
       {!status.rgeInstalled && !hideGrowthEngine && (
@@ -706,11 +712,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
         </Alert>
       )}
 
-      {status.canUse && sheets && sheetsEditorOpen && (
-        <GoogleSheetsInventoryCard key={sheets.workspaceId} connection={sheets}
-          onConnectionChange={updateSheetsConnection}
-          onClose={() => setSheetsEditor(undefined)} oauthResult={sheetsEditor?.oauthResult} />
-      )}
+      {!sheetsConnected && sheetsConfiguration}
       {status.canUse && (
         <>
           {!isCompact && <p className="text-sm text-muted-foreground">
@@ -761,6 +763,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                           {sheetsEditorOpen ? t("rgeSheets.close") : t("rgeSheets.setup")}
                         </Button>
                       </div>
+                      {sheetsConfiguration}
                     </div>
                   )}
                   {connectedSummaries.map((card) => {
