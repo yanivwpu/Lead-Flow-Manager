@@ -1,3 +1,4 @@
+import en from "../client/src/locales/en.json";
 /**
  * Phase 2: WhatsApp Business App Coexistence — public launch + protections.
  * Run: npx tsx --test tests/whatsapp-coexistence-phase2.test.ts
@@ -134,14 +135,17 @@ describe("Coexistence public gate", () => {
     assert.doesNotMatch(hub, /allowlist/i);
     assert.doesNotMatch(hub, /Coming soon/);
     assert.doesNotMatch(hub, /Planned support/);
-    assert.match(hub, /Already use this number in WhatsApp Business App\?/);
+    assert.match(hub, /t\("whatsappSettings.coexistence"\)/);
+    assert.match(en.whatsappSettings.coexistence, /Already use this number in WhatsApp Business App\?/);
     assert.match(
-      hub,
+      en.whatsappSettings.coexistenceHelp,
       /Keep using the WhatsApp Business App while connecting messages to WhachatCRM/,
     );
-    assert.match(hub, /This option isn't available right now/);
+    assert.match(hub, /t\("whatsappSettings.coexistenceUnavailable"\)/);
+    assert.equal(en.whatsappSettings.coexistenceUnavailable, "This option isn't available right now.");
     assert.match(hub, /coexistenceLaunchAllowed/);
-    assert.match(hub, /This disconnects WhachatCRM only/);
+    assert.match(hub, /t\("whatsappSettings.disconnectHelp"\)/);
+    assert.match(en.whatsappSettings.disconnectHelp, /This disconnects WhachatCRM only/);
     assert.match(hub, /Reconnect this number/);
   });
 

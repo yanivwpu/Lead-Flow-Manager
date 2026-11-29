@@ -22,7 +22,7 @@ test("1. Public pricing renders only Free and Pro", () => {
   assert.ok(pricing.includes('data-testid="plan-card-pro"'));
   assert.ok(!pricing.includes('data-testid="plan-card-starter"'));
   assert.ok(!pricing.includes('data-testid="plan-card-ai-brain"'));
-  assert.ok(pricing.includes("md:grid-cols-2"));
+  assert.deepEqual([...pricing.matchAll(/data-testid="plan-card-([^"]+)"/g)].map(([, plan]) => plan), ["free", "pro"]);
   assert.ok(pricing.includes("section-agency-enterprise"));
   assert.ok(pricing.includes("Start Your 14-Day Free Trial") || pricing.includes("plans.pro.cta"));
 });

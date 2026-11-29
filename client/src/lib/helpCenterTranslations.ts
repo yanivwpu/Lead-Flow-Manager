@@ -12,34 +12,35 @@ export interface HelpArticle {
 }
 
 export interface HelpCategory {
+  id: string;
   name: string;
   icon: any;
 }
 
 export const HELP_CATEGORIES: Record<HelpLanguage, HelpCategory[]> = {
   en: [
-    { name: "Getting Started", icon: BookOpen },
-    { name: "AI Brain", icon: Brain },
-    { name: "Messaging", icon: MessageSquare },
-    { name: "Automation", icon: Zap },
-    { name: "Integrations", icon: Plug },
-    { name: "Billing", icon: CreditCard },
+    { id: "start", name: "Getting Started", icon: BookOpen },
+    { id: "ai", name: "AI Brain", icon: Brain },
+    { id: "messaging", name: "Messaging", icon: MessageSquare },
+    { id: "automation", name: "Automation", icon: Zap },
+    { id: "integrations", name: "Integrations", icon: Plug },
+    { id: "billing", name: "Billing", icon: CreditCard },
   ],
   he: [
-    { name: "תחילת עבודה", icon: BookOpen },
-    { name: "AI Brain", icon: Brain },
-    { name: "הודעות", icon: MessageSquare },
-    { name: "אוטומציה", icon: Zap },
-    { name: "אינטגרציות", icon: Plug },
-    { name: "חיובים", icon: CreditCard },
+    { id: "start", name: "תחילת עבודה", icon: BookOpen },
+    { id: "ai", name: "AI Brain", icon: Brain },
+    { id: "messaging", name: "הודעות", icon: MessageSquare },
+    { id: "automation", name: "אוטומציה", icon: Zap },
+    { id: "integrations", name: "אינטגרציות", icon: Plug },
+    { id: "billing", name: "חיובים", icon: CreditCard },
   ],
   es: [
-    { name: "Primeros Pasos", icon: BookOpen },
-    { name: "AI Brain", icon: Brain },
-    { name: "Mensajería", icon: MessageSquare },
-    { name: "Automatización", icon: Zap },
-    { name: "Integraciones", icon: Plug },
-    { name: "Facturación", icon: CreditCard },
+    { id: "start", name: "Primeros Pasos", icon: BookOpen },
+    { id: "ai", name: "AI Brain", icon: Brain },
+    { id: "messaging", name: "Mensajería", icon: MessageSquare },
+    { id: "automation", name: "Automatización", icon: Zap },
+    { id: "integrations", name: "Integraciones", icon: Plug },
+    { id: "billing", name: "Facturación", icon: CreditCard },
   ],
 };
 

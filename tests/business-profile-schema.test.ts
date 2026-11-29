@@ -206,7 +206,8 @@ function read(rel: string): string {
   assert.match(settings, /setQueryData\(\["\/api\/business-profile"\], saved\)/);
   assert.match(settings, /invalidateQueries\(\{ queryKey: \["\/api\/widget-settings"\] \}\)/);
   assert.match(settings, /buildBusinessProfileSaveBody/);
-  assert.match(settings, /formatBusinessProfileSaveError/);
+  assert.match(settings, /businessProfileSaveMessage\(t, payload\)/);
+  assert.match(settings, /hasOwnProperty.call\(fields, field\)/);
   assert.match(settings, /dirtyRef\.current/);
   assert.match(settings, /setDisplayName\(next\.displayName \|\| ""\)/);
   assert.doesNotMatch(settings, /setDisplayName\(profile\.displayName \|\| user/);

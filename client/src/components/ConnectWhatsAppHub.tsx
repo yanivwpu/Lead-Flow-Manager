@@ -307,7 +307,7 @@ export function ConnectWhatsAppHub({
   onClose,
   showPostConnectHealth = false,
 }: ConnectWhatsAppHubProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user: authedUser, sessionAligned } = useAuth();
   const queryClient = useQueryClient();
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -909,7 +909,7 @@ export function ConnectWhatsAppHub({
           <div className="min-w-0 flex-1">
             {hubBanner.variant === "error" ? (
               <>
-                <p className="font-medium">Couldn&apos;t complete setup</p>
+                <p className="font-medium">{t("whatsappSettings.setupFailed")}</p>
                 <p className="text-xs mt-0.5">{hubBanner.message}</p>
               </>
             ) : (
@@ -930,7 +930,7 @@ export function ConnectWhatsAppHub({
 
       {!cfg?.metaConfigured && (
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-          Meta WhatsApp signup isn&apos;t available in this workspace yet. Please contact support to finish setup.
+          {t("whatsappSettings.metaUnavailable")}
         </div>
       )}
 
@@ -992,26 +992,26 @@ export function ConnectWhatsAppHub({
                   : metaTestConnected
                     ? META_TEST_NUMBER_HELP
                     : metaFullyReady
-                      ? "WhatsApp connected"
+                      ? t("integrationSettings.whatsappConnected")
                       : healthPollBusy
-                        ? "Finishing WhatsApp setup…"
+                        ? t("whatsappSettings.finish")
                         : meta?.integrationStatus === "failed"
-                          ? "WhatsApp setup needs attention"
-                          : "Finishing WhatsApp setup…"}
+                          ? t("whatsappSettings.attention")
+                          : t("whatsappSettings.finish")}
               </p>
               {metaFullyReady && meta?.displayPhoneNumber && (
                 <p className="text-xs text-emerald-900/90 mt-1">
-                  Connected number: {meta.displayPhoneNumber}
+                  {t("whatsappSettings.connectedNumber")}{" "}<bdi dir="ltr">{meta.displayPhoneNumber}</bdi>
                 </p>
               )}
               {metaFullyReady && meta?.connectionType === "coexistence" && (
                 <p className="text-xs text-emerald-900/90 mt-1">
-                  You can keep using the WhatsApp Business App while messages also appear in WhachatCRM.
+                  {t("whatsappSettings.coexistenceReady")}
                 </p>
               )}
               {metaTestConnected && metaFullyReady && (
                 <p className="text-xs text-amber-800/90 mt-1">
-                  Add a production number in Meta Business Manager and reconnect to message real customers.
+                  {t("whatsappSettings.productionNumber")}
                 </p>
               )}
               {!metaFullyReady && meta?.lastErrorMessage && (
@@ -1021,11 +1021,11 @@ export function ConnectWhatsAppHub({
               )}
               <dl className="mt-2 space-y-1.5 text-xs text-gray-700">
                 <div className="flex justify-between gap-2">
-                  <dt className="text-gray-500 shrink-0">Display number</dt>
+                  <dt className="text-gray-500 shrink-0">{t("whatsappSettings.displayNumber")}</dt>
                   <dd className="font-medium truncate text-right">{meta?.displayPhoneNumber || "—"}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-gray-500 shrink-0">Verified name</dt>
+                  <dt className="text-gray-500 shrink-0">{t("whatsappSettings.verifiedName")}</dt>
                   <dd className="font-medium truncate text-right">{meta?.verifiedName || "—"}</dd>
                 </div>
               </dl>
@@ -1033,7 +1033,7 @@ export function ConnectWhatsAppHub({
               {supportMode && (
                 <div className="mt-3 pt-3 border-t border-emerald-200/80 space-y-1.5 text-xs">
                   <div className="flex justify-between gap-2">
-                  <dt className="text-gray-600">Connection health</dt>
+                  <dt className="text-gray-600">{t("whatsappSettings.health")}</dt>
                     <dd
                       className={cn(
                         "font-medium",
@@ -1052,7 +1052,7 @@ export function ConnectWhatsAppHub({
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <dt className="text-gray-600">Meta app access</dt>
+                    <dt className="text-gray-600">{t("whatsappSettings.metaAccess")}</dt>
                     <dd
                       className={cn(
                         "font-medium",
@@ -1065,7 +1065,7 @@ export function ConnectWhatsAppHub({
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <dt className="text-gray-600">Phone Cloud API status</dt>
+                    <dt className="text-gray-600">{t("whatsappSettings.cloudStatus")}</dt>
                     <dd
                       className={cn(
                         "font-medium text-right",
@@ -1094,7 +1094,7 @@ export function ConnectWhatsAppHub({
           <div className="flex flex-wrap gap-2">
             {metaFullyReady && (
               <Button type="button" size="sm" asChild>
-                <a href="/app/inbox">Go to Unified Inbox</a>
+                <a href="/app/inbox">{t("whatsappSettings.inbox")}</a>
               </Button>
             )}
             {metaFullyReady && meta?.connectionType === "coexistence" && cfg?.coexistenceLaunchAllowed && (
@@ -1116,14 +1116,14 @@ export function ConnectWhatsAppHub({
                 await subscribeMutation.mutateAsync();
                 await refreshConnectionHealth(true);
               }}
-              title="Refresh WhatsApp connection and inbound message setup"
+              title={t("whatsappSettings.refreshHelp")}
             >
               {subscribeMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                <Loader2 className="h-4 w-4 animate-spin me-1" />
               ) : (
-                <RefreshCw className="h-4 w-4 mr-1" />
+                <RefreshCw className="h-4 w-4 me-1" />
               )}
-              {metaFullyReady ? "Check again" : "Check again"}
+              {t("whatsappSettings.checkAgain")}
             </Button>
 
             {supportMode && (
@@ -1136,19 +1136,19 @@ export function ConnectWhatsAppHub({
                   onClick={() => refetchDiag()}
                 >
                   {diagFetching ? (
-                    <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                    <Loader2 className="h-4 w-4 animate-spin me-1" />
                   ) : (
-                    <RefreshCw className="h-4 w-4 mr-1" />
+                    <RefreshCw className="h-4 w-4 me-1" />
                   )}
-                  Refresh connection check
+                  {t("whatsappSettings.checkConnection")}
                 </Button>
               </>
             )}
             <Button type="button" variant="outline" size="sm" onClick={() => setConfirmDisconnect(true)}>
-              Disconnect
+              {t("integrationSettings.disconnect")}
             </Button>
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-              Close
+              {t("common.close")}
             </Button>
           </div>
         </div>
@@ -1156,9 +1156,9 @@ export function ConnectWhatsAppHub({
         <>
           <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
             <div className="px-3 py-2 border-b bg-gray-50/80">
-              <h3 className="text-sm font-semibold text-gray-900">Connect WhatsApp to WhachatCRM</h3>
+              <h3 className="text-sm font-semibold text-gray-900">{t("whatsappSettings.connectTitle")}</h3>
               <p className="text-[11px] text-gray-500 mt-0.5">
-                Link your WhatsApp Business number so messages appear in your Unified Inbox.
+                {t("whatsappSettings.connectHelp")}
               </p>
             </div>
             <div className="p-3 space-y-3">
@@ -1167,7 +1167,7 @@ export function ConnectWhatsAppHub({
                 disabled={!cfg?.embeddedSignupEnabled}
                 onClick={() => void startEmbeddedSignupViaSdk()}
                 className={cn(
-                  "w-full text-left rounded-lg border p-3 transition-colors",
+                  "w-full text-start rounded-lg border p-3 transition-colors",
                   cfg?.embeddedSignupEnabled
                     ? "border-emerald-200 hover:bg-emerald-50/50"
                     : "border-gray-100 opacity-60 cursor-not-allowed"
@@ -1176,15 +1176,15 @@ export function ConnectWhatsAppHub({
                 <div className="flex items-center gap-2">
                   <MessageCircle className="h-5 w-5 text-emerald-600" />
                   <div>
-                    <p className="text-sm font-semibold text-gray-900">Connect WhatsApp</p>
+                    <p className="text-sm font-semibold text-gray-900">{t("whatsappSettings.connect")}</p>
                     <p className="text-[11px] text-gray-600 mt-0.5">
-                      Choose your business and phone number securely with Meta.
+                      {t("whatsappSettings.choose")}
                     </p>
                   </div>
                 </div>
                 {!cfg?.embeddedSignupEnabled && (
                   <p className="text-[10px] text-amber-700 mt-2">
-                    WhatsApp setup isn&apos;t available yet. Please contact support.
+                    {t("whatsappSettings.unavailable")}
                   </p>
                 )}
               </button>
@@ -1197,7 +1197,7 @@ export function ConnectWhatsAppHub({
                   void startEmbeddedSignupViaSdk("coexistence");
                 }}
                 className={cn(
-                  "w-full text-left rounded-lg border p-3 transition-colors",
+                  "w-full text-start rounded-lg border p-3 transition-colors",
                   cfg?.coexistenceLaunchAllowed
                     ? "border-blue-200 hover:bg-blue-50/50"
                     : "border-gray-100 opacity-60 cursor-not-allowed",
@@ -1207,18 +1207,18 @@ export function ConnectWhatsAppHub({
                   <Smartphone className="h-5 w-5 text-blue-600" />
                   <div>
                     <p className="text-sm font-semibold text-gray-900">
-                      Already use this number in WhatsApp Business App?
+                      {t("whatsappSettings.coexistence")}
                     </p>
                     <p className="text-[11px] text-gray-600 mt-0.5">
                       {cfg?.coexistenceLaunchAllowed
-                        ? "Keep using the WhatsApp Business App while connecting messages to WhachatCRM."
-                        : "This option isn't available right now."}
+                        ? t("whatsappSettings.coexistenceHelp")
+                        : t("whatsappSettings.coexistenceUnavailable")}
                     </p>
                   </div>
                 </div>
                 {cfg?.coexistenceLaunchAllowed ? null : (
                   <p className="text-[10px] text-gray-500 mt-2">
-                    You can still connect a WhatsApp Business number with Connect WhatsApp above.
+                    {t("whatsappSettings.coexistenceFallback")}
                   </p>
                 )}
               </button>
@@ -1229,14 +1229,14 @@ export function ConnectWhatsAppHub({
                   onClose();
                   onOpenTwilio();
                 }}
-                className="w-full text-left rounded-lg border border-gray-200 p-3 hover:bg-gray-50 transition-colors"
+                className="w-full text-start rounded-lg border border-gray-200 p-3 hover:bg-gray-50 transition-colors"
               >
                 <div className="flex items-center gap-2">
                   <Smartphone className="h-5 w-5 text-red-600" />
                   <div>
-                    <p className="text-sm font-semibold text-gray-900">Legacy Twilio connection</p>
+                    <p className="text-sm font-semibold text-gray-900">{t("whatsappSettings.twilio")}</p>
                     <p className="text-[11px] text-gray-600 mt-0.5">
-                      Available for existing Twilio-based setups.
+                      {t("whatsappSettings.twilioHelp")}
                     </p>
                   </div>
                 </div>
@@ -1246,7 +1246,7 @@ export function ConnectWhatsAppHub({
 
           <div className="rounded-lg border border-dashed border-gray-200 px-3 py-2">
             <p className="text-[11px] text-gray-600">
-              Advanced setup for existing Meta credentials{" "}
+              {t("whatsappSettings.manualHelp")}{" "}
               <button
                 type="button"
                 className="text-emerald-700 font-medium hover:underline inline-flex items-center gap-0.5"
@@ -1255,7 +1255,7 @@ export function ConnectWhatsAppHub({
                   onOpenManualMeta();
                 }}
               >
-                Open manual setup <ExternalLink className="h-3 w-3" />
+                {t("whatsappSettings.manual")} <ExternalLink className="h-3 w-3" />
               </button>
             </p>
           </div>
@@ -1265,23 +1265,21 @@ export function ConnectWhatsAppHub({
       )}
 
       <AlertDialog open={confirmDisconnect} onOpenChange={setConfirmDisconnect}>
-        <AlertDialogContent>
+        <AlertDialogContent dir={i18n.dir()}>
           <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect WhatsApp from WhachatCRM?</AlertDialogTitle>
+            <AlertDialogTitle>{t("whatsappSettings.disconnectTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              This disconnects WhachatCRM only. Your WhatsApp Business App account and chats are not
-              deleted. Inbound WhatsApp messages will stop routing here until you reconnect.
-              Conversations and contacts in WhachatCRM are kept.
+              {t("whatsappSettings.disconnectHelp")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-red-600 hover:bg-red-700"
               onClick={() => disconnectMutation.mutate()}
               disabled={disconnectMutation.isPending}
             >
-              {disconnectMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Disconnect"}
+              {disconnectMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : t("integrationSettings.disconnect")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1294,11 +1292,11 @@ export function ConnectWhatsAppHub({
           setWabaPickerOpen(open);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent dir={i18n.dir()}>
           <AlertDialogHeader>
-            <AlertDialogTitle>Select WhatsApp number</AlertDialogTitle>
+            <AlertDialogTitle>{t("whatsappSettings.selectNumber")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Pick the WhatsApp number for this workspace. Production numbers are for live customers; test numbers are for Meta sandbox testing only.
+              {t("whatsappSettings.selectNumberHelp")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {pickerHasProduction ? (
@@ -1308,9 +1306,9 @@ export function ConnectWhatsAppHub({
           ) : null}
           {selectedPhoneKind === "test" && !pickerHasProduction ? (
             <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-              <p className="font-semibold">Test number warning</p>
+              <p className="font-semibold">{t("whatsappSettings.testWarning")}</p>
               <p className="mt-1">
-                Meta test numbers cannot message real customers. Use this only for development and testing.
+                {t("whatsappSettings.testHelp")}
               </p>
             </div>
           ) : null}
@@ -1352,7 +1350,7 @@ export function ConnectWhatsAppHub({
                         type="button"
                         disabled={testDisabled}
                         className={cn(
-                          "w-full text-left px-3 py-2 flex items-start justify-between gap-2 hover:bg-slate-50/80",
+                          "w-full text-start px-3 py-2 flex items-start justify-between gap-2 hover:bg-slate-50/80",
                           selected && "bg-emerald-50",
                           testDisabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
                         )}
@@ -1413,15 +1411,15 @@ export function ConnectWhatsAppHub({
       </AlertDialog>
 
       <AlertDialog open={testConnectConfirmOpen} onOpenChange={setTestConnectConfirmOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent dir={i18n.dir()}>
           <AlertDialogHeader>
-            <AlertDialogTitle>Connect Meta test number?</AlertDialogTitle>
+            <AlertDialogTitle>{t("whatsappSettings.testConfirm")}</AlertDialogTitle>
             <AlertDialogDescription>
               You are about to connect a Meta test number. It cannot message real customers and is intended for development and testing only. Add a production number in Meta Business Manager when you are ready to go live.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Choose a different number</AlertDialogCancel>
+            <AlertDialogCancel>{t("whatsappSettings.differentNumber")}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-amber-600 hover:bg-amber-700"
               onClick={(e) => {
@@ -1429,7 +1427,7 @@ export function ConnectWhatsAppHub({
                 void finalizeWabaSelection();
               }}
             >
-              Connect test number anyway
+              {t("whatsappSettings.connectTest")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

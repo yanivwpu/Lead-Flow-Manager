@@ -10,14 +10,6 @@ export type WhatsAppReadinessChecklist = {
   inboxReady: boolean;
 };
 
-const STEPS: Array<{ key: keyof WhatsAppReadinessChecklist; label: string }> = [
-  { key: "wabaSaved", label: "Business account saved" },
-  { key: "phoneSaved", label: "Phone number saved" },
-  { key: "phoneStatusReady", label: "Phone ready in Meta" },
-  { key: "webhookSubscribed", label: "Inbound messages enabled" },
-  { key: "inboxReady", label: "Inbox ready to send & receive" },
-];
-
 export function WhatsAppConnectionHealthChecklist({
   readiness,
   fullyReady,
@@ -32,13 +24,20 @@ export function WhatsAppConnectionHealthChecklist({
   className?: string;
 }) {
   const { t } = useTranslation();
+  const steps = [
+    { key: "wabaSaved", label: t("whatsappSettings.businessSaved") },
+    { key: "phoneSaved", label: t("whatsappSettings.phoneSaved") },
+    { key: "phoneStatusReady", label: t("whatsappSettings.phoneReady") },
+    { key: "webhookSubscribed", label: t("whatsappSettings.inboundEnabled") },
+    { key: "inboxReady", label: t("whatsappSettings.inboxReady") },
+  ] as const;
   const title = loading
-    ? "Finishing WhatsApp setup…"
+    ? t("whatsappSettings.finish")
     : fullyReady
-      ? "WhatsApp is ready"
+      ? t("whatsappSettings.ready")
       : phoneRegistrationRequired
         ? t("whatsappPhoneRegistration.statusRequired")
-        : "Finishing WhatsApp setup…";
+        : t("whatsappSettings.finish");
 
   return (
     <div
@@ -61,14 +60,14 @@ export function WhatsAppConnectionHealthChecklist({
         </p>
       </div>
       {!fullyReady && (
-        <p className="text-xs text-amber-900/90 pl-6">
+        <p className="text-xs text-amber-900/90 ps-6">
           {phoneRegistrationRequired
             ? t("whatsappPhoneRegistration.checklistHint")
-            : "Your WhatsApp login was saved. We’re confirming messaging is ready — this usually takes a moment."}
+            : t("whatsappSettings.savedLogin")}
         </p>
       )}
-      <ul className="space-y-1.5 pl-1">
-        {STEPS.map(({ key, label }) => {
+      <ul className="space-y-1.5 ps-1">
+        {steps.map(({ key, label }) => {
           const done = !!readiness?.[key];
           return (
             <li key={key} className="flex items-start gap-2 text-xs">

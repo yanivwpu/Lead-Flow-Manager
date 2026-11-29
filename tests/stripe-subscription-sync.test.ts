@@ -1,3 +1,4 @@
+import en from "../client/src/locales/en.json";
 /**
  * Stripe subscription sync: cancel-at-period-end keeps paid plan;
  * terminal status drops to Free. No local fake-cancel.
@@ -88,7 +89,8 @@ test("user-facing cancel routes to Stripe portal and does not locally mark Free"
 
   const settings = readFileSync(join(process.cwd(), "client/src/pages/Settings.tsx"), "utf8");
   assert.ok(!settings.includes('title: "Subscription Canceled"'));
-  assert.ok(settings.includes("Manage in Stripe"));
+  assert.match(settings, /t\("operationsSettings.manageStripe"\)/);
+  assert.equal(en.operationsSettings.manageStripe, "Manage in Stripe");
 });
 
 test("retired checkout codes remain for Starter and Brain add-on", () => {

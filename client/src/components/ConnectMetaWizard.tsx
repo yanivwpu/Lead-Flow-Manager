@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -18,10 +19,11 @@ interface ConnectMetaWizardProps {
 type Step = "credentials" | "webhook" | "success";
 
 export function ConnectMetaWizard({ open, onOpenChange, onSuccess, onStartTour }: ConnectMetaWizardProps) {
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [step, setStep] = useState<Step>("credentials");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
   const [copied, setCopied] = useState(false);
   const [tokenCopied, setTokenCopied] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState("");
@@ -36,7 +38,7 @@ export function ConnectMetaWizard({ open, onOpenChange, onSuccess, onStartTour }
 
   const handleConnect = async () => {
     setLoading(true);
-    setError(null);
+    setError(false);
 
     try {
       const localVerifyToken =
@@ -53,15 +55,15 @@ export function ConnectMetaWizard({ open, onOpenChange, onSuccess, onStartTour }
       const data = await response.json();
 
       if (!response.ok) {
-        setError(data.error || "Failed to connect Meta WhatsApp API");
+        setError(true);
         return;
       }
 
       setWebhookUrl(data.webhookUrl);
       setVerifyToken(localVerifyToken);
       setStep("webhook");
-    } catch (err: any) {
-      setError(err.message || "Connection could not be completed. Please try again.");
+    } catch {
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -85,13 +87,13 @@ export function ConnectMetaWizard({ open, onOpenChange, onSuccess, onStartTour }
 
   return (
     <Dialog open={open} onOpenChange={(v) => !loading && onOpenChange(v)}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent dir={i18n.dir()} className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader data-tour="connection-header">
           <div className="flex items-center justify-between">
             <DialogTitle className="flex items-center gap-2">
               {step === "success" ? (
-                <><CheckCircle2 className="h-5 w-5 text-emerald-600" /> Meta WhatsApp Connected!</>
-              ) : "Connect Meta WhatsApp API"}
+                <><CheckCircle2 className="h-5 w-5 text-emerald-600" /> {t("integrationSettings.whatsappConnected")}</>
+              ) : t("whatsappSettings.manualTitle")}
             </DialogTitle>
             {step !== "success" && onStartTour && (
               <Button 
@@ -101,28 +103,28 @@ export function ConnectMetaWizard({ open, onOpenChange, onSuccess, onStartTour }
                 className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 gap-1"
               >
                 <HelpCircle className="h-4 w-4" />
-                Guide Me
+                {t("whatsappSettings.guide")}
               </Button>
             )}
           </div>
           <DialogDescription>
             {step === "credentials" && (
-              <span className="text-gray-500">Direct Meta connection · No message markup · You pay Meta directly</span>
+              <span className="text-gray-500">{t("whatsappSettings.manualPricing")}</span>
             )}
-            {step === "webhook" && "Configure the webhook in your Meta Developer Dashboard."}
+            {step === "webhook" && t("whatsappSettings.webhookSetup")}
           </DialogDescription>
         </DialogHeader>
 
         {step === "credentials" && (
           <div className="space-y-4 py-4">
             <div className="bg-blue-50 border border-blue-100 rounded-lg p-3">
-              <p className="text-xs font-semibold text-blue-900 mb-1.5">Before you connect</p>
-              <p className="text-[11px] text-blue-800 mb-2">This option is for businesses that already have:</p>
-              <ul className="text-[11px] text-blue-700 space-y-0.5 ml-1">
-                <li>• A Meta Business Manager</li>
-                <li>• A WhatsApp Business Account (WABA)</li>
-                <li>• A Meta App with WhatsApp enabled</li>
-                <li>• A Permanent Access Token</li>
+              <p className="text-xs font-semibold text-blue-900 mb-1.5">{t("whatsappSettings.beforeConnect")}</p>
+              <p className="text-[11px] text-blue-800 mb-2">{t("whatsappSettings.manualRequirements")}</p>
+              <ul className="text-[11px] text-blue-700 space-y-0.5 ms-1">
+                <li>• {t("whatsappSettings.metaBusiness")}</li>
+                <li>• {t("whatsappSettings.waba")}</li>
+                <li>• {t("whatsappSettings.metaApp")}</li>
+                <li>• {t("whatsappSettings.permanentToken")}</li>
               </ul>
               <a 
                 href="https://developers.facebook.com/docs/whatsapp/cloud-api/get-started" 
@@ -137,7 +139,7 @@ export function ConnectMetaWizard({ open, onOpenChange, onSuccess, onStartTour }
 
             <div className="space-y-2" data-tour="access-token-field">
               <div className="flex items-center justify-between">
-                <Label>Permanent Access Token</Label>
+                <Label htmlFor="meta-permanentToken">{t("whatsappSettings.permanentToken")}</Label>
                 <a 
                   href="https://developers.facebook.com/docs/whatsapp/business-management-api/get-started#system-user-access-tokens" 
                   target="_blank" 
@@ -147,70 +149,74 @@ export function ConnectMetaWizard({ open, onOpenChange, onSuccess, onStartTour }
                   How to generate
                 </a>
               </div>
-              <Input
+              <Input dir="ltr"
                 type="password"
                 placeholder="EAAG..."
-                value={credentials.accessToken}
+                id="meta-permanentToken"
+                  value={credentials.accessToken}
                 onChange={(e) => setCredentials({ ...credentials, accessToken: e.target.value })}
               />
               <p className="text-[10px] text-gray-500">
-                Generated in Meta Business Manager → System Users. Must include WhatsApp Business permissions.
+                {t("whatsappSettings.tokenHelp")}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2" data-tour="phone-id-field">
                 <div className="flex items-center justify-between">
-                  <Label>Phone Number ID</Label>
+                  <Label htmlFor="meta-phoneId">{t("whatsappSettings.phoneId")}</Label>
                   <a 
                     href="https://developers.facebook.com/docs/whatsapp/cloud-api/get-started#phone-number" 
                     target="_blank" 
                     rel="noopener noreferrer"
                     className="text-[10px] text-blue-600 hover:underline"
                   >
-                    Where to find
+                    {t("whatsappSettings.findField")}
                   </a>
                 </div>
-                <Input
+                <Input dir="ltr"
                   placeholder="123456789..."
+                  id="meta-phoneId"
                   value={credentials.phoneNumberId}
                   onChange={(e) => setCredentials({ ...credentials, phoneNumberId: e.target.value })}
                 />
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <Label>Business Account ID</Label>
+                  <Label htmlFor="meta-businessId">{t("whatsappSettings.businessId")}</Label>
                   <a 
                     href="https://developers.facebook.com/docs/whatsapp/cloud-api/get-started#business-account-id" 
                     target="_blank" 
                     rel="noopener noreferrer"
                     className="text-[10px] text-blue-600 hover:underline"
                   >
-                    Where to find
+                    {t("whatsappSettings.findField")}
                   </a>
                 </div>
-                <Input
+                <Input dir="ltr"
                   placeholder="123456789..."
+                  id="meta-businessId"
                   value={credentials.businessAccountId}
                   onChange={(e) => setCredentials({ ...credentials, businessAccountId: e.target.value })}
                 />
               </div>
             </div>
             <div className="space-y-2">
-              <Label>
-                App Secret <span className="text-destructive">*</span>
+              <Label htmlFor="meta-appSecret">
+                {t("whatsappSettings.appSecret")} <span className="text-destructive">*</span>
               </Label>
-              <Input
+              <Input dir="ltr"
                 type="password"
-                placeholder="App Secret"
-                value={credentials.appSecret}
+                placeholder={t("whatsappSettings.appSecret")}
+                id="meta-appSecret"
+                  value={credentials.appSecret}
                 onChange={(e) => setCredentials({ ...credentials, appSecret: e.target.value })}
                 data-testid="input-meta-app-secret"
               />
               <p className="text-xs text-muted-foreground">
-                Found in your Meta app under App Settings → Basic. Required so inbound WhatsApp messages can be verified and delivered.
+                {t("whatsappSettings.appSecretHelp")}
               </p>
             </div>
-            {error && <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertDescription>{error}</AlertDescription></Alert>}
+            {error && <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertDescription>{t("integrationSettings.connectionFailed")}</AlertDescription></Alert>}
             <Button
               className="w-full"
               onClick={handleConnect}
@@ -218,7 +224,7 @@ export function ConnectMetaWizard({ open, onOpenChange, onSuccess, onStartTour }
               data-tour="test-connection-btn"
               data-testid="button-meta-connect"
             >
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Connect API
+              {loading && <Loader2 className="me-2 h-4 w-4 animate-spin" />} Connect API
             </Button>
           </div>
         )}
@@ -226,31 +232,31 @@ export function ConnectMetaWizard({ open, onOpenChange, onSuccess, onStartTour }
         {step === "webhook" && (
           <div className="space-y-4 py-4" data-tour="webhook-section">
             <div className="space-y-2">
-              <Label>Webhook URL</Label>
+              <Label>{t("integrationSettings.webhookUrl")}</Label>
               <div className="flex gap-2">
-                <Input value={webhookUrl} readOnly className="font-mono text-xs" />
-                <Button variant="outline" size="icon" onClick={() => handleCopy(webhookUrl, setCopied)}>
+                <Input dir="ltr" value={webhookUrl} readOnly className="font-mono text-xs" />
+                <Button variant="outline" size="icon" aria-label={t("integrationSettings.copyUrl")} onClick={() => handleCopy(webhookUrl, setCopied)}>
                   {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
                 </Button>
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Verify Token</Label>
+              <Label>{t("whatsappSettings.verifyToken")}</Label>
               <div className="flex gap-2">
-                <Input value={verifyToken} readOnly className="font-mono text-xs" />
-                <Button variant="outline" size="icon" onClick={() => handleCopy(verifyToken, setTokenCopied)}>
+                <Input dir="ltr" value={verifyToken} readOnly className="font-mono text-xs" />
+                <Button variant="outline" size="icon" aria-label={t("whatsappSettings.copyVerify")} onClick={() => handleCopy(verifyToken, setTokenCopied)}>
                   {tokenCopied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
                 </Button>
               </div>
             </div>
-            <Button className="w-full" onClick={handleComplete}>I've configured Meta</Button>
+            <Button className="w-full" onClick={handleComplete}>{t("whatsappSettings.manualComplete")}</Button>
           </div>
         )}
 
         {step === "success" && (
           <div className="flex flex-col items-center justify-center py-8 gap-4">
             <CheckCircle2 className="h-12 w-12 text-emerald-600" />
-            <p className="text-center font-medium">Official WhatsApp API is ready!</p>
+            <p className="text-center font-medium">{t("whatsappSettings.ready")}</p>
           </div>
         )}
       </DialogContent>

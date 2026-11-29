@@ -1,5 +1,5 @@
 import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
-import { formatRegionalDate } from "@/lib/regionalFormatting";
+import { formatRegionalDate, formatRegionalNumber, formattingLocale } from "@/lib/regionalFormatting";
 import { MarketingSenderSetup } from "@/components/settings/MarketingSenderSetup";
 import React, { useEffect, useRef, useState } from "react";
 import { Bell, Mail, Smartphone, Shield, LogOut, Phone, Plus, Trash2, Loader2, CreditCard, ExternalLink, Zap, CheckCircle2, XCircle, MessageSquare, Copy, Check, AlertTriangle, Users, UserPlus, Crown, Clock, Building2, FileText } from "lucide-react";
@@ -32,7 +32,8 @@ import {
 } from "@/lib/shopifyCheckout";
 import { SHOPIFY_RECONNECT_REQUIRED_CODE } from "@shared/shopifyBilling";
 import { resolveInAppUpgradeCta } from "@shared/pricingProCta";
-import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 interface TeamMember {
   id: string;
@@ -92,6 +93,8 @@ const DAYS_OF_WEEK = [
 ];
 
 function AutoReplySettings() {
+  const { t, i18n } = useTranslation();
+  const weekdayFormat = new Intl.DateTimeFormat(formattingLocale(i18n.language), { weekday: "short", timeZone: "UTC" });
   const queryClient = useQueryClient();
   const [settings, setSettings] = useState({
     businessHoursEnabled: false,
@@ -196,18 +199,19 @@ function AutoReplySettings() {
           <Clock className="h-4 w-4 sm:h-5 sm:w-5 text-purple-600" />
         </div>
         <div className="min-w-0">
-          <h2 className="text-base sm:text-lg font-bold text-gray-900">Auto-Reply & Business Hours</h2>
-          <p className="text-xs sm:text-sm text-gray-500">Automatically respond when you're away.</p>
+          <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("accountSettings.autoReplyHours")}</h2>
+          <p className="text-xs sm:text-sm text-gray-500">{t("accountSettings.autoReplyHoursHelp")}</p>
         </div>
       </div>
 
       <div className="space-y-6">
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0 flex-1">
-            <Label className="text-sm sm:text-base font-medium">Auto-Reply</Label>
-            <p className="text-xs sm:text-sm text-gray-500">Send an instant reply when customers message you.</p>
+            <Label className="text-sm sm:text-base font-medium">{t("accountSettings.autoReply")}</Label>
+            <p className="text-xs sm:text-sm text-gray-500">{t("accountSettings.autoReplyHelp")}</p>
           </div>
           <Switch 
+            aria-label={t("accountSettings.autoReply")}
             checked={settings.autoReplyEnabled}
             onCheckedChange={(checked) => updateImmediate({ autoReplyEnabled: checked })}
             className="flex-shrink-0"
@@ -216,13 +220,13 @@ function AutoReplySettings() {
         </div>
 
         {settings.autoReplyEnabled && (
-          <div className="pl-0 sm:pl-4 border-l-2 border-purple-100">
-            <Label className="text-xs text-gray-500 mb-1 block">Auto-reply message</Label>
+          <div className="ps-0 sm:ps-4 border-s-2 border-purple-100">
+            <Label className="text-xs text-gray-500 mb-1 block">{t("accountSettings.autoReplyMessage")}</Label>
             <textarea
               value={settings.autoReplyMessage}
               onChange={(e) => updateDebounced({ autoReplyMessage: e.target.value })}
               className="w-full h-20 bg-gray-50 border border-gray-200 rounded-lg p-3 text-sm focus:outline-none focus:ring-1 focus:ring-purple-400 resize-none"
-              placeholder="Thanks for your message! We'll get back to you shortly."
+              placeholder={t("accountSettings.autoReplyPlaceholder")}
               data-testid="textarea-auto-reply"
             />
           </div>
@@ -232,10 +236,11 @@ function AutoReplySettings() {
 
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0 flex-1">
-            <Label className="text-sm sm:text-base font-medium">Business Hours</Label>
-            <p className="text-xs sm:text-sm text-gray-500">Set when you're available to respond.</p>
+            <Label className="text-sm sm:text-base font-medium">{t("accountSettings.businessHours")}</Label>
+            <p className="text-xs sm:text-sm text-gray-500">{t("accountSettings.businessHoursHelp")}</p>
           </div>
           <Switch 
+            aria-label={t("accountSettings.businessHours")}
             checked={settings.businessHoursEnabled}
             onCheckedChange={(checked) => updateImmediate({ businessHoursEnabled: checked })}
             className="flex-shrink-0"
@@ -244,7 +249,7 @@ function AutoReplySettings() {
         </div>
 
         {settings.businessHoursEnabled && (
-          <div className="pl-0 sm:pl-4 border-l-2 border-purple-100 space-y-4">
+          <div className="ps-0 sm:ps-4 border-s-2 border-purple-100 space-y-4">
             <div className="flex flex-wrap gap-2">
               {DAYS_OF_WEEK.map((day) => (
                 <button
@@ -257,21 +262,25 @@ function AutoReplySettings() {
                   }`}
                   data-testid={`button-day-${day.label.toLowerCase()}`}
                 >
-                  {day.label}
+                  {weekdayFormat.format(new Date(Date.UTC(2025, 0, 5 + day.id)))}
                 </button>
               ))}
             </div>
             <div className="flex items-center gap-2">
               <Input
                 type="time"
+                aria-label={t("accountSettings.hoursStart")}
+                dir="ltr"
                 value={settings.businessHoursStart}
                 onChange={(e) => updateImmediate({ businessHoursStart: e.target.value })}
                 className="w-32"
                 data-testid="input-hours-start"
               />
-              <span className="text-gray-400">to</span>
+              <span className="text-gray-400">{t("accountSettings.hoursTo")}</span>
               <Input
                 type="time"
+                aria-label={t("accountSettings.hoursEnd")}
+                dir="ltr"
                 value={settings.businessHoursEnd}
                 onChange={(e) => updateImmediate({ businessHoursEnd: e.target.value })}
                 className="w-32"
@@ -285,12 +294,13 @@ function AutoReplySettings() {
 
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0 flex-1">
-            <Label className="text-sm sm:text-base font-medium">Away Message</Label>
+            <Label className="text-sm sm:text-base font-medium">{t("accountSettings.awayMessage")}</Label>
             <p className="text-xs sm:text-sm text-gray-500">
-              Sends only when Business Hours is enabled and the customer messages you outside your hours.
+              {t("accountSettings.awayMessageHelp")}
             </p>
           </div>
           <Switch 
+            aria-label={t("accountSettings.awayMessage")}
             checked={settings.awayMessageEnabled}
             onCheckedChange={(checked) => updateImmediate({ awayMessageEnabled: checked })}
             disabled={!settings.businessHoursEnabled}
@@ -300,20 +310,20 @@ function AutoReplySettings() {
         </div>
 
         {settings.awayMessageEnabled && (
-          <div className="pl-0 sm:pl-4 border-l-2 border-purple-100">
-            <Label className="text-xs text-gray-500 mb-1 block">Away message</Label>
+          <div className="ps-0 sm:ps-4 border-s-2 border-purple-100">
+            <Label className="text-xs text-gray-500 mb-1 block">{t("accountSettings.awayMessage")}</Label>
             <textarea
               value={settings.awayMessage}
               onChange={(e) => updateDebounced({ awayMessage: e.target.value })}
               className="w-full h-20 bg-gray-50 border border-gray-200 rounded-lg p-3 text-sm focus:outline-none focus:ring-1 focus:ring-purple-400 resize-none"
-              placeholder="Thanks for reaching out! We're currently away..."
+              placeholder={t("accountSettings.awayPlaceholder")}
               data-testid="textarea-away-message"
             />
           </div>
         )}
         <div className="flex items-center gap-2 text-xs text-gray-500">
           {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          <span>Changes save automatically.</span>
+          <span>{t("accountSettings.autosaveHelp")}</span>
         </div>
       </div>
     </div>
@@ -321,14 +331,13 @@ function AutoReplySettings() {
 }
 
 class SettingsErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  { hasError: boolean; errorMessage: string | null }
+  { children: React.ReactNode; t: TFunction },
+  { hasError: boolean }
 > {
-  state = { hasError: false, errorMessage: null };
+  state = { hasError: false };
 
-  static getDerivedStateFromError(error: unknown) {
-    const msg = error instanceof Error ? error.message : "Unknown error";
-    return { hasError: true, errorMessage: msg };
+  static getDerivedStateFromError() {
+    return { hasError: true };
   }
 
   componentDidCatch(error: unknown) {
@@ -347,22 +356,17 @@ class SettingsErrorBoundary extends React.Component<
               <AlertTriangle className="h-5 w-5 text-amber-600" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-lg font-bold text-gray-900">Settings ran into an error</h2>
+              <h2 className="text-lg font-bold text-gray-900">{this.props.t("accountSettings.settingsError")}</h2>
               <p className="text-sm text-gray-600 mt-1">
-                Please reload the page. If it keeps happening, we can pinpoint the failing section next.
+                {this.props.t("accountSettings.settingsErrorHelp")}
               </p>
-              {this.state.errorMessage ? (
-                <p className="mt-2 text-xs text-gray-400 font-mono break-words">
-                  {this.state.errorMessage}
-                </p>
-              ) : null}
               <div className="flex gap-2 mt-4">
                 <Button
                   className="bg-brand-green hover:bg-brand-dark"
                   onClick={() => window.location.reload()}
                   data-testid="button-settings-error-reload"
                 >
-                  Reload
+                  {this.props.t("accountSettings.reload")}
                 </Button>
                 <Link href="/app" className="inline-flex">
                   <Button variant="outline" data-testid="button-settings-error-home">
@@ -427,9 +431,9 @@ export function Settings() {
               <Shield className="h-5 w-5 text-red-600" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-lg font-bold text-gray-900">You’re not logged in</h2>
+              <h2 className="text-lg font-bold text-gray-900">{t("accountSettings.signedOut")}</h2>
               <p className="text-sm text-gray-600 mt-1">
-                Your session may have expired. Please sign in again to view Settings.
+                {t("accountSettings.signedOutHelp")}
               </p>
               <div className="flex gap-2 mt-4">
                 <Button
@@ -441,18 +445,18 @@ export function Settings() {
                   }
                   data-testid="button-settings-relogin"
                 >
-                  Sign in
+                  {t("accountSettings.signIn")}
                 </Button>
                 <Button
                   variant="outline"
                   onClick={() => window.location.reload()}
                   data-testid="button-settings-reload"
                 >
-                  Reload
+                  {t("accountSettings.reload")}
                 </Button>
               </div>
               <p className="text-xs text-gray-400 mt-3">
-                If this keeps happening, confirm cookies are enabled for <span className="font-medium">app.whachatcrm.com</span>.
+                {t("accountSettings.cookiesHelp")}
               </p>
             </div>
           </div>
@@ -473,20 +477,18 @@ export function Settings() {
       }
       return data as { success?: boolean; message?: string };
     },
-    onSuccess: (data) => {
+    onSuccess: () => {
       setDeleteAccountOpen(false);
       setDeleteConfirmText("");
       queryClient.clear();
       toast({
-        title: "Deletion request received",
-        description:
-          data.message ||
-          "Your account deletion request has been received. Access may be disabled and data deletion will be processed according to our Privacy Policy.",
+        title: t("accountSettings.deleteReceived"),
+        description: t("accountSettings.deleteReceivedHelp"),
       });
       window.location.assign("/auth");
     },
-    onError: (error: Error) => {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
+    onError: () => {
+      toast({ title: t("accountSettings.deleteFailed"), variant: "destructive" });
     },
   });
 
@@ -502,8 +504,8 @@ export function Settings() {
         .then(data => {
           if (data.synced && data.plan !== 'free') {
             toast({
-              title: "Subscription Activated!",
-              description: `You're now on the ${data.plan.charAt(0).toUpperCase() + data.plan.slice(1)} plan.`,
+              title: t("operationsSettings.activated"),
+              description: t("operationsSettings.activatedPlan", { plan: data.plan.charAt(0).toUpperCase() + data.plan.slice(1) }),
             });
           }
           queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
@@ -574,7 +576,7 @@ export function Settings() {
 
   const shopHint = useShopifyShopHint();
 
-  const { data: subscriptionData, isLoading: subscriptionLoading } = useQuery<SubscriptionData>({
+  const { data: subscriptionData, isLoading: subscriptionLoading, isError: subscriptionError } = useQuery<SubscriptionData>({
     queryKey: ["/api/subscription", shopHint ?? ""],
     queryFn: async () => {
       const res = await fetch(getSubscriptionApiUrl(), { credentials: "include" });
@@ -608,11 +610,11 @@ export function Settings() {
   });
   const activeProAiTrial = isActiveProAiTrial(subscriptionData);
   const trialDaysLeft = proAiTrialDaysRemaining(subscriptionData);
+  const planName = subscriptionData?.limits?.planName;
+  const displayedPlan = planName && planName !== "Free" ? planName : t("operationsSettings.freePlan");
   const billingPlanLabel = subscriptionData?.subscription?.isPaidSubscriber
-    ? (subscriptionData?.limits?.planName || subscriptionData?.limits?.plan || "Free")
-    : activeProAiTrial
-      ? "Free (billing not selected)"
-      : subscriptionData?.limits?.planName || "Free";
+    ? (planName ? displayedPlan : subscriptionData?.limits?.plan || displayedPlan)
+    : activeProAiTrial ? t("operationsSettings.freeNoBilling") : displayedPlan;
 
   const isInShopify =
     billingUsesShopify ||
@@ -651,7 +653,7 @@ export function Settings() {
     },
   });
 
-  const { data: teamMembers = [], isLoading: teamLoading } = useQuery<TeamMember[]>({
+  const { data: teamMembers = [], isLoading: teamLoading, isError: teamError } = useQuery<TeamMember[]>({
     queryKey: ["/api/team"],
   });
 
@@ -694,7 +696,7 @@ export function Settings() {
         );
         setUpgradeModalOpen(true);
       } else {
-        toast({ title: "Error", description: error.message, variant: "destructive" });
+        toast({ title: t("operationsSettings.inviteFailed"), variant: "destructive" });
       }
     },
   });
@@ -707,7 +709,7 @@ export function Settings() {
       return data;
     },
     onSuccess: data => toast({ title: t(data.deliveryStatus === "sent" ? "teamInvite.sent" : "teamInvite.deliveryFailed") }),
-    onError: (err: Error) => toast({ title: err.message, variant: "destructive" }),
+    onError: () => toast({ title: t("teamInvite.deliveryFailed"), variant: "destructive" }),
   });
 
   const removeMemberMutation = useMutation({
@@ -722,8 +724,9 @@ export function Settings() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/team"] });
       queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
-      toast({ title: "Removed", description: "Team member has been removed." });
+      toast({ title: t("operationsSettings.removed") });
     },
+    onError: () => toast({ title: t("operationsSettings.removeFailed"), variant: "destructive" }),
   });
 
   const portalMutation = useMutation({
@@ -740,6 +743,7 @@ export function Settings() {
         window.location.href = data.url;
       }
     },
+    onError: () => toast({ title: t("operationsSettings.portalFailed"), variant: "destructive" }),
   });
 
   const cancelMutation = useMutation({
@@ -762,8 +766,8 @@ export function Settings() {
         return;
       }
       toast({
-        title: "Open billing portal",
-        description: data.message || "Manage or cancel your subscription in Stripe. Your plan stays active until Stripe confirms cancellation.",
+        title: t("operationsSettings.openPortal"),
+        description: t("operationsSettings.cancelHelp"),
       });
     },
   });
@@ -831,7 +835,7 @@ export function Settings() {
 
   const handlePushToggle = async (checked: boolean) => {
     if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-      toast({ title: "Not Supported", description: "Your browser doesn't support push notifications.", variant: "destructive" });
+      toast({ title: t("accountSettings.pushUnsupported"), variant: "destructive" });
       return;
     }
     if (!checked) {
@@ -847,7 +851,7 @@ export function Settings() {
     const permission = await Notification.requestPermission();
     setPermission(permission);
     if (permission !== 'granted') {
-      toast({ title: "Permission Denied", description: "Allow notifications in your browser settings to enable this.", variant: "destructive" });
+      toast({ title: t("accountSettings.pushPermission"), variant: "destructive" });
       return;
     }
     try {
@@ -876,7 +880,7 @@ export function Settings() {
         credentials: "include",
       });
       setPushEnabled(true);
-      toast({ title: "Push Notifications Enabled", description: "You'll be notified about follow-up reminders." });
+      toast({ title: t("accountSettings.pushEnabled"), description: t("accountSettings.pushEnabledHelp") });
     } catch (err: any) {
       // Detect Brave on failure — only relevant if the subscription actually failed
       let isBrave = false;
@@ -885,12 +889,8 @@ export function Settings() {
       const msg: string = err?.message || '';
       const isServiceError = msg.toLowerCase().includes('registration') || msg.toLowerCase().includes('push service') || msg.toLowerCase().includes('subscribe');
       toast({
-        title: "Setup Failed",
-        description: isBrave
-          ? "Push subscription failed. Make sure \"Use Google services for push messaging\" is on in brave://settings/privacy, then try again."
-          : isServiceError
-            ? "Your browser blocked the push service registration. Try a different browser or check your browser's notification settings."
-            : (msg || "Could not enable push notifications."),
+        title: t("accountSettings.pushFailed"),
+        description: isBrave ? t("accountSettings.pushBrave") : isServiceError ? t("accountSettings.pushBlocked") : undefined,
         variant: "destructive",
         duration: 10000,
       });
@@ -909,11 +909,11 @@ export function Settings() {
   };
 
   return (
-    <SettingsErrorBoundary>
+    <SettingsErrorBoundary t={t}>
       <div className="flex-1 h-full bg-white flex flex-col overflow-hidden">
       <div className="px-4 sm:px-8 py-4 sm:py-6 border-b border-gray-100 flex-shrink-0">
-        <h1 className="text-2xl sm:text-3xl font-display font-bold text-gray-900">Settings</h1>
-        <p className="text-gray-500 mt-1 text-sm sm:text-base">Manage notifications and preferences.</p>
+        <h1 className="text-2xl sm:text-3xl font-display font-bold text-gray-900">{t("common.settings")}</h1>
+        <p className="text-gray-500 mt-1 text-sm sm:text-base">{t("accountSettings.settingsHelp")}</p>
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
@@ -934,26 +934,26 @@ export function Settings() {
                 <Bell className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-bold text-gray-900">Notifications</h2>
-                <p className="text-xs sm:text-sm text-gray-500">Choose how you want to be reminded.</p>
+                <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("accountSettings.notifications")}</h2>
+                <p className="text-xs sm:text-sm text-gray-500">{t("accountSettings.notificationsHelp")}</p>
               </div>
             </div>
 
             <div className="space-y-4 sm:space-y-6">
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-0.5 min-w-0 flex-1">
-                  <Label className="text-sm sm:text-base font-medium">Push Notifications</Label>
-                  <p className="text-xs sm:text-sm text-gray-500">Receive alerts on your device.</p>
+                  <Label className="text-sm sm:text-base font-medium">{t("accountSettings.push")}</Label>
+                  <p className="text-xs sm:text-sm text-gray-500">{t("accountSettings.pushHelp")}</p>
                 </div>
-                <Switch checked={pushEnabled} onCheckedChange={handlePushToggle} className="flex-shrink-0" />
+                <Switch aria-label={t("accountSettings.push")} checked={pushEnabled} onCheckedChange={handlePushToggle} className="flex-shrink-0" />
               </div>
               <div className="h-px bg-gray-100" />
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-0.5 min-w-0 flex-1">
-                  <Label className="text-sm sm:text-base font-medium">Email Reminders</Label>
-                  <p className="text-xs sm:text-sm text-gray-500">Get follow-up reminders sent to your inbox.</p>
+                  <Label className="text-sm sm:text-base font-medium">{t("accountSettings.emailReminders")}</Label>
+                  <p className="text-xs sm:text-sm text-gray-500">{t("accountSettings.emailHelp")}</p>
                 </div>
-                <Switch checked={emailEnabled} onCheckedChange={handleEmailToggle} className="flex-shrink-0" />
+                <Switch aria-label={t("accountSettings.emailReminders")} checked={emailEnabled} onCheckedChange={handleEmailToggle} className="flex-shrink-0" />
               </div>
             </div>
           </div>
@@ -965,8 +965,8 @@ export function Settings() {
                 <Users className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-bold text-gray-900">Team Members</h2>
-                <p className="text-xs sm:text-sm text-gray-500">Manage your team.</p>
+                <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("operationsSettings.team")}</h2>
+                <p className="text-xs sm:text-sm text-gray-500">{t("operationsSettings.teamHelp")}</p>
               </div>
             </div>
 
@@ -974,9 +974,12 @@ export function Settings() {
               <div className="flex justify-center py-4">
                 <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
               </div>
+            ) : teamError && !teamMembers.length ? (
+              <p role="alert" className="text-sm text-gray-600">{t("operationsSettings.teamUnavailable")}</p>
             ) : (
               <div className="space-y-4">
                 <div className="space-y-2">
+                  {teamMembers.length === 0 && <p className="text-sm text-gray-600">{t("operationsSettings.teamEmpty")}</p>}
                   {teamMembers.map((member) => (
                     <div key={member.id} className="flex flex-wrap gap-2 items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-100">
                       <div className="flex items-center gap-3 min-w-0">
@@ -989,7 +992,7 @@ export function Settings() {
                         </div>
                         <div className="min-w-0">
                           <p className="font-medium text-gray-900 truncate">{member.name || member.email.split("@")[0]}</p>
-                          <p className="text-xs text-gray-500 truncate">{member.email}</p>
+                          <p className="text-xs text-gray-500 truncate"><bdi dir="ltr">{member.email}</bdi></p>
                           <p className="text-xs text-gray-500">{t(`teamInvite.${member.status}`)} · {t(`teamInvite.${member.role}`)}</p>
                         </div>
                       </div>
@@ -997,7 +1000,7 @@ export function Settings() {
                         <Button variant="outline" size="sm" disabled={resendInvitationMutation.isPending} onClick={() => resendInvitationMutation.mutate(member.id)}>{t("teamInvite.resend")}</Button>
                       )}
                       {member.role !== "owner" && member.ownerId === user?.id && (
-                        <Button variant="ghost" size="sm" onClick={() => removeMemberMutation.mutate(member.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50">
+                        <Button variant="ghost" size="sm" aria-label={t("operationsSettings.removeMember", { name: member.name || member.email })} onClick={() => removeMemberMutation.mutate(member.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50">
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       )}
@@ -1006,11 +1009,11 @@ export function Settings() {
                 </div>
 
                 {teamMembers.some(m => m.role === "owner" && m.memberId === user?.id) && <div className="pt-2 border-t border-gray-200">
-                  <p className="text-sm font-medium text-gray-700 mb-2">Invite a team member</p>
+                  <p className="text-sm font-medium text-gray-700 mb-2">{t("operationsSettings.inviteTitle")}</p>
                   {atTeamLimit && effectivePlan === "free" && (
                     <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
                       <p className="mb-2">
-                        Free includes 1 user. Upgrade to Pro to invite unlimited users.
+                        {t("operationsSettings.freeLimit")}
                       </p>
                       <Button
                         type="button"
@@ -1030,7 +1033,7 @@ export function Settings() {
                   {atTeamLimit && effectivePlan === "starter" && (
                     <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
                       <p className="mb-2">
-                        Starter includes up to 3 users. Upgrade to Pro for unlimited users.
+                        {t("operationsSettings.starterLimit")}
                       </p>
                       <Button
                         type="button"
@@ -1042,15 +1045,18 @@ export function Settings() {
                           setUpgradeModalOpen(true);
                         }}
                       >
-                        Upgrade to Pro
+                        {t("operationsSettings.upgradePro")}
                       </Button>
                     </div>
                   )}
                   <div className="flex flex-col sm:flex-row gap-2">
                     <Input
                       type="email"
-                      placeholder="Email address"
+                      dir="ltr"
+                      aria-label={t("common.email")}
+                      placeholder={t("common.email")}
                       value={inviteEmail}
+                      data-testid="input-team-invite-email"
                       onChange={(e) => setInviteEmail(e.target.value)}
                       className="flex-1"
                       disabled={subscriptionLoading || atTeamLimit}
@@ -1069,7 +1075,7 @@ export function Settings() {
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
                         <>
-                          <UserPlus className="h-4 w-4 mr-1" /> Invite
+                          <UserPlus className="h-4 w-4 me-1" /> {t("operationsSettings.invite")}
                         </>
                       )}
                     </Button>
@@ -1086,8 +1092,8 @@ export function Settings() {
                 <CreditCard className="h-4 w-4 sm:h-5 sm:w-5 text-slate-600" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-bold text-gray-900">Subscription</h2>
-                <p className="text-xs sm:text-sm text-gray-500">Manage your plan and billing with transparent messaging costs.</p>
+                <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("operationsSettings.subscription")}</h2>
+                <p className="text-xs sm:text-sm text-gray-500">{t("operationsSettings.subscriptionHelp")}</p>
               </div>
             </div>
 
@@ -1095,6 +1101,8 @@ export function Settings() {
               <div className="flex justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
               </div>
+            ) : subscriptionError && !subscriptionData ? (
+              <p role="alert" className="text-sm text-gray-600">{t("operationsSettings.subscriptionUnavailable")}</p>
             ) : (
               <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1102,36 +1110,35 @@ export function Settings() {
                   <div className="flex items-center gap-2 mb-3">
                     <Crown className="h-4 w-4 text-blue-600" />
                     <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">
-                      {activeProAiTrial ? "Trial access" : "Current Plan"}
+                      {activeProAiTrial ? t("operationsSettings.trialAccess") : t("operationsSettings.currentPlan")}
                     </span>
                   </div>
                   {activeProAiTrial ? (
                     <>
-                      <p className="text-2xl font-bold text-gray-900 mb-1">Pro trial with AI Brain</p>
+                      <p className="text-2xl font-bold text-gray-900 mb-1">{t("operationsSettings.proTrial")}</p>
                       <p className="text-sm text-emerald-800 font-medium mb-1">
                         {trialDaysLeft > 0
-                          ? `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} remaining`
-                          : "Active trial"}
+                          ? t("operationsSettings.trialDays", { count: trialDaysLeft, days: formatRegionalNumber(trialDaysLeft, i18n.language) })
+                          : t("operationsSettings.activeTrial")}
                       </p>
                       <p className="text-xs text-gray-500 leading-relaxed">
-                        You have full Pro and AI Brain access during your 14-day trial.
-                        {billingUsesShopify
-                          ? " Choose a Shopify plan anytime to continue after the trial."
-                          : " Choose a paid plan anytime to continue after the trial."}
+                        {t("operationsSettings.trialHelp")}{" "}
+                        {billingUsesShopify ? t("operationsSettings.shopifyAfterTrial") : t("operationsSettings.paidAfterTrial")}
                       </p>
                       <p className="text-xs text-gray-400 mt-2">
-                        Billing plan: {billingPlanLabel}
+                        {t("operationsSettings.billingPlan", { plan: billingPlanLabel })}
                       </p>
                     </>
                   ) : (
                     <>
                       <p className="text-2xl font-bold text-gray-900 mb-1">
-                        {subscriptionData?.limits?.planName || "Free"}
+                        {displayedPlan}
                       </p>
                       {subscriptionData?.subscription?.currentPeriodEnd && (
                         <p className="text-xs text-gray-400">
-                          Next billing:{" "}
-                          {formatRegionalDate(new Date(subscriptionData.subscription.currentPeriodEnd), i18n.language, { year: "numeric", month: "numeric", day: "numeric" })}
+                          {t("operationsSettings.nextBilling", {
+                            date: formatRegionalDate(new Date(subscriptionData.subscription.currentPeriodEnd), i18n.language, { dateStyle: "medium" }),
+                          })}
                         </p>
                       )}
                     </>
@@ -1147,11 +1154,11 @@ export function Settings() {
                         data-testid="button-shopify-choose-plan"
                       >
                         {shopifyBillingMutation.isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                          <Loader2 className="h-4 w-4 animate-spin me-2" />
                         ) : (
-                          <Zap className="h-4 w-4 mr-2" />
+                          <Zap className="h-4 w-4 me-2" />
                         )}
-                        Choose plan in Shopify
+                        {t("operationsSettings.shopifyChoose")}
                       </Button>
                     )}
                     {!billingUsesShopify &&
@@ -1173,10 +1180,10 @@ export function Settings() {
                       className="w-full block"
                     >
                       <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold">
-                        <Zap className="h-4 w-4 mr-2" />
+                        <Zap className="h-4 w-4 me-2" />
                         {activeProAiTrial
-                          ? "View plans for after trial"
-                          : "View Plans"}
+                          ? t("operationsSettings.plansAfterTrial")
+                          : t("operationsSettings.viewPlans")}
                       </Button>
                     </Link>
                     )}
@@ -1186,10 +1193,10 @@ export function Settings() {
                 <div className="p-5 bg-white rounded-xl border border-gray-200 flex flex-col h-full shadow-sm">
                   <div className="flex items-center gap-2 mb-3">
                     <CreditCard className="h-4 w-4 text-gray-400" />
-                    <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">Billing Portal</span>
+                    <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">{t("operationsSettings.portal")}</span>
                   </div>
-                  <p className="text-base font-semibold text-gray-900 mb-1">Manage Subscription</p>
-                  <p className="text-xs text-gray-500 mb-4">Update payment method or download invoices.</p>
+                  <p className="text-base font-semibold text-gray-900 mb-1">{t("operationsSettings.manageSubscription")}</p>
+                  <p className="text-xs text-gray-500 mb-4">{t("operationsSettings.managePayment")}</p>
                   
                   <div className="mt-auto pt-6">
                     {billingUsesShopify ? (
@@ -1201,11 +1208,11 @@ export function Settings() {
                         data-testid="button-shopify-manage-plan"
                       >
                         {shopifyBillingMutation.isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                          <Loader2 className="h-4 w-4 animate-spin me-2" />
                         ) : (
-                          <ExternalLink className="h-4 w-4 mr-2" />
+                          <ExternalLink className="h-4 w-4 me-2" />
                         )}
-                        Manage plan in Shopify
+                        {t("operationsSettings.shopifyManage")}
                       </Button>
                     ) : !billingUsesShopify &&
                       subscriptionData?.subscription?.isPaidSubscriber ? (
@@ -1219,27 +1226,26 @@ export function Settings() {
                           <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
                           <>
-                            <ExternalLink className="h-4 w-4 mr-2" />
-                            Manage in Stripe
+                            <ExternalLink className="h-4 w-4 me-2" />
+                            {t("operationsSettings.manageStripe")}
                           </>
                         )}
                       </Button>
                     ) : (
                       <div className="w-full py-2.5 px-4 bg-gray-50 border border-gray-100 rounded-lg text-center text-xs text-gray-400 italic font-medium">
-                        Subscription management available on paid plans
+                        {t("operationsSettings.paidManagement")}
                       </div>
                     )}
                   </div>
                 </div>
               </div>
               <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-4 text-sm text-emerald-950">
-                <p className="font-semibold">No WhachatCRM markup on Meta conversation pricing.</p>
+                <p className="font-semibold">{t("operationsSettings.metaNoMarkup")}</p>
                 <p className="mt-1 text-emerald-900/90">
-                  You pay Meta/WhatsApp conversation fees directly based on Meta's pricing model. WhachatCRM does not add
-                  additional per-message markups.
+                  {t("operationsSettings.metaFees")}
                 </p>
                 <p className="mt-1 text-xs text-emerald-800/80">
-                  Your WhachatCRM subscription and Meta messaging charges are separate.
+                  {t("operationsSettings.metaSeparate")}
                 </p>
               </div>
               </div>
@@ -1262,17 +1268,14 @@ export function Settings() {
                   <AlertTriangle className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 space-y-2">
-                  <h2 className="text-sm font-semibold tracking-tight text-gray-800">Danger Zone</h2>
+                  <h2 className="text-sm font-semibold tracking-tight text-gray-800">{t("accountSettings.accountDeletion")}</h2>
                   <p className="text-sm leading-relaxed text-gray-600">
-                    Request permanent deletion of your WhachatCRM account and associated data. Some records may be temporarily
-                    retained for billing, security, fraud prevention, or legal compliance as described in our{" "}
-                    <Link href="/privacy-policy" className="text-blue-600 underline underline-offset-2 hover:text-blue-700">
-                      Privacy Policy
-                    </Link>
-                    .
+                    <Trans i18nKey="accountSettings.deleteHelp" components={{ privacy: (
+                      <Link href="/privacy-policy" className="text-blue-600 underline underline-offset-2 hover:text-blue-700" />
+                    ) }} />
                   </p>
                   <p className="text-xs leading-relaxed text-gray-500">
-                    Deleting your account will disable access, stop active automations, and disconnect integrations where possible.
+                    {t("accountSettings.deleteImpact")}
                   </p>
                 </div>
               </div>
@@ -1286,7 +1289,7 @@ export function Settings() {
                 }}
                 data-testid="button-delete-account"
               >
-                Delete Account
+                {t("accountSettings.deleteAccount")}
               </Button>
             </div>
           </div>
@@ -1298,34 +1301,32 @@ export function Settings() {
               if (!open) setDeleteConfirmText("");
             }}
           >
-            <DialogContent className="max-h-[min(92dvh,44rem)] w-[calc(100%-1.5rem)] gap-0 overflow-y-auto border-gray-200 p-5 sm:max-w-lg sm:p-6">
-              <DialogHeader className="space-y-0 pb-0 text-left sm:text-left">
-                <DialogTitle>Delete account</DialogTitle>
+            <DialogContent dir={i18n.dir()} className="max-h-[min(92dvh,44rem)] w-[calc(100%-1.5rem)] gap-0 overflow-y-auto border-gray-200 p-5 sm:max-w-lg sm:p-6">
+              <DialogHeader className="space-y-0 pb-0 text-start sm:text-start">
+                <DialogTitle>{t("accountSettings.deleteAccount")}</DialogTitle>
                 <DialogDescription asChild>
                   <div className="space-y-4 pt-3 text-sm text-gray-600">
                     <p className="leading-relaxed">
-                      Deleting your account will disable access to WhachatCRM and begin permanent deletion of your account
-                      data according to our{" "}
-                      <Link href="/privacy-policy" className="text-blue-600 underline underline-offset-2 hover:text-blue-700">
-                        Privacy Policy
-                      </Link>
-                      .
-                    </p>
+                      <Trans i18nKey="accountSettings.deleteDialog" components={{ privacy: (
+                      <Link href="/privacy-policy" className="text-blue-600 underline underline-offset-2 hover:text-blue-700" />
+                    ) }} />
+                  </p>
                     <p className="leading-relaxed pb-1">
-                      Some billing, security, and compliance records may be retained temporarily where required by law.
+                      {t("accountSettings.deleteRetention")}
                     </p>
-                    <p className="leading-relaxed text-gray-800">This action cannot be easily undone.</p>
+                    <p className="leading-relaxed text-gray-800">{t("accountSettings.deleteIrreversible")}</p>
                   </div>
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-2 pt-6">
                 <Label htmlFor="delete-account-confirm" className="text-sm text-gray-800">
-                  Type DELETE to confirm
+                  {t("accountSettings.deleteConfirm")}
                 </Label>
                 <Input
                   id="delete-account-confirm"
                   autoComplete="off"
                   placeholder="DELETE"
+                  dir="ltr"
                   value={deleteConfirmText}
                   onChange={(e) => setDeleteConfirmText(e.target.value)}
                   className="font-mono"
@@ -1340,7 +1341,7 @@ export function Settings() {
                   onClick={() => setDeleteAccountOpen(false)}
                   disabled={deleteAccountMutation.isPending}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button
                   type="button"
@@ -1353,10 +1354,10 @@ export function Settings() {
                   {deleteAccountMutation.isPending ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Submitting…
+                      {t("accountSettings.submitting")}
                     </>
                   ) : (
-                    "Delete account"
+                    t("accountSettings.deleteAccount")
                   )}
                 </Button>
               </DialogFooter>

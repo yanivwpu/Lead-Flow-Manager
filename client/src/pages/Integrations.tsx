@@ -1,3 +1,5 @@
+import { formatRegionalDate } from "@/lib/regionalFormatting";
+import { integrationDisplay } from "@/lib/integrationDisplay";
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -596,26 +598,26 @@ function WebhookUrlDisplay({ integrationType }: { integrationType: string }) {
         ];
       case 'calendly':
         return [
-          "Click Connect and paste your Personal Access Token",
-          "WhachatCRM sets up booking sync with Calendly for you",
-          "Bookings, cancellations, and reschedules sync to the inbox automatically",
+          t("integrationSettings.calendlyTokenStep"),
+          t("integrationSettings.calendlySetupStep"),
+          t("integrationSettings.calendlySyncStep"),
         ];
       case 'stripe':
         return [
           "Go to Stripe Dashboard → Developers → Events",
-          "Click 'Add endpoint'",
-          "Paste the connection URL above",
-          "Select events: checkout.session.completed, payment_intent.succeeded",
-          "Click 'Add endpoint'"
+          t("integrationSettings.stripeEndpointStep"),
+          t("integrationSettings.pasteUrlStep"),
+          t("integrationSettings.stripeSelectStep"),
+          t("integrationSettings.stripeEndpointStep")
         ];
       case 'hubspot':
         return [
-          "Inbound HubSpot event sync is not used in this version.",
-          "Use Connect with a Private App token; we validate it against HubSpot before saving.",
+          t("integrationSettings.hubspotInbound"),
+          t("integrationSettings.hubspotConnectStep"),
           "Open Manage → Sync now to push contacts to HubSpot.",
         ];
       default:
-        return ["Configure the connection URL in your service"];
+        return [t("integrationSettings.configureUrlStep")];
     }
   };
   
@@ -624,24 +626,25 @@ function WebhookUrlDisplay({ integrationType }: { integrationType: string }) {
   return (
     <div className="mt-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
       <div className="flex items-center justify-between mb-2">
-        <span className="text-xs font-medium text-gray-600">Connection URL</span>
+        <span className="text-xs font-medium text-gray-600">{t("integrationSettings.connectionUrl")}</span>
         <Button
           variant="ghost"
           size="sm"
           className="h-6 text-xs"
           onClick={() => setShowInstructions(!showInstructions)}
         >
-          {showInstructions ? "Hide" : "Setup"} instructions
+          {showInstructions ? t("integrationSettings.hideInstructions") : t("integrationSettings.setupInstructions")}
         </Button>
       </div>
       <div className="flex items-center gap-2">
-        <code className="flex-1 bg-white px-2 py-1.5 rounded text-xs truncate border">
+        <code dir="ltr" className="flex-1 bg-white px-2 py-1.5 rounded text-xs truncate border">
           {webhookUrl}
         </code>
         <Button 
           variant="outline" 
           size="icon" 
           className="h-7 w-7 shrink-0"
+          aria-label={t("integrationSettings.copyUrl")}
           onClick={copyWebhookUrl}
         >
           {copied ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
@@ -659,7 +662,7 @@ function WebhookUrlDisplay({ integrationType }: { integrationType: string }) {
 }
 
 export function Integrations() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { data: subscription, isLoading: subLoading } = useSubscription();
   const { user, sessionAligned } = useAuth();
   const crmLocale = resolveAuthenticatedAppLocale(user?.language);
@@ -885,8 +888,8 @@ export function Integrations() {
       const data = (await res.json().catch(() => ({}))) as GhlOAuthAuthorizeDebugSnapshot & { error?: string };
       if (!res.ok) {
         toast({
-          title: "Connection preview unavailable",
-          description: data.error || "Could not load CRM connection diagnostics.",
+          title: t("integrationSettings.oauthPreviewUnavailable"),
+          description: t("integrationSettings.oauthPreviewHelp"),
           variant: "destructive",
         });
         return;
@@ -896,8 +899,8 @@ export function Integrations() {
       console.info("[CRM OAuth debug]", data);
     } catch {
       toast({
-        title: "Connection preview failed",
-        description: "Could not load CRM connection diagnostics.",
+        title: t("integrationSettings.oauthPreviewFailed"),
+        description: t("integrationSettings.oauthPreviewHelp"),
         variant: "destructive",
       });
     } finally {
@@ -917,7 +920,7 @@ export function Integrations() {
       return;
     }
     toast({
-      title: "CRM marketplace link unavailable",
+      title: t("integrationSettings.marketplaceUnavailable"),
       description:
         config?.error ||
         "The CRM marketplace install link is not configured. Use Connect CRM or Finish connection to authorize an already-installed app.",
@@ -1029,33 +1032,28 @@ export function Integrations() {
       }
       if (data?.type === "hubspot") {
         toast({
-          title: "HubSpot connected",
+          title: t("integrationSettings.hubspotConnected"),
           description: "Token validated. Use Manage → Sync now to push contacts.",
         });
       }
     },
     onError: (err: Error) => {
-      let description = err.message || "Could not save integration";
+      const description = err.message || "Could not save integration";
       const brace = description.indexOf("{");
+      let help = t("integrationSettings.tryAgain");
       if (brace >= 0) {
         try {
-          const parsed = JSON.parse(description.slice(brace)) as { error?: string; errorCode?: string };
-          if (typeof parsed.error === "string") description = parsed.error;
-          if (parsed.errorCode === "missing_scopes") {
-            description =
-              "Your Calendly token is missing required access. Create a new token with scheduling, booking sync, and organizations:read access.";
-          } else if (parsed.errorCode === "invalid_token") {
-            description = "Calendly could not validate this token. Copy a fresh Personal Access Token from Calendly.";
-          } else if (parsed.errorCode === "organization_not_found") {
-            description = "Calendly validated the token, but no organization was found. Make sure organizations:read is selected.";
-          }
+          const { errorCode } = JSON.parse(description.slice(brace)) as { errorCode?: string };
+          if (errorCode === "missing_scopes") help = t("integrationSettings.missingScopes");
+          if (errorCode === "invalid_token") help = t("integrationSettings.invalidCalendlyToken");
+          if (errorCode === "organization_not_found") help = t("integrationSettings.noOrganization");
         } catch {
-          /* keep full message */
+          // Use generic UI feedback when the provider returns a different error shape.
         }
       }
       toast({
-        title: "Connection couldn't be completed",
-        description,
+        title: t("integrationSettings.connectionFailed"),
+        description: help,
         variant: "destructive",
       });
     },
@@ -1079,7 +1077,7 @@ export function Integrations() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/integrations"] });
       toast({
-        title: "Calendly event selected",
+        title: t("integrationSettings.eventSelected"),
         description: data.selectedEventTypeName
           ? `${data.selectedEventTypeName} is now the booking event for this workspace.`
           : "This workspace will sync only the selected Calendly event.",
@@ -1087,8 +1085,8 @@ export function Integrations() {
     },
     onError: (err: Error) => {
       toast({
-        title: "Could not save event type",
-        description: err.message.replace(/^\d+:\s*/, "") || "Select a valid event type and try again.",
+        title: t("integrationSettings.eventSaveFailed"),
+        description: t("integrationSettings.tryAgain"),
         variant: "destructive",
       });
     },
@@ -1104,12 +1102,12 @@ export function Integrations() {
       toast({
         title: pendingDisconnectType === "shopify"
           ? t("shopifyConnection.disconnectSuccess")
-          : pendingDisconnectType === "calendly" ? "Calendly disconnected" : "Integration disconnected",
+          : pendingDisconnectType === "calendly" ? "Calendly disconnected" : t("integrationSettings.integrationDisconnected"),
         description: pendingDisconnectType === "shopify"
           ? t("shopifyConnection.disconnectSuccessHelp")
           : pendingDisconnectType === "calendly"
             ? "Calendly token, booking link state, and booking sync connection were removed."
-            : "The integration has been removed.",
+            : t("integrationSettings.integrationDisconnectedHelp"),
       });
       setManageIntegrationId(null);
       setPendingDisconnectType(null);
@@ -1119,7 +1117,7 @@ export function Integrations() {
         title: pendingDisconnectType === "shopify" ? t("shopifyConnection.disconnectError") : "Disconnect couldn't finish",
         description: pendingDisconnectType === "shopify"
           ? t("shopifyConnection.disconnectErrorHelp")
-          : err.message || "Could not disconnect integration. Please try again.",
+          : t("integrationSettings.disconnectFailed"),
         variant: "destructive",
       });
       setPendingDisconnectType(null);
@@ -1157,12 +1155,12 @@ export function Integrations() {
           ? "Bookings synced"
           : partial
             ? "Sync finished with issues"
-            : "Sync complete";
+            : t("integrationSettings.syncComplete");
       const description =
         (linkedExistingCalendlyWebhook && typeof data.message === "string" ? data.message : "") ||
         (typeof data.details === "string" && data.details) ||
         (typeof data.message === "string" && data.message) ||
-        "Integration sync finished.";
+        t("integrationSettings.syncFinished");
       toast({
         title,
         description,
@@ -1172,8 +1170,8 @@ export function Integrations() {
     onError: (err: Error) => {
       queryClient.invalidateQueries({ queryKey: ["/api/integrations"] });
       toast({
-        title: "Sync couldn't finish",
-        description: err.message || "Could not sync integration. Please try again.",
+        title: t("integrationSettings.syncIncomplete"),
+        description: t("integrationSettings.tryAgain"),
         variant: "destructive",
       });
     },
@@ -1288,23 +1286,23 @@ export function Integrations() {
           setCalendlySelectedEventTypeUri(selectedUri);
           if (options.length > 1 && !selectedUri) {
             toast({
-              title: "Select an event type",
-              description: "Choose which Calendly event belongs to this workspace before connecting.",
+              title: t("integrationSettings.eventPick"),
+              description: t("integrationSettings.eventPickHelp"),
             });
             return;
           }
         } catch (err) {
           const message = err instanceof Error ? err.message.replace(/^\d+:\s*/, "") : "Could not load Calendly event types.";
           setCalendlyEventTypesError(message);
-          toast({ title: "Could not load event types", description: message, variant: "destructive" });
+          toast({ title: t("integrationSettings.eventLoadFailed"), description: message, variant: "destructive" });
           return;
         } finally {
           setCalendlyEventTypesLoading(false);
         }
       } else if (calendlyEventTypes.length > 1 && !selectedUri) {
         toast({
-          title: "Select an event type",
-          description: "Choose which Calendly event belongs to this workspace before connecting.",
+          title: t("integrationSettings.eventPick"),
+          description: t("integrationSettings.eventPickHelp"),
         });
         return;
       }
@@ -1393,20 +1391,20 @@ export function Integrations() {
       <div className="p-4 md:p-6 max-w-7xl mx-auto pb-20">
         <div className="mb-8 flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Integrations</h1>
-            <p className="text-sm text-gray-500 mt-1">Connect tools your team already uses</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-gray-900">{t("integrationSettings.integrations")}</h1>
+            <p className="text-sm text-gray-500 mt-1">{t("integrationSettings.integrationsHelp")}</p>
           </div>
         </div>
 
-        <Tabs defaultValue="native" className="space-y-6">
+        <Tabs dir={i18n.dir()} defaultValue="native" className="space-y-6">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="native" data-testid="tab-native">
-              <Plug className="h-4 w-4 mr-2" />
-              Native Integrations
+              <Plug className="h-4 w-4 me-2" />
+              {t("integrationSettings.native")}
             </TabsTrigger>
             <TabsTrigger value="webhooks" data-testid="tab-webhooks">
-              <Webhook className="h-4 w-4 mr-2" />
-              Connections
+              <Webhook className="h-4 w-4 me-2" />
+              {t("integrationSettings.connections")}
             </TabsTrigger>
           </TabsList>
 
@@ -1416,7 +1414,7 @@ export function Integrations() {
               if (items.length === 0) return null;
               return (
                 <section key={key} className="space-y-4">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">{title}</h2>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">{integrationDisplay(t, title)}</h2>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {items.map((integration) => {
                       const connected = getConnectedIntegration(integration.id);
@@ -1444,7 +1442,7 @@ export function Integrations() {
                         !!connected &&
                         (connected.config as Record<string, unknown>)?.connectionStatus === "connected";
 
-                      let primaryLabel = "Connect";
+                      let primaryLabel = t("integrationSettings.connect");
                       let primaryDisabled = false;
                       let primaryAction: () => void = () => {
                         setConnectingIntegration(integration);
@@ -1480,12 +1478,12 @@ export function Integrations() {
                           primaryAction = runCrmOAuthRecovery;
                         }
                       } else if (wooConnected) {
-                        primaryLabel = "Connected";
+                        primaryLabel = t("integrationSettings.connected");
                         primaryDisabled = true;
                         primaryTestId = "button-woocommerce-connected";
                         primaryAction = () => {};
                       } else if (calendlyConnected) {
-                        primaryLabel = "Manage";
+                        primaryLabel = t("integrationSettings.manage");
                         primaryTestId = "button-calendly-connected";
                         primaryAction = () => setManageIntegrationId(integration.id);
                       } else if (shopifyManageConnected) {
@@ -1493,7 +1491,7 @@ export function Integrations() {
                         primaryTestId = "button-manage-shopify";
                         primaryAction = () => setManageIntegrationId(integration.id);
                       } else if (connected && integration.id !== "shopify") {
-                        primaryLabel = "Manage";
+                        primaryLabel = t("integrationSettings.manage");
                         primaryTestId = `button-manage-${integration.id}`;
                         primaryAction = () => setManageIntegrationId(integration.id);
                       } else if (integration.id === "shopify") {
@@ -1528,7 +1526,7 @@ export function Integrations() {
                                   variant="outline"
                                   className="shrink-0 border-emerald-200 bg-emerald-50 text-[10px] font-semibold uppercase tracking-wide text-emerald-800"
                                 >
-                                  {isLeadConnector ? crmCard.statusLabel : shopifyManageConnected ? t("shopifyConnection.active") : "Connected"}
+                                  {isLeadConnector ? crmCard.statusLabel : shopifyManageConnected ? t("shopifyConnection.active") : t("integrationSettings.connected")}
                                 </Badge>
                               )}
                               {calendlyNeedsEvent && (
@@ -1569,8 +1567,8 @@ export function Integrations() {
                             {isLeadConnector
                               ? crmCard.description
                               : calendlyNeedsEvent
-                                ? "Select an event type to enable sync"
-                                : calendlyEventName || (integration.id === "shopify" ? t("shopifyConnection.tagline") : integration.tagline)}
+                                ? t("integrationSettings.eventSelect")
+                                : calendlyEventName || (integration.id === "shopify" ? t("shopifyConnection.tagline") : integrationDisplay(t, integration.tagline))}
                           </p>
                           <div className="mt-5 space-y-2">
                             <Button
@@ -1601,7 +1599,7 @@ export function Integrations() {
                               ) : wooConnected ? (
                                 <span className="inline-flex items-center justify-center gap-1.5 text-emerald-800">
                                   <Check className="h-3.5 w-3.5" aria-hidden />
-                                  Connected
+                                  {t("integrationSettings.connected")}
                                 </span>
                               ) : recoveringCrmOAuth && isLeadConnector ? (
                                 <span className="inline-flex items-center gap-2">
@@ -1621,7 +1619,7 @@ export function Integrations() {
                                 onClick={() => setManageIntegrationId(integration.id)}
                                 data-testid={`button-${integration.id}-manage`}
                               >
-                                Manage integration
+                                {t("integrationSettings.manageIntegration")}
                               </Button>
                             )}
                             {isLeadConnector && recoveringCrmOAuth && (
@@ -1708,7 +1706,7 @@ export function Integrations() {
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <CardTitle className="text-lg">Workflow Connections</CardTitle>
+                    <CardTitle className="text-lg">{t("integrationSettings.workflowConnections")}</CardTitle>
                     <CardDescription>
                       Share selected WhachatCRM events with tools like Zapier, Make.com, or your own apps
                     </CardDescription>
@@ -1720,8 +1718,8 @@ export function Integrations() {
                     onClick={() => setIsWebhookDialogOpen(true)}
                     data-testid="button-add-webhook"
                   >
-                    <Plus className="h-4 w-4 mr-1" />
-                    Add Connection
+                    <Plus className="h-4 w-4 me-1" />
+                    {t("integrationSettings.addConnection")}
                   </Button>
                 </div>
               </CardHeader>
@@ -1733,8 +1731,8 @@ export function Integrations() {
                 ) : webhooks.length === 0 ? (
                   <div className="text-center py-8 text-gray-500">
                     <Webhook className="h-10 w-10 mx-auto mb-3 text-gray-300" />
-                    <p className="font-medium">No workflow connections yet</p>
-                    <p className="text-sm">Create a connection to share selected events with another tool</p>
+                    <p className="font-medium">{t("integrationSettings.noConnections")}</p>
+                    <p className="text-sm">{t("integrationSettings.noConnectionsHelp")}</p>
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -1809,7 +1807,7 @@ export function Integrations() {
                           <div className="flex flex-wrap gap-1.5 mt-2">
                             {webhook.events.map((event) => (
                               <Badge key={event} variant="secondary" className="text-xs">
-                                {WEBHOOK_EVENTS.find(e => e.id === event)?.label || event}
+                                {integrationDisplay(t, WEBHOOK_EVENTS.find(e => e.id === event)?.label || event)}
                               </Badge>
                             ))}
                           </div>
@@ -1826,19 +1824,19 @@ export function Integrations() {
 
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-lg">How Workflow Connections Work</CardTitle>
+                <CardTitle className="text-lg">{t("integrationSettings.webhookHelp")}</CardTitle>
               </CardHeader>
               <CardContent className="text-sm text-gray-600 space-y-3">
                 <p>
                   Workflow connections let WhachatCRM share selected events with your other applications when something important happens.
                 </p>
                 <div className="bg-gray-50 rounded-lg p-4 space-y-2">
-                  <p className="font-medium text-gray-900">Quick setup with Zapier:</p>
+                  <p className="font-medium text-gray-900">{t("integrationSettings.zapHelp")}</p>
                   <ol className="list-decimal list-inside space-y-1 text-gray-600">
-                    <li>Create a new Zap in Zapier</li>
-                    <li>Choose the Zapier trigger that receives app events</li>
-                    <li>Copy the connection URL from Zapier</li>
-                    <li>Paste the URL here and select your events</li>
+                    <li>{t("integrationSettings.zapCreate")}</li>
+                    <li>{t("integrationSettings.zapTrigger")}</li>
+                    <li>{t("integrationSettings.zapCopy")}</li>
+                    <li>{t("integrationSettings.zapPaste")}</li>
                   </ol>
                 </div>
                 <p className="text-xs text-gray-500">
@@ -1851,28 +1849,27 @@ export function Integrations() {
 
         {/* Workflow connection dialog */}
         <Dialog open={isWebhookDialogOpen} onOpenChange={setIsWebhookDialogOpen}>
-          <DialogContent className="max-w-md h-[90vh] sm:h-auto sm:max-h-[85vh] flex flex-col p-0 overflow-hidden">
+          <DialogContent dir={i18n.dir()} className="max-w-md h-[90vh] sm:h-auto sm:max-h-[85vh] flex flex-col p-0 overflow-hidden">
             <DialogHeader className="flex-shrink-0 p-6 pb-2">
-              <DialogTitle>Create Workflow Connection</DialogTitle>
+              <DialogTitle>{t("integrationSettings.createConnection")}</DialogTitle>
               <DialogDescription>
-                Choose which events to send to another tool.
+                {t("integrationSettings.webhookFormHelp")}
               </DialogDescription>
             </DialogHeader>
             <div className="flex-1 overflow-y-auto space-y-4 p-6 pt-2">
               <div className="space-y-2">
-                <Label htmlFor="webhook-name">Name</Label>
+                <Label htmlFor="webhook-name">{t("common.name")}</Label>
                 <Input
                   id="webhook-name"
-                  placeholder="e.g., Zapier Integration"
                   value={newWebhook.name}
                   onChange={(e) => setNewWebhook(prev => ({ ...prev, name: e.target.value }))}
                   data-testid="input-webhook-name"
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="webhook-url">Connection URL</Label>
+                <Label htmlFor="webhook-url">{t("integrationSettings.connectionUrl")}</Label>
                 <Input
-                  id="webhook-url"
+                  id="webhook-url" dir="ltr"
                   placeholder="https://hooks.zapier.com/..."
                   value={newWebhook.url}
                   onChange={(e) => setNewWebhook(prev => ({ ...prev, url: e.target.value }))}
@@ -1880,10 +1877,10 @@ export function Integrations() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Events to Send</Label>
+                <Label>{t("integrationSettings.eventsToSend")}</Label>
                 <div className="space-y-2 max-h-48 overflow-y-auto border rounded-md p-3">
                   {WEBHOOK_EVENTS.map((event) => (
-                    <div key={event.id} className="flex items-start space-x-2">
+                    <div key={event.id} className="flex items-start gap-2">
                       <Checkbox
                         id={`event-${event.id}`}
                         checked={newWebhook.events.includes(event.id)}
@@ -1892,9 +1889,9 @@ export function Integrations() {
                       />
                       <div className="grid gap-0.5 leading-none">
                         <label htmlFor={`event-${event.id}`} className="text-sm font-medium cursor-pointer">
-                          {event.label}
+                          {integrationDisplay(t, event.label)}
                         </label>
-                        <p className="text-xs text-gray-500">{event.description}</p>
+                        <p className="text-xs text-gray-500">{integrationDisplay(t, event.description)}</p>
                       </div>
                     </div>
                   ))}
@@ -1902,14 +1899,14 @@ export function Integrations() {
               </div>
             </div>
             <DialogFooter className="flex-shrink-0 border-t p-6 mt-0">
-              <Button variant="outline" onClick={() => setIsWebhookDialogOpen(false)}>Cancel</Button>
+              <Button variant="outline" onClick={() => setIsWebhookDialogOpen(false)}>{t("common.cancel")}</Button>
               <Button 
                 onClick={() => createWebhookMutation.mutate(newWebhook)}
                 disabled={!newWebhook.name || !newWebhook.url || newWebhook.events.length === 0 || createWebhookMutation.isPending}
                 className="bg-brand-green hover:bg-brand-green/90"
                 data-testid="button-save-webhook"
               >
-                {createWebhookMutation.isPending ? "Creating..." : "Create Connection"}
+                {createWebhookMutation.isPending ? t("integrationSettings.creating") : t("integrationSettings.saveConnection")}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1917,7 +1914,7 @@ export function Integrations() {
 
         {/* Shopify App Store Install Dialog */}
         <Dialog open={showShopifyInfo} onOpenChange={setShowShopifyInfo}>
-          <DialogContent className="max-w-md">
+          <DialogContent dir={i18n.dir()} className="max-w-md">
             <DialogHeader>
               <div className="flex items-center gap-3">
                 <IntegrationBrandLogo
@@ -1977,7 +1974,7 @@ export function Integrations() {
             }
           }}
         >
-          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogContent dir={i18n.dir()} className="max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <div className="flex items-center gap-3">
                 <IntegrationBrandLogo
@@ -1986,7 +1983,7 @@ export function Integrations() {
                   integrationId="woocommerce"
                 />
                 <div>
-                  <DialogTitle>Connect WooCommerce</DialogTitle>
+                  <DialogTitle>{t("integrationSettings.wooConnect")}</DialogTitle>
                   <DialogDescription>
                     Connect your WooCommerce store to sync customers, orders, and automate WhatsApp follow-ups.
                   </DialogDescription>
@@ -1996,7 +1993,7 @@ export function Integrations() {
 
             {wooSuccess ? (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-center text-sm text-emerald-900">
-                <p className="font-semibold">Connected ✅</p>
+                <p className="font-semibold">{t("integrationSettings.connectedSuccess")}</p>
                 {wooOrderHint && <p className="mt-2 text-xs text-emerald-800">{wooOrderHint}</p>}
               </div>
             ) : (
@@ -2014,20 +2011,20 @@ export function Integrations() {
                 }}
               >
                 <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-950">
-                  <p className="font-medium">How to get your API keys</p>
+                  <p className="font-medium">{t("integrationSettings.wooKeys")}</p>
                   <ol className="mt-2 list-decimal list-inside space-y-1 text-xs text-violet-900">
-                    <li>Go to your WooCommerce admin</li>
-                    <li>Settings → Advanced → REST API</li>
-                    <li>Click &quot;Add Key&quot;</li>
-                    <li>Copy Consumer Key &amp; Consumer Secret</li>
+                    <li>{t("integrationSettings.wooAdmin")}</li>
+                    <li>{t("integrationSettings.wooRest")}</li>
+                    <li>{t("integrationSettings.wooAdd")}</li>
+                    <li>{t("integrationSettings.wooCopy")}</li>
                   </ol>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="woo-store-url">Store URL</Label>
+                  <Label htmlFor="woo-store-url">{t("integrationSettings.wooStore")}</Label>
                   <Input
                     ref={wooStoreUrlInputRef}
-                    id="woo-store-url"
+                    id="woo-store-url" dir="ltr"
                     required
                     autoComplete="url"
                     placeholder="https://yourstore.com"
@@ -2073,9 +2070,9 @@ export function Integrations() {
                   <ExternalLink className="ml-2 h-3.5 w-3.5" />
                 </Button>
                 <div className="space-y-2">
-                  <Label htmlFor="woo-consumer-key">Consumer Key</Label>
+                  <Label htmlFor="woo-consumer-key">{t("integrationSettings.consumerKey")}</Label>
                   <Input
-                    id="woo-consumer-key"
+                    id="woo-consumer-key" dir="ltr"
                     required
                     autoComplete="off"
                     placeholder="ck_xxxxx"
@@ -2086,9 +2083,9 @@ export function Integrations() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="woo-consumer-secret">Consumer Secret</Label>
+                  <Label htmlFor="woo-consumer-secret">{t("integrationSettings.consumerSecret")}</Label>
                   <Input
-                    id="woo-consumer-secret"
+                    id="woo-consumer-secret" dir="ltr"
                     required
                     type="password"
                     autoComplete="new-password"
@@ -2131,7 +2128,7 @@ export function Integrations() {
                   {wooConnectMutation.isPending ? (
                     <span className="inline-flex items-center gap-2">
                       <RefreshCw className="h-4 w-4 animate-spin" aria-hidden />
-                      Connecting…
+                      {t("integrationSettings.connecting")}
                     </span>
                   ) : (
                     "Connect Store"
@@ -2144,7 +2141,7 @@ export function Integrations() {
 
         {lcStatus?.canAccessCrmDiagnostics ? (
         <Dialog open={ghlOAuthDebugOpen} onOpenChange={setGhlOAuthDebugOpen}>
-          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogContent dir={i18n.dir()} className="max-w-2xl max-h-[85vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {crmCard.debugTitle}
@@ -2216,7 +2213,7 @@ export function Integrations() {
 
         {/* CRM Integration — manage (install, check, verify) */}
         <Dialog open={leadManageOpen} onOpenChange={setLeadManageOpen}>
-          <DialogContent className="max-w-md">
+          <DialogContent dir={i18n.dir()} className="max-w-md">
             <DialogHeader>
               <div className="flex items-center gap-3">
                 <IntegrationBrandLogo
@@ -2291,7 +2288,7 @@ export function Integrations() {
               >
                 {crmInstallConfigFetching ? (
                   <>
-                    <RefreshCw className="h-3 w-3 mr-2 animate-spin" />
+                    <RefreshCw className="h-3 w-3 me-2 animate-spin" />
                     {crmCard.loadingInstallLink}
                   </>
                 ) : (
@@ -2314,7 +2311,7 @@ export function Integrations() {
                     disabled={checkingLcConnection}
                     data-testid="button-check-leadconnector-connection"
                   >
-                    <RefreshCw className={`h-3 w-3 mr-1 ${checkingLcConnection ? "animate-spin" : ""}`} />
+                    <RefreshCw className={`h-3 w-3 me-1 ${checkingLcConnection ? "animate-spin" : ""}`} />
                     {checkingLcConnection ? crmCard.checking : crmCard.check}
                   </Button>
                 </div>
@@ -2328,7 +2325,7 @@ export function Integrations() {
                   disabled={checkingLcConnection}
                   data-testid="button-verify-leadconnector"
                 >
-                  <RefreshCw className={`h-3 w-3 mr-1 ${checkingLcConnection ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`h-3 w-3 me-1 ${checkingLcConnection ? "animate-spin" : ""}`} />
                   {checkingLcConnection ? crmCard.verifying : crmCard.verifyConnection}
                 </Button>
               )}
@@ -2338,7 +2335,7 @@ export function Integrations() {
 
         {/* Native integration — manage connected account */}
         <Dialog open={manageIntegrationId !== null} onOpenChange={(open) => !open && setManageIntegrationId(null)}>
-          <DialogContent className="w-[calc(100vw-1.5rem)] max-w-2xl max-h-[88vh] overflow-y-auto p-4 sm:p-6">
+          <DialogContent dir={i18n.dir()} className="w-[calc(100vw-1.5rem)] max-w-2xl max-h-[88vh] overflow-y-auto p-4 sm:p-6">
             {managingIntegration && (managingIntegration.id === "shopify" || managingConnected) && (
               <>
                 <DialogHeader>
@@ -2349,7 +2346,7 @@ export function Integrations() {
                     />
                     <div className="min-w-0">
                       <DialogTitle>{managingIntegration.name}</DialogTitle>
-                      <DialogDescription>{managingIntegration.id === "shopify" ? t("shopifyConnection.description") : managingIntegration.description}</DialogDescription>
+                      <DialogDescription>{managingIntegration.id === "shopify" ? t("shopifyConnection.description") : integrationDisplay(t, managingIntegration.description)}</DialogDescription>
                       {managingIntegration.id === "woocommerce" &&
                         managingConnected &&
                         typeof (managingConnected.config as Record<string, unknown>)?.storeUrl === "string" && (
@@ -2384,7 +2381,7 @@ export function Integrations() {
                 managingConnected && (
                 <div className="space-y-3 pt-2">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-gray-500">Sync</span>
+                    <span className="text-gray-500">{t("integrationSettings.sync")}</span>
                     <div className="flex items-center gap-2">
                       <Switch
                         checked={managingConnected.isActive}
@@ -2394,34 +2391,35 @@ export function Integrations() {
                         data-testid={`switch-integration-${managingIntegration.id}`}
                       />
                       <span className={managingConnected.isActive ? "text-gray-900" : "text-gray-400"}>
-                        {managingConnected.isActive ? "Active" : "Paused"}
+                        {managingConnected.isActive ? t("integrationSettings.active") : t("integrationSettings.paused")}
                       </span>
                     </div>
                   </div>
                   {managingConnected.lastSyncAt && (
                     <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-500">Last manual sync</span>
+                      <span className="text-gray-500">{t("integrationSettings.lastManualSync")}</span>
                       <span className="text-gray-700">
-                        {new Date(managingConnected.lastSyncAt).toLocaleString()}
+                        {formatRegionalDate(new Date(managingConnected.lastSyncAt), i18n.language, { dateStyle: "medium", timeStyle: "short" })}
                       </span>
                     </div>
                   )}
                   {managingIntegration.id === "hubspot" &&
                     (managingConnected.config as Record<string, unknown>)?.connectionStatus === "connected" && (
                       <div className="rounded-md border border-emerald-100 bg-emerald-50/80 p-3 text-sm space-y-1.5">
-                        <p className="font-medium text-emerald-900">Auto-sync enabled</p>
+                        <p className="font-medium text-emerald-900">{t("integrationSettings.autoSync")}</p>
                         <p className="text-xs text-emerald-900/90 leading-snug">
-                          New and updated contacts are pushed to HubSpot in the background. Use Sync now for a full
-                          backfill.
+                          {t("integrationSettings.hubspotAutoHelp")}
                         </p>
                         {typeof (managingConnected.config as Record<string, unknown>)?.lastHubSpotAutoSyncAt ===
                           "string" && (
                           <p className="text-xs text-emerald-800/90">
-                            Last auto-sync:{" "}
+                            {t("integrationSettings.autoSyncAt")}{" "}
                             <span className="font-medium">
-                              {new Date(
-                                (managingConnected.config as Record<string, string>).lastHubSpotAutoSyncAt
-                              ).toLocaleString()}
+                              {formatRegionalDate(
+                                new Date((managingConnected.config as Record<string, string>).lastHubSpotAutoSyncAt),
+                                i18n.language,
+                                { dateStyle: "medium", timeStyle: "short" },
+                              )}
                             </span>
                           </p>
                         )}
@@ -2432,8 +2430,8 @@ export function Integrations() {
                           if (!err?.message) return null;
                           return (
                             <p className="text-xs text-red-700 leading-snug" role="alert">
-                              Auto-sync error
-                              {err.at ? ` (${new Date(err.at).toLocaleString()})` : ""}: {err.message}
+                              {t("integrationSettings.autoSyncError")}
+                              {err.at ? ` (${formatRegionalDate(new Date(err.at), i18n.language, { dateStyle: "medium", timeStyle: "short" })})` : ""}
                             </p>
                           );
                         })()}
@@ -2454,9 +2452,9 @@ export function Integrations() {
                       if (!last?.at && !last?.summary) return null;
                       return (
                         <div className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm space-y-1.5">
-                          <p className="font-medium text-gray-900">Last manual HubSpot sync</p>
+                          <p className="font-medium text-gray-900">{t("integrationSettings.hubspotManual")}</p>
                           {last.at && (
-                            <p className="text-xs text-gray-500">{new Date(last.at).toLocaleString()}</p>
+                            <p className="text-xs text-gray-500">{formatRegionalDate(new Date(last.at), i18n.language, { dateStyle: "medium", timeStyle: "short" })}</p>
                           )}
                           {last.summary && <p className="text-gray-800">{last.summary}</p>}
                           {Array.isArray(last.errors) && last.errors.length > 0 && (
@@ -2525,7 +2523,7 @@ export function Integrations() {
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="font-semibold">
-                              {selectionRequired ? "Select an event type to enable sync" : "Calendly connected"}
+                              {selectionRequired ? t("integrationSettings.eventSelect") : "Calendly connected"}
                             </p>
                             <Badge
                               variant="default"
@@ -2548,39 +2546,39 @@ export function Integrations() {
                           <div className="mt-3 space-y-2 text-xs sm:text-sm">
                             <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
                               <span className={pollingActive || selectionRequired ? "text-sky-800" : "text-emerald-800"}>
-                                Calendly account
+                                {t("integrationSettings.calendlyAccount")}
                               </span>
-                              <span className="min-w-0 break-words font-medium sm:text-right">
-                                {accountEmail || accountName || userUri || "Connected account"}
-                              </span>
-                            </div>
-                            <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
-                              <span className={pollingActive || selectionRequired ? "text-sky-800" : "text-emerald-800"}>
-                                Workspace event
-                              </span>
-                              <span className="min-w-0 break-words font-medium sm:text-right">
-                                {selectedName || "Not selected"}
+                              <span className="min-w-0 break-words font-medium sm:text-end">
+                                {accountEmail || accountName || userUri || t("integrationSettings.connectedAccount")}
                               </span>
                             </div>
                             <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
                               <span className={pollingActive || selectionRequired ? "text-sky-800" : "text-emerald-800"}>
-                                Booking sync
+                                {t("integrationSettings.workspaceEvent")}
                               </span>
-                              <span className="font-medium sm:text-right">
+                              <span className="min-w-0 break-words font-medium sm:text-end">
+                                {selectedName || t("integrationSettings.notSelected")}
+                              </span>
+                            </div>
+                            <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
+                              <span className={pollingActive || selectionRequired ? "text-sky-800" : "text-emerald-800"}>
+                                {t("integrationSettings.bookingSync")}
+                              </span>
+                              <span className="font-medium sm:text-end">
                                 {selectionRequired
-                                  ? "Waiting for event selection"
+                                  ? t("integrationSettings.waitingEvent")
                                   : pollingActive
-                                  ? "Polling (Calendly Free / no webhooks)"
+                                  ? t("integrationSettings.polling")
                                   : webhookActive
-                                    ? "Webhooks"
+                                    ? t("integrationSettings.webhooks")
                                     : webhookStatus.replace(/_/g, " ")}
                               </span>
                             </div>
                             {lastPollAt && pollingActive && !selectionRequired && (
                               <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
-                                <span className="text-sky-800">Last sync</span>
-                                <span className="font-medium sm:text-right">
-                                  {new Date(lastPollAt).toLocaleString()}
+                                <span className="text-sky-800">{t("integrationSettings.lastSync")}</span>
+                                <span className="font-medium sm:text-end">
+                                  {formatRegionalDate(new Date(lastPollAt), i18n.language, { dateStyle: "medium", timeStyle: "short" })}
                                 </span>
                               </div>
                             )}
@@ -2599,27 +2597,26 @@ export function Integrations() {
                             </a>
                           ) : selectionRequired ? (
                             <p className="mt-2 text-xs sm:text-sm">
-                              This Calendly account has multiple events. Choose the one that belongs to this workspace.
+                              {t("integrationSettings.multipleEvents")}
                             </p>
                           ) : (
-                            <p className="mt-1">Calendly is connected, but no public booking link was detected.</p>
+                            <p className="mt-1">{t("integrationSettings.eventMissingLink")}</p>
                           )}
                           {pollingActive && !selectionRequired && (
                             <p className="mt-2 text-xs sm:text-sm text-sky-900">
-                              Booking confirmations may sync by polling every few minutes, or immediately when you use
-                              Sync bookings now.
+                              {t("integrationSettings.pollingHelp")}
                             </p>
                           )}
                         </div>
                         <div className="rounded-lg border border-gray-200 p-4 space-y-3">
                           <div>
-                            <p className="text-sm font-medium text-gray-900">Event type for this workspace</p>
+                            <p className="text-sm font-medium text-gray-900">{t("integrationSettings.eventType")}</p>
                             <p className="text-xs text-gray-500">
                               Only bookings for the selected event are imported. Other events on this Calendly account stay out of this workspace.
                             </p>
                           </div>
                           {calendlyManageTypesQuery.isFetching ? (
-                            <p className="text-sm text-gray-500">Loading event types…</p>
+                            <p className="text-sm text-gray-500">{t("integrationSettings.eventLoading")}</p>
                           ) : (
                             <CalendlyEventTypePicker
                               options={manageTypes}
@@ -2678,7 +2675,7 @@ export function Integrations() {
                       data-testid={`button-sync-${managingIntegration.id}`}
                     >
                       <RefreshCw
-                        className={`h-3 w-3 mr-1 ${syncIntegrationMutation.isPending ? "animate-spin" : ""}`}
+                        className={`h-3 w-3 me-1 ${syncIntegrationMutation.isPending ? "animate-spin" : ""}`}
                       />
                       {managingIntegration.id === "calendly" &&
                       (managingConnected.config as Record<string, unknown>)?.calendlySyncMode === "polling"
@@ -2687,8 +2684,8 @@ export function Integrations() {
                             (managingConnected.config as Record<string, unknown>)?.calendlyWebhookStatus === "failed"
                           ? "Sync bookings now"
                           : managingIntegration.id === "calendly"
-                            ? "Sync Calendly"
-                            : "Sync now"}
+                            ? t("integrationSettings.calendlySync")
+                            : t("integrationSettings.syncNow")}
                     </Button>
                     <Button
                       variant="outline"
@@ -2700,7 +2697,7 @@ export function Integrations() {
                       disabled={deleteIntegrationMutation.isPending}
                       data-testid={`button-disconnect-${managingIntegration.id}`}
                     >
-                      {managingIntegration.id === "calendly" ? "Disconnect Calendly" : "Disconnect"}
+                      {managingIntegration.id === "calendly" ? t("integrationSettings.calendlyDisconnect") : t("integrationSettings.disconnect")}
                     </Button>
                   </div>
                 </div>
@@ -2723,7 +2720,7 @@ export function Integrations() {
             }
           }}
         >
-          <DialogContent className="max-w-lg h-[90vh] sm:h-auto sm:max-h-[85vh] flex flex-col p-0 overflow-hidden">
+          <DialogContent dir={i18n.dir()} className="max-w-lg h-[90vh] sm:h-auto sm:max-h-[85vh] flex flex-col p-0 overflow-hidden">
             {connectingIntegration && (
               <>
                 <DialogHeader className="flex-shrink-0 p-6 pb-2">
@@ -2735,14 +2732,12 @@ export function Integrations() {
                     />
                     <div>
                       <DialogTitle>
-                        {connectingIntegration.id === "hubspot"
-                          ? "Connect HubSpot"
-                          : `Connect ${connectingIntegration.name}`}
+                        {t("integrationSettings.connectProvider", { provider: connectingIntegration.name })}
                       </DialogTitle>
                       <DialogDescription>
                         {connectingIntegration.id === "hubspot"
-                          ? "Link your HubSpot private app to sync contacts."
-                          : connectingIntegration.description}
+                          ? t("integrationSettings.hubspotDialogHelp")
+                          : integrationDisplay(t, connectingIntegration.description)}
                       </DialogDescription>
                     </div>
                   </div>
@@ -2752,9 +2747,9 @@ export function Integrations() {
 
                   {connectingIntegration.fields.map((field) => (
                     <div key={field.key} className="space-y-2">
-                      <Label htmlFor={`field-${field.key}`}>{field.label}</Label>
+                      <Label htmlFor={`field-${field.key}`}>{integrationDisplay(t, field.label)}</Label>
                       <Input
-                        id={`field-${field.key}`}
+                        id={`field-${field.key}`} dir="ltr"
                         type={field.type || "text"}
                         placeholder={field.placeholder}
                         value={integrationForm[field.key] || ""}
@@ -2770,7 +2765,7 @@ export function Integrations() {
                         data-testid={`input-${connectingIntegration.id}-${field.key}`}
                       />
                       {field.helpText && (
-                        <p className="text-xs text-gray-500">{field.helpText}</p>
+                        <p className="text-xs text-gray-500">{integrationDisplay(t, field.helpText)}</p>
                       )}
                     </div>
                   ))}
@@ -2778,7 +2773,7 @@ export function Integrations() {
                   {connectingIntegration.id === "calendly" && (
                     <div className="space-y-3 rounded-lg border border-gray-200 p-4">
                       <div>
-                        <p className="text-sm font-medium text-gray-900">Event type for this workspace</p>
+                        <p className="text-sm font-medium text-gray-900">{t("integrationSettings.eventType")}</p>
                         <p className="text-xs text-gray-500">
                           If this Calendly account has more than one event, choose the one customers should book for this workspace.
                         </p>
@@ -2804,11 +2799,11 @@ export function Integrations() {
                   {connectingIntegration.id === "hubspot" ? (
                     <>
                       <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50/90 p-4">
-                        <p className="text-sm font-medium text-gray-900">Sync contacts</p>
+                        <p className="text-sm font-medium text-gray-900">{t("integrationSettings.syncContacts")}</p>
                         <p className="text-sm text-gray-600 leading-relaxed">
                           Automatically sync new and updated WhachatCRM leads to HubSpot contacts.
                         </p>
-                        <p className="text-xs text-gray-500">Auto-sync runs in the background (~2 minutes).</p>
+                        <p className="text-xs text-gray-500">{t("integrationSettings.autoSyncHelp")}</p>
                       </div>
                       <p className="text-xs text-gray-400 leading-snug">
                         More advanced HubSpot features will be added in future updates.
@@ -2818,7 +2813,7 @@ export function Integrations() {
                     connectingIntegration.syncOptions &&
                     connectingIntegration.syncOptions.length > 0 && (
                       <div className="space-y-2 pt-2">
-                        <Label>Sync Options</Label>
+                        <Label>{t("integrationSettings.syncOptions")}</Label>
                         <div className="space-y-2 border rounded-md p-3">
                           {connectingIntegration.syncOptions.map((option) => {
                             const locked = !!option.comingSoon || !!option.required;
@@ -2828,7 +2823,7 @@ export function Integrations() {
                                 ? true
                                 : selectedSyncOptions.includes(option.id);
                             return (
-                              <div key={option.id} className="flex items-start space-x-2">
+                              <div key={option.id} className="flex items-start gap-2">
                                 <Checkbox
                                   id={`sync-${option.id}`}
                                   checked={checked}
@@ -2848,18 +2843,18 @@ export function Integrations() {
                                         locked && !option.required ? "cursor-default text-gray-500" : "cursor-pointer",
                                       )}
                                     >
-                                      {option.label}
+                                      {integrationDisplay(t, option.label)}
                                     </label>
                                     {option.comingSoon && (
                                       <Badge
                                         variant="secondary"
                                         className="h-5 text-[10px] font-semibold uppercase tracking-wide"
                                       >
-                                        Coming soon
+                                        {t("integrationSettings.coming")}
                                       </Badge>
                                     )}
                                   </div>
-                                  <p className="text-xs text-gray-500">{option.description}</p>
+                                  <p className="text-xs text-gray-500">{integrationDisplay(t, option.description)}</p>
                                 </div>
                               </div>
                             );
@@ -2870,7 +2865,7 @@ export function Integrations() {
                   )}
                 </div>
                 <DialogFooter className="flex-shrink-0 border-t p-6 mt-0">
-                  <Button variant="outline" onClick={() => setConnectingIntegration(null)}>Cancel</Button>
+                  <Button variant="outline" onClick={() => setConnectingIntegration(null)}>{t("common.cancel")}</Button>
                   <Button 
                     onClick={handleConnectIntegration}
                     disabled={
@@ -2888,8 +2883,8 @@ export function Integrations() {
                     {createIntegrationMutation.isPending || calendlyEventTypesLoading
                       ? connectingIntegration.id === "calendly" && calendlyEventTypesLoading
                         ? "Loading events..."
-                        : "Connecting..."
-                      : "Connect"}
+                        : t("integrationSettings.connecting")
+                      : t("integrationSettings.connect")}
                   </Button>
                 </DialogFooter>
               </>

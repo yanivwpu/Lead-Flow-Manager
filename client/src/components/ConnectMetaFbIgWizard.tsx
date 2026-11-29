@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -126,6 +127,7 @@ export function ConnectMetaFbIgWizard({
   initialStage = "idle",
   existingInstagramAccountId,
 }: ConnectMetaFbIgWizardProps) {
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const isFacebook = channel === "facebook";
@@ -159,8 +161,7 @@ export function ConnectMetaFbIgWizard({
     try {
       const resp = await fetch("/api/integrations/meta/oauth-pages", { credentials: "include" });
       if (!resp.ok) {
-        const data = (await resp.json()) as any;
-        setPagesError(data.error || "Could not load your pages — please reconnect");
+        setPagesError(t("integrationSettings.metaLoadFailed"));
         setStage("idle");
         return;
       }
@@ -183,10 +184,9 @@ export function ConnectMetaFbIgWizard({
         { credentials: "include" }
       );
       if (!resp.ok) {
-        const data = (await resp.json()) as any;
         toast({
-          title: "Setup unavailable",
-          description: data.error || "Could not start the connection",
+          title: t("integrationSettings.connectionFailed"),
+          description: t("integrationSettings.tryAgain"),
           variant: "destructive",
         });
         setRedirectLoading(false);
@@ -195,7 +195,7 @@ export function ConnectMetaFbIgWizard({
       const data = (await resp.json()) as { url: string };
       window.location.href = data.url;
     } catch (e: any) {
-      toast({ title: "Error", description: e.message, variant: "destructive" });
+      toast({ title: t("integrationSettings.connectionFailed"), description: t("integrationSettings.tryAgain"), variant: "destructive" });
       setRedirectLoading(false);
     }
   };
@@ -329,7 +329,7 @@ export function ConnectMetaFbIgWizard({
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
-      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto" data-testid="dialog-meta-connect">
+      <DialogContent dir={i18n.dir()} className="sm:max-w-md max-h-[90vh] overflow-y-auto" data-testid="dialog-meta-connect">
         <DialogHeader>
           <div className="flex items-center gap-2.5 mb-1">
             <div
@@ -340,8 +340,8 @@ export function ConnectMetaFbIgWizard({
             </div>
             <DialogTitle className="text-base">
               {stage === "success"
-                ? `${channelTitle} connected`
-                : `Connect ${channelTitle}`}
+                ? t("integrationSettings.providerConnected", { provider: channelTitle })
+                : t("integrationSettings.connectProvider", { provider: channelTitle })}
             </DialogTitle>
           </div>
           {stage === "idle" && (
@@ -371,10 +371,9 @@ export function ConnectMetaFbIgWizard({
                 className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 space-y-2"
                 data-testid="facebook-page-requirement"
               >
-                <p className="text-sm font-semibold text-slate-900">A Facebook Page is required for Messenger</p>
+                <p className="text-sm font-semibold text-slate-900">{t("integrationSettings.facebookPageRequired")}</p>
                 <p className="text-xs leading-relaxed text-slate-700">
-                  Use your existing personal Facebook login to approve access. WhachatCRM receives
-                  messages sent to your selected Facebook Page, not messages sent to your personal profile.
+                  {t("integrationSettings.facebookPageHelp")}
                 </p>
                 <a
                   href={FACEBOOK_PAGE_CREATE_URL}
@@ -383,29 +382,29 @@ export function ConnectMetaFbIgWizard({
                   className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"
                   data-testid="link-create-facebook-page-idle"
                 >
-                  Don't have a Page? Create one for free
+                  {t("integrationSettings.facebookCreatePage")}
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
                 <p className="text-xs text-slate-600">
-                  After creating your Page, return here and continue with Facebook to authorize it.
+                  {t("integrationSettings.facebookReturn")}
                 </p>
               </div>
             )}
 
             <div className="p-4 bg-gray-50 rounded-lg space-y-2">
-              <p className="text-xs font-medium text-gray-700">This will request permission to:</p>
+              <p className="text-xs font-medium text-gray-700">{t("integrationSettings.metaPermissions")}</p>
               <ul className="space-y-1.5">
                 {(isFacebook
                   ? [
-                      "Send and receive messages on your Facebook Pages",
-                      "Read page conversations and engagement",
-                      "Subscribe to new message notifications",
+                      t("integrationSettings.facebookMessages"),
+                      t("integrationSettings.facebookRead"),
+                      t("integrationSettings.facebookSubscribe"),
                     ]
                   : [
-                      "Access connected Instagram business accounts",
-                      "Receive Instagram DM conversations in the unified inbox",
-                      "Send and reply to Instagram messages",
-                      "Enable real-time message sync and notifications",
+                      t("integrationSettings.instagramAccess"),
+                      t("integrationSettings.instagramReceive"),
+                      t("integrationSettings.instagramReply"),
+                      t("integrationSettings.metaSync"),
                     ]
                 ).map((item) => (
                   <li key={item} className="flex items-center gap-2 text-xs text-gray-600">
@@ -425,13 +424,13 @@ export function ConnectMetaFbIgWizard({
             >
               {redirectLoading ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Redirecting to Facebook…
+                  <Loader2 className="h-4 w-4 me-2 animate-spin" />
+                  {t("integrationSettings.metaRedirect")}
                 </>
               ) : (
                 <>
-                  <Facebook className="h-4 w-4 mr-2" />
-                  Continue with Facebook
+                  <Facebook className="h-4 w-4 me-2" />
+                  {t("integrationSettings.metaContinue")}
                 </>
               )}
             </Button>
@@ -502,7 +501,7 @@ export function ConnectMetaFbIgWizard({
                   onClick={() => setStage("idle")}
                   data-testid="button-try-again"
                 >
-                  <RefreshCcw className="h-4 w-4 mr-2" />
+                  <RefreshCcw className="h-4 w-4 me-2" />
                   Authorize additional Facebook Pages
                 </Button>
               </div>
@@ -602,7 +601,7 @@ export function ConnectMetaFbIgWizard({
                     onClick={() => setStage("idle")}
                     data-testid="button-authorize-additional-pages"
                   >
-                    <RefreshCcw className="h-3.5 w-3.5 mr-2" />
+                    <RefreshCcw className="h-3.5 w-3.5 me-2" />
                     Authorize additional Facebook Pages
                   </Button>
                 </div>
@@ -636,7 +635,7 @@ export function ConnectMetaFbIgWizard({
             </div>
 
             <div className="p-3 bg-blue-50 border border-blue-100 rounded-lg space-y-1.5">
-              <p className="text-xs font-medium text-blue-800">Instagram Account ID</p>
+              <p className="text-xs font-medium text-blue-800">{t("integrationSettings.instagramId")}</p>
               {manualInstagramId ? (
                 <p className="text-xs text-blue-700">
                   Your Instagram Account ID has been pre-filled from a previous connection. Click <strong>Connect</strong> to continue, or paste a different ID below.
@@ -650,11 +649,11 @@ export function ConnectMetaFbIgWizard({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-gray-700">Instagram Account ID</label>
+              <label className="text-xs font-medium text-gray-700">{t("integrationSettings.instagramId")}</label>
               <input
                 type="text"
                 className="w-full border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-300 focus:border-pink-400"
-                placeholder="e.g. 17841480019232860"
+                placeholder="17841480019232860" dir="ltr"
                 value={manualInstagramId}
                 onChange={(e) => setManualInstagramId(e.target.value.trim())}
                 data-testid="input-instagram-account-id"
@@ -668,7 +667,7 @@ export function ConnectMetaFbIgWizard({
                 onClick={() => setStage("page_select")}
                 data-testid="button-ig-id-back"
               >
-                Back
+                {t("common.back")}
               </Button>
               <Button
                 className="flex-1 text-white"
@@ -677,7 +676,7 @@ export function ConnectMetaFbIgWizard({
                 onClick={() => void handleDoConnect(selectedPage, manualInstagramId)}
                 data-testid="button-ig-id-connect"
               >
-                Connect
+                {t("integrationSettings.connect")}
               </Button>
             </div>
           </div>
@@ -815,7 +814,7 @@ export function ConnectMetaFbIgWizard({
                 onClick={handleClose}
                 data-testid="button-close-success"
               >
-                Close
+                {t("common.close")}
               </Button>
               <Button
                 className="flex-1 bg-emerald-600 hover:bg-emerald-700"
@@ -825,8 +824,8 @@ export function ConnectMetaFbIgWizard({
                 }}
                 data-testid="button-go-to-inbox"
               >
-                <Inbox className="h-4 w-4 mr-1.5" />
-                Go to Inbox
+                <Inbox className="h-4 w-4 me-1.5" />
+                {t("integrationSettings.inboxOpen")}
               </Button>
             </div>
           </div>
