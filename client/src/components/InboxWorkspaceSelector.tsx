@@ -24,6 +24,7 @@ export function InboxWorkspaceSelector() {
       const res = await fetch("/api/inbox/workspace", { method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspaceId }) });
       if (!res.ok) throw new Error("Workspace unavailable");
+      try { window.localStorage.setItem("inbox-workspace-changed", crypto.randomUUID()); } catch { /* Storage is optional. */ }
       window.location.assign("/app/inbox");
     } catch { setBusy(false); setError(true); }
   }

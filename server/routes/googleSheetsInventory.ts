@@ -72,6 +72,8 @@ function workspaceRoute(access: typeof canManageSheets, handler: (req: Request, 
     try {
       const workspace = inboxWorkspaceId(req);
       if (!await access(workspace, isInboxAdmin(req))) throw new SheetsError("accessRequired", 403);
+      const expectedWorkspace = req.get("X-RGE-Sheets-Workspace");
+      if (expectedWorkspace !== undefined && expectedWorkspace !== workspace) throw new SheetsError("workspaceChanged", 409);
       await handler(req, res, workspace);
     } catch (error) {
       if (error instanceof z.ZodError) res.status(400).json({ code: "invalidInput" });
@@ -120,7 +122,7 @@ export function registerGoogleSheetsInventoryRoutes(app: Express, access = canMa
     const config = sourceConfig(source);
     const dataset = config?.dataset as { spreadsheetId: string; tabId: number; mapping: unknown } | undefined;
     res.json({
-      available: sheetsOAuthReady(), status: source?.connectionStatus ?? "disconnected",
+      workspaceId: workspace, available: sheetsOAuthReady(), status: source?.connectionStatus ?? "disconnected",
       dataset: dataset && { spreadsheetId: dataset.spreadsheetId, tabId: dataset.tabId, mapping: dataset.mapping },
     });
   }));

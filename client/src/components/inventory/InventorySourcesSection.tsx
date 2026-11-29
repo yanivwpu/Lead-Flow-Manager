@@ -1,4 +1,4 @@
-import { GoogleSheetsInventoryCard } from "./GoogleSheetsInventoryCard";
+import { fetchSheetsConnection, GoogleSheetsInventoryCard, type SheetsConnection } from "./GoogleSheetsInventoryCard";
 import { lastSuccessfulSyncIso } from "@/lib/inventorySourceConnectionUi";
 import type { TFunction } from "i18next";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
@@ -209,6 +209,41 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
   });
 
   const sourcesEnabled = !!status?.canUse;
+  const sheetsKey = useMemo(() => ["/api/inventory/google-sheets", user?.id], [user?.id]);
+  const { data: sheets, refetch: refetchSheets } = useQuery({
+    queryKey: sheetsKey,
+    queryFn: fetchSheetsConnection,
+    enabled: sourcesEnabled && !!user?.id,
+    refetchOnWindowFocus: "always",
+  });
+  const [sheetsEditor, setSheetsEditor] = useState<{ workspaceId: string; oauthResult?: string }>();
+
+  useEffect(() => {
+    if (sheets === undefined) return;
+    setSheetsEditor(current => current?.workspaceId === sheets?.workspaceId ? current : undefined);
+    const location = new URL(window.location.href);
+    const oauthResult = location.searchParams.get("sheets");
+    if (!oauthResult) return;
+    location.searchParams.delete("sheets");
+    window.history.replaceState(window.history.state, "", location);
+    if (sheets) setSheetsEditor({ workspaceId: sheets.workspaceId, oauthResult });
+  }, [sheets]);
+
+  useEffect(() => {
+    function onWorkspaceChange(event: StorageEvent) {
+      if (event.key !== "inbox-workspace-changed") return;
+      setSheetsEditor(undefined);
+      queryClient.setQueryData(sheetsKey, null);
+      if (sourcesEnabled) void refetchSheets({ cancelRefetch: true });
+    }
+    window.addEventListener("storage", onWorkspaceChange);
+    return () => window.removeEventListener("storage", onWorkspaceChange);
+  }, [queryClient, sheetsKey, sourcesEnabled, refetchSheets]);
+
+  function updateSheetsConnection(next: SheetsConnection) {
+    queryClient.setQueryData<SheetsConnection | null>(sheetsKey, current =>
+      current?.workspaceId === next.workspaceId ? next : current);
+  }
 
   const {
     data: sourcesBundle,
@@ -242,6 +277,8 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     setEditingSourceId(null);
     setConnectingProvider(null);
     setReplacingSecret(false);
+    setShowConnectorPicker(false);
+    setSheetsEditor(undefined);
     setDisconnectSourceId(null);
     setForm({ ...EMPTY_INVENTORY_SOURCE_FORM });
     setMaxListingsDraft(null);
@@ -626,7 +663,16 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     hasStoredCredentials: activeSource?.hasCredentials ?? false,
     replacing: replacingSecret,
   });
-  const hasConnectedSource = connectedSummaries.length > 0;
+  const sheetsConnected = !!sheets && ["connected", "configuring", "error"].includes(sheets.status);
+  const hasConnectedSource = connectedSummaries.length > 0 || sheetsConnected;
+  const connectors = sheets && !sheetsConnected ? [{
+    id: "google_sheets" as const,
+    label: t("rgeSheets.title"),
+    helper: t("rgeSheets.description"),
+    status: sheets.available ? "available" as const : "coming_soon" as const,
+    disabled: !sheets.available,
+  }, ...connectorAvailability] : connectorAvailability;
+  const sheetsEditorOpen = !!sheets && sheetsEditor?.workspaceId === sheets.workspaceId;
   const showConnectors = !hasConnectedSource || showConnectorPicker;
   const editorOpen = formOpen && isListingSyncProvider && providerAvailable;
 
@@ -645,13 +691,18 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
         </Alert>
       )}
 
+      {status.canUse && sheets && sheetsEditorOpen && (
+        <GoogleSheetsInventoryCard key={sheets.workspaceId} connection={sheets}
+          onConnectionChange={updateSheetsConnection}
+          onClose={() => setSheetsEditor(undefined)} oauthResult={sheetsEditor?.oauthResult} />
+      )}
       {status.canUse && (
         <>
           {!isCompact && <p className="text-sm text-muted-foreground">
             {t("rgeInventory.inventoryHelp")}
           </p>}
 
-          {sourcesError ? (
+          {sourcesError && (
             <Alert className="border-red-200 bg-red-50/80">
               <AlertCircle className="h-4 w-4 text-red-800" />
               <AlertTitle className="text-red-950">{t("rgeInventory.loadError")}</AlertTitle>
@@ -668,7 +719,8 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                 </Button>
               </AlertDescription>
             </Alert>
-          ) : sourcesLoading ? (
+          )}
+          {sourcesLoading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
               <Loader2 className="h-4 w-4 animate-spin" />
               {t("rgeInventory.loading")}
@@ -678,6 +730,24 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
               {hasConnectedSource && (
                 <div className="space-y-2" data-testid="inventory-connected-sources">
                   <h3 className="sr-only">{t("rgeInventory.sources")}</h3>
+                  {sheetsConnected && sheets && (
+                    <div className="rounded-lg border border-gray-200 bg-white px-4 py-3 space-y-2" data-testid="inventory-source-card-google_sheets">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold text-gray-900">{t("rgeSheets.title")}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {sheets.status === "connected" ? t("rgeSheets.status.connected")
+                              : sheets.status === "configuring" ? t("rgeSheets.status.configuring") : t("rgeSheets.status.error")}
+                          </p>
+                          <p className="text-xs text-muted-foreground">{t("rgeSheets.syncInactive")}</p>
+                        </div>
+                        <Button type="button" size="sm" variant="outline" aria-expanded={sheetsEditorOpen}
+                          onClick={() => setSheetsEditor(sheetsEditorOpen ? undefined : { workspaceId: sheets.workspaceId })}>
+                          {sheetsEditorOpen ? t("rgeSheets.close") : t("rgeSheets.setup")}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                   {connectedSummaries.map((card) => {
                     const source = sources.find((s) => s.id === card.sourceId);
                     const cardSyncing = source?.lastSyncStatus === "running";
@@ -834,7 +904,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                 </div>
               )}
 
-            {hasConnectedSource && publicationStats && (
+            {connectedSummaries.length > 0 && publicationStats && (
               <div
                 className="rounded-lg border border-gray-200 bg-white px-4 py-3 space-y-2"
                 data-testid="inventory-agent-page-publication"
@@ -966,7 +1036,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                     ) : null}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {connectorAvailability.map((connector) => (
+                    {connectors.map((connector) => (
                       <div
                         key={connector.id}
                         className="rounded-lg border border-gray-200 bg-muted/20 p-3 space-y-2"
@@ -996,7 +1066,13 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                           variant={connector.status === "available" ? "default" : "outline"}
                           className={connector.status === "available" ? "bg-brand-green hover:bg-brand-green/90" : undefined}
                           disabled={connector.disabled}
-                          onClick={() => openConnectProvider(connector.id)}
+                          onClick={() => {
+                            if (connector.id === "google_sheets" && sheets) {
+                              setSheetsEditor({ workspaceId: sheets.workspaceId });
+                            } else {
+                              openConnectProvider(connector.id);
+                            }
+                          }}
                           data-testid={`button-inventory-connect-${connector.id}`}
                         >
                           {connector.status === "available"
@@ -1541,7 +1617,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
               {t("rgeInventory.section")}
             </CardTitle>
           </CardHeader>
-          <CardContent className="px-4 pb-4"><GoogleSheetsInventoryCard key={user?.id} />{inner}</CardContent>
+          <CardContent className="px-4 pb-4">{inner}</CardContent>
         </Card>
         {removeSourceDialog}
         {bulkPublishDialog}
@@ -1573,7 +1649,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
               {t("rgeInventory.reviewHint")}
             </CardDescription>
           </CardHeader>
-          <CardContent><GoogleSheetsInventoryCard key={user?.id} />{inner}</CardContent>
+          <CardContent>{inner}</CardContent>
         </Card>
       </section>
       {removeSourceDialog}

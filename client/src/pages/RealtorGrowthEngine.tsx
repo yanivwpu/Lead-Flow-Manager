@@ -1011,7 +1011,7 @@ export function RealtorGrowthEngine() {
 
   const isOnboardingPath = location.includes("/realtor-growth-engine/onboarding");
 
-  const { data: templateData, isLoading, isError, error: queryError } = useQuery<TemplateData>({
+  const { data: templateData, isLoading, error: queryError } = useQuery<TemplateData>({
     queryKey: ["/api/templates/realtor-growth-engine", new URLSearchParams(window.location.search).get("bypass")],
     queryFn: async ({ queryKey }) => {
       const url = queryKey[1] ? `/api/templates/realtor-growth-engine?bypass=${queryKey[1]}` : "/api/templates/realtor-growth-engine";
@@ -1217,7 +1217,7 @@ export function RealtorGrowthEngine() {
     );
   }
 
-  if (isError || !templateData) {
+  if (!templateData || /^(401|403):/.test((queryError as Error | null)?.message ?? "")) {
     const msg = (queryError as Error)?.message || t("rgeApp.loadDescription");
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 px-4 text-center" data-testid="state-error">
