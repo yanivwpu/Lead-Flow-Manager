@@ -2446,8 +2446,10 @@ export async function registerRoutes(
         chatbotWillFire: inboxChatbotWillFire,
         contact: inboxContact,
         conversation: inboxConversation,
+        message: inboxMessage,
       } = inboxResult;
-      if (!inboxResult.success || !inboxContact || !inboxConversation) {
+      if (inboxResult.deduped) return res.status(200).send("");
+      if (!inboxResult.success || !inboxContact || !inboxConversation || !inboxMessage) {
         console.error("[inbound-processing] Twilio processing returned incomplete state", {
           messageSid: parsed.messageSid,
           userId,
@@ -2464,7 +2466,7 @@ export async function registerRoutes(
         const bookingIntent = detectHighConfidenceBookingIntent(inboundBody);
         await dispatchInboundMessagingAutomation({
           userId,
-          isNewChat,
+          isNewChat: channel === "whatsapp" ? isNewChat && inboxIsNewConv : isNewChat,
           updatedChat,
           messageBody: inboundBody,
           contact: inboxContact,
@@ -2482,7 +2484,11 @@ export async function registerRoutes(
                 console.log(`[W2] Outbound suppressed (Twilio) — chatbot owns this reply for userId: ${userId}`);
               }
 
-              const w2 = await runW2QualificationEngine(userId, updatedChat, parsed.body, inboxContact);
+              const w2 = await runW2QualificationEngine(userId, updatedChat, inboundBody, inboxContact, {
+                conversationId: inboxConversation.id,
+                messageId: inboxMessage.id,
+                chatbotOwnsReply: inboxChatbotWillFire,
+              });
               if (w2.signalsDetected.length > 0) {
                 console.log(`[W2] Signals detected for chat ${updatedChat.id}: ${w2.signalsDetected.join(", ")} score+=${w2.scoreAdjustment}`);
               }
@@ -2970,6 +2976,7 @@ export async function registerRoutes(
       // Phase A: capture contact and conversationId from processIncomingMessage for Growth Engine
       let metaInboxContact: any = null;
       let metaInboxConversationId: string | null = null;
+      let metaInboxMessageId: string | null = null;
 
       if (incomingMessage) {
         const user = await findUserByMetaPhoneNumberId(incomingMessage.phoneNumberId);
@@ -2998,6 +3005,7 @@ export async function registerRoutes(
               metaInboxResult = { chatbotWillFire: result.chatbotWillFire, isNewConversation: result.isNewConversation, deduped: result.deduped };
               metaInboxContact = result.contact;
               metaInboxConversationId = result.conversation?.id ?? null;
+              metaInboxMessageId = result.success ? result.message?.id ?? null : null;
               if (!result.success || !result.contact || !result.conversation) {
                 console.error("[inbound-processing] Meta WhatsApp processing returned incomplete state", {
                   messageId: incomingMessage.messageId,
@@ -3365,7 +3373,8 @@ export async function registerRoutes(
       res.status(200).send("EVENT_RECEIVED");
 
       // Process legacy chat write and other side effects asynchronously (non-critical)
-      if (incomingMessage && !(metaInboxResult as { deduped: boolean } | null)?.deduped) {
+      if (incomingMessage && metaInboxContact && metaInboxConversationId && metaInboxMessageId &&
+          !(metaInboxResult as { deduped: boolean } | null)?.deduped) {
         const user = await findUserByMetaPhoneNumberId(incomingMessage.phoneNumberId);
         if (user) {
           try {
@@ -3414,7 +3423,8 @@ export async function registerRoutes(
               const metaBookingIntent = detectHighConfidenceBookingIntent(metaInboundText);
               await dispatchInboundMessagingAutomation({
                 userId: user.id,
-                isNewChat: messages.length === 1,
+                isNewChat: messages.length === 1 &&
+                  ((metaInboxResult as { isNewConversation: boolean } | null)?.isNewConversation ?? false),
                 updatedChat: chat,
                 messageBody: metaInboundText,
                 contact: metaInboxContact ?? undefined,
@@ -3438,7 +3448,11 @@ export async function registerRoutes(
 
                     const freshChat = await storage.getChat(chat.id);
                     if (!freshChat) return;
-                    const w2 = await runW2QualificationEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact ?? undefined);
+                    const w2 = await runW2QualificationEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact, {
+                      conversationId: metaInboxConversationId,
+                      messageId: metaInboxMessageId,
+                      chatbotOwnsReply: chatbotHandlesReplyMeta,
+                    });
                     if (w2.signalsDetected.length > 0) {
                       devLog(`[W2] Signals detected for chat ${chat.id}: ${w2.signalsDetected.join(", ")} score+=${w2.scoreAdjustment}`);
                     }

@@ -1,3 +1,4 @@
+import { isRgeBuyerQualificationWorkflow } from "@shared/rgePaths";
 import { useAuth } from "@/lib/auth-context";
 import { withUserQueryScope } from "@/lib/accountQueryScope";
 import { formatRegionalDate } from "@/lib/regionalFormatting";
@@ -1483,6 +1484,7 @@ export function Workflows() {
   };
 
   const getTriggerLabel = (wf: Workflow) => {
+    if (isRgeBuyerQualificationWorkflow(wf)) return t("rgeApp.w2Trigger");
     const norm = normalizeTriggerType(wf.triggerType);
     const def = ALL_TRIGGERS.find(t => t.value === norm);
     const tc = wf.triggerConditions || {};
@@ -2047,7 +2049,7 @@ export function Workflows() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
-                            <p className={cn("font-semibold text-sm truncate", wf.isActive ? "text-gray-900" : "text-gray-400")}>{wf.name}</p>
+                            <p className={cn("font-semibold text-sm truncate", wf.isActive ? "text-gray-900" : "text-gray-400")}>{isRgeBuyerQualificationWorkflow(wf) ? t("rgeApp.w2Name") : wf.name}</p>
                             {!wf.isActive && <Badge variant="outline" className="text-xs text-gray-400 border-gray-200 shrink-0">{t("automations.paused")}</Badge>}
                           </div>
                           <p className="text-xs text-gray-500 truncate">{getTriggerLabel(wf)}{wf.executionCount > 0 && ` · ${t("builderFeedback.runs", { count: wf.executionCount })}`}</p>

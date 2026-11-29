@@ -87,6 +87,7 @@ import {
   getRgeDetailCtaLabel,
   isRgeOnboardingComplete,
   isRgePurchased,
+  isRgeBuyerQualificationWorkflow,
   RGE_INVENTORY_SETTINGS_HASH,
   RGE_INVENTORY_SETTINGS_PATH,
   RGE_TEMPLATE_DETAIL_PATH,
@@ -1199,7 +1200,7 @@ export function RealtorGrowthEngine() {
       const afterW1 = list.findIndex((w) => w?.key === "W1");
       const synthetic = {
         key: "W2",
-        name: "Lead qualification (AI engine — runs on every inbound message)",
+        name: "Buyer qualification",
         enabledByDefault: true,
         trigger: { type: "inbound_message" },
         actions: [],
@@ -2749,13 +2750,15 @@ export function RealtorGrowthEngine() {
 
     const workflowRows = workflows.map((workflow) => {
       const installed = installedWorkflows?.find((row) => {
+        if (workflow.key === "W2") return isRgeBuyerQualificationWorkflow(row);
         const conditions = row.triggerConditions as { templateId?: string; templateKey?: string } | null;
         const isRge = conditions?.templateId === RGE_TEMPLATE_ID ||
           (!conditions?.templateId && row.description?.startsWith("Realtor Growth Engine:"));
         return isRge && (conditions?.templateKey === workflow.key || (!conditions?.templateKey && row.name === workflow.name));
       });
-      const status = isPaused ? "Warning" : workflow.key === "W2" ? "Running" :
+      const status = isPaused ? "Warning" :
         installed ? (installed.isActive ? "Running" : "Disabled") :
+        workflow.key === "W2" && installedWorkflows ? "Running" :
         installedWorkflows || workflowStatusError ? "Warning" : "Checking";
       return { workflow, status, detail: status === "Warning"
         ? (isPaused ? t("rgeApp.pausedAccess") : workflowStatusError ? t("rgeApp.workflowStatusUnavailable") : t("rgeApp.workflowMissing"))

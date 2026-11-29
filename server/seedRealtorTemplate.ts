@@ -161,8 +161,7 @@ export async function seedRealtorTemplate() {
               { type: "create_task", title: "Review new lead", dueDays: 1 },
             ],
           },
-          // W2 is NOT a DB workflow row: buyer qualification + cumulative `contacts.lead_score`
-          // run in `runW2QualificationEngine` on every inbound message (see server/routes + workflowEngine).
+          // W2 runs in the inbound qualification engine. Older installs may have a W2 activity row.
           {
             key: "W3",
             name: "Appointment Intent -> Booking Prompt",

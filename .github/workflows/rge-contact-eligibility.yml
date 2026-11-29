@@ -52,6 +52,7 @@ jobs:
           tests/inventory-contact-eligibility.test.ts
           tests/inventory-contact-server-gate.test.ts
           tests/rge-focused-release-review.test.ts
+          tests/rge-w2-inbound.test.ts
           tests/ai-domain-eligibility.test.ts
       - name: Sheets inventory pilot access and MLS source UI
         run: node --import tsx --test tests/rge-google-sheets-inventory.test.ts tests/inventory-source-connection-ui.test.ts
