@@ -1,6 +1,19 @@
 /** Canonical Growth Engine template id (DB, entitlements, installs). */
 export const RGE_TEMPLATE_ID = "realtor-growth-engine";
 
+/** Older RGE installs retain a workflow row for inbound buyer qualification. */
+export function isRgeBuyerQualificationWorkflow(workflow: {
+  triggerConditions?: unknown;
+  description?: string | null;
+  name: string;
+}): boolean {
+  const conditions = workflow.triggerConditions as { templateId?: string; templateKey?: string } | null;
+  const isRge = conditions?.templateId === RGE_TEMPLATE_ID ||
+    (!conditions?.templateId && workflow.description?.startsWith("Realtor Growth Engine:"));
+  return Boolean(isRge && (conditions?.templateKey === "W2" ||
+    (!conditions?.templateKey && workflow.name === "AI Qualify + Score on Every Inbound")));
+}
+
 /** In-app Realtor Growth Engine routes (shared by client + server). */
 export const RGE_TEMPLATE_DETAIL_PATH = "/app/templates/realtor-growth-engine";
 export const RGE_TEMPLATE_ONBOARDING_PATH = "/app/templates/realtor-growth-engine/onboarding";

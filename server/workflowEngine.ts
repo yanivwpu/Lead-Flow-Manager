@@ -1,7 +1,8 @@
 import { isInventoryContactEligible, isRgeContactEligible, requiresRgeContactIntent, requiresBuyerPropertyIntent } from "./inventory/inventoryContactEligibility";
+import { getW2QualificationLanguage } from "./w2QualificationLanguage";
 import { storage } from "./storage";
 import { contacts, type Chat, type Workflow, type Contact, type Channel } from "@shared/schema";
-import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
+import { RGE_TEMPLATE_ID, isRgeBuyerQualificationWorkflow } from "@shared/rgePaths";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import { subscriptionService } from "./subscriptionService";
@@ -721,6 +722,9 @@ export async function executeWorkflowActions(
   blockedReason?: string;
   sendOutcome?: WorkflowSendOutcome;
 }> {
+  if (isRgeBuyerQualificationWorkflow(workflow)) {
+    return { success: false, actionsExecuted: [], blockedReason: "inbound_message_required", sendOutcome: "guard_skipped" };
+  }
   if (requiresRgeContactIntent(workflow) || requiresBuyerPropertyIntent(workflow)) {
     contact = contact ? await storage.getContact(contact.id) : undefined;
     if (!contact || contact.userId !== workflow.userId || !(await (requiresBuyerPropertyIntent(workflow) ? isInventoryContactEligible(contact) : isRgeContactEligible(contact)))) {
@@ -1280,6 +1284,7 @@ export async function triggerKeywordWorkflows(
     const workflows = await storage.getActiveWorkflowsByTrigger(userId, "keyword");
     for (const workflow of workflows) {
       const templateKey = (workflow.triggerConditions as { templateKey?: string } | undefined)?.templateKey;
+      if (isRgeBuyerQualificationWorkflow(workflow)) continue;
       if (templateKey === "W3" && (sysCalendlyInbound || conversationChannel === "calendly")) {
         continue;
       }
@@ -1292,6 +1297,9 @@ export async function triggerKeywordWorkflows(
       );
       
       if (keywordMatched) {
+        // Booking keywords such as "call" can also appear in personal WhatsApp chats.
+        if (templateKey === "W3" && conversationChannel === "whatsapp" && isGrowthEngineWorkflow(workflow) &&
+            (!contact || contact.userId !== userId || !(await isRgeContactEligible(contact)))) continue;
         if (templateKey === "W3" && (calendlyBooking || hasAgentCalendlyIntegration)) {
           await executeW3CalendlyKeywordResponse(workflow, chat, message, contact, conversationId);
         } else {
@@ -1360,11 +1368,18 @@ export async function runW2QualificationEngine(
   userId: string,
   chat: Chat,
   message: string,
-  contact?: Contact
+  contact: Contact | undefined,
+  context: { conversationId: string; messageId: string; chatbotOwnsReply: boolean },
 ): Promise<W2Result> {
-  if (!contact || contact.userId !== userId || !(await isInventoryContactEligible(contact, contact.buyerPreferenceProfile))) {
-    return { scoreAdjustment: 0, qualificationQuestion: null, fieldUpdates: {}, signalsDetected: [] };
-  }
+  const skipped = { scoreAdjustment: 0, qualificationQuestion: null, fieldUpdates: {}, signalsDetected: [] };
+  if (!message.trim() || !contact || contact.userId !== userId || chat.userId !== userId) return skipped;
+  const access = await evaluateGrowthEngineAccess(userId, { readOnly: true });
+  if (!access.ok) return skipped;
+  // Older installs have a W2 workflow row. Newer installs run the same engine without one.
+  const installed = (await storage.getWorkflows(userId)).filter(isRgeBuyerQualificationWorkflow);
+  const workflow = installed.find((row) => row.isActive);
+  if (installed.length && !workflow) return skipped;
+  if (!(await isInventoryContactEligible(contact, contact.buyerPreferenceProfile))) return skipped;
   const prefs = await getTemplatePreferences(userId);
   const def = {
     financialKeywords: "pre approved, preapproved, mortgage, lender, financing, loan, down payment, credit score, cash buyer, cash, fha, va, conventional",
@@ -1382,7 +1397,12 @@ export async function runW2QualificationEngine(
     lenderQuestion: "If helpful, I can also connect you with a lender for pre-approval guidance.",
   };
 
-  const get = (field: string) => prefs[`W2_${field}`] !== undefined ? prefs[`W2_${field}`] : (def as any)[field];
+  const language = getW2QualificationLanguage(message);
+  const get = (field: keyof typeof def) => prefs[`W2_${field}`] !== undefined ? prefs[`W2_${field}`] : def[field];
+  const getQuestion = (field: "financingQuestion" | "budgetQuestion" | "timelineQuestion") => {
+    const configured = get(field);
+    return configured === def[field] ? language?.questions[field] ?? configured : configured;
+  };
 
   const msgLower = message.toLowerCase();
   const financialKw = splitKeywords(get("financialKeywords"));
@@ -1403,24 +1423,26 @@ export async function runW2QualificationEngine(
     : (((chat as any).customFields as Record<string, any>) || {});
 
   // Lead type detection
-  const isBuyer = matchesAny(msgLower, buyerKw);
+  const isBuyer = language ? language.buyer.test(message) ||
+    (prefs.W2_buyerKeywords !== undefined && matchesAny(msgLower, buyerKw)) : matchesAny(msgLower, buyerKw);
   if (isBuyer && !existingCustomFields.leadType) {
     fieldUpdates.leadType = "Buyer";
   }
 
   // Financial / pre-approval signals
-  const isPreApproved = /pre.?approv|already approv|pre.?approval (letter|in hand)/i.test(message);
-  const isCashBuyer = /cash buyer|paying cash|all cash|no mortgage/i.test(message);
+  const isPreApproved = /pre.?approv|already approv|pre.?approval (letter|in hand)/i.test(message) || language?.preApproved.test(message);
+  const isCashBuyer = /cash buyer|paying cash|all cash|no mortgage/i.test(message) || language?.cash.test(message);
   const hasExplicitLender =
+    language?.lender.test(message) ||
     /\b(working with (a |my )?lender|have (a |my )?lender|my lender|spoke with (a |my )?lender|talked to (a |my )?lender|financing (is |already )?(arranged|set up|in place)|already have (a |my )?(lender|financing))\b/i.test(
       message,
     );
   const isDepositMention = /\b(deposit|down payment|earnest money)\b/i.test(message);
   const isFinancingDiscussion =
-    isDepositMention ||
+    isDepositMention || language?.financing.test(message) ||
     /\b(mortgage|loan|financ(e|ing))\b/i.test(message) ||
     (matchesAny(msgLower, financialKw) && !hasExplicitLender && !isPreApproved && !isCashBuyer);
-  const isBrowsing = /just browsing|only browsing|still researching|not ready|not sure yet/i.test(message);
+  const isBrowsing = /just browsing|only browsing|still researching|not ready|not sure yet/i.test(message) || language?.browsing.test(message);
 
   if (isPreApproved) {
     signals.push("PREAPPROVED_YES");
@@ -1444,19 +1466,20 @@ export async function runW2QualificationEngine(
   }
 
   // Budget detection
-  const budgetMatch = message.match(/\b(\$[\d,]+k?|\d+[\d,]*\s*k\b|\d+[\d,]*\s*million\b)/i);
+  const budgetMatch = (language && message.match(language.amount)) ??
+    message.match(/(?:\$\s*[\d,.]+k?|\b\d+[\d,.]*\s*(?:k|million)\b)/i);
   if (budgetMatch) {
     signals.push("BUDGET_MENTIONED");
     score += 20;
     fieldUpdates.budgetRange = budgetMatch[0].trim();
-  } else if (matchesAny(msgLower, budgetKw)) {
+  } else if (language?.budget.test(message) || matchesAny(msgLower, budgetKw)) {
     signals.push("BUDGET_KEYWORD");
     score += 10;
   }
 
   // Timeline detection
-  const isAsap = /asap|immediately|right away|this month|next month|30 days|in a month/i.test(message);
-  const is60to90 = /60 days|90 days|3 months|few months/i.test(message);
+  const isAsap = /asap|immediately|right away|this month|next month|30 days|in a month/i.test(message) || language?.soon.test(message);
+  const is60to90 = /60 days|90 days|3 months|few months/i.test(message) || language?.later.test(message);
   if (isAsap) {
     signals.push("TIMELINE_30_DAYS_OR_LESS");
     score += 30;
@@ -1477,6 +1500,7 @@ export async function runW2QualificationEngine(
   // Booking / showing / high-intent scheduling
   const keywordBookingIntent = matchesAny(msgLower, bookingKw);
   const showingRequest =
+    language?.showing.test(message) ||
     SHOWING_REQUEST_RE.test(message) ||
     SHOWING_INTENT_RE.test(message) ||
     SHOW_ME_INVENTORY_RE.test(message);
@@ -1563,7 +1587,8 @@ export async function runW2QualificationEngine(
     ? (contact.pipelineStage === "Unqualified" || contact.tag === "Do Not Contact")
     : (chat.pipelineStage === "Unqualified" || chat.tag === "Do Not Contact");
 
-  if (isQualifiedLead && !alreadyUnqualified && !hasBookingIntent) {
+  if (isQualifiedLead && !alreadyUnqualified && !hasBookingIntent && !context.chatbotOwnsReply &&
+      (isBuyer || signals.some((signal) => signal !== "REPEAT_ENGAGEMENT"))) {
     const lastAsked = existingCustomFields._lastQualificationAskedAt;
     const twelveHoursAgo = Date.now() - 12 * 60 * 60 * 1000;
     const cooldownOk = !lastAsked || new Date(lastAsked).getTime() < twelveHoursAgo;
@@ -1580,11 +1605,11 @@ export async function runW2QualificationEngine(
       const missingTimeline = !cf.timeline && !isAsap && !is60to90 && !isBrowsing;
 
       if (askFinancing && missingFinancing) {
-        qualificationQuestion = get("financingQuestion");
+        qualificationQuestion = getQuestion("financingQuestion");
       } else if (askBudget && missingBudget && (!limitOne || !missingFinancing || !askFinancing)) {
-        qualificationQuestion = get("budgetQuestion");
-      } else if (askTimeline && missingTimeline && (!limitOne || (!missingFinancing && !missingBudget))) {
-        qualificationQuestion = get("timelineQuestion");
+        qualificationQuestion = getQuestion("budgetQuestion");
+      } else if (askTimeline && missingTimeline && (!limitOne || ((!missingFinancing || !askFinancing) && (!missingBudget || !askBudget)))) {
+        qualificationQuestion = getQuestion("timelineQuestion");
       }
 
       if (qualificationQuestion) {
@@ -1726,6 +1751,8 @@ export async function runW2QualificationEngine(
       userId,
       contactId: contact.id,
       inboundText: message,
+      conversationId: context.conversationId,
+      messageId: context.messageId,
       w2FieldUpdates: fieldUpdates,
       triggerSource: "workflowEngine:runW2QualificationEngine",
     });
@@ -1738,6 +1765,20 @@ export async function runW2QualificationEngine(
       reason: "w2_message_too_short",
       textLen: message.trim().length,
     });
+  }
+
+  if (workflow) {
+    await db.transaction(async (tx) => {
+      await storage.logWorkflowExecution({
+        workflowId: workflow.id,
+        chatId: chat.id,
+        conversationId: context.conversationId,
+        triggerData: { trigger: "inbound_message", messageId: context.messageId, signals },
+        actionsExecuted: [],
+        status: "success",
+      }, tx);
+      await storage.incrementWorkflowExecution(workflow.id, tx);
+    }).catch((error) => console.error("[W2] Could not record workflow execution", { workflowId: workflow.id, error }));
   }
 
   return { scoreAdjustment: score, qualificationQuestion, fieldUpdates, signalsDetected: signals };
