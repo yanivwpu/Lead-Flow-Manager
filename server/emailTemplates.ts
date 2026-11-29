@@ -1,3 +1,5 @@
+import type { UserLanguage } from "@shared/userLanguage";
+
 const EMAIL_FONT = "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
 
 /** WhachatCRM brand green used for primary email CTAs (white text for contrast). */
@@ -17,6 +19,7 @@ export function escapeHtml(text: string): string {
 export interface BrandedEmailOptions {
   title: string;
   bodyHtml: string;
+  language?: UserLanguage;
   footerHtml?: string;
   /** Optional top-of-email "View in browser" href. Omit to hide the link. */
   browserViewHref?: string;
@@ -41,6 +44,7 @@ export function renderBrandedEmail({
   footerHtml,
   browserViewHref,
   preheader,
+  language,
 }: BrandedEmailOptions): string {
   const year = new Date().getFullYear();
   const defaultFooter = `<p style="margin: 0; color: #94a3b8; font-size: 12px; line-height: 1.5;">&copy; ${year} WhaChatCRM. All rights reserved.</p>`;
@@ -50,7 +54,7 @@ export function renderBrandedEmail({
   const browserRow = browserViewHref ? emailBrowserViewLink(browserViewHref) : "";
 
   return `<!DOCTYPE html>
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<html lang="${language ?? "en"}"${language ? ` dir="${language === "he" ? "rtl" : "ltr"}"` : ""} xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

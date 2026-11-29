@@ -1,3 +1,4 @@
+import { renderPasswordResetEmail } from "./passwordResetEmailCopy";
 import { runTrackedWork, runtimeDrain } from './runtimeDrain';
 import {
   SALESPERSON_GE_SETUP_PAYOUT_NOTE,
@@ -625,31 +626,9 @@ export async function sendEmailVerificationReminderEmail(
   });
 }
 
-export async function sendPasswordResetEmail(email: string, resetToken: string): Promise<boolean> {
+export async function sendPasswordResetEmail(email: string, resetToken: string, recipientLanguage?: unknown): Promise<boolean> {
   const resetUrl = `${APP_URL}/reset-password?token=${resetToken}`;
-
-  const body = [
-    emailParagraph(
-      "We received a request to reset the password for your WhaChatCRM account. Click the button below to create a new password:"
-    ),
-    emailButton(resetUrl, "Reset My Password"),
-    emailHighlightBox(
-      "<strong>Security note:</strong> This link expires in 1 hour. If you didn't request a password reset, you can safely ignore this email — your account is secure."
-    ),
-    emailParagraph("Having trouble with the button? Copy and paste this link into your browser:"),
-    emailInfoBox(
-      `<span style="font-family: monospace; font-size: 12px; color: #64748b; word-break: break-all;">${escapeHtml(resetUrl)}</span>`
-    ),
-  ].join("");
-
-  const footer = `<p style="margin: 0 0 8px; color: #94a3b8; font-size: 12px;">Need help? <a href="mailto:support@whachatcrm.com" style="color: #059669; text-decoration: none;">support@whachatcrm.com</a></p>
-    <p style="margin: 0; color: #94a3b8; font-size: 12px;">&copy; ${new Date().getFullYear()} WhaChatCRM. All rights reserved.</p>`;
-
-  return sendEmail({
-    to: email,
-    subject: "Reset Your Password - WhaChatCRM",
-    html: renderBrandedEmail({ title: "Reset your password", bodyHtml: body, footerHtml: footer }),
-  });
+  return sendEmail({ to: email, ...renderPasswordResetEmail(resetUrl, recipientLanguage) });
 }
 
 export async function sendPartnerPortalPasswordResetEmail(
