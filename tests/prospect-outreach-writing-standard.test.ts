@@ -250,8 +250,8 @@ import { formatOutreachInstructionsForPrompt } from "../shared/prospectOutreachI
     ),
     "utf8",
   );
-  assert.match(modal, /WHAT to emphasize/i);
-  assert.match(modal, /writing standard/i);
+  assert.match(modal, /t\("prospectAiOutreach.whatToEmphasize"\)/);
+  assert.match(modal, /t\("prospectAiOutreach.chooseYourMessageStrategyForThis"\)/);
 }
 
 console.log("prospect-outreach-writing-standard.test.ts: ok");

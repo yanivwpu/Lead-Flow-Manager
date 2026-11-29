@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
+import { useTranslation } from "react-i18next";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -18,7 +20,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  PROSPECT_ARCHIVE_REASON_LABELS,
   PROSPECT_ARCHIVE_REASONS,
   type ProspectArchiveReason,
   type ProspectBulkArchiveMode,
@@ -47,35 +48,45 @@ export function ArchiveProspectsDialog({
   inferencePreview = [],
   onConfirm,
 }: Props) {
+  const { t, i18n } = useTranslation();
   const [mode, setMode] = useState<ProspectBulkArchiveMode>("infer");
   const [reason, setReason] = useState<ProspectArchiveReason>("unspecified");
   const [note, setNote] = useState("");
   const [cancelQueue, setCancelQueue] = useState(false);
 
-  const title = useMemo(
-    () => (count === 1 ? "Archive prospect" : `Archive ${count} prospects`),
-    [count],
-  );
+  const number = (value: number) => formatRegionalNumber(value, i18n.language);
+  const title = count === 1 ? t("prospectAiManagement.archiveProspect")
+    : t("prospectAiManagement.archiveMany", { total: number(count) });
+  const labels: Record<ProspectArchiveReason, string> = {
+    outside_target_area: t("prospectAiManagement.outsideTarget"),
+    not_qualified: t("prospectAiManagement.notQualified"),
+    wrong_industry: t("prospectAiManagement.wrongIndustry"),
+    duplicate: t("prospectAiManagement.duplicate"),
+    already_contacted: t("prospectAiManagement.alreadyContacted"),
+    no_contact_information: t("prospectAiManagement.noContactInfo"),
+    closed_business: t("prospectAiManagement.closedBusiness"),
+    bad_data: t("prospectAiManagement.badData"),
+    other: t("prospectAiManagement.otherReason"),
+    unspecified: t("prospectAiManagement.unspecified"),
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md" data-testid="pi-archive-dialog">
+      <DialogContent dir={i18n.dir()} className="max-w-md" data-testid="pi-archive-dialog">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            Hide from Active Review. Archived prospects stay available for duplicate detection and
-            can be restored later. CRM contacts and campaign history are never deleted.
+          <DialogDescription>{t("prospectAiManagement.hideFromActiveReviewArchivedProspectsStay")}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 py-1">
           <fieldset className="space-y-1.5">
-            <Label className="text-xs font-medium text-gray-700">Reason handling</Label>
+            <Label className="text-xs font-medium text-gray-700">{t("prospectAiManagement.reasonHandling")}</Label>
             {(
               [
-                ["infer", "Keep existing reasons and infer when clear"],
-                ["one_reason", "Apply one reason to all"],
-                ["no_reason", "Archive without assigning a reason"],
+                ["infer", t("prospectAiManagement.inferReason")],
+                ["one_reason", t("prospectAiManagement.oneReason")],
+                ["no_reason", t("prospectAiManagement.noReason")],
               ] as const
             ).map(([id, label]) => (
               <label key={id} className="flex items-start gap-2 text-sm text-gray-800">
@@ -96,7 +107,7 @@ export function ArchiveProspectsDialog({
             <ul className="rounded-md border bg-gray-50 px-3 py-2 text-xs text-gray-600" data-testid="pi-archive-infer-preview">
               {inferencePreview.map((row) => (
                 <li key={row.reason}>
-                  {row.count} {PROSPECT_ARCHIVE_REASON_LABELS[row.reason]}
+                  {number(row.count)} {labels[row.reason]}
                 </li>
               ))}
             </ul>
@@ -104,7 +115,7 @@ export function ArchiveProspectsDialog({
 
           {mode === "one_reason" ? (
             <div className="space-y-1.5">
-              <Label>Reason</Label>
+              <Label>{t("prospectAiManagement.reason")}</Label>
               <Select
                 value={reason}
                 onValueChange={(v) => setReason(v as ProspectArchiveReason)}
@@ -115,7 +126,7 @@ export function ArchiveProspectsDialog({
                 <SelectContent>
                   {PROSPECT_ARCHIVE_REASONS.map((r) => (
                     <SelectItem key={r} value={r}>
-                      {PROSPECT_ARCHIVE_REASON_LABELS[r]}
+                      {labels[r]}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -124,7 +135,7 @@ export function ArchiveProspectsDialog({
           ) : null}
 
           <div className="space-y-1.5">
-            <Label htmlFor="pi-archive-note">Note (optional)</Label>
+            <Label htmlFor="pi-archive-note">{t("prospectAiManagement.noteOptional")}</Label>
             <Textarea
               id="pi-archive-note"
               rows={2}
@@ -142,16 +153,13 @@ export function ArchiveProspectsDialog({
               onChange={(e) => setCancelQueue(e.target.checked)}
               data-testid="pi-archive-cancel-queue"
             />
-            <span>
-              Cancel queued (not yet sending) campaign items, then archive. Sending items stay
-              blocked.
+            <span>{t("prospectAiManagement.cancelQueuedNotYetSendingCampaignItems")}
             </span>
           </label>
         </div>
 
         <DialogFooter className="gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            Cancel
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>{t("prospectAiManagement.cancel")}
           </Button>
           <Button
             type="button"
@@ -167,7 +175,7 @@ export function ArchiveProspectsDialog({
             }
             data-testid="pi-archive-confirm"
           >
-            {saving ? "Archiving…" : "Archive"}
+            {saving ? t("prospectAiManagement.archiving") : t("prospectAiManagement.archive")}
           </Button>
         </DialogFooter>
       </DialogContent>

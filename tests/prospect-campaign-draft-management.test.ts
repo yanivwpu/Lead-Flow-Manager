@@ -88,8 +88,8 @@ assert.ok(panelSrc.includes("po-select-all"));
 assert.ok(panelSrc.includes("po-bulk-toolbar"));
 assert.ok(panelSrc.includes("po-bulk-regenerate"));
 assert.ok(panelSrc.includes("po-bulk-delete"));
-assert.ok(panelSrc.includes("Regenerate selected"));
-assert.ok(panelSrc.includes("Delete selected"));
+assert.ok(panelSrc.includes('t("prospectAiOutreach.regenerateSelected")'));
+assert.ok(panelSrc.includes('t("prospectAiOutreach.deleteSelected")'));
 assert.ok(panelSrc.includes("window.confirm"));
 assert.ok(!panelSrc.includes("po-bulk-send-now"));
 assert.ok(!panelSrc.includes("po-bulk-pause"));
@@ -99,7 +99,7 @@ assert.ok(!/Send now/.test(panelSrc.replace(/Start Sending/g, "")));
 // Unresolved token warning before Start Sending
 assert.ok(panelSrc.includes("po-unresolved-tokens-warning"));
 assert.ok(panelSrc.includes("countQueuedDraftsWithUnresolvedTokens"));
-assert.ok(panelSrc.includes("Start sending anyway?"));
+assert.ok(panelSrc.includes('t("prospectAiOutreach.confirmStartAnyway")'));
 assert.ok(serviceSrc.includes("unresolvedTokenCount"));
 
 // Sent / sending never deleted
@@ -137,8 +137,8 @@ assert.ok(serviceSrc.includes("removeQueueItemsBulk"));
 // Draft detail must not select non-existent contacts.publicWebsite
 assert.ok(!serviceSrc.includes("contacts.publicWebsite"));
 assert.ok(serviceSrc.includes("websiteUrlUsed"));
-assert.ok(dialogSrc.includes("Unable to load this draft. Please try again."));
-assert.ok(dialogSrc.includes("This draft could not be found."));
+assert.ok(dialogSrc.includes('t("prospectAiOutreach.loadDraftError")'));
+assert.ok(dialogSrc.includes('t("prospectAiOutreach.draftNotFound")'));
 assert.ok(!dialogSrc.includes("Failed to load draft"));
 assert.ok(routesSrc.includes("Unable to load this draft. Please try again."));
 assert.ok(!dialogSrc.includes("127.0.0.1:7693"));
@@ -146,6 +146,6 @@ assert.ok(!serviceSrc.includes("127.0.0.1:7693"));
 assert.ok(!routesSrc.includes("127.0.0.1:7693"));
 
 assert.ok(panelSrc.includes("po-status-tabs"));
-assert.ok(panelSrc.includes("formatDraftCampaignReadyCopy"));
+assert.ok(panelSrc.includes('t("prospectAiOutreach.readyCount",'));
 
 console.log("prospect-campaign-draft-management.test.ts: ok");

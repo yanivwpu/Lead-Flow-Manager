@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useRef } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -62,6 +63,7 @@ export function ProspectTemplateEditor({
   onBodyChange,
   showAiPlaceholders = false,
 }: Props) {
+  const { t } = useTranslation();
   const subjectRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const lastFocus = useRef<"subject" | "body">("body");
@@ -82,11 +84,11 @@ export function ProspectTemplateEditor({
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="pi-template-subject">Subject</Label>
+        <Label htmlFor="pi-template-subject">{t("prospectAiOutreach.subject")}</Label>
         <Input
           id="pi-template-subject"
           ref={subjectRef}
-          value={subject}
+          dir="auto" value={subject}
           onFocus={() => {
             lastFocus.current = "subject";
           }}
@@ -97,12 +99,12 @@ export function ProspectTemplateEditor({
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="pi-template-body">Message Template</Label>
+        <Label htmlFor="pi-template-body">{t("prospectAiOutreach.messageTemplate")}</Label>
         <Textarea
           id="pi-template-body"
           ref={bodyRef}
           rows={10}
-          value={body}
+          dir="auto" value={body}
           onFocus={() => {
             lastFocus.current = "body";
           }}
@@ -113,8 +115,8 @@ export function ProspectTemplateEditor({
         />
         <p className="text-[11px] text-gray-500">
           {showAiPlaceholders
-            ? "AI only personalizes the sections you inserted. Everything else stays exactly as written."
-            : "Your wording is never rewritten. Only personalized fields you insert are replaced."}
+            ? t("prospectAiOutreach.aiOnlyPersonalizesTheSectionsYou")
+            : t("prospectAiOutreach.yourWordingIsNeverRewrittenOnly")}
         </p>
       </div>
     </div>

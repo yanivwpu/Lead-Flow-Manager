@@ -1,3 +1,5 @@
+import { formatRegionalNumber } from "@/lib/regionalFormatting";
+import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -40,20 +42,11 @@ const MANUAL_VALUE = "__manual__";
 function localTemplatePreview(draft: ProspectMessageCreationSettings): {
   subject: string;
   body: string;
-  note: string;
 } {
   const values = buildProspectMessageVariableMap(buildSampleProspectMessageVariableSource());
   const subject = mergeProspectTemplate(draft.templateSubject, values);
   const body = mergeProspectTemplate(draft.templateBody, values);
-  const aiKeys = extractAiPlaceholderKeys(subject, body);
-  return {
-    subject,
-    body,
-    note:
-      aiKeys.length > 0
-        ? `Sample preview only — ${aiKeys.length} AI personalization section(s) still need a live prospect fill.`
-        : "Sample prospect: Alex Rivera / Rivera Realty.",
-  };
+  return { subject, body };
 }
 
 function prospectLabel(item: ProspectIntelligenceListItem): string {
@@ -66,10 +59,11 @@ function prospectLabel(item: ProspectIntelligenceListItem): string {
 }
 
 export function ProspectMessagePreview({ draft, contactId }: Props) {
+  const { t, i18n } = useTranslation();
   const [selection, setSelection] = useState<string>(contactId || SAMPLE_VALUE);
   const [manualContactId, setManualContactId] = useState("");
   const [preview, setPreview] = useState<PreviewResult | null>(null);
-  const [localNote, setLocalNote] = useState<string | null>(null);
+  const [samplePreview, setSamplePreview] = useState(false);
 
   useEffect(() => {
     if (contactId) setSelection(contactId);
@@ -116,7 +110,7 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
           body: local.body,
           unresolvedTokens: extractAiPlaceholderKeys(local.subject, local.body),
         });
-        setLocalNote(local.note);
+        setSamplePreview(true);
         return null;
       }
       const res = await fetch("/api/growth-tools/prospect-outreach/preview-message", {
@@ -129,8 +123,8 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Preview failed");
-      setLocalNote(null);
+      if (!res.ok) throw new Error(data.error || "");
+      setSamplePreview(false);
       setPreview(data.preview as PreviewResult);
       return data.preview as PreviewResult;
     },
@@ -140,39 +134,35 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
     <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50/60 p-3" data-testid="pi-message-preview">
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-[220px] flex-1 space-y-1">
-          <Label htmlFor="pi-preview-prospect" className="text-xs">
-            Preview as
+          <Label htmlFor="pi-preview-prospect" className="text-xs">{t("prospectAiOutreach.previewAs")}
           </Label>
           <Select value={selection} onValueChange={setSelection}>
             <SelectTrigger
               id="pi-preview-prospect"
               className="h-8 text-xs"
-              aria-label="Preview as"
+              aria-label={t("prospectAiOutreach.previewAs")}
               data-testid="pi-preview-prospect"
             >
-              <SelectValue placeholder="Select a prospect..." />
+              <SelectValue placeholder={t("prospectAiOutreach.selectAProspect")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={SAMPLE_VALUE}>Sample prospect (Alex Rivera)</SelectItem>
+              <SelectItem value={SAMPLE_VALUE}>{t("prospectAiOutreach.sampleProspectAlexRivera")}</SelectItem>
               {recentProspects.map((item) => (
                 <SelectItem key={item.contactId} value={item.contactId}>
                   {prospectLabel(item)}
                 </SelectItem>
               ))}
-              <SelectItem value={MANUAL_VALUE}>Lookup by contact ID…</SelectItem>
+              <SelectItem value={MANUAL_VALUE}>{t("prospectAiOutreach.lookupByContactId")}</SelectItem>
             </SelectContent>
           </Select>
           {recentProspectsQuery.isError ? (
-            <p className="text-[11px] text-gray-500">
-              Could not load recent qualified prospects — use sample or manual lookup.
+            <p className="text-[11px] text-gray-500">{t("prospectAiOutreach.couldNotLoadRecentQualifiedProspects")}
             </p>
           ) : recentProspects.length === 0 && !recentProspectsQuery.isLoading ? (
-            <p className="text-[11px] text-gray-500">
-              No recent qualified prospects yet — preview with the sample, or look up by ID.
+            <p className="text-[11px] text-gray-500">{t("prospectAiOutreach.noRecentQualifiedProspectsYetPreview")}
             </p>
           ) : (
-            <p className="text-[11px] text-gray-500">
-              Choose a recent qualified prospect, or look up by ID.
+            <p className="text-[11px] text-gray-500">{t("prospectAiOutreach.chooseARecentQualifiedProspectOr")}
             </p>
           )}
         </div>
@@ -183,23 +173,22 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
           className="h-8"
           disabled={previewMutation.isPending}
           onClick={() => previewMutation.mutate()}
-          aria-label="Preview Message"
+          aria-label={t("prospectAiOutreach.previewMessage")}
           data-testid="pi-preview-for-prospect"
         >
-          {previewMutation.isPending ? "Previewing…" : "Preview Message"}
+          {previewMutation.isPending ? t("prospectAiOutreach.previewing") : t("prospectAiOutreach.previewMessage")}
         </Button>
       </div>
 
       {selection === MANUAL_VALUE ? (
         <div className="space-y-1">
-          <Label htmlFor="pi-preview-contact" className="text-xs">
-            Contact ID
+          <Label htmlFor="pi-preview-contact" className="text-xs">{t("prospectAiOutreach.contactId")}
           </Label>
           <Input
             id="pi-preview-contact"
             value={manualContactId}
             onChange={(e) => setManualContactId(e.target.value)}
-            placeholder="Paste a prospect contact ID"
+            placeholder={t("prospectAiOutreach.pasteAProspectContactId")}
             className="h-8 text-xs"
             data-testid="pi-preview-contact-id"
           />
@@ -208,7 +197,7 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
 
       {previewMutation.isError ? (
         <p className="text-xs text-red-600">
-          {(previewMutation.error as Error)?.message || "Preview failed"}
+          {(previewMutation.error as Error)?.message || t("prospectAiOutreach.previewFailed")}
         </p>
       ) : null}
 
@@ -217,32 +206,31 @@ export function ProspectMessagePreview({ draft, contactId }: Props) {
           className="space-y-1.5 rounded-md border border-gray-200 bg-white p-3"
           data-testid="pi-preview-result"
         >
-          <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">
-            Preview Message
+          <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">{t("prospectAiOutreach.previewMessage")}
           </p>
           <p className="text-[11px] text-gray-500">
-            {preview.prospectName || "Prospect"}
-            {localNote ? ` · ${localNote}` : null}
+            {samplePreview
+              ? preview.unresolvedTokens.length
+                ? t("prospectAiOutreach.samplePreviewNeedsAi", { total: formatRegionalNumber(preview.unresolvedTokens.length, i18n.language) })
+                : t("prospectAiOutreach.samplePreviewIdentity")
+              : preview.prospectName || t("prospectAiOutreach.prospectFallback")}
           </p>
-          <p className="text-sm font-medium text-gray-900" data-testid="pi-preview-subject">
-            Subject: {preview.subject || "(no subject)"}
+          <p className="text-sm font-medium text-gray-900" data-testid="pi-preview-subject">{t("prospectAiOutreach.subject2")} {preview.subject || t("prospectAiOutreach.noSubject")}
           </p>
           <pre
             dir="auto"
             className="whitespace-pre-wrap break-words rounded border border-gray-100 bg-gray-50/80 p-2.5 text-[13px] leading-relaxed text-gray-800"
             data-testid="pi-preview-body"
           >
-            {preview.body || "(empty message)"}
+            {preview.body || t("prospectAiOutreach.emptyMessage")}
           </pre>
           {preview.unresolvedTokens.length > 0 ? (
-            <p className="text-[11px] text-amber-700">
-              Still needs fill: {preview.unresolvedTokens.map((t) => `{{${t}}}`).join(", ")}
+            <p className="text-[11px] text-amber-700">{t("prospectAiOutreach.stillNeedsFill")} {preview.unresolvedTokens.map((t) => `{{${t}}}`).join(", ")}
             </p>
           ) : null}
         </div>
       ) : (
-        <p className="text-[11px] text-gray-500">
-          This previews draft content only. To inspect clickable links, final HTML, sender details, and the required unsubscribe footer, open the recipient email preview in the queued campaign draft.
+        <p className="text-[11px] text-gray-500">{t("prospectAiOutreach.thisPreviewsDraftContentOnlyTo")}
         </p>
       )}
     </div>

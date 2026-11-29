@@ -158,7 +158,7 @@ test("UI + server wiring present", () => {
   );
   assert.ok(modal.includes("MessageCreationModePicker"));
   assert.ok(modal.includes("MessageStrategySummary"));
-  assert.ok(modal.includes("Save Message Strategy"));
+  assert.ok(modal.includes('t("prospectAiOutreach.saveMessageStrategy")'));
   assert.ok(modal.includes("ProspectMessagePreview"));
   assert.ok(modal.includes("applyFirstUseTemplateStarter"));
 

@@ -1,3 +1,6 @@
+import { prospectImportStatus } from "@/lib/prospectImportPresentation";
+import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
+import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -88,25 +91,6 @@ type LocationMetadata = {
 
 type DuplicateMode = "skip" | "update";
 
-const STEPS: { n: Step; label: string }[] = [
-  { n: 1, label: "Provider" },
-  { n: 2, label: "Filters" },
-  { n: 3, label: "Preview" },
-  { n: 4, label: "Options" },
-  { n: 5, label: "Import" },
-];
-
-const DASHBOARD_LABELS: { key: keyof ProspectImportDashboardStats; label: string }[] = [
-  { key: "importedProspects", label: "Imported" },
-  { key: "aiReviewed", label: "AI reviewed" },
-  { key: "contacted", label: "Contacted" },
-  { key: "interested", label: "Interested" },
-  { key: "demoScheduled", label: "Demo scheduled" },
-  { key: "trialStarted", label: "Trial started" },
-  { key: "customer", label: "Customer" },
-  { key: "partner", label: "Partner" },
-];
-
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: "include", ...init });
   const data = await res.json().catch(() => ({}));
@@ -114,13 +98,6 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
-}
 
 function WizardValidationHint({ children }: { children: ReactNode }) {
   return (
@@ -139,6 +116,27 @@ export function GhlProspectImport({
   /** `embedded` hides Review / Campaign Queue / Import history for Prospect AI Discover. */
   view?: GhlProspectImportView;
 } = {}) {
+  const { t, i18n } = useTranslation();
+  const STEPS: { n: Step; label: string }[] = [
+    { n: 1, label: t("prospectAiManagement.provider") },
+    { n: 2, label: t("prospectAiManagement.filters") },
+    { n: 3, label: t("prospectAiManagement.preview") },
+    { n: 4, label: t("prospectAiManagement.options") },
+    { n: 5, label: t("prospectAiManagement.import") },
+  ];
+
+  const DASHBOARD_LABELS: { key: keyof ProspectImportDashboardStats; label: string }[] = [
+    { key: "importedProspects", label: t("prospectAiManagement.imported") },
+    { key: "aiReviewed", label: t("prospectAiManagement.aiReviewed") },
+    { key: "contacted", label: t("prospectAiManagement.contacted") },
+    { key: "interested", label: t("prospectAiManagement.interested") },
+    { key: "demoScheduled", label: t("prospectAiManagement.demoScheduled") },
+    { key: "trialStarted", label: t("prospectAiManagement.trialStarted") },
+    { key: "customer", label: t("prospectAiManagement.customer") },
+    { key: "partner", label: t("prospectAiManagement.partner") },
+  ];
+
+
   const embedded = view === "embedded";
   const queryClient = useQueryClient();
   const [step, setStep] = useState<Step>(1);
@@ -297,7 +295,7 @@ export function GhlProspectImport({
       setStep(3);
     },
     onError: (err: Error) => {
-      toast({ title: "Preview failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.previewFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -315,7 +313,7 @@ export function GhlProspectImport({
       }
       if (data.job.status === "failed") {
         toast({
-          title: "Preview scan failed",
+          title: t("prospectAiManagement.previewScanFailed"),
           description: data.job.errorMessage || "Unknown error",
           variant: "destructive",
         });
@@ -374,7 +372,7 @@ export function GhlProspectImport({
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-intelligence"] });
     },
     onError: (err: Error) => {
-      toast({ title: "Import failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.importFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -403,10 +401,10 @@ export function GhlProspectImport({
     onSuccess: () => {
       setTemplateNameToSave("");
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-import/templates"] });
-      toast({ title: "Template saved" });
+      toast({ title: t("prospectAiManagement.templateSaved") });
     },
     onError: (err: Error) => {
-      toast({ title: "Save failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.saveFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -423,14 +421,14 @@ export function GhlProspectImport({
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-import/history"] });
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-import/dashboard"] });
       toast({
-        title: isShopifyReviewUnlink ? "Shopify review links removed" : "Import undone",
+        title: isShopifyReviewUnlink ? t("prospectAiManagement.shopifyReviewLinksRemoved") : t("prospectAiManagement.importUndone"),
         description: isShopifyReviewUnlink
           ? `${data.result.deleted} customer review link(s) removed. ${data.result.blocked} preserved. Shopify CRM customer records remain intact.`
           : `${data.result.deleted} contact(s) removed. ${data.result.blocked} could not be deleted.`,
       });
     },
     onError: (err: Error) => {
-      toast({ title: "Undo failed", description: err.message, variant: "destructive" });
+      toast({ title: t("prospectAiManagement.undoFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -459,8 +457,8 @@ export function GhlProspectImport({
       setUndoPreview(p);
     } catch (err) {
       toast({
-        title: "Could not load undo preview",
-        description: err instanceof Error ? err.message : "Unknown error",
+        title: t("prospectAiManagement.couldNotLoadUndoPreview"),
+        description: err instanceof Error ? err.message : t("prospectAiManagement.unknownError"),
         variant: "destructive",
       });
       setUndoJob(null);
@@ -516,22 +514,21 @@ export function GhlProspectImport({
   };
 
   return (
-    <div className="rounded-xl border border-emerald-100 bg-white p-4 sm:p-6 shadow-sm">
+    <div dir={i18n.dir()} className="min-w-0 rounded-xl border border-emerald-100 bg-white p-4 shadow-sm sm:p-6">
       <div className="mb-6 flex flex-col gap-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             {!embedded ? (
               <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-brand-green">
-                <Sparkles className="h-3.5 w-3.5" />
-                Internal Growth Tool
+                <Sparkles className="h-3.5 w-3.5" />{t("prospectAiManagement.internalGrowthTool")}
               </div>
             ) : null}
             <h2 className="text-lg font-semibold text-gray-900">
-              {embedded ? "Import from CRM" : "Prospect Import"}
+              {embedded ? t("prospectAiManagement.importFromCrm") : t("prospectAiManagement.prospectImport")}
             </h2>
             <p className="mt-1 max-w-2xl text-sm text-gray-600">
               {embedded
-                ? "Import prospects from CRM into your workspace for Review and campaigns. Contacts only — no inbox threads."
+                ? t("prospectAiManagement.importProspectsFromCrmIntoYourWorkspace")
                 : "Import prospects from external CRMs into your YaBa workspace for outbound sales, partnerships, and recruitment. Contacts only — no inbox threads."}
             </p>
           </div>
@@ -557,8 +554,7 @@ export function GhlProspectImport({
       </div>
 
       <div className="mb-6 space-y-3">
-        <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-          Saved templates
+        <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t("prospectAiManagement.savedTemplates")}
         </Label>
         <div className="flex flex-wrap gap-2">
           {PROSPECT_IMPORT_PRESET_TEMPLATES.map((preset) => (
@@ -613,7 +609,7 @@ export function GhlProspectImport({
           ) : null}
 
           <div>
-            <Label>Provider</Label>
+            <Label>{t("prospectAiManagement.provider")}</Label>
             <Select
               value={provider}
               onValueChange={(v) => {
@@ -628,8 +624,9 @@ export function GhlProspectImport({
               <SelectContent>
                 {PROSPECT_IMPORT_PROVIDERS.map((p) => (
                   <SelectItem key={p} value={p} disabled={p !== "gohighlevel" && p !== "csv" && p !== "shopify"}>
-                    {PROSPECT_IMPORT_PROVIDER_LABELS[p]}
-                    {p !== "gohighlevel" && p !== "csv" && p !== "shopify" ? " (coming soon)" : ""}
+                    {p !== "gohighlevel" && p !== "csv" && p !== "shopify"
+                      ? t("prospectAiManagement.providerComingSoon", { provider: PROSPECT_IMPORT_PROVIDER_LABELS[p] })
+                      : PROSPECT_IMPORT_PROVIDER_LABELS[p]}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -642,16 +639,14 @@ export function GhlProspectImport({
           {provider === "gohighlevel" ? (
             <>
               <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-                <MapPin className="h-4 w-4 text-brand-green" />
-                Select CRM location
+                <MapPin className="h-4 w-4 text-brand-green" />{t("prospectAiManagement.selectCrmLocation")}
               </h3>
               {locationsQuery.isLoading ? (
                 <div className="flex items-center gap-2 text-sm text-gray-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading locations…
+                  <Loader2 className="h-4 w-4 animate-spin" />{t("prospectAiManagement.loadingLocations")}
                 </div>
               ) : (locationsQuery.data?.locations ?? []).length === 0 ? (
-                <p className="text-sm text-gray-600">
-                  No connected CRM locations found. Connect CRM first.
+                <p className="text-sm text-gray-600">{t("prospectAiManagement.noConnectedCrmLocationsFoundConnectCrm")}
                 </p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -684,7 +679,7 @@ export function GhlProspectImport({
                 </div>
               )}
               {!canContinueFromStep1 && !locationsQuery.isLoading ? (
-                <WizardValidationHint>Please select a CRM location.</WizardValidationHint>
+                <WizardValidationHint>{t("prospectAiManagement.pleaseSelectACrmLocation")}</WizardValidationHint>
               ) : null}
             </>
           ) : null}
@@ -695,9 +690,8 @@ export function GhlProspectImport({
               disabled={!canContinueFromStep1}
               onClick={() => setStep(2)}
               className="bg-brand-green hover:bg-brand-green/90"
-              title={!canContinueFromStep1 ? "Select a CRM location first" : undefined}
-            >
-              Continue <ArrowRight className="ml-2 h-4 w-4" />
+              title={!canContinueFromStep1 ? t("prospectAiManagement.selectACrmLocationFirst") : undefined}
+            >{t("prospectAiManagement.continue")} <ArrowRight className="ms-2 h-4 w-4 rtl:rotate-180" />
             </Button>
           </div> : null}
         </section>
@@ -706,25 +700,23 @@ export function GhlProspectImport({
       {step === 2 && (
         <section className="space-y-5">
           <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-            <Filter className="h-4 w-4 text-brand-green" />
-            Filter contacts
+            <Filter className="h-4 w-4 text-brand-green" />{t("prospectAiManagement.filterContacts")}
           </h3>
-          <p className="text-sm text-gray-600">
-            Source: <span className="font-medium">{selectedLocation?.name}</span> ·{" "}
+          <p className="text-sm text-gray-600">{t("prospectAiManagement.source")} <span className="font-medium">{selectedLocation?.name}</span> ·{" "}
             {PROSPECT_IMPORT_PROVIDER_LABELS[provider]}
           </p>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <Label>Search name / company / email</Label>
+              <Label>{t("prospectAiManagement.searchNameCompanyEmail")}</Label>
               <Input
                 value={filters.search ?? ""}
                 onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-                placeholder="Search…"
+                placeholder={t("prospectAiManagement.search")}
               />
             </div>
             <div>
-              <Label>Scan scope (CRM contacts to scan)</Label>
+              <Label>{t("prospectAiManagement.scanScopeCrmContactsToScan")}</Label>
               <Select
                 value={String(filters.scanScope ?? PROSPECT_IMPORT_DEFAULT_SCAN_SCOPE)}
                 onValueChange={(v) =>
@@ -738,14 +730,14 @@ export function GhlProspectImport({
                 <SelectContent>
                   {PROSPECT_IMPORT_SCAN_SCOPES.map((scope) => (
                     <SelectItem key={String(scope)} value={String(scope)}>
-                      {scope === "entire" ? "Entire location" : `First ${scope.toLocaleString()}`}
+                      {scope === "entire" ? t("prospectAiManagement.entireLocation") : `First ${scope.toLocaleString()}`}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <Label>Import limit (max to import after filters)</Label>
+              <Label>{t("prospectAiManagement.importLimitMaxToImportAfterFilters")}</Label>
               <Select
                 value={String(filters.importLimit ?? PROSPECT_IMPORT_DEFAULT_IMPORT_LIMIT)}
                 onValueChange={(v) =>
@@ -763,14 +755,14 @@ export function GhlProspectImport({
               </Select>
             </div>
             <div>
-              <Label>Contact source</Label>
+              <Label>{t("prospectAiManagement.contactSource")}</Label>
               <Input
                 value={filters.contactSource ?? ""}
                 onChange={(e) => setFilters((f) => ({ ...f, contactSource: e.target.value }))}
               />
             </div>
             <div>
-              <Label>Last activity within</Label>
+              <Label>{t("prospectAiManagement.lastActivityWithin")}</Label>
               <Select
                 value={filters.lastActivityDays ? String(filters.lastActivityDays) : "any"}
                 onValueChange={(v) =>
@@ -780,17 +772,17 @@ export function GhlProspectImport({
                   }))
                 }
               >
-                <SelectTrigger><SelectValue placeholder="Any time" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t("prospectAiManagement.anyTime")} /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="any">Any time</SelectItem>
-                  <SelectItem value="30">30 days</SelectItem>
-                  <SelectItem value="90">90 days</SelectItem>
-                  <SelectItem value="180">180 days</SelectItem>
+                  <SelectItem value="any">{t("prospectAiManagement.anyTime")}</SelectItem>
+                  <SelectItem value="30">{t("prospectAiManagement.30Days")}</SelectItem>
+                  <SelectItem value="90">{t("prospectAiManagement.90Days")}</SelectItem>
+                  <SelectItem value="180">{t("prospectAiManagement.180Days")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <Label>Created after</Label>
+              <Label>{t("prospectAiManagement.createdAfter")}</Label>
               <Input
                 type="date"
                 value={filters.createdAfter?.slice(0, 10) ?? ""}
@@ -803,7 +795,7 @@ export function GhlProspectImport({
               />
             </div>
             <div>
-              <Label>Created before</Label>
+              <Label>{t("prospectAiManagement.createdBefore")}</Label>
               <Input
                 type="date"
                 value={filters.createdBefore?.slice(0, 10) ?? ""}
@@ -816,16 +808,16 @@ export function GhlProspectImport({
               />
             </div>
             <div>
-              <Label>Assigned user</Label>
+              <Label>{t("prospectAiManagement.assignedUser")}</Label>
               <Select
                 value={filters.assignedUserId ?? "any"}
                 onValueChange={(v) =>
                   setFilters((f) => ({ ...f, assignedUserId: v === "any" ? undefined : v }))
                 }
               >
-                <SelectTrigger><SelectValue placeholder="Any user" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t("prospectAiManagement.anyUser")} /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="any">Any user</SelectItem>
+                  <SelectItem value="any">{t("prospectAiManagement.anyUser")}</SelectItem>
                   {(metadataQuery.data?.users ?? []).map((u) => (
                     <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
                   ))}
@@ -839,28 +831,25 @@ export function GhlProspectImport({
               <Checkbox
                 checked={!!filters.hasEmail}
                 onCheckedChange={(c) => setFilters((f) => ({ ...f, hasEmail: c === true }))}
-              />
-              Has email
+              />{t("prospectAiManagement.hasEmail")}
             </label>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox
                 checked={!!filters.hasPhone}
                 onCheckedChange={(c) => setFilters((f) => ({ ...f, hasPhone: c === true }))}
-              />
-              Has phone
+              />{t("prospectAiManagement.hasPhone")}
             </label>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox
                 checked={!!filters.hasBoth}
                 onCheckedChange={(c) => setFilters((f) => ({ ...f, hasBoth: c === true }))}
-              />
-              Has both
+              />{t("prospectAiManagement.hasBoth")}
             </label>
           </div>
 
           {metadataQuery.data?.tags?.length ? (
             <div>
-              <Label className="mb-2 block">Tags</Label>
+              <Label className="mb-2 block">{t("prospectAiManagement.tags")}</Label>
               <div className="flex flex-wrap gap-2">
                 {metadataQuery.data.tags.map((tag) => (
                   <button
@@ -882,11 +871,11 @@ export function GhlProspectImport({
 
           <div className="flex flex-wrap items-end gap-2 border-t pt-4">
             <div className="flex-1 min-w-[200px]">
-              <Label>Save as template</Label>
+              <Label>{t("prospectAiManagement.saveAsTemplate")}</Label>
               <Input
                 value={templateNameToSave}
                 onChange={(e) => setTemplateNameToSave(e.target.value)}
-                placeholder="e.g. Agency Outreach July 2026"
+                placeholder={t("prospectAiManagement.exampleBatch")}
               />
             </div>
             <Button
@@ -895,17 +884,16 @@ export function GhlProspectImport({
               disabled={!templateNameToSave.trim() || saveTemplateMutation.isPending}
               onClick={() => saveTemplateMutation.mutate()}
             >
-              <Save className="mr-2 h-4 w-4" />
-              Save template
+              <Save className="me-2 h-4 w-4 rtl:rotate-180" />{t("prospectAiManagement.saveTemplate")}
             </Button>
           </div>
           {!templateNameToSave.trim() ? (
-            <WizardValidationHint>Enter a template name to save these filters.</WizardValidationHint>
+            <WizardValidationHint>{t("prospectAiManagement.enterATemplateNameToSaveThese")}</WizardValidationHint>
           ) : null}
 
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <Button type="button" variant="outline" onClick={() => setStep(1)}>
-              <ArrowLeft className="mr-2 h-4 w-4" /> Back
+              <ArrowLeft className="me-2 h-4 w-4 rtl:rotate-180" />{t("prospectAiManagement.back")}
             </Button>
             <Button
               type="button"
@@ -914,14 +902,13 @@ export function GhlProspectImport({
               onClick={() => previewMutation.mutate()}
             >
               {previewMutation.isPending ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Starting scan…</>
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("prospectAiManagement.startingScan")}</>
               ) : (
-                <>Preview — analyze only <ArrowRight className="ml-2 h-4 w-4" /></>
+                <>{t("prospectAiManagement.previewAnalyzeOnly")} <ArrowRight className="ms-2 h-4 w-4 rtl:rotate-180" /></>
               )}
             </Button>
           </div>
-          <p className="text-xs text-gray-500">
-            Preview is read-only. No contacts are imported until you confirm on the final step.
+          <p className="text-xs text-gray-500">{t("prospectAiManagement.previewIsReadOnlyNoContactsAre")}
           </p>
         </section>
       )}
@@ -930,8 +917,7 @@ export function GhlProspectImport({
         <section className="space-y-5">
           <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-6">
             <div className="flex items-center gap-2 text-sm font-semibold text-blue-900">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Scanning CRM contacts…
+              <Loader2 className="h-4 w-4 animate-spin" />{t("prospectAiManagement.scanningCrmContacts")}
             </div>
             <p className="mt-2 text-sm text-blue-800">
               {previewJob.progressScanned.toLocaleString()}
@@ -963,32 +949,32 @@ export function GhlProspectImport({
       {step === 3 && preview && (
         <section className="space-y-5">
           <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-4">
-            <p className="text-sm font-semibold text-blue-900">Dry run — no database writes</p>
+            <p className="text-sm font-semibold text-blue-900">{t("prospectAiManagement.dryRunNoDatabaseWrites")}</p>
             {preview.stats.ghlReportedTotal != null ? (
               <p className="mt-1 text-xs text-blue-800">
-                CRM reported total contacts: {preview.stats.ghlReportedTotal.toLocaleString()}
+                {t("prospectAiManagement.crmReportedTotal", { total: formatRegionalNumber(preview.stats.ghlReportedTotal, i18n.language) })}
               </p>
             ) : null}
             <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-sm">
               {[
-                { label: "Contacts scanned", value: preview.stats.totalContactsScanned },
-                { label: "Matching filters", value: preview.stats.totalMatching },
-                { label: "Will import (new)", value: preview.stats.willImportNew },
-                { label: "Already exists", value: preview.stats.alreadyExists },
-                { label: "Dup by CRM ID", value: preview.stats.duplicatesByGhlId },
-                { label: "Dup by email", value: preview.stats.duplicatesByEmail },
-                { label: "Dup by phone", value: preview.stats.duplicatesByPhone },
-                { label: "Missing email", value: preview.stats.missingEmail },
-                { label: "Missing phone", value: preview.stats.missingPhone },
-                { label: "Skipped by filters", value: preview.stats.skippedByFilters },
-                { label: "Estimated final import", value: preview.stats.estimatedFinalImport },
+                { label: t("prospectAiManagement.contactsScanned"), value: preview.stats.totalContactsScanned },
+                { label: t("prospectAiManagement.matchingFilters"), value: preview.stats.totalMatching },
+                { label: t("prospectAiManagement.willImportNew"), value: preview.stats.willImportNew },
+                { label: t("prospectAiManagement.alreadyExists"), value: preview.stats.alreadyExists },
+                { label: t("prospectAiManagement.dupByCrmId"), value: preview.stats.duplicatesByGhlId },
+                { label: t("prospectAiManagement.dupByEmail"), value: preview.stats.duplicatesByEmail },
+                { label: t("prospectAiManagement.dupByPhone"), value: preview.stats.duplicatesByPhone },
+                { label: t("prospectAiManagement.missingEmail2"), value: preview.stats.missingEmail },
+                { label: t("prospectAiManagement.missingPhone"), value: preview.stats.missingPhone },
+                { label: t("prospectAiManagement.skippedByFilters"), value: preview.stats.skippedByFilters },
+                { label: t("prospectAiManagement.estimatedFinalImport"), value: preview.stats.estimatedFinalImport },
                 {
-                  label: "Scan status",
+                  label: t("prospectAiManagement.scanStatus"),
                   value: preview.stats.scanStoppedEarly
-                    ? "Stopped at scan limit"
+                    ? t("prospectAiManagement.stoppedAtScanLimit")
                     : preview.stats.scanComplete
-                      ? "Entire scan scope completed"
-                      : "In progress",
+                      ? t("prospectAiManagement.entireScanScopeCompleted")
+                      : t("prospectAiManagement.inProgress"),
                 },
               ].map((row) => (
                 <div key={row.label} className="flex justify-between gap-2 rounded-md bg-white/80 px-3 py-2">
@@ -1001,7 +987,7 @@ export function GhlProspectImport({
 
           {preview.diagnostics?.skippedContacts?.length ? (
             <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-              <p className="text-sm font-semibold text-amber-900">Skipped by filters — diagnostics</p>
+              <p className="text-sm font-semibold text-amber-900">{t("prospectAiManagement.skippedByFiltersDiagnostics")}</p>
               {preview.diagnostics.appliedTemplateHint ? (
                 <p className="mt-1 text-xs text-amber-800">
                   Template: <span className="font-medium">{preview.diagnostics.appliedTemplateHint}</span>
@@ -1026,7 +1012,7 @@ export function GhlProspectImport({
 
           {preview.tagBreakdown.length > 0 ? (
             <div className="rounded-xl border border-gray-100 bg-gray-50 p-4">
-              <p className="text-sm font-medium text-gray-700">Tag breakdown</p>
+              <p className="text-sm font-medium text-gray-700">{t("prospectAiManagement.tagBreakdown")}</p>
               <div className="mt-2 space-y-1 font-mono text-sm text-gray-700">
                 {preview.tagBreakdown.map((row) => (
                   <div key={row.tag} className="flex justify-between gap-4 max-w-xs">
@@ -1039,11 +1025,10 @@ export function GhlProspectImport({
           ) : null}
 
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" variant="outline" size="sm" onClick={() => toggleAllRows(true)}>
-              Select all
+            <Button type="button" variant="outline" size="sm" onClick={() => toggleAllRows(true)}>{t("prospectAiManagement.selectAll")}
             </Button>
             <span className="text-sm text-gray-500">
-              {importAll ? preview.contacts.length : selectedIds.size} selected
+              {t("prospectAiManagement.selection", { total: importAll ? preview.contacts.length : selectedIds.size })}
             </span>
           </div>
 
@@ -1053,15 +1038,16 @@ export function GhlProspectImport({
                 <TableRow>
                   <TableHead className="w-10">
                     <Checkbox
+                      aria-label={t("prospectAiManagement.selectAll")}
                       checked={importAll || selectedIds.size === preview.contacts.length}
                       onCheckedChange={(c) => toggleAllRows(c === true)}
                     />
                   </TableHead>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Phone</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Tags</TableHead>
+                  <TableHead>{t("prospectAiManagement.name")}</TableHead>
+                  <TableHead>{t("prospectAiManagement.email")}</TableHead>
+                  <TableHead>{t("prospectAiManagement.phone")}</TableHead>
+                  <TableHead>{t("prospectAiManagement.status")}</TableHead>
+                  <TableHead>{t("prospectAiManagement.tags")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1069,6 +1055,7 @@ export function GhlProspectImport({
                   <TableRow key={row.externalId} className={row.isDuplicate ? "bg-amber-50/50" : undefined}>
                     <TableCell>
                       <Checkbox
+                        aria-label={t("prospectAiManagement.selectCustomer", { name: row.name })}
                         checked={importAll || selectedIds.has(row.externalId)}
                         onCheckedChange={() => toggleRow(row.externalId)}
                       />
@@ -1079,10 +1066,10 @@ export function GhlProspectImport({
                     <TableCell>
                       {row.isDuplicate ? (
                         <Badge variant="outline" className="text-amber-700">
-                          Dup ({row.duplicateReason})
+                          {row.duplicateReason ? t("prospectAiManagement.duplicateDetails", { reason: row.duplicateReason }) : t("prospectAiManagement.duplicate")}
                         </Badge>
                       ) : (
-                        <Badge variant="secondary">New</Badge>
+                        <Badge variant="secondary">{t("prospectAiManagement.new")}</Badge>
                       )}
                     </TableCell>
                     <TableCell>
@@ -1100,10 +1087,9 @@ export function GhlProspectImport({
 
           <div className="flex justify-between">
             <Button type="button" variant="outline" onClick={() => setStep(2)}>
-              <ArrowLeft className="mr-2 h-4 w-4" /> Back
+              <ArrowLeft className="me-2 h-4 w-4 rtl:rotate-180" />{t("prospectAiManagement.back")}
             </Button>
-            <Button type="button" className="bg-brand-green hover:bg-brand-green/90" onClick={() => setStep(4)}>
-              Import options <ArrowRight className="ml-2 h-4 w-4" />
+            <Button type="button" className="bg-brand-green hover:bg-brand-green/90" onClick={() => setStep(4)}>{t("prospectAiManagement.importOptions")} <ArrowRight className="ms-2 h-4 w-4 rtl:rotate-180" />
             </Button>
           </div>
         </section>
@@ -1111,27 +1097,27 @@ export function GhlProspectImport({
 
       {step === 4 && (
         <section className="space-y-5">
-          <h3 className="text-base font-semibold text-gray-900">Import options</h3>
+          <h3 className="text-base font-semibold text-gray-900">{t("prospectAiManagement.importOptions")}</h3>
 
           <div>
-            <Label>Batch / campaign name *</Label>
+            <Label>{t("prospectAiManagement.batchCampaignName")}</Label>
             <Input
               value={batchName}
               onChange={(e) => setBatchName(e.target.value)}
-              placeholder="e.g. Agency Outreach July 2026"
+              placeholder={t("prospectAiManagement.exampleBatch")}
               required
             />
           </div>
 
           <div>
-            <Label>Import reason / purpose</Label>
+            <Label>{t("prospectAiManagement.importReasonPurpose")}</Label>
             <Select
               value={importReason || "none"}
               onValueChange={(v) => setImportReason(v === "none" ? "" : (v as ProspectImportReason))}
             >
-              <SelectTrigger className="max-w-sm"><SelectValue placeholder="Optional" /></SelectTrigger>
+              <SelectTrigger className="max-w-sm"><SelectValue placeholder={t("prospectAiManagement.optional")} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">— Optional —</SelectItem>
+                <SelectItem value="none">{t("prospectAiManagement.optional2")}</SelectItem>
                 {PROSPECT_IMPORT_REASONS.map((r) => (
                   <SelectItem key={r} value={r}>{r}</SelectItem>
                 ))}
@@ -1140,7 +1126,7 @@ export function GhlProspectImport({
           </div>
 
           <div>
-            <Label>Apply internal WhachatCRM tag</Label>
+            <Label>{t("prospectAiManagement.applyInternalWhachatcrmTag")}</Label>
             <Select value={internalTag} onValueChange={(v) => setInternalTag(v as ProspectImportInternalTag)}>
               <SelectTrigger className="max-w-sm"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -1152,7 +1138,7 @@ export function GhlProspectImport({
           </div>
 
           <div className="space-y-2">
-            <Label>Duplicate handling</Label>
+            <Label>{t("prospectAiManagement.duplicateHandling")}</Label>
             <label className="flex items-start gap-2 text-sm text-gray-700">
               <input
                 type="radio"
@@ -1161,8 +1147,7 @@ export function GhlProspectImport({
                 checked={duplicateMode === "skip"}
                 onChange={() => setDuplicateMode("skip")}
               />
-              <span>
-                Skip duplicates — contacts matching CRM ID, email, or phone are not imported.
+              <span>{t("prospectAiManagement.skipDuplicatesContactsMatchingCrmIdEmail")}
               </span>
             </label>
             <label className="flex items-start gap-2 text-sm text-gray-700">
@@ -1173,29 +1158,26 @@ export function GhlProspectImport({
                 checked={duplicateMode === "update"}
                 onChange={() => setDuplicateMode("update")}
               />
-              <span>
-                Update missing fields only — never overwrite conversations, owner, pipeline beyond
-                Imported, or existing CRM notes.
+              <span>{t("prospectAiManagement.updateMissingFieldsOnlyNeverOverwriteConversations")}
               </span>
             </label>
           </div>
 
-          <p className="text-sm text-gray-600">
-            Estimated contacts to process: <strong>{estimatedImport}</strong>
+          <p className="text-sm text-gray-600">{t("prospectAiManagement.estimatedContactsToProcess")} <strong>{estimatedImport}</strong>
           </p>
 
           <div className="space-y-2">
             {!batchName.trim() ? (
-              <WizardValidationHint>Enter a batch / campaign name to start the import.</WizardValidationHint>
+              <WizardValidationHint>{t("prospectAiManagement.enterABatchCampaignNameToStart")}</WizardValidationHint>
             ) : null}
             {!importAll && selectedIds.size === 0 ? (
-              <WizardValidationHint>Select at least one contact in the preview step.</WizardValidationHint>
+              <WizardValidationHint>{t("prospectAiManagement.selectAtLeastOneContactInThe")}</WizardValidationHint>
             ) : null}
           </div>
 
           <div className="flex justify-between">
             <Button type="button" variant="outline" onClick={() => setStep(3)}>
-              <ArrowLeft className="mr-2 h-4 w-4" /> Back
+              <ArrowLeft className="me-2 h-4 w-4 rtl:rotate-180" />{t("prospectAiManagement.back")}
             </Button>
             <Button
               type="button"
@@ -1208,9 +1190,9 @@ export function GhlProspectImport({
               onClick={() => importMutation.mutate()}
             >
               {importMutation.isPending ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Starting…</>
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("prospectAiManagement.starting")}</>
               ) : (
-                <><Download className="mr-2 h-4 w-4" /> Start import</>
+                <><Download className="me-2 h-4 w-4 rtl:rotate-180" />{t("prospectAiManagement.startImport")}</>
               )}
             </Button>
           </div>
@@ -1221,11 +1203,11 @@ export function GhlProspectImport({
         <section className="space-y-5">
           <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
             <Users className="h-4 w-4 text-brand-green" />
-            Import progress — {activeJob.batchName}
+            {t("prospectAiManagement.importTitle")} — <bdi>{activeJob.batchName}</bdi>
           </h3>
           {activeJob.status === "running" || activeJob.status === "pending" ? (
             <>
-              <p className="text-sm text-gray-600">Importing…</p>
+              <p className="text-sm text-gray-600">{t("prospectAiManagement.importing")}</p>
               <p className="text-lg font-semibold text-gray-900">
                 {activeJob.progressCurrent} / {activeJob.progressTotal}
               </p>
@@ -1236,10 +1218,10 @@ export function GhlProspectImport({
             <>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {[
-                  { label: "Imported", value: activeJob.imported },
-                  { label: "Skipped", value: activeJob.skipped },
-                  { label: "Duplicates", value: activeJob.duplicates },
-                  { label: "Errors", value: activeJob.errors },
+                  { label: t("prospectAiManagement.imported"), value: activeJob.imported },
+                  { label: t("prospectAiManagement.skipped"), value: activeJob.skipped },
+                  { label: t("prospectAiManagement.duplicates"), value: activeJob.duplicates },
+                  { label: t("prospectAiManagement.errors"), value: activeJob.errors },
                 ].map((row) => (
                   <div key={row.label} className="rounded-xl border border-gray-100 bg-gray-50 p-4 text-center">
                     <p className="text-2xl font-bold text-gray-900">{row.value}</p>
@@ -1249,19 +1231,18 @@ export function GhlProspectImport({
               </div>
               <p className="flex items-center gap-2 text-sm text-brand-green">
                 <Check className="h-4 w-4" />
-                Contacts are in your YaBa workspace with tag {internalTag}.
+                {t("prospectAiManagement.importedWithTag", { tag: internalTag })}
               </p>
               <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 text-sm text-emerald-950">
-                <p className="font-medium">AI qualification started automatically</p>
+                <p className="font-medium">{t("prospectAiManagement.qualificationStarted")}</p>
                 <p className="mt-1 text-emerald-900/80">
-                  Prospects appear in AI Review as Imported → Analyzing → Needs Review. Your first
-                  step is Review — no Analyze click needed.
+                  {t("prospectAiManagement.qualificationStartedHelp")}
                 </p>
               </div>
             </>
           ) : null}
           {activeJob.status === "failed" ? (
-            <p className="text-sm text-red-600">{activeJob.errorMessage || "Import failed"}</p>
+            <p className="text-sm text-red-600">{activeJob.errorMessage || t("prospectAiManagement.providerImportFailed")}</p>
           ) : null}
         </section>
       )}
@@ -1286,16 +1267,16 @@ export function GhlProspectImport({
       {!embedded ? <ProspectOutreachQueuePanel /> : null}
 
       <Dialog open={Boolean(undoJob)} onOpenChange={(open) => !open && setUndoJob(null)}>
-        <DialogContent>
+        <DialogContent dir={i18n.dir()}>
           <DialogHeader>
-            <DialogTitle>{undoJob?.provider === "shopify" ? "Unlink Shopify customers from Prospect AI?" : "Undo import batch?"}</DialogTitle>
+            <DialogTitle>{undoJob?.provider === "shopify" ? t("prospectAiManagement.unlinkShopify") : t("prospectAiManagement.undoBatch")}</DialogTitle>
             <DialogDescription>
               {undoJob ? (
                 <>
-                  Batch: <strong>{undoJob.batchName}</strong>.{" "}
+                  {t("prospectAiManagement.batch")}: <strong><bdi>{undoJob.batchName}</bdi></strong>.{" "}
                   {undoJob.provider === "shopify"
-                    ? "Only untouched Prospect AI review links will be removed. All Shopify CRM contacts, customer history and conversations stay intact."
-                    : "Only contacts created by this import will be deleted. Existing contacts, those with messages, or advanced pipeline stages are protected."}
+                    ? t("prospectAiManagement.unlinkHelp")
+                    : t("prospectAiManagement.undoHelp")}
                 </>
               ) : null}
             </DialogDescription>
@@ -1303,16 +1284,15 @@ export function GhlProspectImport({
           {undoPreview ? (
             <div className="space-y-2 text-sm">
               <p>
-                <strong>{undoPreview.deletableCount}</strong>{" "}
                 {undoJob?.provider === "shopify"
-                  ? "Shopify customer review link(s) will be removed — no customer records deleted."
-                  : "contact(s) will be deleted."}
+                  ? t("prospectAiManagement.unlinkCount", { total: undoPreview.deletableCount })
+                  : t("prospectAiManagement.undoCount", { total: undoPreview.deletableCount })}
               </p>
               {undoPreview.blockedCount > 0 ? (
                 <p className="text-amber-700">
                   {undoJob?.provider === "shopify"
-                    ? `${undoPreview.blockedCount} changed or already unlinked review records will be preserved.`
-                    : `${undoPreview.blockedCount} contact(s) cannot be deleted (conversations, pipeline stage, or prior existence).`}
+                    ? t("prospectAiManagement.unlinkBlocked", { total: undoPreview.blockedCount })
+                    : t("prospectAiManagement.undoBlocked", { total: undoPreview.blockedCount })}
                 </p>
               ) : null}
             </div>
@@ -1320,8 +1300,7 @@ export function GhlProspectImport({
             <Loader2 className="h-5 w-5 animate-spin text-gray-400" />
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setUndoJob(null)}>
-              Cancel
+            <Button type="button" variant="outline" onClick={() => setUndoJob(null)}>{t("prospectAiManagement.cancel")}
             </Button>
             <Button
               type="button"
@@ -1351,6 +1330,7 @@ export function ProspectImportHistoryPanel({
   isLoading?: boolean;
   onUndo?: (job: ProspectImportHistoryItem) => void;
 } = {}) {
+  const { t, i18n } = useTranslation();
   const historyQuery = useQuery({
     queryKey: ["/api/growth-tools/prospect-import/history"],
     queryFn: () =>
@@ -1363,27 +1343,26 @@ export function ProspectImportHistoryPanel({
   return (
     <section className="mt-10 space-y-4 border-t pt-8" data-testid="prospect-import-history">
       <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-        <History className="h-4 w-4 text-brand-green" />
-        Import history
+        <History className="h-4 w-4 text-brand-green" />{t("prospectAiManagement.importHistory")}
       </h3>
       {loading ? (
-        <p className="text-sm text-gray-500">Loading history…</p>
+        <p className="text-sm text-gray-500">{t("prospectAiManagement.loadingHistory")}</p>
       ) : rows.length === 0 ? (
-        <p className="text-sm text-gray-500">No import jobs yet.</p>
+        <p className="text-sm text-gray-500">{t("prospectAiManagement.noImportJobsYet")}</p>
       ) : (
         <div className="overflow-auto rounded-xl border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Batch</TableHead>
-                <TableHead>Provider</TableHead>
-                <TableHead>Reason</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Imported</TableHead>
-                <TableHead>Dups</TableHead>
-                <TableHead>Errors</TableHead>
-                <TableHead>Tag</TableHead>
+                <TableHead>{t("prospectAiManagement.batch")}</TableHead>
+                <TableHead>{t("prospectAiManagement.provider")}</TableHead>
+                <TableHead>{t("prospectAiManagement.reason")}</TableHead>
+                <TableHead>{t("prospectAiManagement.created")}</TableHead>
+                <TableHead>{t("prospectAiManagement.status")}</TableHead>
+                <TableHead>{t("prospectAiManagement.imported")}</TableHead>
+                <TableHead>{t("prospectAiManagement.dups")}</TableHead>
+                <TableHead>{t("prospectAiManagement.errors")}</TableHead>
+                <TableHead>{t("prospectAiManagement.tag")}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -1393,10 +1372,10 @@ export function ProspectImportHistoryPanel({
                   <TableCell className="font-medium">{job.batchName}</TableCell>
                   <TableCell>{PROSPECT_IMPORT_PROVIDER_LABELS[job.provider]}</TableCell>
                   <TableCell>{job.importReason || "—"}</TableCell>
-                  <TableCell className="text-xs whitespace-nowrap">{formatDate(job.createdAt)}</TableCell>
+                  <TableCell className="text-xs whitespace-nowrap">{formatRegionalDate(new Date(job.createdAt), i18n.language, { dateStyle: "medium", timeStyle: "short" })}</TableCell>
                   <TableCell>
                     <Badge variant={job.status === "completed" ? "secondary" : "outline"}>
-                      {job.undoStatus === "undone" ? "Undone" : job.status}
+                      {job.undoStatus === "undone" ? t("prospectAiManagement.undone") : prospectImportStatus(t, job.status)}
                     </Badge>
                   </TableCell>
                   <TableCell>{job.imported}</TableCell>
@@ -1408,7 +1387,7 @@ export function ProspectImportHistoryPanel({
                       {onUndo && job.canUndo ? (
                         <Button type="button" variant="ghost" size="sm" onClick={() => onUndo(job)}>
                           <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                          {job.provider === "shopify" ? "Unlink" : "Undo"}
+                          {job.provider === "shopify" ? t("prospectAiManagement.unlink") : t("prospectAiManagement.undo")}
                         </Button>
                       ) : job.undoBlockedReason ? (
                         <span className="text-xs text-gray-400" title={job.undoBlockedReason}>

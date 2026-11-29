@@ -29,7 +29,7 @@ const reviewChipClass =
 assert.ok(reviewSrc.includes(reviewChipClass), "Review chips must keep compact class");
 assert.ok(panelSrc.includes(reviewChipClass), "Campaigns chips must match Review compact class");
 assert.ok(panelSrc.includes("po-status-tabs"));
-assert.ok(panelSrc.includes("formatDraftCampaignReadyCopy"));
+assert.ok(panelSrc.includes('t("prospectAiOutreach.readyCount",'));
 
 assert.deepEqual(
   PROSPECT_CAMPAIGN_STATUS_FILTERS.map((f) => f.label),

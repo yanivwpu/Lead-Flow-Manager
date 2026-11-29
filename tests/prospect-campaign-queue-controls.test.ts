@@ -109,7 +109,7 @@ import {
   assert.ok(panelSrc.includes("primaryControl === \"resume\""));
   assert.ok(panelSrc.includes("po-status-tabs"));
   assert.ok(panelSrc.includes("inline-flex h-6 shrink-0 items-center rounded-md px-2 text-[11px]"));
-  assert.ok(panelSrc.includes("formatDraftCampaignReadyCopy"));
+  assert.ok(panelSrc.includes('t("prospectAiOutreach.readyCount",'));
   assert.ok(!panelSrc.includes("po-queue-paused-banner"));
   assert.ok(!panelSrc.includes("PROSPECT_CAMPAIGN_METRIC_LABELS.paused"));
 }
