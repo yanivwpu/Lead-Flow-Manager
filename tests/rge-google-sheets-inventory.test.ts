@@ -298,17 +298,19 @@ test("workspace preview reads only the owner source and never writes inventory",
   const handlers = new Map<string, Function>();
   const capture = (path: string, ...registered: Function[]) => handlers.set(path, registered.at(-1)!);
   registerGoogleSheetsInventoryRoutes({ get: capture, post: capture, delete: capture } as any, async (_workspace, manager) => manager);
-  async function preview(workspaceUserId: string, role: string) {
+  async function preview(workspaceUserId: string, role: string, expectedWorkspace?: string) {
     let status = 200;
     let data: any;
     const res = { status: (code: number) => { status = code; return res; }, json: (value: unknown) => { data = value; } };
     await handlers.get("/api/inventory/google-sheets/preview")!({
       user: { id: "test-actor" }, sessionID: "mock-session", inboxWorkspace: { workspaceUserId, role },
+      get: () => expectedWorkspace,
       body: { url: "https://docs.google.com/spreadsheets/d/" + spreadsheet, tabId: 0, mapping: { id: 0, transaction: 1, status: 2 } },
     }, res);
     return { status, data };
   }
   assert.equal((await preview("team-a", "member")).status, 403);
+  assert.deepEqual(await preview("team-b", "admin", "team-a"), { status: 409, data: { code: "workspaceChanged" } });
   assert.equal((await preview("team-b", "admin")).status, 409);
   const result = await preview("team-a", "admin");
   assert.equal(result.status, 200);

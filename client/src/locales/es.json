@@ -5005,6 +5005,7 @@
     "scopeNote": "Permisos necesarios: {{scopes}}."
   },
   "rgeSheets": {
+    "syncInactive": "Sincronización de inventario inactiva",
     "title": "Google Sheets",
     "description": "Conecta tu propio inventario de propiedades. No necesitas acceso a un MLS.",
     "permission": "Google concede acceso de solo lectura a las hojas de cálculo que puede abrir tu cuenta. RGE lee la hoja que eliges y muestra solo las columnas de propiedades que asignas.",
