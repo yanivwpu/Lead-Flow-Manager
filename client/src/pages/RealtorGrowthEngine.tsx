@@ -986,6 +986,67 @@ function RGEOnboardingWizard({
 
 // --- Components ---
 
+interface ServiceConfig {
+  type: string;
+  name: string;
+  enabled: boolean;
+  keywords: string;
+  offerMessage: string;
+  routingType: "contact_info" | "link" | "task";
+  partnerName: string;
+  contact: string;
+  link: string;
+  tags: string[];
+}
+
+const DEFAULT_ROUTING_SERVICES: ServiceConfig[] = [
+  {
+    type: "lender", name: "Lender",
+    enabled: false,
+    keywords: "mortgage, lender, financing, pre approved, loan, credit, down payment",
+    offerMessage: "Would you like me to connect you with a lender to get pre-approved?",
+    routingType: "task", partnerName: "", contact: "", link: "",
+    tags: ["Needs Financing"],
+  },
+  {
+    type: "movers", name: "Moving Service",
+    enabled: false,
+    keywords: "moving, movers, relocate, relocation, packing, shipping",
+    offerMessage: "If helpful, I can connect you with a trusted moving company. Want me to send details?",
+    routingType: "task", partnerName: "", contact: "", link: "",
+    tags: ["Moving Service Requested"],
+  },
+];
+
+function useRgeDashboardState() {
+  const [selectedWf, setSelectedWf] = useState<any>(null);
+  const [modalTab, setModalTab] = useState<string>("preview");
+  const [localPrefs, setLocalPrefs] = useState<Record<string, any>>({});
+  const [routingServices, setRoutingServices] = useState<ServiceConfig[]>(DEFAULT_ROUTING_SERVICES);
+  const [saving, setSaving] = useState(false);
+
+  const { data: prefsData } = useQuery({
+    queryKey: ["/api/templates/realtor-growth-engine/preferences"],
+  });
+
+  const { data: routingData } = useQuery({
+    queryKey: ["/api/templates/realtor-growth-engine/routing-config"],
+  });
+
+  const { data: engineStatusData } = useQuery({
+    queryKey: ["/api/templates/realtor-growth-engine/status"],
+  });
+  const calendlyConnected = !!(engineStatusData as { calendlyConnected?: boolean } | undefined)?.calendlyConnected;
+  return { selectedWf, setSelectedWf, modalTab, setModalTab, localPrefs, setLocalPrefs,
+    routingServices, setRoutingServices, saving, setSaving, prefsData, routingData, calendlyConnected };
+}
+
+// A stable component type keeps dashboard children mounted through auth and query updates.
+function RgeDashboardView({ render }: { render: (state: ReturnType<typeof useRgeDashboardState>) => React.ReactNode }) {
+  const state = useRgeDashboardState();
+  return <>{render(state)}</>;
+}
+
 export function RealtorGrowthEngine() {
   const { user: networkUser } = useAuth();
   const { t } = useTranslation();
@@ -2221,61 +2282,10 @@ export function RealtorGrowthEngine() {
     W3: { appointmentIntentKeywords: "call, book, available, tour, showing, visit, schedule", bookingLink: "https://calendly.com/your-profile/showing" },
   };
 
-  const DashboardView = () => {
-    interface ServiceConfig {
-      type: string;
-      name: string;
-      enabled: boolean;
-      keywords: string;
-      offerMessage: string;
-      routingType: "contact_info" | "link" | "task";
-      partnerName: string;
-      contact: string;
-      link: string;
-      tags: string[];
-    }
-
-    const DEFAULT_ROUTING_SERVICES: ServiceConfig[] = [
-      {
-        type: "lender", name: "Lender",
-        enabled: false,
-        keywords: "mortgage, lender, financing, pre approved, loan, credit, down payment",
-        offerMessage: "Would you like me to connect you with a lender to get pre-approved?",
-        routingType: "task", partnerName: "", contact: "", link: "",
-        tags: ["Needs Financing"],
-      },
-      {
-        type: "movers", name: "Moving Service",
-        enabled: false,
-        keywords: "moving, movers, relocate, relocation, packing, shipping",
-        offerMessage: "If helpful, I can connect you with a trusted moving company. Want me to send details?",
-        routingType: "task", partnerName: "", contact: "", link: "",
-        tags: ["Moving Service Requested"],
-      },
-    ];
-
-    const [selectedWf, setSelectedWf] = useState<any>(null);
-    const [modalTab, setModalTab] = useState<string>("preview");
-    const [localPrefs, setLocalPrefs] = useState<Record<string, any>>({});
-    const [routingServices, setRoutingServices] = useState<ServiceConfig[]>(DEFAULT_ROUTING_SERVICES);
-    const [saving, setSaving] = useState(false);
-
-    const { data: prefsData } = useQuery({
-      queryKey: ["/api/templates/realtor-growth-engine/preferences"],
-      enabled: status === 'installed',
-    });
-
-    const { data: routingData } = useQuery({
-      queryKey: ["/api/templates/realtor-growth-engine/routing-config"],
-      enabled: status === 'installed',
-    });
-
-    const { data: engineStatusData } = useQuery({
-      queryKey: ["/api/templates/realtor-growth-engine/status"],
-      enabled: status === "installed",
-    });
-    const calendlyConnected = !!(engineStatusData as { calendlyConnected?: boolean } | undefined)?.calendlyConnected;
-
+  const renderDashboard = ({
+    selectedWf, setSelectedWf, modalTab, setModalTab, localPrefs, setLocalPrefs,
+    routingServices, setRoutingServices, saving, setSaving, prefsData, routingData, calendlyConnected,
+  }: ReturnType<typeof useRgeDashboardState>) => {
     const savedPrefs = (prefsData as any)?.preferences || {};
 
     const openModal = (wf: any) => {
@@ -2979,7 +2989,7 @@ export function RealtorGrowthEngine() {
     <RealtorEngineErrorBoundary t={t}>
       <>
         {onboardingComplete && status === "installed" && !isOnboardingPath ? (
-          <DashboardView />
+          <RgeDashboardView render={renderDashboard} />
         ) : isOnboardingPath ? (
           <RGEOnboardingWizard
             step={step}
