@@ -3,7 +3,7 @@ import { lastSuccessfulSyncIso } from "@/lib/inventorySourceConnectionUi";
 import type { TFunction } from "i18next";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useTranslation } from "react-i18next";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -158,6 +158,22 @@ function inventoryProviderError(raw: string, t: TFunction): string {
   return t("rgeMatching.providerUnknown");
 }
 
+// The workspace selector writes an opaque revision, with no account data, after a switch.
+const workspaceRevisionKey = "inbox-workspace-changed";
+
+function readWorkspaceRevision() {
+  try { return window.localStorage.getItem(workspaceRevisionKey); }
+  catch { return null; }
+}
+
+function subscribeToWorkspaceRevision(onChange: () => void) {
+  const listener = (event: StorageEvent) => {
+    if (event.key === workspaceRevisionKey || event.key === null) onChange();
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
+}
+
 export function InventorySourcesSection({ variant = "section", className }: Props) {
   const { t, i18n } = useTranslation();
   const number = (value: number) => formatRegionalNumber(value, i18n.language);
@@ -209,36 +225,34 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
   });
 
   const sourcesEnabled = !!status?.canUse;
-  const sheetsKey = useMemo(() => ["/api/inventory/google-sheets", user?.id], [user?.id]);
-  const { data: sheets, refetch: refetchSheets } = useQuery({
+  const workspaceRevision = useSyncExternalStore(subscribeToWorkspaceRevision, readWorkspaceRevision, () => null);
+  const sheetsKey = ["/api/inventory/google-sheets", user?.id, workspaceRevision] as const;
+  const { data: sheets, isFetchedAfterMount, isFetching, isSuccess } = useQuery({
     queryKey: sheetsKey,
     queryFn: fetchSheetsConnection,
     enabled: sourcesEnabled && !!user?.id,
+    refetchOnMount: "always",
     refetchOnWindowFocus: "always",
+    retry: 1,
   });
-  const [sheetsEditor, setSheetsEditor] = useState<{ workspaceId: string; oauthResult?: string }>();
+  const [sheetsEditor, setSheetsEditor] = useState<{
+    workspaceId: string;
+    workspaceRevision: string | null;
+    oauthResult?: string;
+  }>();
 
   useEffect(() => {
-    if (sheets === undefined) return;
-    setSheetsEditor(current => current?.workspaceId === sheets?.workspaceId ? current : undefined);
+    setSheetsEditor(current => current && current.workspaceRevision === workspaceRevision &&
+      current.workspaceId === sheets?.workspaceId ? current : undefined);
+    // The OAuth return needs the latest connection result, even if a prior visit cached a denial.
+    if (!isFetchedAfterMount || isFetching || !isSuccess) return;
     const location = new URL(window.location.href);
     const oauthResult = location.searchParams.get("sheets");
     if (!oauthResult) return;
     location.searchParams.delete("sheets");
     window.history.replaceState(window.history.state, "", location);
-    if (sheets) setSheetsEditor({ workspaceId: sheets.workspaceId, oauthResult });
-  }, [sheets]);
-
-  useEffect(() => {
-    function onWorkspaceChange(event: StorageEvent) {
-      if (event.key !== "inbox-workspace-changed") return;
-      setSheetsEditor(undefined);
-      queryClient.setQueryData(sheetsKey, null);
-      if (sourcesEnabled) void refetchSheets({ cancelRefetch: true });
-    }
-    window.addEventListener("storage", onWorkspaceChange);
-    return () => window.removeEventListener("storage", onWorkspaceChange);
-  }, [queryClient, sheetsKey, sourcesEnabled, refetchSheets]);
+    if (sheets) setSheetsEditor({ workspaceId: sheets.workspaceId, workspaceRevision, oauthResult });
+  }, [isFetchedAfterMount, isFetching, isSuccess, sheets, workspaceRevision]);
 
   function updateSheetsConnection(next: SheetsConnection) {
     queryClient.setQueryData<SheetsConnection | null>(sheetsKey, current =>
@@ -672,9 +686,16 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     status: sheets.available ? "available" as const : "coming_soon" as const,
     disabled: !sheets.available,
   }, ...connectorAvailability] : connectorAvailability;
-  const sheetsEditorOpen = !!sheets && sheetsEditor?.workspaceId === sheets.workspaceId;
+  const sheetsEditorOpen = !!sheets && sheetsEditor?.workspaceId === sheets.workspaceId &&
+    sheetsEditor.workspaceRevision === workspaceRevision;
   const showConnectors = !hasConnectedSource || showConnectorPicker;
   const editorOpen = formOpen && isListingSyncProvider && providerAvailable;
+
+  const sheetsConfiguration = status.canUse && sheets && sheetsEditorOpen ? (
+    <GoogleSheetsInventoryCard key={sheets.workspaceId} connection={sheets} embedded={sheetsConnected}
+      onConnectionChange={updateSheetsConnection}
+      onClose={() => setSheetsEditor(undefined)} oauthResult={sheetsEditor?.oauthResult} />
+  ) : null;
 
   const inner = (
     <div className={cn("space-y-4", className)}>
@@ -691,11 +712,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
         </Alert>
       )}
 
-      {status.canUse && sheets && sheetsEditorOpen && (
-        <GoogleSheetsInventoryCard key={sheets.workspaceId} connection={sheets}
-          onConnectionChange={updateSheetsConnection}
-          onClose={() => setSheetsEditor(undefined)} oauthResult={sheetsEditor?.oauthResult} />
-      )}
+      {!sheetsConnected && sheetsConfiguration}
       {status.canUse && (
         <>
           {!isCompact && <p className="text-sm text-muted-foreground">
@@ -742,10 +759,11 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                           <p className="text-xs text-muted-foreground">{t("rgeSheets.syncInactive")}</p>
                         </div>
                         <Button type="button" size="sm" variant="outline" aria-expanded={sheetsEditorOpen}
-                          onClick={() => setSheetsEditor(sheetsEditorOpen ? undefined : { workspaceId: sheets.workspaceId })}>
+                          onClick={() => setSheetsEditor(sheetsEditorOpen ? undefined : { workspaceId: sheets.workspaceId, workspaceRevision })}>
                           {sheetsEditorOpen ? t("rgeSheets.close") : t("rgeSheets.setup")}
                         </Button>
                       </div>
+                      {sheetsConfiguration}
                     </div>
                   )}
                   {connectedSummaries.map((card) => {
@@ -1068,7 +1086,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                           disabled={connector.disabled}
                           onClick={() => {
                             if (connector.id === "google_sheets" && sheets) {
-                              setSheetsEditor({ workspaceId: sheets.workspaceId });
+                              setSheetsEditor({ workspaceId: sheets.workspaceId, workspaceRevision });
                             } else {
                               openConnectProvider(connector.id);
                             }
