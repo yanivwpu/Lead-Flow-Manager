@@ -389,7 +389,7 @@ export async function pauseInventorySourceSync(
   sourceId: string,
 ): Promise<InventorySource | null> {
   const source = await getInventorySource(userId, sourceId);
-  if (!source) return null;
+  if (!source || source.provider === "google_sheets") return null;
   requestInventorySyncAbort(sourceId);
   const wasRunning = source.lastSyncStatus === "running";
   const stats = (source.lastSyncStats || {}) as Record<string, unknown>;
@@ -412,7 +412,7 @@ export async function resumeInventorySourceSync(
   sourceId: string,
 ): Promise<InventorySource | null> {
   const source = await getInventorySource(userId, sourceId);
-  if (!source) return null;
+  if (!source || source.provider === "google_sheets") return null;
   clearInventorySyncAbort(sourceId);
   const stats = (source.lastSyncStats || {}) as Record<string, unknown>;
   const next = await patchInventorySource(sourceId, userId, {

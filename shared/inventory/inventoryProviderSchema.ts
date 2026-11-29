@@ -10,6 +10,7 @@ export const inventoryProviderSchema = z.enum([
   "ihomefinder",
   "reso",
   "csv",
+  "google_sheets",
 ]);
 
 export type InventoryProvider = z.infer<typeof inventoryProviderSchema>;
@@ -44,6 +45,7 @@ export const INVENTORY_PROVIDER_LABELS: Record<InventoryProvider, string> = {
   ihomefinder: "iHomefinder",
   reso: "RESO feed",
   csv: "CSV import",
+  google_sheets: "Google Sheets",
 };
 
 export const LISTING_SYNC_CAPABLE_PROVIDERS: InventoryProvider[] = [

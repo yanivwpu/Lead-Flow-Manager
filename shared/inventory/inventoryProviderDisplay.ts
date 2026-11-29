@@ -22,6 +22,7 @@ export const INVENTORY_PROVIDER_USER_LABELS: Record<InventoryProvider, string> =
   ihomefinder: "iHomefinder",
   reso: "RESO feed",
   csv: "CSV import",
+  google_sheets: "Google Sheets",
 };
 
 /** Provider picker — set `available: true` when connector ships. Order reflects roadmap priority. */

@@ -1,3 +1,4 @@
+import { registerGoogleSheetsInventoryRoutes } from "./googleSheetsInventory";
 import { getAgentPageSettingsRow } from "../agentPage/agentPageDb";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
@@ -57,6 +58,7 @@ const listingPublicationBodySchema = z.object({
 });
 
 export function registerInventoryRoutes(app: Express): void {
+  registerGoogleSheetsInventoryRoutes(app);
   app.get("/api/inventory/status", async (req, res) => {
     try {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
@@ -131,7 +133,7 @@ export function registerInventoryRoutes(app: Express): void {
       if (!gate.ok) return res.status(gate.status).json(gate.body);
 
       const source = await getInventorySource(req.user.id, req.params.id);
-      if (!source) return res.status(404).json({ error: "Inventory source not found" });
+      if (!source || source.provider === "google_sheets") return res.status(404).json({ error: "Inventory source not found" });
       res.json({ source: toPublicInventorySource(source) });
     } catch (error) {
       console.error("[inventory] get source", error);

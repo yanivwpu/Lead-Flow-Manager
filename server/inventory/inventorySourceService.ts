@@ -74,7 +74,7 @@ export function toPublicInventorySource(
   const creds = (source.credentialsEnc || {}) as Record<string, unknown>;
   const hasCredentials = inventorySourceHasSyncCredentials(source.provider as InventoryProvider, creds);
   const rawConfig = (source.config || {}) as Record<string, unknown>;
-  const config = { ...rawConfig };
+  const config = source.provider === "google_sheets" ? {} : { ...rawConfig };
   const configuredCap = readInventorySyncScope(rawConfig).maxListings;
   const inventoryStats: PublicInventoryListingStats = {
     activeForMatching: listingStats.matchable,
@@ -298,6 +298,7 @@ export async function listSourcesForUser(userId: string) {
   const { recoverStaleInventorySync } = await import("./inventorySyncService");
   const recovered: typeof rows = [];
   for (const row of rows) {
+    if (row.provider === "google_sheets") continue;
     recovered.push(row.lastSyncStatus === "running" ? await recoverStaleInventorySync(row) : row);
   }
   const counts = await countListingStatsBySourceForUser(userId);
@@ -437,6 +438,9 @@ export async function createSourceForUser(
   userId: string,
   body: z.infer<typeof createInventorySourceBodySchema>,
 ) {
+  if (body.provider === "google_sheets") {
+    throw new InventorySourceError("invalid_payload", "Use Google Sheets setup to connect this provider.");
+  }
   const existing = await getInventorySourceByProvider(userId, body.provider);
   const plan = resolveCreateInventorySourcePlan(existing);
   if (plan.mode === "update") {
@@ -512,7 +516,7 @@ export async function updateSourceForUser(
   options?: { preserveRuntimeState?: boolean },
 ) {
   const existing = await getInventorySource(userId, sourceId);
-  if (!existing) return null;
+  if (!existing || existing.provider === "google_sheets") return null;
 
   const existingConfig = (existing.config || {}) as Record<string, unknown>;
   const incomingConfig = body.config as Record<string, unknown> | undefined;
@@ -591,12 +595,13 @@ export async function updateSourceForUser(
 }
 
 export async function removeSourceForUser(userId: string, sourceId: string): Promise<boolean> {
-  return deleteInventorySource(sourceId, userId);
+  const source = await getInventorySource(userId, sourceId);
+  return !!source && source.provider !== "google_sheets" && deleteInventorySource(sourceId, userId);
 }
 
 export async function validateSourceConnection(userId: string, sourceId: string) {
   const source = await getInventorySource(userId, sourceId);
-  if (!source) return null;
+  if (!source || source.provider === "google_sheets") return null;
 
   const devSeedGuard = assertProductionDevSeedSourceAllowed(
     (source.config || {}) as Record<string, unknown>,

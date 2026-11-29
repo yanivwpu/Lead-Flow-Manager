@@ -16,6 +16,7 @@ on:
       - 'tests/public-listing*.test.ts'
       - 'tests/inventory-public-*.test.ts'
       - 'server/inventory/**'
+      - 'server/routes/googleSheetsInventory.ts'
       - 'server/workflowEngine.ts'
       - 'server/automationTimerHandlers.ts'
       - 'tests/rge-*.test.ts'
@@ -52,6 +53,8 @@ jobs:
           tests/inventory-contact-server-gate.test.ts
           tests/rge-focused-release-review.test.ts
           tests/ai-domain-eligibility.test.ts
+      - name: Sheets inventory pilot access and MLS source UI
+        run: node --import tsx --test tests/rge-google-sheets-inventory.test.ts tests/inventory-source-connection-ui.test.ts
       - name: Install Chromium for Agent Page viewport checks
         run: npx --no-install playwright install --with-deps chromium
       - name: Agent Page publication, property SEO and existing lead workflows

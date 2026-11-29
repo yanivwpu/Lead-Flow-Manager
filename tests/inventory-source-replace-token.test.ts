@@ -243,6 +243,8 @@ test("POST /sync queues the listing import and returns without waiting for it", 
     join(process.cwd(), "client", "src", "components", "inventory", "InventorySourcesSection.tsx"),
     "utf8",
   );
-  assert.match(sectionSrc, /The replacement token was saved and sync started/);
+  assert.match(sectionSrc, /t\("rgeInventory\.replacementSaved"\)/);
+  const english = JSON.parse(readFileSync(join(process.cwd(), "client", "src", "locales", "en.json"), "utf8"));
+  assert.match(english.rgeInventory.replacementSaved, /The replacement token was saved and sync started/);
   assert.equal(sectionSrc.includes("await runInventorySyncJob"), false);
 });
