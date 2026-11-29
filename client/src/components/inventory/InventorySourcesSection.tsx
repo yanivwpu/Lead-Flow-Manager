@@ -1,3 +1,4 @@
+import { GoogleSheetsInventoryCard } from "./GoogleSheetsInventoryCard";
 import { lastSuccessfulSyncIso } from "@/lib/inventorySourceConnectionUi";
 import type { TFunction } from "i18next";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
@@ -1540,7 +1541,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
               {t("rgeInventory.section")}
             </CardTitle>
           </CardHeader>
-          <CardContent className="px-4 pb-4">{inner}</CardContent>
+          <CardContent className="px-4 pb-4"><GoogleSheetsInventoryCard key={user?.id} />{inner}</CardContent>
         </Card>
         {removeSourceDialog}
         {bulkPublishDialog}
@@ -1572,7 +1573,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
               {t("rgeInventory.reviewHint")}
             </CardDescription>
           </CardHeader>
-          <CardContent>{inner}</CardContent>
+          <CardContent><GoogleSheetsInventoryCard key={user?.id} />{inner}</CardContent>
         </Card>
       </section>
       {removeSourceDialog}
