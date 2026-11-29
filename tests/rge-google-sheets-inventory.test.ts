@@ -154,25 +154,99 @@ test("template and localization cover all fields while Sheets stays off the MLS 
   assert.match(readFileSync("client/src/lib/i18n.ts", "utf8"), /he: .*dir: 'rtl'/);
 });
 
-test("workspace management resolves inventory and Pro eligibility for the workspace owner ID", async () => {
+const pilotOwner = "11111111-1111-4111-8111-111111111111";
+const pilotTrial = "22222222-2222-4222-8222-222222222222";
+const pilotExpired = "33333333-3333-4333-8333-333333333333";
+const pilotNotInstalled = "44444444-4444-4444-8444-444444444444";
+const outsidePilot = "55555555-5555-4555-8555-555555555555";
+const pilotEnvKey = "RGE_GOOGLE_SHEETS_PILOT_WORKSPACE_IDS";
+
+test("pilot allowlist requires exact workspace IDs and fails closed on malformed configuration", async () => {
   process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+  const { sheetsPilotWorkspaceAllowed } = await import("../server/routes/googleSheetsInventory");
+  assert.equal(sheetsPilotWorkspaceAllowed(pilotOwner, ` ${pilotOwner}, ${pilotTrial} `), true);
+  assert.equal(sheetsPilotWorkspaceAllowed(outsidePilot, pilotOwner), false);
+  for (const value of [undefined, "", " ", "*", pilotOwner + ",", pilotOwner + ",*"]) {
+    assert.equal(sheetsPilotWorkspaceAllowed(pilotOwner, value), false);
+  }
+});
+
+test("workspace management requires pilot access, manager permissions and existing RGE eligibility", async t => {
+  process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+  const original = process.env[pilotEnvKey];
+  delete process.env[pilotEnvKey];
+  t.after(() => { if (original === undefined) delete process.env[pilotEnvKey]; else process.env[pilotEnvKey] = original; });
   const { canManageSheets } = await import("../server/routes/googleSheetsInventory");
   const workspaces: string[] = [];
   const installed = async (workspace: string) => {
     workspaces.push(workspace);
-    return { ok: workspace !== "not-installed" };
+    return { ok: workspace !== pilotNotInstalled };
   };
   const entitlement = async (workspace: string, options: { readOnly: boolean }) => {
     assert.equal(options.readOnly, true);
-    return { ok: workspace === "paid-pro" || workspace === "active-pro-trial" };
+    return { ok: workspace === pilotOwner || workspace === pilotTrial };
   };
-  assert.equal(await canManageSheets("paid-pro", false, installed, entitlement), false);
+  assert.equal(await canManageSheets(pilotOwner, true, installed, entitlement), false);
+  process.env[pilotEnvKey] = [pilotOwner, pilotTrial, pilotExpired, pilotNotInstalled].join(",");
+  assert.equal(await canManageSheets(pilotOwner, false, installed, entitlement), false);
+  assert.equal(await canManageSheets(outsidePilot, true, installed, entitlement), false);
   assert.deepEqual(workspaces, []);
-  assert.equal(await canManageSheets("paid-pro", true, installed, entitlement), true);
-  assert.equal(await canManageSheets("active-pro-trial", true, installed, entitlement), true);
-  assert.equal(await canManageSheets("expired-trial", true, installed, entitlement), false);
-  assert.equal(await canManageSheets("not-installed", true, installed, entitlement), false);
-  assert.deepEqual(workspaces, ["paid-pro", "active-pro-trial", "expired-trial", "not-installed"]);
+  assert.equal(await canManageSheets(pilotOwner, true, installed, entitlement), true);
+  assert.equal(await canManageSheets(pilotTrial, true, installed, entitlement), true);
+  assert.equal(await canManageSheets(pilotExpired, true, installed, entitlement), false);
+  assert.equal(await canManageSheets(pilotNotInstalled, true, installed, entitlement), false);
+  assert.deepEqual(workspaces, [pilotOwner, pilotTrial, pilotExpired, pilotNotInstalled]);
+});
+
+test("all Sheets endpoints deny a non-pilot effective workspace before any Google or inventory access", async t => {
+  process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+  const original = process.env[pilotEnvKey];
+  process.env[pilotEnvKey] = pilotOwner;
+  t.after(() => { if (original === undefined) delete process.env[pilotEnvKey]; else process.env[pilotEnvKey] = original; });
+  const [{ registerGoogleSheetsInventoryRoutes }, { db }] = await Promise.all([
+    import("../server/routes/googleSheetsInventory"), import("../drizzle/db"),
+  ]);
+  const denySideEffect = () => { throw new Error("Unexpected side effect"); };
+  const effects = [
+    t.mock.method(globalThis, "fetch", denySideEffect),
+    ...(["select", "insert", "update", "delete"] as const).map(method => t.mock.method(db, method, denySideEffect)),
+  ];
+  const handlers = new Map<string, Function>();
+  const capture = (method: string) => (path: string, ...registered: Function[]) =>
+    handlers.set(method + " " + path, registered.at(-1)!);
+  registerGoogleSheetsInventoryRoutes({ get: capture("GET"), post: capture("POST"), delete: capture("DELETE") } as any);
+
+  const base = "/api/inventory/google-sheets";
+  const req = {
+    user: { id: pilotOwner },
+    inboxWorkspace: { actorUserId: pilotOwner, workspaceUserId: outsidePilot, role: "admin" },
+    sessionID: "test-session",
+    query: { state: "test-state", code: "test-code" },
+    session: { rgeSheetsOAuth: {
+      state: "test-state", verifier: "test-verifier", actor: pilotOwner, workspace: outsidePilot,
+      session: "test-session", expires: Date.now() + 60_000,
+    } },
+  };
+  assert.equal(handlers.size, 9);
+  for (const [route, handler] of handlers) {
+    let status = 0;
+    let data: unknown;
+    const res = {
+      status: (code: number) => { status = code; return res; },
+      json: (value: unknown) => { data = value; },
+      redirect: (code: number, location: string) => { status = code; data = location; },
+      setHeader: () => {},
+    };
+    await handler(req, res);
+    if (route === "GET " + base + "/oauth/callback") {
+      assert.equal(status, 303);
+      assert.match(String(data), /[?&]sheets=accessRequired#/);
+    } else {
+      assert.equal(status, 403, route);
+      assert.deepEqual(data, { code: "accessRequired" }, route);
+    }
+  }
+  assert.ok(effects.every(effect => effect.mock.callCount() === 0));
 });
 
 test("workspace preview reads only the owner source and never writes inventory", async t => {

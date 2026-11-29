@@ -48,13 +48,23 @@ function sourceConfig(source?: InventorySource) {
   return source?.config as Record<string, unknown> | undefined;
 }
 
+// Match the explicit workspace-ID allowlist pattern used by the Shopify pilot.
+export function sheetsPilotWorkspaceAllowed(workspace: string, configuredIds?: string): boolean {
+  const ids = (configuredIds ?? "").split(",").map(id => id.trim());
+  return ids.every(id => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) &&
+    ids.includes(workspace);
+}
+
 export async function canManageSheets(
   workspace: string,
   manager: boolean,
   inventoryAccess: (workspace: string) => Promise<{ ok: boolean }> = canUseInventoryConnector,
   entitlement: (workspace: string, options: { readOnly: boolean }) => Promise<{ ok: boolean }> = evaluateGrowthEngineAccess,
 ) {
-  return manager && (await inventoryAccess(workspace)).ok && (await entitlement(workspace, { readOnly: true })).ok;
+  return manager &&
+    sheetsPilotWorkspaceAllowed(workspace, process.env.RGE_GOOGLE_SHEETS_PILOT_WORKSPACE_IDS) &&
+    (await inventoryAccess(workspace)).ok &&
+    (await entitlement(workspace, { readOnly: true })).ok;
 }
 
 function workspaceRoute(access: typeof canManageSheets, handler: (req: Request, res: Response, workspace: string) => Promise<unknown>) {
