@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { integrationDisplay } from "@/lib/integrationDisplay";
 import { useState, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -186,6 +188,7 @@ const CHANNEL_CONFIG: Record<Channel, {
 };
 
 function ChannelStatusPill({ kind, label }: { kind: UnifiedPillKind; label?: string }) {
+  const { t } = useTranslation();
   const text =
     label ??
     {
@@ -222,12 +225,13 @@ function ChannelStatusPill({ kind, label }: { kind: UnifiedPillKind; label?: str
       {(kind === "needs_attention" || kind === "test_number") && <AlertCircle className="h-2.5 w-2.5" />}
       {kind === "error" && <XCircle className="h-2.5 w-2.5" />}
       {kind === "not_connected" && <XCircle className="h-2.5 w-2.5 text-slate-400" />}
-      {text}
+      {integrationDisplay(t, text)}
     </span>
   );
 }
 
 export function ChannelSettings() {
+  const { t, i18n } = useTranslation();
   const { user, sessionAligned } = useAuth();
   const [, setLocation] = useLocation();
   const searchString = useSearch();
@@ -304,15 +308,14 @@ export function ChannelSettings() {
       setConnectFbIgConfig({ channel: oauthChannel, initialStage: "page_select" });
     } else if (oauthStatus === "denied") {
       toast({
-        title: "Permission denied",
-        description: "Facebook access was not granted. You can try again at any time.",
+        title: t("integrationSettings.permissionDenied"),
+        description: t("integrationSettings.facebookDenied"),
         variant: "destructive",
       });
     } else if (oauthStatus === "error") {
-      const reason = params.get("reason") || "unknown error";
       toast({
-        title: "Connection couldn't be completed",
-        description: `Something went wrong during the Facebook login (${reason}). Please try again.`,
+        title: t("integrationSettings.connectionFailed"),
+        description: t("integrationSettings.tryAgain"),
         variant: "destructive",
       });
     }
@@ -325,10 +328,8 @@ export function ChannelSettings() {
 
     if (oauthReturn.kind === "success") {
       toast({
-        title: "Gmail connected",
-        description: oauthReturn.mailbox
-          ? `${oauthReturn.mailbox} is syncing into your Unified Inbox.`
-          : "Your mailbox is syncing into the Unified Inbox.",
+        title: t("integrationSettings.gmailConnected"),
+        description: t("integrationSettings.mailboxSyncing"),
       });
       void queryClient.invalidateQueries({ queryKey: ["/api/integrations/email/status"] });
       // GA4: gmail_connected — OAuth callback success (mailbox id survives before user hydrates)
@@ -347,8 +348,8 @@ export function ChannelSettings() {
       });
     } else {
       toast({
-        title: "Gmail connection failed",
-        description: oauthReturn.errorDetail,
+        title: t("integrationSettings.gmailFailed"),
+        description: t("integrationSettings.tryAgain"),
         variant: "destructive",
       });
     }
@@ -413,7 +414,7 @@ export function ChannelSettings() {
         await queryClient.refetchQueries({ queryKey: ["/api/channels"] });
         if (metaReady) {
           toast({
-            title: "WhatsApp connected",
+            title: t("integrationSettings.whatsappConnected"),
             description: "Meta Cloud API is active. You can send and receive from the inbox.",
           });
           // GA4: whatsapp_connected — embedded signup redirect success
@@ -565,7 +566,7 @@ export function ChannelSettings() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/channels"] });
-      toast({ title: "Channel updated" });
+      toast({ title: t("integrationSettings.channelUpdated") });
     },
   });
 
@@ -614,10 +615,10 @@ export function ChannelSettings() {
       queryClient.invalidateQueries({ queryKey: ["/api/channels"] });
       queryClient.invalidateQueries({ queryKey: ["/api/integrations/meta-webhook-config"] });
       setManageFbIgChannel(null);
-      toast({ title: "Channel disconnected" });
+      toast({ title: t("integrationSettings.disconnected") });
     },
     onError: () => {
-      toast({ title: "Error", description: "Failed to disconnect. Please try again.", variant: "destructive" });
+      toast({ title: t("integrationSettings.error"), description: t("integrationSettings.disconnectFailed"), variant: "destructive" });
     },
   });
 
@@ -727,10 +728,10 @@ export function ChannelSettings() {
       setTelegramConnectResult({ username: data.username, botLink: data.botLink });
       setTelegramError(null);
       queryClient.invalidateQueries({ queryKey: ["/api/channels"] });
-      toast({ title: `Connected as @${data.username}` });
+      toast({ title: t("integrationSettings.telegramConnectedAs", { name: data.username }) });
     },
-    onError: (err: Error) => {
-      setTelegramError(err.message);
+    onError: () => {
+      setTelegramError(t("integrationSettings.connectionFailed"));
     },
   });
 
@@ -1008,7 +1009,7 @@ export function ChannelSettings() {
           return {
             pill: "needs_attention",
             pillLabel: "Account conflict",
-            subline: savedPage ? `Account: ${savedPage}` : config.description,
+            subline: savedPage ? t("integrationSettings.accountDisplay", { name: savedPage }) : config.description,
             warning: "This Instagram account is also connected to another workspace. Messages may appear in the wrong Inbox. Disconnect the duplicate connection in the workspace you no longer want to use; existing conversations will not be moved.",
             action: "manage",
             actionLabel: "Manage",
@@ -1020,7 +1021,7 @@ export function ChannelSettings() {
         return {
           pill: "connected",
           subline: savedPage
-            ? `${channel === "facebook" ? "Page" : "Account"}: ${savedPage}`
+            ? channel === "facebook" ? t("integrationSettings.pageDisplay", { name: savedPage }) : t("integrationSettings.accountDisplay", { name: savedPage })
             : config.description,
           footerHint: "New inbound messages only — chat history isn’t imported.",
           action: "manage",
@@ -1143,7 +1144,7 @@ export function ChannelSettings() {
         const bootstraping =
           !!mb?.bootstrapInProgress || Number(mb?.syncProgressTotal) === -1;
         const syncHint = bootstraping
-          ? " · importing recent conversations"
+          ? ` · ${t("integrationSettings.importingRecent")}`
           : mb?.syncModeLabel
             ? ` · ${mb.syncModeLabel}`
             : "";
@@ -1163,7 +1164,7 @@ export function ChannelSettings() {
       if (syncStatus === "needs_reconnect" || syncStatus === "error") {
         return {
           pill: "needs_attention",
-          subline: mb?.syncError || "Reconnect Gmail to resume sync",
+          subline: t("integrationSettings.gmailReconnect"),
           action: "reconnect",
           actionLabel: "Reconnect",
           onAction: () => setConfigChannel("email"),
@@ -1208,8 +1209,8 @@ export function ChannelSettings() {
           <MessageCircle className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-600" />
         </div>
         <div className="min-w-0">
-          <h2 className="text-base sm:text-lg font-bold text-gray-900">Communication Channels</h2>
-          <p className="text-xs sm:text-sm text-gray-500">Connect your messaging platforms.</p>
+          <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("integrationSettings.channels")}</h2>
+          <p className="text-xs sm:text-sm text-gray-500">{t("integrationSettings.channelsHelp")}</p>
         </div>
       </div>
 
@@ -1245,32 +1246,32 @@ export function ChannelSettings() {
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 gap-y-1.5">
-                      <span className="font-medium text-gray-900">{config.label}</span>
+                      <span className="font-medium text-gray-900">{integrationDisplay(t, config.label)}</span>
                       <ChannelStatusPill kind={row.pill} label={row.pillLabel} />
                       {channel === "webchat" ? (
                         <span className="sr-only" data-testid="text-webchat-effective-status">
-                          {row.pillLabel || row.subline}
+                          {integrationDisplay(t, row.pillLabel || row.subline)}
                         </span>
                       ) : null}
                       {!config.isMessaging && (
                         <span className="text-[10px] bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-medium">
-                          Lead intake
+                          {t("integrationSettings.leadIntake")}
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-600 mt-1.5 leading-snug">{row.subline}</p>
+                    <p className="text-xs text-gray-600 mt-1.5 leading-snug">{integrationDisplay(t, row.subline)}</p>
                     {row.warning ? (
                       <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5 mt-2 leading-snug">
-                        {row.warning}
+                        {integrationDisplay(t, row.warning)}
                       </p>
                     ) : null}
                     {row.footerHint ? (
-                      <p className="text-[10px] text-gray-400 mt-1.5 leading-snug">{row.footerHint}</p>
+                      <p className="text-[10px] text-gray-400 mt-1.5 leading-snug">{integrationDisplay(t, row.footerHint)}</p>
                     ) : null}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end sm:justify-start gap-2 flex-shrink-0 sm:pl-2">
+                <div className="flex items-center justify-end sm:justify-start gap-2 flex-shrink-0 sm:ps-2">
                   {row.action ? (
                     <Button
                       type="button"
@@ -1291,7 +1292,7 @@ export function ChannelSettings() {
                       }
                       onClick={row.onAction}
                     >
-                      {row.actionLabel}
+                      {integrationDisplay(t, row.actionLabel)}
                     </Button>
                   ) : null}
                 </div>
@@ -1320,7 +1321,7 @@ export function ChannelSettings() {
         open={!!manageFbIgChannel}
         onOpenChange={(v) => { if (!v) { setManageFbIgChannel(null); setResubscribeResult(null); } }}
       >
-        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent dir={i18n.dir()} className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center gap-3">
               <ChannelBrandIcon
@@ -1328,9 +1329,9 @@ export function ChannelSettings() {
               />
               <div>
                 <DialogTitle>
-                  {manageFbIgChannel === 'facebook' ? 'Facebook Messenger' : 'Instagram'} Settings
+                  {t("integrationSettings.channelSettings", { channel: manageFbIgChannel === "facebook" ? "Facebook Messenger" : "Instagram" })}
                 </DialogTitle>
-                <p className="text-xs text-gray-500 mt-0.5">Connection settings</p>
+                <p className="text-xs text-gray-500 mt-0.5">{t("integrationSettings.connectionSettings")}</p>
               </div>
             </div>
           </DialogHeader>
@@ -1349,8 +1350,8 @@ export function ChannelSettings() {
             </div>
 
             <div className="p-3 bg-gray-50 rounded-lg text-xs text-gray-600 space-y-1">
-              <p className="font-medium text-gray-700">New inbound messages only</p>
-              <p>Existing conversation history is not imported — only messages received after connecting will appear in your inbox.</p>
+              <p className="font-medium text-gray-700">{t("integrationSettings.newInbound")}</p>
+              <p>{t("integrationSettings.historyHelp")}</p>
             </div>
 
             <div className="pt-1 border-t space-y-2">
@@ -1366,7 +1367,7 @@ export function ChannelSettings() {
                 data-testid="button-refresh-webhook"
               >
                 {resubscribeMutation.isPending
-                  ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Checking…</>
+                  ? <><Loader2 className="h-4 w-4 animate-spin me-2" />{t("integrationSettings.checking")}</>
                   : "Refresh Meta Connection"
                 }
               </Button>
@@ -1441,7 +1442,7 @@ export function ChannelSettings() {
 
       {/* WhatsApp — Meta Embedded Signup + Twilio */}
       <Dialog open={configChannel === 'whatsapp'} onOpenChange={() => setConfigChannel(null)}>
-        <DialogContent className="max-w-lg md:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent dir={i18n.dir()} className="max-w-lg md:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ChannelBrandIcon channel="whatsapp" />
@@ -1491,7 +1492,7 @@ export function ChannelSettings() {
               }
             }}
           >
-            <DialogContent className="max-w-sm">
+            <DialogContent dir={i18n.dir()} className="max-w-sm">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <ChannelBrandIcon channel="telegram" />
@@ -1505,7 +1506,7 @@ export function ChannelSettings() {
                   <div className="flex items-center gap-3 p-3 rounded-lg bg-green-50 border border-green-200">
                     <CheckCircle2 className="h-5 w-5 text-green-600 shrink-0" />
                     <div>
-                      <p className="text-sm font-medium text-green-800">Connected successfully</p>
+                      <p className="text-sm font-medium text-green-800">{t("integrationSettings.connectedSuccess")}</p>
                       <p className="text-sm text-green-700">@{activeResult.username}</p>
                     </div>
                   </div>
@@ -1519,7 +1520,7 @@ export function ChannelSettings() {
                   </Button>
                   {telegramIngress?.webhookUrl ? (
                     <div className="space-y-1" data-testid="section-telegram-webhook-url">
-                      <p className="text-xs font-medium text-gray-700">Webhook URL</p>
+                      <p className="text-xs font-medium text-gray-700">{t("integrationSettings.webhookUrl")}</p>
                       <Input
                         readOnly
                         value={telegramIngress.webhookUrl}
@@ -1572,7 +1573,7 @@ export function ChannelSettings() {
                   {telegramStep === 1 && (
                     <div className="space-y-4">
                       <div>
-                        <p className="text-sm font-medium text-gray-900 mb-1">Create a Telegram bot</p>
+                        <p className="text-sm font-medium text-gray-900 mb-1">{t("integrationSettings.telegramCreate")}</p>
                         <p className="text-sm text-gray-500">
                           You'll need a Telegram bot to receive messages. Create one in under 2 minutes using Telegram's official tool.
                         </p>
@@ -1605,7 +1606,7 @@ export function ChannelSettings() {
                   {telegramStep === 2 && (
                     <div className="space-y-4">
                       <div>
-                        <p className="text-sm font-medium text-gray-900 mb-1">Enter your bot token</p>
+                        <p className="text-sm font-medium text-gray-900 mb-1">{t("integrationSettings.telegramToken")}</p>
                         <p className="text-sm text-gray-500 mb-3">
                           Paste the token you received from BotFather. It looks like <span className="font-mono text-xs bg-gray-100 px-1 rounded">123456:ABC-DEF...</span>
                         </p>
@@ -1648,7 +1649,7 @@ export function ChannelSettings() {
                   {telegramStep === 3 && (
                     <div className="space-y-4">
                       <div>
-                        <p className="text-sm font-medium text-gray-900 mb-1">Ready to connect</p>
+                        <p className="text-sm font-medium text-gray-900 mb-1">{t("integrationSettings.telegramReady")}</p>
                         <p className="text-sm text-gray-500">
                           We'll verify your bot token and set everything up automatically. No technical steps needed.
                         </p>
@@ -1682,7 +1683,7 @@ export function ChannelSettings() {
                           style={{ backgroundColor: CHANNEL_CONFIG.telegram.color }}
                         >
                           {connectTelegramMutation.isPending ? (
-                            <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Connecting…</>
+                            <><Loader2 className="h-4 w-4 animate-spin me-2" /> Connecting…</>
                           ) : (
                             "Connect Bot"
                           )}
@@ -1708,8 +1709,8 @@ export function ChannelSettings() {
           </DialogHeader>
           <div className="space-y-4 mt-4">
             <div>
-              <Label>Embed Code</Label>
-              <p className="text-xs text-gray-500 mb-2">Add this script to your website. It uses a rotatable public widget ID, not your account id.</p>
+              <Label>{t("integrationSettings.embed")}</Label>
+              <p className="text-xs text-gray-500 mb-2">{t("integrationSettings.embedHelp")}</p>
               <div className="bg-gray-900 text-gray-100 p-3 rounded-lg text-xs font-mono overflow-x-auto" data-testid="text-webchat-embed">
                 {widgetInstall?.widgetPublicId
                   ? buildWebchatScriptSnippet({
@@ -1818,7 +1819,7 @@ export function ChannelSettings() {
               if (!open) { setConfigChannel(null); resetTiktokDialog(); }
             }}
           >
-            <DialogContent className="max-w-sm">
+            <DialogContent dir={i18n.dir()} className="max-w-sm">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <ChannelBrandIcon channel="tiktok" />
@@ -2031,14 +2032,14 @@ export function ChannelSettings() {
                   <div className="space-y-0.5">
                     <p className="text-xs text-gray-600">
                       {emailStatus.mailbox.syncProgressCurrent > 0
-                        ? "Recent conversations imported"
-                        : "Gmail connected"}
+                        ? t("integrationSettings.recentImported")
+                        : t("integrationSettings.gmailConnected")}
                     </p>
-                    <p className="text-xs text-gray-500">New emails sync automatically</p>
+                    <p className="text-xs text-gray-500">{t("integrationSettings.gmailAutoSync")}</p>
                   </div>
                 ) : null}
                 {emailStatus.mailbox.syncError ? (
-                  <p className="text-xs text-red-700">{emailStatus.mailbox.syncError}</p>
+                  <p className="text-xs text-red-700">{t("integrationSettings.syncFailed")}</p>
                 ) : null}
               </div>
             ) : (
@@ -2072,15 +2073,15 @@ export function ChannelSettings() {
                     } catch (err) {
                       toast({
                         title: "Could not start Gmail connect",
-                        description: err instanceof Error ? err.message : "Try again",
+                        description: t("integrationSettings.tryAgain"),
                         variant: "destructive",
                       });
                       setEmailBusy(false);
                     }
                   }}
                 >
-                  {emailBusy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                  Connect Gmail
+                  {emailBusy ? <Loader2 className="h-4 w-4 animate-spin me-2" /> : null}
+                  {t("integrationSettings.gmailConnect")}
                 </Button>
               ) : (
                 <>
@@ -2097,12 +2098,12 @@ export function ChannelSettings() {
                         });
                         const json = await res.json();
                         if (!res.ok) throw new Error(json.error || "Sync failed");
-                        toast({ title: "Sync started", description: "Refreshing mailbox into the inbox." });
+                        toast({ title: t("integrationSettings.syncStarted"), description: t("integrationSettings.mailSync") });
                         void queryClient.invalidateQueries({ queryKey: ["/api/integrations/email/status"] });
                       } catch (err) {
                         toast({
-                          title: "Sync failed",
-                          description: err instanceof Error ? err.message : "Try again",
+                          title: t("integrationSettings.syncFailed"),
+                          description: t("integrationSettings.tryAgain"),
                           variant: "destructive",
                         });
                       } finally {
@@ -2110,8 +2111,8 @@ export function ChannelSettings() {
                       }
                     }}
                   >
-                    <RefreshCw className="h-4 w-4 mr-2" />
-                    Sync now
+                    <RefreshCw className="h-4 w-4 me-2" />
+                    {t("integrationSettings.syncNow")}
                   </Button>
                   <Button
                     variant="outline"
@@ -2131,12 +2132,12 @@ export function ChannelSettings() {
                         if (!res.ok) throw new Error(json.error || "Disconnect failed");
                         void queryClient.invalidateQueries({ queryKey: ["marketing-preview"] });
                         void queryClient.invalidateQueries({ queryKey: ["marketing-sender-profiles"] });
-                        toast({ title: "Gmail disconnected" });
+                        toast({ title: t("integrationSettings.gmailDisconnected") });
                         void queryClient.invalidateQueries({ queryKey: ["/api/integrations/email/status"] });
                       } catch (err) {
                         toast({
                           title: "Disconnect failed",
-                          description: err instanceof Error ? err.message : "Try again",
+                          description: t("integrationSettings.tryAgain"),
                           variant: "destructive",
                         });
                       } finally {
@@ -2144,7 +2145,7 @@ export function ChannelSettings() {
                       }
                     }}
                   >
-                    Disconnect
+                    {t("integrationSettings.disconnect")}
                   </Button>
                 </>
               )}
