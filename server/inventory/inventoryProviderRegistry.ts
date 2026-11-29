@@ -1,3 +1,4 @@
+import { googleSheetsInventoryAdapter } from "./providers/googleSheetsInventoryAdapter";
 import type { InventoryProvider } from "@shared/inventory/inventoryProviderSchema";
 import { mlsGridInventoryAdapter } from "./providers/mlsGridInventoryAdapter";
 import { trestleInventoryAdapter } from "./providers/trestleInventoryAdapter";
@@ -9,6 +10,7 @@ const stubMessage = (label: string) =>
   `${label} is not available yet. Use your active listing feed provider to connect inventory.`;
 
 const adapters: Record<InventoryProvider, InventoryProviderAdapter> = {
+  google_sheets: googleSheetsInventoryAdapter,
   mls_grid: mlsGridInventoryAdapter,
   trestle: trestleInventoryAdapter,
   bridge_interactive: bridgeInteractiveInventoryAdapter,

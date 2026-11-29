@@ -95,6 +95,7 @@ export const PROVIDER_COMPLIANCE_FIELD_MATRIX: Record<
     notes: "Generic RESO adapter — same as Bridge/Trestle when wired.",
   },
   csv: { fields: [], notes: "Manual import — compliance must be supplied or defaulted." },
+  google_sheets: { fields: [], notes: "Agent-provided preview source. MLS display and attribution fields do not apply." },
 };
 
 function resoYesNoNullable(value: unknown): boolean | null {
