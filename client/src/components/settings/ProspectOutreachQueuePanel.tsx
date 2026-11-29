@@ -793,9 +793,7 @@ export function ProspectOutreachQueuePanel({
                 const tokenDrafts = countQueuedDraftsWithUnresolvedTokens(allActiveItems);
                 if (tokenDrafts > 0) {
                   const ok = window.confirm(
-                    `${tokenDrafts} ready draft${tokenDrafts === 1 ? "" : "s"} still contain unresolved {{tokens}}.\n\n` +
-                      "Recipients may see raw placeholders. Open those rows to edit or regenerate before sending.\n\n" +
-                      "Start sending anyway?",
+                    `${t("prospectAiOutreach.unresolvedWarning", { total: formatRegionalNumber(tokenDrafts, i18n.language) })}\n\n${t("prospectAiOutreach.confirmStartAnyway")}`,
                   );
                   if (!ok) return;
                 }
@@ -804,7 +802,7 @@ export function ProspectOutreachQueuePanel({
               data-testid="po-queue-start"
               title={
                 globalSenderBlocker
-                  ? PROSPECT_CAMPAIGN_RECONNECT_EMAIL_MESSAGE
+                  ? t("prospectAiOutreach.reconnectEmail")
                   : undefined
               }
             >
@@ -836,7 +834,7 @@ export function ProspectOutreachQueuePanel({
               data-testid="po-queue-resume"
               title={
                 globalSenderBlocker
-                  ? PROSPECT_CAMPAIGN_RECONNECT_EMAIL_MESSAGE
+                  ? t("prospectAiOutreach.reconnectEmail")
                   : undefined
               }
             >

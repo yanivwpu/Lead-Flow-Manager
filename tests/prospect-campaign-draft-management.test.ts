@@ -99,7 +99,7 @@ assert.ok(!/Send now/.test(panelSrc.replace(/Start Sending/g, "")));
 // Unresolved token warning before Start Sending
 assert.ok(panelSrc.includes("po-unresolved-tokens-warning"));
 assert.ok(panelSrc.includes("countQueuedDraftsWithUnresolvedTokens"));
-assert.ok(panelSrc.includes("Start sending anyway?"));
+assert.ok(panelSrc.includes('t("prospectAiOutreach.confirmStartAnyway")'));
 assert.ok(serviceSrc.includes("unresolvedTokenCount"));
 
 // Sent / sending never deleted

@@ -210,6 +210,7 @@
     "signedInAs": "Conectado como"
   },
   "prospectAiOutreach": {
+    "confirmStartAnyway": "¿Iniciar el envío de todos modos?",
     "sendingShortly": "Se enviará en breve…",
     "sendingIn": "Envío en {{time}}",
     "campaignComplete": "Campaña completada",
