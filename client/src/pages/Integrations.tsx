@@ -1,3 +1,4 @@
+import { formatRegionalDate } from "@/lib/regionalFormatting";
 import { integrationDisplay } from "@/lib/integrationDisplay";
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -1992,7 +1993,7 @@ export function Integrations() {
 
             {wooSuccess ? (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-center text-sm text-emerald-900">
-                <p className="font-semibold">Connected ✅</p>
+                <p className="font-semibold">{t("integrationSettings.connectedSuccess")}</p>
                 {wooOrderHint && <p className="mt-2 text-xs text-emerald-800">{wooOrderHint}</p>}
               </div>
             ) : (
@@ -2012,10 +2013,10 @@ export function Integrations() {
                 <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-950">
                   <p className="font-medium">{t("integrationSettings.wooKeys")}</p>
                   <ol className="mt-2 list-decimal list-inside space-y-1 text-xs text-violet-900">
-                    <li>Go to your WooCommerce admin</li>
-                    <li>Settings → Advanced → REST API</li>
-                    <li>Click &quot;Add Key&quot;</li>
-                    <li>Copy Consumer Key &amp; Consumer Secret</li>
+                    <li>{t("integrationSettings.wooAdmin")}</li>
+                    <li>{t("integrationSettings.wooRest")}</li>
+                    <li>{t("integrationSettings.wooAdd")}</li>
+                    <li>{t("integrationSettings.wooCopy")}</li>
                   </ol>
                 </div>
 
@@ -2023,7 +2024,7 @@ export function Integrations() {
                   <Label htmlFor="woo-store-url">{t("integrationSettings.wooStore")}</Label>
                   <Input
                     ref={wooStoreUrlInputRef}
-                    id="woo-store-url"
+                    id="woo-store-url" dir="ltr"
                     required
                     autoComplete="url"
                     placeholder="https://yourstore.com"
@@ -2071,7 +2072,7 @@ export function Integrations() {
                 <div className="space-y-2">
                   <Label htmlFor="woo-consumer-key">{t("integrationSettings.consumerKey")}</Label>
                   <Input
-                    id="woo-consumer-key"
+                    id="woo-consumer-key" dir="ltr"
                     required
                     autoComplete="off"
                     placeholder="ck_xxxxx"
@@ -2084,7 +2085,7 @@ export function Integrations() {
                 <div className="space-y-2">
                   <Label htmlFor="woo-consumer-secret">{t("integrationSettings.consumerSecret")}</Label>
                   <Input
-                    id="woo-consumer-secret"
+                    id="woo-consumer-secret" dir="ltr"
                     required
                     type="password"
                     autoComplete="new-password"
@@ -2390,7 +2391,7 @@ export function Integrations() {
                         data-testid={`switch-integration-${managingIntegration.id}`}
                       />
                       <span className={managingConnected.isActive ? "text-gray-900" : "text-gray-400"}>
-                        {managingConnected.isActive ? "Active" : "Paused"}
+                        {managingConnected.isActive ? t("integrationSettings.active") : t("integrationSettings.paused")}
                       </span>
                     </div>
                   </div>
@@ -2398,7 +2399,7 @@ export function Integrations() {
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-gray-500">{t("integrationSettings.lastManualSync")}</span>
                       <span className="text-gray-700">
-                        {new Date(managingConnected.lastSyncAt).toLocaleString()}
+                        {formatRegionalDate(new Date(managingConnected.lastSyncAt), i18n.language, { dateStyle: "medium", timeStyle: "short" })}
                       </span>
                     </div>
                   )}
@@ -2407,17 +2408,18 @@ export function Integrations() {
                       <div className="rounded-md border border-emerald-100 bg-emerald-50/80 p-3 text-sm space-y-1.5">
                         <p className="font-medium text-emerald-900">{t("integrationSettings.autoSync")}</p>
                         <p className="text-xs text-emerald-900/90 leading-snug">
-                          New and updated contacts are pushed to HubSpot in the background. Use Sync now for a full
-                          backfill.
+                          {t("integrationSettings.hubspotAutoHelp")}
                         </p>
                         {typeof (managingConnected.config as Record<string, unknown>)?.lastHubSpotAutoSyncAt ===
                           "string" && (
                           <p className="text-xs text-emerald-800/90">
-                            Last auto-sync:{" "}
+                            {t("integrationSettings.autoSyncAt")}{" "}
                             <span className="font-medium">
-                              {new Date(
-                                (managingConnected.config as Record<string, string>).lastHubSpotAutoSyncAt
-                              ).toLocaleString()}
+                              {formatRegionalDate(
+                                new Date((managingConnected.config as Record<string, string>).lastHubSpotAutoSyncAt),
+                                i18n.language,
+                                { dateStyle: "medium", timeStyle: "short" },
+                              )}
                             </span>
                           </p>
                         )}
@@ -2428,8 +2430,8 @@ export function Integrations() {
                           if (!err?.message) return null;
                           return (
                             <p className="text-xs text-red-700 leading-snug" role="alert">
-                              Auto-sync error
-                              {err.at ? ` (${new Date(err.at).toLocaleString()})` : ""}: {err.message}
+                              {t("integrationSettings.autoSyncError")}
+                              {err.at ? ` (${formatRegionalDate(new Date(err.at), i18n.language, { dateStyle: "medium", timeStyle: "short" })})` : ""}
                             </p>
                           );
                         })()}
@@ -2452,7 +2454,7 @@ export function Integrations() {
                         <div className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm space-y-1.5">
                           <p className="font-medium text-gray-900">{t("integrationSettings.hubspotManual")}</p>
                           {last.at && (
-                            <p className="text-xs text-gray-500">{new Date(last.at).toLocaleString()}</p>
+                            <p className="text-xs text-gray-500">{formatRegionalDate(new Date(last.at), i18n.language, { dateStyle: "medium", timeStyle: "short" })}</p>
                           )}
                           {last.summary && <p className="text-gray-800">{last.summary}</p>}
                           {Array.isArray(last.errors) && last.errors.length > 0 && (
@@ -2544,39 +2546,39 @@ export function Integrations() {
                           <div className="mt-3 space-y-2 text-xs sm:text-sm">
                             <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
                               <span className={pollingActive || selectionRequired ? "text-sky-800" : "text-emerald-800"}>
-                                Calendly account
+                                {t("integrationSettings.calendlyAccount")}
                               </span>
-                              <span className="min-w-0 break-words font-medium sm:text-right">
-                                {accountEmail || accountName || userUri || "Connected account"}
-                              </span>
-                            </div>
-                            <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
-                              <span className={pollingActive || selectionRequired ? "text-sky-800" : "text-emerald-800"}>
-                                Workspace event
-                              </span>
-                              <span className="min-w-0 break-words font-medium sm:text-right">
-                                {selectedName || "Not selected"}
+                              <span className="min-w-0 break-words font-medium sm:text-end">
+                                {accountEmail || accountName || userUri || t("integrationSettings.connectedAccount")}
                               </span>
                             </div>
                             <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
                               <span className={pollingActive || selectionRequired ? "text-sky-800" : "text-emerald-800"}>
-                                Booking sync
+                                {t("integrationSettings.workspaceEvent")}
                               </span>
-                              <span className="font-medium sm:text-right">
+                              <span className="min-w-0 break-words font-medium sm:text-end">
+                                {selectedName || t("integrationSettings.notSelected")}
+                              </span>
+                            </div>
+                            <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
+                              <span className={pollingActive || selectionRequired ? "text-sky-800" : "text-emerald-800"}>
+                                {t("integrationSettings.bookingSync")}
+                              </span>
+                              <span className="font-medium sm:text-end">
                                 {selectionRequired
-                                  ? "Waiting for event selection"
+                                  ? t("integrationSettings.waitingEvent")
                                   : pollingActive
-                                  ? "Polling (Calendly Free / no webhooks)"
+                                  ? t("integrationSettings.polling")
                                   : webhookActive
-                                    ? "Webhooks"
+                                    ? t("integrationSettings.webhooks")
                                     : webhookStatus.replace(/_/g, " ")}
                               </span>
                             </div>
                             {lastPollAt && pollingActive && !selectionRequired && (
                               <div className="grid gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
                                 <span className="text-sky-800">{t("integrationSettings.lastSync")}</span>
-                                <span className="font-medium sm:text-right">
-                                  {new Date(lastPollAt).toLocaleString()}
+                                <span className="font-medium sm:text-end">
+                                  {formatRegionalDate(new Date(lastPollAt), i18n.language, { dateStyle: "medium", timeStyle: "short" })}
                                 </span>
                               </div>
                             )}
@@ -2595,15 +2597,14 @@ export function Integrations() {
                             </a>
                           ) : selectionRequired ? (
                             <p className="mt-2 text-xs sm:text-sm">
-                              This Calendly account has multiple events. Choose the one that belongs to this workspace.
+                              {t("integrationSettings.multipleEvents")}
                             </p>
                           ) : (
                             <p className="mt-1">{t("integrationSettings.eventMissingLink")}</p>
                           )}
                           {pollingActive && !selectionRequired && (
                             <p className="mt-2 text-xs sm:text-sm text-sky-900">
-                              Booking confirmations may sync by polling every few minutes, or immediately when you use
-                              Sync bookings now.
+                              {t("integrationSettings.pollingHelp")}
                             </p>
                           )}
                         </div>

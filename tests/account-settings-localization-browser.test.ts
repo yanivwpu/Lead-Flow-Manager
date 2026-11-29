@@ -111,10 +111,13 @@ test("Settings preserves profile drafts and canonical preferences across dashboa
       return route.fulfill({ json: {} });
     });
     async function load(locale: Locale) {
-      initialHoursSave = false;
       await page.goto(`${origin}/app/settings?locale=${locale}`);
+      initialHoursSave = false;
       await page.addStyleTag({ content: css });
-      await page.addScriptTag({ content: result.outputFiles[0].text });
+      await Promise.all([
+        page.waitForResponse(response => response.url().endsWith("/api/users/auto-reply-settings") && response.request().method() === "PATCH"),
+        page.addScriptTag({ content: result.outputFiles[0].text }),
+      ]);
     }
     for (const [locale, dict] of Object.entries(resources) as [Locale, typeof en][]) {
       savedProfile = profile;
@@ -122,10 +125,7 @@ test("Settings preserves profile drafts and canonical preferences across dashboa
       const alternate = ({ en: "he", he: "es", es: "en" } as const)[locale];
       const nextLabels = resources[alternate].accountSettings;
       const before = requests.length;
-      await Promise.all([
-        page.waitForResponse(response => response.url().endsWith("/api/users/auto-reply-settings") && response.request().method() === "PATCH"),
-        load(locale),
-      ]);
+      await load(locale);
       const panel = page.getByTestId("business-profile-settings");
       await panel.getByRole("heading", { name: labels.profile }).waitFor({ timeout: 8000 }).catch(async error => {
         throw new Error(`${error.message}\nBrowser errors: ${errors.join(" | ")}\n${await page.locator("body").innerText()}`);

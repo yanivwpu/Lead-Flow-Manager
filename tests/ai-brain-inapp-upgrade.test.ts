@@ -1,3 +1,4 @@
+import en from "../client/src/locales/en.json";
 /**
  * AI Brain + shared in-app Pro upgrade CTA.
  * One-time 14-day Pro trial (includes AI Brain). No separate AI Brain trial.
@@ -147,9 +148,12 @@ test("active Pro trial and paid Pro show AI Brain as included, not a trial CTA",
   const page = read("client/src/pages/AIBrain.tsx");
   assert.ok(page.includes("const showTrialFullSuite = isInTrial && trialIncludesAIBrain && effectiveHasAIBrain"));
   assert.ok(page.includes("const hidePaidBrainCta = isInTrial && trialIncludesAIBrain && effectiveHasAIBrain"));
-  assert.ok(page.includes("Trial includes AI Assist Basic, Pro workflow access, and AI Brain"));
-  assert.ok(page.includes("AI Brain is active — your intelligence layer is unlocked below."));
-  assert.ok(page.includes("Included in your trial — no separate checkout."));
+  assert.ok(page.includes('t("brain3d.trial")'));
+  assert.ok(en.brain3d.trial.includes("Trial includes AI Assist Basic, Pro workflow access, and AI Brain"));
+  assert.ok(page.includes('t("brain3d.active")'));
+  assert.ok(en.brain3d.active.includes("AI Brain is active — your intelligence layer is unlocked below."));
+  assert.ok(page.includes('t("brain3d.trialIncluded")'));
+  assert.ok(en.brain3d.trialIncluded.includes("Included in your trial — no separate checkout."));
 
   const active = page.slice(page.indexOf('data-testid="ai-workspace-active"'));
   assert.ok(!active.includes("InAppProUpgradeButton"));
@@ -160,7 +164,8 @@ test("active Pro trial and paid Pro show AI Brain as included, not a trial CTA",
     page.indexOf("How the assistant acts"),
   );
   assert.ok(starterUpsell.includes('data-testid="button-ai-brain-primary-cta"'));
-  assert.ok(starterUpsell.includes("Upgrade to Pro"));
+  assert.match(starterUpsell, /t\("brain3d.upgrade"\)/);
+  assert.equal(en.brain3d.upgrade, "Upgrade to Pro");
   assert.ok(!starterUpsell.includes("InAppProUpgradeButton"));
   assert.ok(!starterUpsell.includes("Start Your 14-Day"));
 });

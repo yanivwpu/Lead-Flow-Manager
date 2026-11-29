@@ -82,6 +82,9 @@ test("Integration dialogs preserve canonical provider settings across dashboard 
         if (path === "/api/webhooks") return route.fulfill({ json: { id: "fixture-webhook" } });
         return route.fulfill({ status: 403 });
       }
+      if (path === "/api/integrations/whatsapp/meta/config") return route.fulfill({ json: {
+        metaConfigured: true, embeddedSignupEnabled: true, coexistenceLaunchAllowed: false,
+      } });
       if (path === "/api/ext/connection-status") return route.fulfill({ json: {
         connected: true, connectionState: "connected", canAccessCrmDiagnostics: false,
       } });
@@ -111,6 +114,20 @@ test("Integration dialogs preserve canonical provider settings across dashboard 
       await page.getByText(copy.facebookDenied, { exact: true }).waitFor();
       await page.getByText(copy.gmailInbox, { exact: true }).waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.dir), locale === "he" ? "rtl" : "ltr");
+
+      await page.getByTestId("button-setup-whatsapp").click();
+      const disabledCoexistence = page.getByRole("button", { name: new RegExp(dict.whatsappSettings.coexistence.replace(/[?]/g, "")) });
+      assert.equal(await disabledCoexistence.isDisabled(), true);
+      await page.getByRole("button", { name: dict.whatsappSettings.manual }).click();
+      const manual = page.getByRole("dialog", { name: dict.whatsappSettings.manualTitle });
+      const phone = manual.getByLabel(dict.whatsappSettings.phoneId);
+      await phone.fill("123456789");
+      await changeLocale(alternate);
+      const translatedManual = page.getByRole("dialog", { name: resources[alternate].whatsappSettings.manualTitle });
+      assert.equal(await translatedManual.getByLabel(resources[alternate].whatsappSettings.phoneId).inputValue(), "123456789");
+      assert.equal(await translatedManual.getAttribute("dir"), alternate === "he" ? "rtl" : "ltr");
+      assert.equal(writes.length, before);
+      await page.keyboard.press("Escape");
 
       await load("/app/integrations", locale);
       await page.getByRole("heading", { name: copy.integrations }).waitFor();

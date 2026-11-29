@@ -1,3 +1,4 @@
+import en from "../client/src/locales/en.json";
 /**
  * Phase 1: Embedded Signup architecture v2/v4 gating + isolation.
  * Run: npx tsx --test tests/whatsapp-embedded-signup-v4.test.ts
@@ -499,7 +500,8 @@ describe("oauth state TTL + public v2 / coexistence invariants", () => {
       path.join(process.cwd(), "client/src/components/ConnectWhatsAppHub.tsx"),
       "utf8",
     );
-    assert.match(hub, /This option isn't available right now/);
+    assert.match(hub, /t\("whatsappSettings.coexistenceUnavailable"\)/);
+    assert.equal(en.whatsappSettings.coexistenceUnavailable, "This option isn't available right now.");
     assert.doesNotMatch(hub, /Coming soon/);
     assert.match(hub, /coexistenceLaunchAllowed/);
     assert.match(hub, /startEmbeddedSignupViaSdk\("coexistence"\)/);
@@ -1036,7 +1038,8 @@ describe("v4 direct WABA/phone validation (no /me/businesses)", () => {
       path.join(process.cwd(), "client/src/components/ConnectWhatsAppHub.tsx"),
       "utf8",
     );
-    assert.match(hub, /This option isn't available right now/);
+    assert.match(hub, /t\("whatsappSettings.coexistenceUnavailable"\)/);
+    assert.equal(en.whatsappSettings.coexistenceUnavailable, "This option isn't available right now.");
     assert.doesNotMatch(hub, /Coming soon/);
     assert.match(hub, /coexistenceLaunchAllowed/);
     assert.doesNotMatch(hub, /Test\s*\/\s*Internal/);

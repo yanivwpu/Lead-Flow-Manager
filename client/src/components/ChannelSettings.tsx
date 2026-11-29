@@ -1446,7 +1446,7 @@ export function ChannelSettings() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ChannelBrandIcon channel="whatsapp" />
-              Connect WhatsApp
+              {t("whatsappSettings.connect")}
             </DialogTitle>
           </DialogHeader>
           {whatsappEmbeddedInlineError && (
