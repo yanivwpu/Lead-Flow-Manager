@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { Link } from "wouter";
 import { Helmet } from "react-helmet";
@@ -10,6 +11,7 @@ import { MARKETING_URL } from "@/lib/marketingUrl";
 import { SiteFooter } from "@/components/SiteFooter";
 
 export function Contact() {
+  const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -21,8 +23,8 @@ export function Contact() {
     
     if (!name || !email || !message) {
       toast({
-        title: "Missing fields",
-        description: "Please fill in all fields",
+        title: t("finalPublicUi.missingFields"),
+        description: t("finalPublicUi.fillFields"),
         variant: "destructive"
       });
       return;
@@ -40,23 +42,23 @@ export function Contact() {
       
       if (res.ok) {
         toast({
-          title: "Message sent!",
-          description: "We'll get back to you as soon as possible."
+          title: t("finalPublicUi.sent"),
+          description: t("finalPublicUi.replySoon")
         });
         setName("");
         setEmail("");
         setMessage("");
       } else {
         toast({
-          title: "Failed to send",
-          description: data.error || "Please try again later",
+          title: t("finalPublicUi.sendFailed"),
+          description: data.error || t("finalPublicUi.retryLater"),
           variant: "destructive"
         });
       }
     } catch (err) {
       toast({
-        title: "Error",
-        description: "Failed to send message. Please try again.",
+        title: t("common.error"),
+        description: t("finalPublicUi.sendError"),
         variant: "destructive"
       });
     } finally {
@@ -65,7 +67,7 @@ export function Contact() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
+    <div dir={i18n.dir()} className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
       <Helmet>
         <title>Contact WhachatCRM | Get Support & Sales Help</title>
         <meta name="description" content="Contact WhachatCRM for sales questions, support, or partnership inquiries. We're here to help you get the most out of your WhatsApp CRM." />
@@ -79,18 +81,18 @@ export function Contact() {
       <div className="max-w-4xl mx-auto px-4 py-12">
         <Link href="/">
           <Button variant="ghost" className="mb-8" data-testid="link-back-home">
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to Home
+            <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
+            {t("finalPublicUi.home")}
           </Button>
         </Link>
 
         <div className="grid md:grid-cols-2 gap-12">
           <div>
             <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 mb-4">
-              Get in Touch
+              {t("finalPublicUi.contactTitle")}
             </h1>
             <p className="text-slate-600 mb-8">
-              Have a question, feedback, or need help? We'd love to hear from you. Fill out the form and we'll get back to you as soon as possible.
+              {t("finalPublicUi.contactIntro")}
             </p>
 
             <div className="space-y-6">
@@ -99,8 +101,8 @@ export function Contact() {
                   <MessageSquare className="h-5 w-5 text-emerald-600" />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-slate-900">Response Time</h3>
-                  <p className="text-slate-600 text-sm">Usually within 24 hours</p>
+                  <h3 className="font-semibold text-slate-900">{t("finalPublicUi.responseTime")}</h3>
+                  <p className="text-slate-600 text-sm">{t("finalPublicUi.within24")}</p>
                 </div>
               </div>
             </div>
@@ -110,7 +112,7 @@ export function Contact() {
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Your Name
+                  {t("finalPublicUi.yourName")}
                 </label>
                 <Input
                   placeholder="John Doe"
@@ -122,10 +124,10 @@ export function Contact() {
 
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Email Address
+                  {t("finalPublicUi.emailAddress")}
                 </label>
                 <Input
-                  type="email"
+                  type="email" dir="ltr"
                   placeholder="john@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -135,10 +137,10 @@ export function Contact() {
 
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Message
+                  {t("finalPublicUi.message")}
                 </label>
                 <Textarea
-                  placeholder="How can we help you?"
+                  placeholder={t("finalPublicUi.contactPlaceholder")}
                   rows={5}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
@@ -153,11 +155,11 @@ export function Contact() {
                 data-testid="button-contact-submit"
               >
                 {isSubmitting ? (
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  <Loader2 className="h-4 w-4 animate-spin me-2" />
                 ) : (
-                  <Send className="h-4 w-4 mr-2" />
+                  <Send className="h-4 w-4 me-2" />
                 )}
-                {isSubmitting ? "Sending..." : "Send Message"}
+                {isSubmitting ? t("finalPublicUi.sending") : t("finalPublicUi.sendMessage")}
               </Button>
             </form>
           </div>
