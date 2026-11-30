@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { InventoryProviderAdapter } from "./types";
 import { getAppOrigin } from "../../urlOrigins";
 import { requiredSheetFields, type SheetField, type SheetMapping } from "@shared/inventory/googleSheetsInventory";
+import { normalizedInventoryListingSchema, type NormalizedInventoryListing } from "@shared/inventory/inventoryListingSchema";
 import { detectSheetMapping, previewSheetRows } from "./googleSheetsMapping";
 
 export const sheetsScope = "https://www.googleapis.com/auth/spreadsheets.readonly";
@@ -72,6 +73,7 @@ export async function sheetsToken(grant: { code: string; verifier: string } | { 
     params.set("refresh_token", grant.refreshToken);
   }
   const response = await googleResponse("https://oauth2.googleapis.com/token", { method: "POST", body: params });
+  if (response.status === 429) throw new SheetsError("sheetsRateLimited", 429);
   const token = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (token.error === "invalid_grant") throw new SheetsError("reconnectRequired", 409);
@@ -102,6 +104,7 @@ async function readSpreadsheet(id: string, accessToken: string, params: URLSearc
   const response = await googleResponse("https://sheets.googleapis.com/v4/spreadsheets/" + id + "?" + params, {
     headers: { Authorization: "Bearer " + accessToken },
   });
+  if (response.status === 429) throw new SheetsError("sheetsRateLimited", 429);
   if (response.status === 401) throw new SheetsError("reconnectRequired", 409);
   if (response.status === 403 || response.status === 404) throw new SheetsError("sheetAccess", 403);
   if (!response.ok || !response.body) throw new SheetsError("googleUnavailable", 502);
@@ -157,7 +160,7 @@ async function readGrid(id: string, token: string, tab: Tab, ranges: string[]) {
   return sheet.data as { startRow?: number; startColumn?: number; rowData?: { values?: Cell[] }[] }[];
 }
 
-type Cell = { formattedValue?: string; effectiveValue?: { numberValue?: number; stringValue?: string } };
+type Cell = { formattedValue?: string; effectiveValue?: { numberValue?: number; stringValue?: string; errorValue?: unknown } };
 
 export async function readSheetHeaders(id: string, token: string, tab: Tab) {
   const [grid] = await readGrid(id, token, tab, ["A1:" + a1Column(Math.min(tab.columns, 100) - 1) + "1"]);
@@ -165,7 +168,7 @@ export async function readSheetHeaders(id: string, token: string, tab: Tab) {
   return { headers, mapping: detectSheetMapping(headers) };
 }
 
-export async function readSheetPreview(id: string, token: string, tab: Tab, mapping: SheetMapping) {
+export async function readSheetPreview(id: string, token: string, tab: Tab, mapping: SheetMapping, collect?: Parameters<typeof previewSheetRows>[1]) {
   if (tab.rows > 5000) throw new SheetsError("sheetTooLarge");
   const { headers } = await readSheetHeaders(id, token, tab);
   if (requiredSheetFields.some(field => mapping[field] === undefined) ||
@@ -182,25 +185,101 @@ export async function readSheetPreview(id: string, token: string, tab: Tab, mapp
     for (const column of grid) {
       const index = column.startColumn ?? 0;
       const field = fields.get(index);
-      if (!field || seen.has(index) || column.startRow !== 1) throw new SheetsError("googleUnavailable", 502);
+      if (!field || seen.has(index) || column.startRow !== 1 ||
+        (column.rowData !== undefined && (!Array.isArray(column.rowData) || column.rowData.length > rows.length))) throw new SheetsError("googleUnavailable", 502);
       seen.add(index);
       column.rowData?.forEach(({ values }, offset) => {
         const cell = values?.[0];
         if (!cell || !rows[offset]) return;
+        if (cell.effectiveValue?.errorValue) throw new SheetsError("ambiguousInventory");
         rows[offset][field] = ["id", "postal", "updated"].includes(field) ? cell.formattedValue :
           cell.effectiveValue?.numberValue ?? cell.effectiveValue?.stringValue ?? cell.formattedValue;
       });
     }
   }
-  const preview = previewSheetRows(rows);
+  const preview = previewSheetRows(rows, collect);
   const mappedHeaders = Object.fromEntries(entries.map(([field, index]) => [field, headers[index]]));
   return { preview, mappedHeaders, digest: sheetsDigest(JSON.stringify({ id, tab: tab.id, mappedHeaders, mapping, rows })) };
 }
 
-/** Preview setup is available through the Sheets routes. The generic sync capability stays disabled. */
+export type SheetsDataset = {
+  spreadsheetId: string;
+  tabId: number;
+  mapping: SheetMapping;
+  mappedHeaders: Record<string, string>;
+  version: 1;
+  title?: string;
+};
+
+export async function fetchSheetsSnapshot(dataset: SheetsDataset, accessToken: string) {
+  const tab = (await listSheetsTabs(dataset.spreadsheetId, accessToken)).find(item => item.id === dataset.tabId);
+  if (!tab) throw new SheetsError("tabMissing");
+  const records: Record<string, unknown>[] = [];
+  const present = new Set<string>();
+  let identityMissing = false;
+  const { preview, mappedHeaders } = await readSheetPreview(dataset.spreadsheetId, accessToken, tab, dataset.mapping, (id, valid) => {
+    if (!id || id.length > 250) identityMissing = true;
+    else present.add(id);
+    if (valid) records.push(valid);
+  });
+  const refreshedTab = (await listSheetsTabs(dataset.spreadsheetId, accessToken)).find(item => item.id === tab.id);
+  if (!refreshedTab || refreshedTab.rows !== tab.rows || refreshedTab.columns !== tab.columns) {
+    throw new SheetsError("mappingRequired");
+  }
+  const { headers } = await readSheetHeaders(dataset.spreadsheetId, accessToken, refreshedTab);
+  if (Object.keys(mappedHeaders).some(field => mappedHeaders[field] !== dataset.mappedHeaders[field] ||
+    headers[dataset.mapping[field as SheetField]!] !== mappedHeaders[field])) {
+    throw new SheetsError("mappingRequired");
+  }
+  if (identityMissing || preview.duplicateCount) throw new SheetsError("ambiguousInventory");
+  return { tabTitle: tab.title, records, present, invalid: preview.invalid, warnings: preview.warnings };
+}
+
+/** Sheets uses complete snapshots and its durable claim; it is excluded from the RESO scheduler. */
 export const googleSheetsInventoryAdapter: InventoryProviderAdapter = {
   provider: "google_sheets",
   async validateConnection() { return { ok: false, message: "Use Google Sheets setup to validate access." }; },
   async fetchListings() { throw new SheetsError("syncUnavailable", 409); },
-  normalizeListing() { return null; },
+  async fetchAuthoritativeSnapshot(ctx) {
+    const dataset = ctx.config.dataset as SheetsDataset | undefined;
+    const { accessToken } = ctx.credentials;
+    if (!dataset || typeof accessToken !== "string") throw new SheetsError("mappingRequired");
+    return fetchSheetsSnapshot(dataset, accessToken);
+  },
+  normalizeListing(raw) {
+    const record = raw as Record<string, unknown>;
+    if (!record || record.provider !== "google_sheets" || typeof record.providerListingId !== "string") return null;
+    return normalizedInventoryListingSchema.parse({
+      provider: "google_sheets",
+      providerListingId: record.providerListingId,
+      status: record.status as NormalizedInventoryListing["status"],
+      // Preserve decimal money separately. Legacy priceCents must never reinterpret it as USD.
+      priceCents: null,
+      currency: typeof record.currency === "string" ? record.currency : "",
+      address: record.address as NormalizedInventoryListing["address"],
+      latitude: (record.latitude as number | undefined) ?? null,
+      longitude: (record.longitude as number | undefined) ?? null,
+      beds: (record.beds as number | undefined) ?? null,
+      baths: (record.baths as number | undefined) ?? null,
+      propertyType: (record.propertyType as string | undefined) ?? null,
+      squareFeet: record.squareFeet as number | undefined,
+      yearBuilt: record.yearBuilt as number | undefined,
+      description: record.description as string | undefined,
+      features: record.features as string[],
+      photos: record.photos as NormalizedInventoryListing["photos"],
+      listingUrl: record.listingUrl as string | undefined,
+      sourceUpdatedAt: record.sourceUpdatedAt as string | undefined,
+      listingDetails: {
+        ...(record.listingDetails as NormalizedInventoryListing["listingDetails"]),
+        sheets: {
+          originalPropertyId: record.providerListingId,
+          title: record.title,
+          neighborhood: record.neighborhood,
+          originalPrice: record.price,
+          originalSize: record.size,
+          originalLotSize: record.lot,
+        },
+      },
+    });
+  },
 };

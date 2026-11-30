@@ -411,6 +411,10 @@ export function startCronJobs() {
       runMetaWebhookHealthCheck().catch(err => console.error('[WebhookHealth] Hourly check error:', err));
     }
 
+    void runScheduledWork("cron-import", () => import("./inventory/googleSheetsSync")
+      .then(({ runSheetsInventoryTick }) => runSheetsInventoryTick())
+      .catch(() => console.error("[sheets-sync] scheduler failed")));
+
     // Inventory reconciliation — every 6 hours at :30 UTC
     if (utcMin === 30 && utcHour % 6 === 0 && utcHour !== lastInventoryReconcileHour) {
       lastInventoryReconcileHour = utcHour;

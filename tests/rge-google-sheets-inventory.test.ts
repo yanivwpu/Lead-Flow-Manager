@@ -227,7 +227,7 @@ test("all Sheets endpoints deny a non-pilot effective workspace before any Googl
       session: "test-session", expires: Date.now() + 60_000,
     } },
   };
-  assert.equal(handlers.size, 9);
+  assert.equal(handlers.size, 10);
   for (const [route, handler] of handlers) {
     let status = 0;
     let data: unknown;

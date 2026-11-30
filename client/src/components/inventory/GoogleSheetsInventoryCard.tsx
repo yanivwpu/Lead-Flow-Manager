@@ -1,3 +1,4 @@
+import type { SheetsInventorySyncView, SheetsSyncAction } from "@shared/inventory/googleSheetsSync";
 import { closeSheetsEditor, updateSheetsDraft, useSheetsEditorDraft, type SheetsEditorScope } from "@/lib/rgeSheetsEditorSession";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,7 +11,8 @@ export type SheetsConnection = {
   workspaceId: string;
   available: boolean;
   status: string;
-  dataset?: { spreadsheetId: string; tabId: number; mapping: SheetMapping };
+  dataset?: { spreadsheetId: string; tabId: number; mapping: SheetMapping; title?: string };
+  sync?: SheetsInventorySyncView;
 };
 type Tab = { id: number; title: string };
 
@@ -25,6 +27,10 @@ async function sheetsRequest<T>(path = "", body?: object, method = body ? "POST"
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.code ?? (response.status === 403 ? "accessRequired" : "unexpected"));
   return data;
+}
+
+export async function requestSheetsSync(connection: SheetsConnection, action: SheetsSyncAction) {
+  return sheetsRequest<{ sync: SheetsInventorySyncView }>("/sync", { action }, "POST", connection.workspaceId);
 }
 
 export async function fetchSheetsConnection({ signal }: { signal: AbortSignal }): Promise<SheetsConnection | null> {
@@ -194,7 +200,7 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, scop
           {canRead || connection?.status === "error" ? (
             <Button type="button" size="sm" variant="outline" onClick={() => act(async () => {
               await request("", undefined, "DELETE");
-              onConnectionChange({ ...connection, status: "disconnected_by_user", dataset: undefined });
+              onConnectionChange({ ...connection, status: "disconnected_by_user", dataset: undefined, sync: undefined });
               update({ url: "" });
               update({ tabs: [] });
               resetTab();
@@ -320,7 +326,13 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, scop
               {t("rgeSheets.attest")}
             </label>
             <Button type="button" size="sm" disabled={!authorized || !result.preview.valid} onClick={() => act(async () => {
-              const saved = await request<Pick<SheetsConnection, "status" | "dataset">>("/confirm", { url, tabId, mapping, authorization: true, proof: result.proof });
+              const replacing = !!connection.dataset && (connection.dataset.tabId !== tabId ||
+                new URL(url).pathname.split("/")[3] !== connection.dataset.spreadsheetId);
+              const replaceDataset = replacing && window.confirm(t("rgeSheets.replaceDataset"));
+              if (replacing && !replaceDataset) return;
+              const saved = await request<Pick<SheetsConnection, "status" | "dataset" | "sync">>(
+                "/confirm", { url, tabId, mapping, authorization: true, proof: result.proof, replaceDataset },
+              );
               resetPreview();
               onConnectionChange({ ...connection, ...saved });
               update({ message: "saved" });
