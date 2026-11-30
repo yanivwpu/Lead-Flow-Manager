@@ -153,6 +153,32 @@ async function fetchSalesPortalCheck(): Promise<{
 
 function DemoContactBlock({ demo }: { demo: Demo }) {
   const { t, i18n } = useTranslation();
+  // Localize known first-party errors at render time; keep unfamiliar provider text intact.
+  const portalError = (message: string) => {
+    switch (message) {
+      case "Login failed": return t("portalUi.loginFailed");
+      case "Email and password required": return t("portalUi.emailPasswordRequired");
+      case "Email and login code (or password) required": return t("portalUi.emailCodeRequired");
+      case "Invalid email or password": return t("portalUi.invalidPassword");
+      case "Invalid email or login code": return t("portalUi.invalidCode");
+      case "Account is inactive": return t("portalUi.accountInactive");
+      case "Account is paused": return t("portalUi.accountPaused");
+      case "Not authenticated": return t("portalUi.notAuthenticated");
+      case "Partner not found": return t("portalUi.partnerMissing");
+      case "Salesperson not found": return t("portalUi.salespersonMissing");
+      case "Failed to accept agreement": return t("portalUi.agreementFailed");
+      case "Failed to accept agreement. Please try again.": return t("portalUi.agreementFailed");
+      case "Demo not found": return t("portalUi.demoMissing");
+      case "Demo is not awaiting acceptance": return t("portalUi.demoNotAwaiting");
+      case "Decline reason is required": return t("portalUi.declineReasonRequired");
+      case "Failed to decline demo": return t("portalUi.declineFailed");
+      case "Only accepted demos can be marked no-show": return t("portalUi.noShowAcceptedOnly");
+      case "The scheduled demo time has not arrived": return t("portalUi.demoTooEarly");
+      case "Failed to mark no-show": return t("portalUi.noShowFailed");
+      case "Unable to mark no-show": return t("portalUi.noShowFailed");
+      default: return message;
+    }
+  };
   const meetingLink = demo.meetingLink?.trim() || "";
   return (
     <div className="space-y-1">
@@ -366,7 +392,7 @@ export function SalesPortal() {
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || t("portalUi.salesPolicyError"));
+        throw new Error(data.error || "Failed to accept agreement");
       }
 
       const checkData = await fetchSalesPortalCheck();
@@ -381,7 +407,7 @@ export function SalesPortal() {
       }
     } catch (err: any) {
       console.error('Error accepting agreement:', err);
-      setAcceptError(err.message || t("portalUi.salesPolicyError"));
+      setAcceptError(err.message || "Failed to accept agreement");
     } finally {
       setIsAccepting(false);
     }
@@ -503,16 +529,16 @@ export function SalesPortal() {
       setDeclineReason("");
       invalidateDemoQueries();
       toast({
-        title: "Demo declined",
+        title: t("portalUi.demoDeclined"),
         description: data.reassigned
-          ? "The demo was returned to the assignment pool and assigned to another salesperson."
-          : "The demo was unassigned and flagged for admin reassignment.",
+          ? t("portalUi.demoReassigned")
+          : t("portalUi.demoUnassigned"),
       });
     },
     onError: (err: Error) => {
       toast({
-        title: "Could not decline demo",
-        description: err.message,
+        title: t("portalUi.declineFailed"),
+        description: portalError(err.message),
         variant: "destructive",
       });
     },
@@ -535,9 +561,9 @@ export function SalesPortal() {
     },
     onSuccess: () => {
       invalidateDemoQueries();
-      toast({ title: "No-show recorded", description: "Contact the prospect to arrange a new Calendly appointment." });
+      toast({ title: t("portalUi.noShowRecorded"), description: t("portalUi.noShowReschedule") });
     },
-    onError: (err: Error) => toast({ title: "No-show not saved", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: t("portalUi.noShowFailed"), description: portalError(err.message), variant: "destructive" }),
   });
 
   const markSetupComplete = useMutation({
@@ -571,11 +597,11 @@ export function SalesPortal() {
 
   function setupStatusLabel(s: string) {
     const m: Record<string, string> = {
-      purchased: 'Purchased',
-      onboarding_submitted: 'Onboarding submitted',
-      session_pending: 'Session pending',
-      session_booked: 'Session booked',
-      setup_completed: 'Setup completed',
+      purchased: t("portalUi.setupPurchased"),
+      onboarding_submitted: t("portalUi.setupOnboardingSubmitted"),
+      session_pending: t("portalUi.setupSessionPending"),
+      session_booked: t("portalUi.setupSessionBooked"),
+      setup_completed: t("portalUi.setupCompleted"),
     };
     return m[s] || s;
   }
@@ -598,7 +624,7 @@ export function SalesPortal() {
           <form onSubmit={handleLogin} className="space-y-4">
             {loginError && (
               <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm">
-                {loginError}
+                {portalError(loginError)}
               </div>
             )}
 
@@ -704,7 +730,7 @@ export function SalesPortal() {
           <div className="space-y-4">
             {acceptError && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-                {acceptError}
+                {portalError(acceptError)}
               </div>
             )}
 
@@ -1134,7 +1160,7 @@ export function SalesPortal() {
                         <div className="space-y-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h3 className="font-medium text-gray-900 truncate">
-                              {task.userName || task.userEmail || "Customer"}
+                              {task.userName || task.userEmail || t("portalUi.customer")}
                             </h3>
                             <Badge variant="outline" className="text-xs shrink-0">
                               {setupStatusLabel(task.status)}
@@ -1160,7 +1186,7 @@ export function SalesPortal() {
                           ) : null}
                           {task.sessionBooking?.startTime ? (
                             <p className="text-xs text-emerald-700">
-                              Session: {new Date(task.sessionBooking.startTime).toLocaleString(i18n.resolvedLanguage)}
+                              {t("portalUi.sessionTime", { time: new Date(task.sessionBooking.startTime).toLocaleString(i18n.resolvedLanguage) })}
                             </p>
                           ) : null}
                         </div>
