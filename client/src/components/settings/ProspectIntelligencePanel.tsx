@@ -476,22 +476,23 @@ function offerLabel(offer?: string) {
 }
 
 /** Detail-dialog helper: show progress only while busy; otherwise value or em dash. */
-function analysisPendingLabel(analysisStatus?: string | null): string {
+function analysisPendingLabel(t: TFunction, analysisStatus?: string | null): string {
   const a = String(analysisStatus || "pending").toLowerCase();
-  if (a === "processing") return "AI is reviewing this business…";
-  if (a === "failed") return "Qualification failed";
+  if (a === "processing") return t("finalProspectUi.analysisReviewing");
+  if (a === "failed") return t("finalProspectUi.analysisFailed");
   if (a === "pending") return "";
   return "";
 }
 
 function cellOrPending(
+  t: TFunction,
   value: string | number | null | undefined,
   analysisStatus?: string | null,
 ): string {
   const busy = analysisBusy(analysisStatus);
   if (busy && (value === null || value === undefined || value === "")) return "—";
   if (String(analysisStatus || "").toLowerCase() === "failed" && (value === null || value === undefined || value === "")) {
-    return "Qualification failed";
+    return t("finalProspectUi.analysisFailed");
   }
   if (value === null || value === undefined || value === "") return "—";
   return String(value);
@@ -921,7 +922,7 @@ function ProspectIntelligenceDetailDialog({
   const analysisStatus = String(intel?.analysisStatus || "pending").toLowerCase();
   const analysisIncomplete =
     analysisStatus === "pending" || analysisStatus === "processing" || analysisStatus === "failed";
-  const analysisPendingText = analysisPendingLabel(intel?.analysisStatus);
+  const analysisPendingText = analysisPendingLabel(t, intel?.analysisStatus);
 
   const displayStatus = resolveProspectDisplayStatus({
     reviewStatus: intel?.reviewStatus,
@@ -1511,7 +1512,7 @@ function ProspectIntelligenceDetailDialog({
             <p><span className="text-gray-500">{t("prospectAiManagement.importTag")}</span> {item.importTag || "—"}</p>
             <p><span className="text-gray-500">{t("prospectAiManagement.importReason")}</span> {item.importReason || "—"}</p>
             <p><span className="text-gray-500">{t("prospectAiManagement.pipeline")}</span> {item.pipelineStage || "—"}</p>
-            <p><span className="text-gray-500">{t("prospectAiManagement.confidence")}:</span> {cellOrPending(intel.confidence, intel.analysisStatus)}</p>
+            <p><span className="text-gray-500">{t("prospectAiManagement.confidence")}:</span> {cellOrPending(t, intel.confidence, intel.analysisStatus)}</p>
             <p data-testid="pi-review-status">
               <span className="text-gray-500">{t("prospectAiManagement.reviewStatus")}</span>{" "}
               <span className={approveUi.isApproved ? "font-medium text-emerald-700" : ""}>
@@ -1545,11 +1546,11 @@ function ProspectIntelligenceDetailDialog({
 
           <div className="rounded-lg border bg-gray-50 p-3">
             <p className="font-medium text-gray-900">{t("finalProspectUi.aiClassification")}</p>
-            <p className="mt-1">{t("prospectAiManagement.industry")} {cellOrPending(intel.industry, intel.analysisStatus)}</p>
-            <p>{t("prospectAiManagement.businessType")} {cellOrPending(intel.businessType, intel.analysisStatus)}</p>
-            <p>Agency likelihood: {cellOrPending(intel.agencyLikelihood, intel.analysisStatus)}</p>
-            <p>Shopify likelihood: {cellOrPending(intel.shopifyMerchantLikelihood, intel.analysisStatus)}</p>
-            <p>Real estate likelihood: {cellOrPending(intel.realEstateLikelihood, intel.analysisStatus)}</p>
+            <p className="mt-1">{t("prospectAiManagement.industry")} {cellOrPending(t, intel.industry, intel.analysisStatus)}</p>
+            <p>{t("prospectAiManagement.businessType")} {cellOrPending(t, intel.businessType, intel.analysisStatus)}</p>
+            <p>{t("finalProspectUi.agencyLikelihood")}{" "}{cellOrPending(t, intel.agencyLikelihood, intel.analysisStatus)}</p>
+            <p>{t("finalProspectUi.shopifyLikelihood")}{" "}{cellOrPending(t, intel.shopifyMerchantLikelihood, intel.analysisStatus)}</p>
+            <p>{t("finalProspectUi.realEstateLikelihood")}{" "}{cellOrPending(t, intel.realEstateLikelihood, intel.analysisStatus)}</p>
           </div>
 
           <div className="rounded-lg border bg-blue-50/50 p-3">
@@ -1559,7 +1560,7 @@ function ProspectIntelligenceDetailDialog({
                 decisionQualified: detailIsDecisionQualified,
               })}
               {analysisIncomplete ? (
-                <Badge variant="outline">{analysisPendingText || "AI analysis pending"}</Badge>
+                <Badge variant="outline">{analysisPendingText || t("finalProspectUi.analysisPending")}</Badge>
               ) : (
                 <>
                   <Badge variant="outline">{t("prospectAiManagement.score")} {intel.leadScore ?? 0}</Badge>
@@ -1573,14 +1574,14 @@ function ProspectIntelligenceDetailDialog({
           <div>
             <p className="font-medium text-gray-900">{t("prospectAiOutreach.suggestedOutreachAngle")}</p>
             <p className="mt-1 text-gray-700">
-              {cellOrPending(intel.suggestedOutreachAngle, intel.analysisStatus)}
+              {cellOrPending(t, intel.suggestedOutreachAngle, intel.analysisStatus)}
             </p>
           </div>
 
           <div>
             <p className="font-medium text-gray-900">{t("prospectAiOutreach.emailSubject")}</p>
             {analysisIncomplete ? (
-              <p className="mt-2 text-gray-600">{analysisPendingText || "AI analysis pending"}</p>
+              <p className="mt-2 text-gray-600">{analysisPendingText || t("finalProspectUi.analysisPending")}</p>
             ) : (
               <Input
                 className="mt-2"
@@ -1595,7 +1596,7 @@ function ProspectIntelligenceDetailDialog({
           <div>
             <p className="font-medium text-gray-900">{t("prospectAiOutreach.suggestedFirstMessage")}</p>
             {analysisIncomplete ? (
-              <p className="mt-2 text-gray-600">{analysisPendingText || "AI analysis pending"}</p>
+              <p className="mt-2 text-gray-600">{analysisPendingText || t("finalProspectUi.analysisPending")}</p>
             ) : (
               <>
             <p className="mt-1 text-xs text-gray-500">
@@ -1618,7 +1619,7 @@ function ProspectIntelligenceDetailDialog({
               if (analysisIncomplete) {
                 return (
                   <p className="mt-1 text-gray-600">
-                    {analysisPendingText || "AI analysis pending"}
+                    {analysisPendingText || t("finalProspectUi.analysisPending")}
                   </p>
                 );
               }

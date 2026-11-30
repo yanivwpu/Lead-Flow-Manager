@@ -1,4 +1,4 @@
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { integrationDisplay } from "@/lib/integrationDisplay";
 import { useState, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
@@ -1432,7 +1432,7 @@ export function ChannelSettings() {
               {!manageIntegration && manageFbIgChannel === "instagram" && (
                 <p className="text-[11px] text-gray-500 text-center">
                   Disconnect is temporarily unavailable because the integration record is missing in <code className="text-[10px] bg-gray-100 px-1 rounded">/api/integrations</code>.
-                  Refresh the page and try again. If it persists, this workspace may be missing the stored Meta integration row.
+                  {t("finalChannelUi.metaMissingRow")}
                 </p>
               )}
             </div>
@@ -1496,7 +1496,7 @@ export function ChannelSettings() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <ChannelBrandIcon channel="telegram" />
-                  {activeResult ? 'Telegram Connected' : 'Connect Telegram'}
+                  {activeResult ? t("finalChannelUi.telegramConnected") : t("finalChannelUi.telegramConnect")}
                 </DialogTitle>
               </DialogHeader>
 
@@ -1528,7 +1528,7 @@ export function ChannelSettings() {
                         data-testid="input-telegram-webhook-url"
                       />
                       <p className="text-[11px] text-gray-500">
-                        Secret is stored on the server
+                        {t("finalChannelUi.telegramSecret")}
                         {telegramIngress.secretConfigured ? " and is set" : ""}. Reconnect the bot to rotate it. The secret is never shown.
                       </p>
                     </div>
@@ -1580,7 +1580,7 @@ export function ChannelSettings() {
                       </div>
                       <ol className="space-y-2 text-sm text-gray-600">
                         <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">1.</span> {t("finalChannelUi.openBotFatherIn")}</li>
-                        <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">2.</span> Send <code className="bg-gray-100 px-1 rounded text-xs">/newbot</code> and follow the prompts</li>
+                        <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">2.</span> <span><Trans i18nKey="finalChannelUi.telegramCommand" values={{ commandText: "/newbot" }} components={{ command: <code dir="ltr" className="bg-gray-100 px-1 rounded text-xs" /> }} /></span></li>
                         <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">3.</span> {t("finalChannelUi.copyBotToken")}</li>
                       </ol>
                       <Button
@@ -1608,13 +1608,14 @@ export function ChannelSettings() {
                       <div>
                         <p className="text-sm font-medium text-gray-900 mb-1">{t("integrationSettings.telegramToken")}</p>
                         <p className="text-sm text-gray-500 mb-3">
-                          Paste the token you received from BotFather. It looks like <span className="font-mono text-xs bg-gray-100 px-1 rounded">123456:ABC-DEF...</span>
+                          {t("finalChannelUi.telegramExample")}{" "}<span dir="ltr" className="font-mono text-xs bg-gray-100 px-1 rounded">123456:ABC-DEF...</span>
                         </p>
                         <Input
                           placeholder="123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
                           value={telegramToken}
                           onChange={(e) => { setTelegramToken(e.target.value); setTelegramError(null); }}
                           autoFocus
+                          dir="ltr"
                           data-testid="input-telegram-token"
                         />
                         {telegramError && (
@@ -1631,7 +1632,7 @@ export function ChannelSettings() {
                           onClick={() => { setTelegramStep(1); setTelegramError(null); }}
                           data-testid="button-telegram-step2-back"
                         >
-                          ← Back
+                          {t("finalChannelUi.telegramBack")}
                         </Button>
                         <Button
                           className="flex-1"
@@ -1639,7 +1640,7 @@ export function ChannelSettings() {
                           onClick={() => setTelegramStep(3)}
                           data-testid="button-telegram-step2-next"
                         >
-                          Next →
+                          {t("finalChannelUi.telegramNext")}
                         </Button>
                       </div>
                     </div>
@@ -1651,13 +1652,13 @@ export function ChannelSettings() {
                       <div>
                         <p className="text-sm font-medium text-gray-900 mb-1">{t("integrationSettings.telegramReady")}</p>
                         <p className="text-sm text-gray-500">
-                          We'll verify your bot token and set everything up automatically. No technical steps needed.
+                          {t("finalChannelUi.telegramVerify")}
                         </p>
                       </div>
                       <div className="bg-gray-50 rounded-lg p-3 text-xs text-gray-600 space-y-1">
-                        <p>✓ Validate your bot token</p>
-                        <p>✓ Configure message delivery automatically</p>
-                        <p>✓ Start receiving messages in your inbox</p>
+                        <p>✓ {t("finalChannelUi.telegramValidate")}</p>
+                        <p>✓ {t("finalChannelUi.telegramConfigure")}</p>
+                        <p>✓ {t("finalChannelUi.telegramReceive")}</p>
                       </div>
                       {telegramError && (
                         <p className="text-xs text-red-600 flex items-center gap-1">
@@ -1673,7 +1674,7 @@ export function ChannelSettings() {
                           disabled={connectTelegramMutation.isPending}
                           data-testid="button-telegram-step3-back"
                         >
-                          ← Back
+                          {t("finalChannelUi.telegramBack")}
                         </Button>
                         <Button
                           className="flex-1"
@@ -1704,7 +1705,7 @@ export function ChannelSettings() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Globe className="h-5 w-5" style={{ color: CHANNEL_CONFIG.webchat.color }} />
-              Website Chat Widget
+              {t("finalChannelUi.widgetTitle")}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 mt-4">
@@ -1740,7 +1741,7 @@ export function ChannelSettings() {
               </Button>
             </div>
             <p className="text-xs text-gray-500">
-              Manage domains, rotation, and page rules in Website Chat Widget. Do not post messages to a URL that contains your account id.
+              {t("finalChannelUi.widgetManage")}
             </p>
             <Button
               className="w-full"
@@ -1823,7 +1824,7 @@ export function ChannelSettings() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <ChannelBrandIcon channel="tiktok" />
-                  TikTok Lead Capture
+                  {t("finalChannelUi.tiktokCapture")}
                 </DialogTitle>
               </DialogHeader>
 
@@ -1848,7 +1849,7 @@ export function ChannelSettings() {
                       }}
                       data-testid="button-tiktok-reconfigure"
                     >
-                      Reconfigure
+                      {t("finalChannelUi.tiktokReconfigure")}
                     </button>
                   </div>
                 </div>
@@ -1857,7 +1858,7 @@ export function ChannelSettings() {
               ) : tiktokMode === 'select' ? (
                 <div className="space-y-3 mt-2">
                   <p className="text-sm text-gray-500">
-                    TikTok Lead Gen forms send new leads straight into your inbox. Choose how you'd like to connect:
+                    {t("finalChannelUi.tiktokChoose")}
                   </p>
                   <button
                     className="w-full text-left p-4 rounded-xl border-2 border-blue-200 bg-blue-50 hover:border-blue-400 hover:bg-blue-100 transition-colors group"
@@ -1922,7 +1923,7 @@ export function ChannelSettings() {
                     data-testid="button-open-zap-template"
                   >
                     <ExternalLink className="h-4 w-4" />
-                    Open Zap Template
+                    {t("finalChannelUi.tiktokZap")}
                   </Button>
 
                   {/* Waiting indicator — activates automatically on first lead */}
@@ -1953,7 +1954,7 @@ export function ChannelSettings() {
                     data-testid="button-tiktok-toggle-json"
                   >
                     {tiktokWebhookExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                    View JSON format
+                    {t("finalChannelUi.tiktokJson")}
                   </button>
                   {tiktokWebhookExpanded && (
                     <div className="bg-gray-900 text-gray-100 p-3 rounded-lg text-xs font-mono overflow-x-auto">
@@ -1998,7 +1999,7 @@ export function ChannelSettings() {
               <div className="w-9 h-9 flex items-center justify-center rounded-lg bg-[#EA4335]">
                 <Mail className="w-4 h-4 text-white" />
               </div>
-              Email (Gmail)
+              {t("finalChannelUi.gmailTitle")}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-1">
@@ -2044,7 +2045,7 @@ export function ChannelSettings() {
               </div>
             ) : (
               <p className="text-xs text-gray-500">
-                One Gmail mailbox per workspace. Scopes: gmail.readonly + gmail.send. Push sync when Pub/Sub is configured.
+                {t("finalChannelUi.gmailScopes")}
               </p>
             )}
             {shouldShowGmailVerificationGuidance({
