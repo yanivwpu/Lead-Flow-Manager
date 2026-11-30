@@ -11,6 +11,7 @@ import {
   REALTOR_GROWTH_ENGINE_GUIDE_CONTENT,
   TWILIO_WHATSAPP_SETUP_GUIDE_CONTENT,
   WHATSAPP_SERVICE_PRICING_OCT_2026_CONTENT,
+  REAL_ESTATE_SEO_2027_CONTENT,
 } from "@shared/blogContent";
 import { ALL_PRODUCT_PAGES } from "@shared/productPages";
 import {
@@ -1520,6 +1521,7 @@ export function markdownToHtml(markdown: string): string {
 }
 
 export const BLOG_CONTENT_SSR: Record<string, string> = {
+  "real-estate-seo-2027-organic-leads": REAL_ESTATE_SEO_2027_CONTENT,
   "whatsapp-service-message-pricing-october-2026": WHATSAPP_SERVICE_PRICING_OCT_2026_CONTENT,
   "realtor-growth-engine-complete-guide": REALTOR_GROWTH_ENGINE_GUIDE_CONTENT,
 

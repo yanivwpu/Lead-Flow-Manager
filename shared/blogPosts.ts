@@ -28,6 +28,16 @@ export interface BlogPostMeta {
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    slug: "real-estate-seo-2027-organic-leads",
+    title: "Real Estate SEO in 2027: How Agents Can Generate Their Own Leads Instead of Buying Them",
+    excerpt: "Build your own organic real estate lead sources with neighborhood pages, local SEO, property discovery and AI-assisted buyer qualification. A practical guide for agents heading into 2027.",
+    category: "Real Estate",
+    readTime: "7 min read",
+    date: "2026-11-29",
+    seoTitle: "Real Estate SEO in 2027: Generate Organic Leads",
+    keywords: "real estate SEO, organic real estate leads, neighborhood pages, real estate lead generation, local SEO for Realtors, AI property matching",
+  },
+  {
     slug: "whatsapp-service-message-pricing-october-2026",
     title: "Meta Will Begin Charging for WhatsApp Service Messages on October 1, 2026",
     excerpt:
