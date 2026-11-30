@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Stethoscope } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,7 @@ function DiagnosticRow({ label, value }: { label: string; value: string | number
   return (
     <div className="flex justify-between gap-3 text-[10px] leading-snug">
       <span className="text-gray-500 shrink-0">{label}</span>
-      <span className="text-gray-800 font-mono text-right break-all">{value}</span>
+      <span className="text-gray-800 font-mono text-end break-all">{value}</span>
     </div>
   );
 }
@@ -35,6 +36,7 @@ export function InventoryHealthDiagnosticsPanel({
   compact = true,
   rateLimitWarning = false,
 }: InventoryHealthDiagnosticsPanelProps) {
+  const { t } = useTranslation();
   const lastRun = diagnostics?.lastMatchRunAt ?? lastClientFetchAt;
   const lastError = diagnostics?.lastMatchingError ?? clientError ?? null;
 
@@ -84,7 +86,7 @@ export function InventoryHealthDiagnosticsPanel({
       <CollapsibleTrigger
         type="button"
         className={cn(
-          "flex w-full items-center gap-1.5 rounded-md border px-2 py-1.5 text-left transition-colors",
+          "flex w-full items-center gap-1.5 rounded-md border px-2 py-1.5 text-start transition-colors",
           hasAnomaly
             ? "border-amber-200 bg-amber-50/80 hover:bg-amber-50"
             : "border-slate-200 bg-slate-50/80 hover:bg-slate-50",
@@ -93,16 +95,16 @@ export function InventoryHealthDiagnosticsPanel({
         data-testid="inventory-health-diagnostics-trigger"
       >
         <ChevronRight
-          className={cn("h-3 w-3 shrink-0 transition-transform", open && "rotate-90")}
+          className={cn("h-3 w-3 shrink-0 transition-transform", open ? "rotate-90" : "rtl:rotate-180")}
           aria-hidden
         />
         <Stethoscope className="h-3 w-3 shrink-0 text-slate-500" aria-hidden />
         <span className="font-semibold uppercase tracking-wide text-slate-600">
-          Inventory health (live DB)
+          {t("finalInventoryUi.title")}
         </span>
         {hasAnomaly && (
-          <span className="ml-auto text-amber-700 font-medium normal-case">
-            {rateLimitWarning ? "rate limit" : capTruncated || cappedAfterHardFilters ? "cap hit" : "review funnel"}
+          <span className="ms-auto text-amber-700 font-medium normal-case">
+            {rateLimitWarning ? t("finalInventoryUi.rateLimit") : capTruncated || cappedAfterHardFilters ? t("finalInventoryUi.capHit") : t("finalInventoryUi.reviewFunnel")}
           </span>
         )}
       </CollapsibleTrigger>
@@ -112,60 +114,59 @@ export function InventoryHealthDiagnosticsPanel({
       >
         {rateLimitWarning && (
           <p className="text-[10px] text-amber-800 leading-snug pb-1">
-            Refresh paused briefly — showing your last successful matches.
+            {t("finalInventoryUi.refreshPaused")}
           </p>
         )}
         {(capTruncated || cappedAfterHardFilters) && (
           <p className="text-[10px] text-amber-800 leading-snug pb-1">
-            Matching cap reached after hard filters — {scored ?? "—"} of {dbCandidates ?? "—"}{" "}
-            DB candidates were scored (limit {diagnostics?.matchingFetchLimit ?? "—"}).
+            {t("finalInventoryUi.capReached", { scored: scored ?? "—", candidates: dbCandidates ?? "—", limit: diagnostics?.matchingFetchLimit ?? "—" })}
           </p>
         )}
-        <DiagnosticRow label="Total workspace listings" value={activeCount ?? "—"} />
+        <DiagnosticRow label={t("finalInventoryUi.total")} value={activeCount ?? "—"} />
         <DiagnosticRow
-          label="DB candidates (hard filters)"
+          label={t("finalInventoryUi.candidates")}
           value={dbCandidates ?? "—"}
         />
-        <DiagnosticRow label="Scored candidates" value={scored ?? "—"} />
-        <DiagnosticRow label="Returned matches" value={returned ?? "—"} />
+        <DiagnosticRow label={t("finalInventoryUi.scored")} value={scored ?? "—"} />
+        <DiagnosticRow label={t("finalInventoryUi.returned")} value={returned ?? "—"} />
         <DiagnosticRow
-          label="Copilot-shareable pool"
+          label={t("finalInventoryUi.shareable")}
           value={diagnostics?.agentShareEligibleCount ?? "—"}
         />
         {diagnostics?.agentShareExclusions && (
           <div className="pt-0.5 space-y-0.5">
             <p className="text-[9px] uppercase tracking-wide font-medium text-gray-400">
-              Excluded from Copilot pool
+              {t("finalInventoryUi.excludedPool")}
             </p>
-            <DiagnosticRow label="Inactive" value={diagnostics.agentShareExclusions.inactive} />
+            <DiagnosticRow label={t("finalInventoryUi.inactive")} value={diagnostics.agentShareExclusions.inactive} />
             <DiagnosticRow
-              label="Missing internet display"
+              label={t("finalInventoryUi.missingInternet")}
               value={diagnostics.agentShareExclusions.missingInternetDisplay}
             />
             <DiagnosticRow
-              label="Missing attribution"
+              label={t("finalInventoryUi.missingAttribution")}
               value={diagnostics.agentShareExclusions.missingAttribution}
             />
           </div>
         )}
         <DiagnosticRow
-          label="Qualifying matches (DB funnel)"
+          label={t("finalInventoryUi.qualifying")}
           value={totalQualifying ?? "—"}
         />
-        <DiagnosticRow label="Fetch limit" value={diagnostics?.matchingFetchLimit ?? "—"} />
-        <DiagnosticRow label="Last match run" value={formatInventoryMatchRunTime(lastRun)} />
-        <DiagnosticRow label="Last matching error" value={lastError?.trim() || "—"} />
-        {reason && <DiagnosticRow label="API reason" value={reason} />}
+        <DiagnosticRow label={t("finalInventoryUi.fetchLimit")} value={diagnostics?.matchingFetchLimit ?? "—"} />
+        <DiagnosticRow label={t("finalInventoryUi.lastRun")} value={formatInventoryMatchRunTime(lastRun)} />
+        <DiagnosticRow label={t("finalInventoryUi.lastError")} value={lastError?.trim() || "—"} />
+        {reason && <DiagnosticRow label={t("finalInventoryUi.apiReason")} value={reason} />}
         {diagnostics?.debugBuildMarker && (
           <DiagnosticRow label="debugBuildMarker" value={diagnostics.debugBuildMarker} />
         )}
         {diagnostics?.activeFilterSummary && (
-          <DiagnosticRow label="Active filters" value={diagnostics.activeFilterSummary} />
+          <DiagnosticRow label={t("finalInventoryUi.activeFilters")} value={diagnostics.activeFilterSummary} />
         )}
         {profile && (
           <div className="pt-1 space-y-0.5">
             <p className="text-[9px] uppercase tracking-wide font-medium text-gray-400">
-              Persisted profile (source of truth)
+              {t("finalInventoryUi.profile")}
             </p>
             <DiagnosticRow
               label="transactionType"
@@ -190,7 +191,7 @@ export function InventoryHealthDiagnosticsPanel({
         {diagnostics?.funnelSteps && diagnostics.funnelSteps.length > 0 && (
           <div className="pt-1 space-y-0.5">
             <p className="text-[9px] uppercase tracking-wide font-medium text-gray-400">
-              DB match funnel
+              {t("finalInventoryUi.funnel")}
             </p>
             {diagnostics.funnelSteps.map((step) => (
               <DiagnosticRow key={step.label} label={step.label} value={step.count} />
@@ -200,7 +201,7 @@ export function InventoryHealthDiagnosticsPanel({
         {diagnostics?.dataQuality && Object.keys(diagnostics.dataQuality).length > 0 && (
           <div className="pt-1 space-y-0.5">
             <p className="text-[9px] uppercase tracking-wide font-medium text-gray-400">
-              Data quality (loaded rows)
+              {t("finalInventoryUi.dataQuality")}
             </p>
             {Object.entries(diagnostics.dataQuality).map(([key, value]) => (
               <DiagnosticRow key={key} label={key} value={value} />
@@ -211,7 +212,7 @@ export function InventoryHealthDiagnosticsPanel({
           Object.keys(diagnostics.exclusionByReason).length > 0 && (
             <div className="pt-1 space-y-0.5">
               <p className="text-[9px] uppercase tracking-wide font-medium text-gray-400">
-                Exclusion counts (full DB scan)
+                {t("finalInventoryUi.exclusionCounts")}
               </p>
               {Object.entries(diagnostics.exclusionByReason)
                 .sort((a, b) => b[1] - a[1])
@@ -225,12 +226,12 @@ export function InventoryHealthDiagnosticsPanel({
           <p className="text-[10px] text-gray-600 leading-snug pt-1">{diagnostics.noMatchSummary}</p>
         )}
         {diagnostics?.exclusionSummary && (
-          <DiagnosticRow label="Exclusion summary" value={diagnostics.exclusionSummary} />
+          <DiagnosticRow label={t("finalInventoryUi.exclusionSummary")} value={diagnostics.exclusionSummary} />
         )}
         {richSamples.length > 0 && (
           <div className="pt-1 space-y-1">
             <p className="text-[9px] uppercase tracking-wide font-medium text-gray-400">
-              Match / exclusion samples (DB, up to 20)
+              {t("finalInventoryUi.samples")}
             </p>
             {richSamples.slice(0, 20).map((sample) => (
               <p
@@ -245,7 +246,7 @@ export function InventoryHealthDiagnosticsPanel({
         {richSamples.length === 0 && legacySamples.length > 0 && (
           <div className="pt-1 space-y-1">
             <p className="text-[9px] uppercase tracking-wide font-medium text-gray-400">
-              Excluded samples
+              {t("finalInventoryUi.excludedSamples")}
             </p>
             {legacySamples.slice(0, 20).map((sample) => (
               <p
