@@ -59,7 +59,7 @@ export async function wantsUnattendedRgeWhatsApp(userId: string) {
   return settings?.rgeWhatsAppAutoEnabled === true && ["full_auto", "auto"].includes(settings.aiMode);
 }
 
-export async function canPreferUnattendedRgeWhatsApp(userId: string, text: string) {
+export async function canPreferUnattendedRgeWhatsApp(userId: string, text: string, first: boolean) {
   const { kind } = classifyRgeWhatsAppTurn(text);
   if (kind === "unverified_intent" || kind === "human_review") return false;
   const [settings, user, install, access] = await Promise.all([
@@ -69,7 +69,18 @@ export async function canPreferUnattendedRgeWhatsApp(userId: string, text: strin
   return settings?.rgeWhatsAppAutoEnabled === true && ["full_auto", "auto"].includes(settings.aiMode) &&
     !settings.businessHoursOnly && install?.installStatus === "installed" && access.ok && access.limits.effectiveHasAIBrain &&
     !!user && !user.autoReplyEnabled && !(user.businessHoursEnabled && user.awayMessageEnabled) &&
-    deriveWhatsappConnectedReason(user) !== "none" && !(await rgeWhatsAppWorkflowOwnsReply(userId, false, text));
+    deriveWhatsappConnectedReason(user) !== "none" && !(await rgeWhatsAppWorkflowOwnsReply(userId, false, text)) &&
+    (!first || !(await hasCustomRgeIntro(userId)));
+}
+
+async function hasCustomRgeIntro(userId: string) {
+  const firstChatWorkflows = await storage.getActiveWorkflowsByTrigger(userId, "new_chat");
+  return firstChatWorkflows.some((workflow) => {
+    const rule = workflow.triggerConditions as { templateId?: string; templateKey?: string };
+    if (rule?.templateId !== RGE_TEMPLATE_ID || rule.templateKey !== "W1" || !Array.isArray(workflow.actions)) return false;
+    return workflow.actions.some((action) => action?.type === "send_message_template" &&
+      (action.templateKey !== "intro_fast_reply" || Boolean(action.whatsappTemplateName)));
+  });
 }
 
 export async function enqueueRgeWhatsAppReply(userId: string, turn: TurnJob, first: boolean, text: string) {

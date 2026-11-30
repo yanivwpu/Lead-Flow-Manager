@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { approvedHousingReply, classifyRgeWhatsAppTurn, housingReplies } from "../shared/rgeWhatsAppReplyPolicy";
-import { enqueueRgeWhatsAppReply, processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
+import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { db } from "../drizzle/db";
@@ -189,16 +189,27 @@ test("durable WhatsApp enqueue stores one job per inbound and stays off until ex
   t.mock.method(db, "insert", fixtureDb.insert.bind(fixtureDb));
   const settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: false };
   t.mock.method(storage, "getAiSettings", async () => settings);
-  t.mock.method(storage, "getActiveWorkflowsByTrigger", async () => []);
+  let customGreeting = false;
+  t.mock.method(storage, "getActiveWorkflowsByTrigger", async (_userId, trigger) => trigger === "new_chat" ? [{
+    triggerConditions: { templateId: "realtor-growth-engine", templateKey: "W1" },
+    actions: [{ type: "send_message_template", templateKey: customGreeting ? "custom_greeting" : "intro_fast_reply" }],
+  }] : []);
+  t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true }));
+  t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
+  t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
   const turn = {
     contactId: "contact", conversationId: "conversation", messageId: "persisted-inbound",
     provider: "meta" as const, destination: "meta", owner: null, receivedAtMs: Date.now(), sender: "15550000001",
   };
-  const action = () => enqueueRgeWhatsAppReply("owner", turn, true, "I want to buy a condo");
+  const inquiry = "I want to buy a condo";
+  const action = () => enqueueRgeWhatsAppReply("owner", turn, false, inquiry);
   const jobs = () => pg.query(`SELECT kind, status, payload FROM automation_timer_jobs`);
   await action();
   assert.equal((await jobs()).rows.length, 0);
   settings.rgeWhatsAppAutoEnabled = true;
+  assert.equal(await canPreferUnattendedRgeWhatsApp("owner", inquiry, true), true);
+  customGreeting = true;
+  assert.equal(await canPreferUnattendedRgeWhatsApp("owner", inquiry, true), false);
   await Promise.all([action(), action(), action()]);
   const rows = (await jobs()).rows;
   assert.equal(rows.length, 1);

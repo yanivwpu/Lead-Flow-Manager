@@ -2463,7 +2463,7 @@ export async function registerRoutes(
 
       let w2OwnsWhatsAppTurn = false;
       const preferUnattended = channel === "whatsapp" && !hasTwilioMedia && !inboxChatbotWillFire &&
-        await canPreferUnattendedRgeWhatsApp(userId, parsed.body || "").catch(() => false);
+        await canPreferUnattendedRgeWhatsApp(userId, parsed.body || "", isNewChat && inboxIsNewConv).catch(() => false);
       // Trigger workflow automations (Pro feature) — centralized dispatcher
       const updatedChat = await storage.getChat(chat.id);
       if (updatedChat) {
@@ -3440,7 +3440,7 @@ export async function registerRoutes(
 
             const persisted = metaInboxResult as { chatbotWillFire: boolean; isNewConversation: boolean } | null;
             const preferUnattended = Boolean(holdMetaAckForRge && !persisted?.chatbotWillFire &&
-              await canPreferUnattendedRgeWhatsApp(user.id, incomingMessage.text || "").catch(() => false));
+              await canPreferUnattendedRgeWhatsApp(user.id, incomingMessage.text || "", messages.length === 1 && !!persisted?.isNewConversation).catch(() => false));
             if (messages.length === 1 || incomingMessage.text) {
               const metaInboundText = incomingMessage.text || "";
               const metaBookingIntent = detectHighConfidenceBookingIntent(metaInboundText);
