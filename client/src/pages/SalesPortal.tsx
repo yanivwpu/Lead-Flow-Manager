@@ -1,3 +1,5 @@
+import hebrewSalesPolicy from "@/content/legal/sales-payout.he.txt?raw";
+import spanishSalesPolicy from "@/content/legal/sales-payout.es.txt?raw";
 import { useTranslation } from "react-i18next";
 import { LanguageSelector } from "@/components/LanguageSelector";
 import { useState, useEffect, type ReactNode } from "react";
@@ -150,6 +152,7 @@ async function fetchSalesPortalCheck(): Promise<{
 }
 
 function DemoContactBlock({ demo }: { demo: Demo }) {
+  const { t } = useTranslation();
   const meetingLink = demo.meetingLink?.trim() || "";
   return (
     <div className="space-y-1">
@@ -178,7 +181,7 @@ function DemoContactBlock({ demo }: { demo: Demo }) {
         >
           <a href={meetingLink} target="_blank" rel="noopener noreferrer">
             <ExternalLink className="h-3.5 w-3.5 mr-1" />
-            Open Meeting
+            {t("portalUi.openMeeting")}
           </a>
         </Button>
       ) : null}
@@ -268,8 +271,13 @@ export function SalesPortal() {
   const [calendlyOpen, setCalendlyOpen] = useState(false);
   const [calendlyToken, setCalendlyToken] = useState("");
   const [calendlyBusy, setCalendlyBusy] = useState(false);
-  const [calendlyError, setCalendlyError] = useState("");
+  const [calendlyError, setCalendlyError] = useState<"" | "calendlyCheckFailed" | "calendlyConnectFailed" | "calendlyDisconnectFailed">("");
   const [calendlyConnected, setCalendlyConnected] = useState(false);
+  const calendlyErrorCopy = {
+    calendlyCheckFailed: t("portalUi.calendlyCheckFailed"),
+    calendlyConnectFailed: t("portalUi.calendlyConnectFailed"),
+    calendlyDisconnectFailed: t("portalUi.calendlyDisconnectFailed"),
+  };
   const [declineDemoId, setDeclineDemoId] = useState<string | null>(null);
   const [declineReason, setDeclineReason] = useState("");
 
@@ -345,7 +353,7 @@ export function SalesPortal() {
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || "Failed to accept agreement");
+        throw new Error(data.error || t("portalUi.salesPolicyError"));
       }
 
       const checkData = await fetchSalesPortalCheck();
@@ -360,7 +368,7 @@ export function SalesPortal() {
       }
     } catch (err: any) {
       console.error('Error accepting agreement:', err);
-      setAcceptError(err.message || 'Failed to accept agreement. Please try again.');
+      setAcceptError(err.message || t("portalUi.salesPolicyError"));
     } finally {
       setIsAccepting(false);
     }
@@ -371,7 +379,7 @@ export function SalesPortal() {
     fetch("/api/sales-portal/calendly", { credentials: "include" })
       .then((res) => res.ok ? res.json() : Promise.reject(new Error("Could not load Calendly status")))
       .then((data) => setCalendlyConnected(Boolean(data.connected)))
-      .catch(() => setCalendlyError("Could not check Calendly connection"));
+      .catch(() => setCalendlyError("calendlyCheckFailed"));
   }, [isLoggedIn]);
 
   const saveCalendlyConnection = async () => {
@@ -386,9 +394,9 @@ export function SalesPortal() {
       if (!res.ok) throw new Error("Connection failed. Check your token.");
       setCalendlyConnected(true);
       setCalendlyToken("");
-      toast({ title: "Calendly connected", description: "Confirmed demos will sync automatically." });
-    } catch (error) {
-      setCalendlyError(error instanceof Error ? error.message : "Connection failed");
+      toast({ title: t("portalUi.calendlyConnectedNotice"), description: t("portalUi.calendlySyncNotice") });
+    } catch {
+      setCalendlyError("calendlyConnectFailed");
     } finally {
       setCalendlyBusy(false);
     }
@@ -401,8 +409,8 @@ export function SalesPortal() {
       if (!res.ok) throw new Error("Unable to disconnect");
       setCalendlyConnected(false);
       setCalendlyToken("");
-    } catch (error) {
-      setCalendlyError(error instanceof Error ? error.message : "Unable to disconnect");
+    } catch {
+      setCalendlyError("calendlyDisconnectFailed");
     } finally {
       setCalendlyBusy(false);
     }
@@ -626,7 +634,7 @@ export function SalesPortal() {
                   className="text-brand-green hover:underline"
                   data-testid="link-sales-forgot-password"
                 >
-                  Forgot password?
+                  {t("auth.forgotPassword")}
                 </Link>
               </p>
             </div>
@@ -653,26 +661,29 @@ export function SalesPortal() {
         {noindex}
       <div dir={i18n.dir()} className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-2xl">
+          <div className="flex justify-end"><LanguageSelector /></div>
           <div className="text-center mb-6">
             <div className="h-14 w-14 bg-amber-100 rounded-xl flex items-center justify-center mx-auto mb-4">
               <FileText className="h-7 w-7 text-amber-600" />
             </div>
-            <h1 className="text-2xl font-display font-bold text-gray-900">Sales payout policy</h1>
-            <p className="text-gray-600 mt-2">Please review and accept the payout policy to continue</p>
-            <p className="text-xs text-gray-500 mt-1">Version {SALESPERSON_AGREEMENT_VERSION}</p>
+            <h1 className="text-2xl font-display font-bold text-gray-900">{t("portalUi.salesPolicyTitle")}</h1>
+            <p className="text-gray-600 mt-2">{t("portalUi.salesPolicyReview")}</p>
+            <p className="text-xs text-gray-500 mt-1">{t("portalUi.salesPolicyVersion", { version: SALESPERSON_AGREEMENT_VERSION })}</p>
           </div>
 
           <div className="mb-6">
             <div className="flex items-center gap-2 mb-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
               <AlertCircle className="h-5 w-5 text-amber-600 flex-shrink-0" />
               <p className="text-sm text-amber-800">
-                You must accept this policy before accessing the Sales Portal.
+                {t("portalUi.salesPolicyRequired")}
               </p>
             </div>
 
             <ScrollArea className="h-80 border rounded-lg p-4 bg-gray-50">
               <pre className="whitespace-pre-wrap text-sm text-gray-700 font-sans">
-                {SALESPERSON_AGREEMENT_TEXT}
+                {i18n.resolvedLanguage === "he" ? hebrewSalesPolicy
+                  : i18n.resolvedLanguage === "es" ? spanishSalesPolicy
+                    : SALESPERSON_AGREEMENT_TEXT}
               </pre>
             </ScrollArea>
           </div>
@@ -695,9 +706,7 @@ export function SalesPortal() {
                 htmlFor="agreement-check" 
                 className="text-sm text-gray-700 cursor-pointer leading-relaxed"
               >
-                I have read and agree to the Sales payout policy (version{" "}
-                {SALESPERSON_AGREEMENT_VERSION}). I understand that my acceptance is legally binding and my
-                salesperson account ID, IP address, user agent, and timestamp will be recorded.
+                {t("portalUi.salesPolicyAck", { version: SALESPERSON_AGREEMENT_VERSION })}
               </label>
             </div>
 
@@ -711,12 +720,12 @@ export function SalesPortal() {
                 {isAccepting ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Accepting...
+                    {t("portalUi.agreementAccepting")}
                   </>
                 ) : (
                   <>
                     <CheckCircle className="h-4 w-4 mr-2" />
-                    I Agree
+                    {t("portalUi.agree")}
                   </>
                 )}
               </Button>
@@ -726,7 +735,7 @@ export function SalesPortal() {
                 data-testid="button-logout-agreement"
               >
                 <LogOut className="h-4 w-4 mr-2" />
-                Log Out
+                {t("portalUi.logout")}
               </Button>
             </div>
           </div>
@@ -767,7 +776,7 @@ export function SalesPortal() {
           </div>
           <Button variant="ghost" onClick={handleLogout} className="text-gray-600">
             <LogOut className="h-4 w-4 mr-2" />
-            Logout
+            {t("portalUi.logout")}
           </Button>
         </div>
       </header>
@@ -775,29 +784,29 @@ export function SalesPortal() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
         <div className="flex items-center justify-between rounded-lg border bg-white px-4 py-3">
           <div>
-            <p className="text-sm font-medium">Calendly booking synchronization</p>
-            <p className="text-xs text-gray-500">{calendlyConnected ? "Connected — automatic booking checks enabled" : "Connect your Calendly account to receive scheduled demos"}</p>
+            <p className="text-sm font-medium">{t("portalUi.calendlySync")}</p>
+            <p className="text-xs text-gray-500">{calendlyConnected ? t("portalUi.calendlyActive") : t("portalUi.calendlyInactive")}</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => { setCalendlyOpen(true); setCalendlyError(""); }}>
-            {calendlyConnected ? "Manage Calendly" : "Connect Calendly"}
+            {calendlyConnected ? t("portalUi.calendlyManage") : t("portalUi.calendlyConnect")}
           </Button>
         </div>
       </div>
       <Dialog open={calendlyOpen} onOpenChange={(open) => { setCalendlyOpen(open); if (!open) setCalendlyToken(""); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Calendly connection</DialogTitle>
-            <DialogDescription>Calendly Free is supported. Your token is stored encrypted and is never displayed again.</DialogDescription>
+        <DialogContent dir={i18n.dir()}>
+          <DialogHeader className="text-start">
+            <DialogTitle>{t("portalUi.calendlyTitle")}</DialogTitle>
+            <DialogDescription>{t("portalUi.calendlyDescription")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <p className="text-sm">{calendlyConnected ? "Connected. Replace your token or disconnect below." : "Create a Personal Access Token with users:read and scheduled_events:read permissions."}</p>
-            <Label htmlFor="sales-calendly-token">Personal Access Token</Label>
-            <Input id="sales-calendly-token" type="password" autoComplete="off" value={calendlyToken} onChange={(e) => setCalendlyToken(e.target.value)} placeholder="Paste Calendly token" />
-            {calendlyError && <p role="alert" className="text-sm text-red-600">{calendlyError}</p>}
+            <p className="text-sm">{calendlyConnected ? t("portalUi.calendlyReplaceHelp") : t("portalUi.calendlyPermissions")}</p>
+            <Label htmlFor="sales-calendly-token">{t("portalUi.calendlyToken")}</Label>
+            <Input id="sales-calendly-token" type="password" autoComplete="off" value={calendlyToken} onChange={(e) => setCalendlyToken(e.target.value)} dir="ltr" placeholder={t("portalUi.calendlyPlaceholder")} />
+            {calendlyError && <p role="alert" className="text-sm text-red-600">{calendlyErrorCopy[calendlyError]}</p>}
             <Button onClick={saveCalendlyConnection} disabled={calendlyBusy || !calendlyToken.trim()}>
-              {calendlyBusy ? "Saving…" : calendlyConnected ? "Replace connection" : "Connect Calendly"}
+              {calendlyBusy ? t("portalUi.calendlySaving") : calendlyConnected ? t("portalUi.calendlyReplace") : t("portalUi.calendlyConnect")}
             </Button>
-            {calendlyConnected && <Button variant="outline" onClick={removeCalendlyConnection} disabled={calendlyBusy}>Disconnect</Button>}
+            {calendlyConnected && <Button variant="outline" onClick={removeCalendlyConnection} disabled={calendlyBusy}>{t("portalUi.calendlyDisconnect")}</Button>}
           </div>
         </DialogContent>
       </Dialog>
@@ -806,43 +815,43 @@ export function SalesPortal() {
           <TabsList className="flex flex-wrap h-auto gap-1">
             <TabsTrigger value="awaiting-schedule" className="gap-2">
               <Clock className="h-4 w-4" />
-              Awaiting schedule ({awaitingScheduleDemos.length})
+              {t("portalUi.awaitingSchedule")} ({awaitingScheduleDemos.length})
             </TabsTrigger>
             <TabsTrigger value="pending-acceptance" className="gap-2">
               <Clock className="h-4 w-4" />
-              Pending Acceptance ({pendingAcceptanceDemos.length})
+              {t("portalUi.pendingAcceptance")} ({pendingAcceptanceDemos.length})
             </TabsTrigger>
             <TabsTrigger value="upcoming" className="gap-2">
               <Calendar className="h-4 w-4" />
-              Upcoming Demos ({upcomingDemos.length})
+              {t("portalUi.upcoming")} ({upcomingDemos.length})
             </TabsTrigger>
             <TabsTrigger value="canceled" className="gap-2">
               <XCircle className="h-4 w-4" />
-              Cancelled ({canceledDemos.length})
+              {t("portalUi.cancelled")} ({canceledDemos.length})
             </TabsTrigger>
             <TabsTrigger value="no-shows" className="gap-2">
               <XCircle className="h-4 w-4" />
-              No-shows ({noShowDemos.length})
+              {t("portalUi.noShow")} ({noShowDemos.length})
             </TabsTrigger>
             <TabsTrigger value="completed" className="gap-2">
               <CheckCircle className="h-4 w-4" />
-              Completed Demos ({completedDemos.length})
+              {t("portalUi.pastDemos")} ({completedDemos.length})
             </TabsTrigger>
             <TabsTrigger value="conversions" className="gap-2">
               <TrendingUp className="h-4 w-4" />
-              Conversions ({conversions.length})
+              {t("portalUi.conversions")} ({conversions.length})
             </TabsTrigger>
             <TabsTrigger value="setup-pending" className="gap-2">
               <ClipboardList className="h-4 w-4" />
-              GE Setup ({pendingSetup.length})
+              {t("portalUi.engineSetup")} ({pendingSetup.length})
             </TabsTrigger>
             <TabsTrigger value="setup-done" className="gap-2">
               <CheckCircle className="h-4 w-4" />
-              GE Done ({completedSetup.length})
+              {t("portalUi.setupDone")} ({completedSetup.length})
             </TabsTrigger>
             <TabsTrigger value="earnings" className="gap-2">
               <DollarSign className="h-4 w-4" />
-              Earnings
+              {t("portalUi.salesEarnings")}
             </TabsTrigger>
           </TabsList>
 
@@ -851,8 +860,7 @@ export function SalesPortal() {
               <div className="p-4 border-b border-gray-200">
                 <h2 className="font-semibold text-gray-900">{t("portalUi.awaitingSchedule")}</h2>
                 <p className="text-sm text-gray-500">
-                  These leads submitted a demo request and were assigned to you, but have not chosen a
-                  Calendly time yet. Contact them — this is not an accepted or scheduled demo.
+                  {t("portalUi.awaitingHelp")}
                 </p>
               </div>
               {awaitingScheduleDemos.length === 0 ? (
@@ -864,8 +872,7 @@ export function SalesPortal() {
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <DemoContactBlock demo={demo} />
                         <div className="text-sm text-gray-500 max-w-xs">
-                          No scheduled date. Reach out using the contact details. Accept/decline appears
-                          after they book a time.
+                          {t("portalUi.awaitingHint")}
                         </div>
                       </div>
                     </div>
@@ -880,7 +887,7 @@ export function SalesPortal() {
               <div className="p-4 border-b border-gray-200">
                 <h2 className="font-semibold text-gray-900">{t("portalUi.pendingAcceptance")}</h2>
                 <p className="text-sm text-gray-500">
-                  Accept or decline within 24 hours. Declined demos return to the assignment pool.
+                  {t("portalUi.acceptanceWindow")}
                 </p>
               </div>
               {pendingAcceptanceDemos.length === 0 ? (
@@ -897,7 +904,7 @@ export function SalesPortal() {
                             disabled={acceptDemo.isPending}
                             className="bg-brand-green hover:bg-brand-dark"
                           >
-                            Accept
+                            {t("portalUi.acceptDemo")}
                           </Button>
                           <Button
                             variant="outline"
@@ -906,7 +913,7 @@ export function SalesPortal() {
                               setDeclineReason("");
                             }}
                           >
-                            Decline
+                            {t("portalUi.declineAssignment")}
                           </Button>
                         </div>
                       </div>
@@ -922,7 +929,7 @@ export function SalesPortal() {
               <div className="p-4 border-b border-gray-200">
                 <h2 className="font-semibold text-gray-900">{t("portalUi.upcoming")}</h2>
                 <p className="text-sm text-gray-500">
-                  Mark complete after the demo call. Demo completion alone does not create a payout.
+                  {t("portalUi.afterDemo")}
                 </p>
               </div>
               {upcomingDemos.length === 0 ? (
@@ -936,8 +943,8 @@ export function SalesPortal() {
                         <div className="flex flex-wrap gap-2 items-center">
                         {demo.scheduledDate && new Date(demo.scheduledDate).getTime() <= Date.now() && (
                           <Button variant="outline" disabled={markNoShow.isPending} onClick={() => {
-                            if (window.confirm("Confirm the prospect did not attend this demo? This records a no-show; you can contact them to reschedule.")) markNoShow.mutate(demo.id);
-                          }}>Mark No-show</Button>
+                            if (window.confirm(t("portalUi.confirmNoShow"))) markNoShow.mutate(demo.id);
+                          }}>{t("portalUi.markNoShow")}</Button>
                         )}
                         <Button
                           onClick={() => markComplete.mutate(demo.id)}
@@ -949,7 +956,7 @@ export function SalesPortal() {
                           ) : (
                             <>
                               <CheckCircle className="h-4 w-4 mr-1" />
-                              Mark Complete
+                              {t("portalUi.markComplete")}
                             </>
                           )}
                         </Button>
@@ -965,7 +972,7 @@ export function SalesPortal() {
           <TabsContent value="canceled">
             <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-4">
               <h2 className="font-semibold">{t("portalUi.cancelled")}</h2>
-              <p className="text-sm text-gray-500">Calendly cancellation detected. Contact the prospect before arranging another meeting; no message is sent automatically.</p>
+              <p className="text-sm text-gray-500">{t("portalUi.canceledHint")}</p>
               {canceledDemos.length === 0 ? <p className="text-sm text-gray-500">{t("portalUi.noCancelled")}</p> : canceledDemos.map(demo => (
                 <div key={demo.id} className="border-t pt-3 space-y-2">
                   <DemoContactBlock demo={demo} />
@@ -982,7 +989,7 @@ export function SalesPortal() {
           <TabsContent value="no-shows">
             <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-4">
               <h2 className="font-semibold">{t("portalUi.noShow")}</h2>
-              <p className="text-sm text-gray-500">Contact the prospect to coordinate a new time. No message is sent automatically.</p>
+              <p className="text-sm text-gray-500">{t("portalUi.noShowHint")}</p>
               {noShowDemos.length === 0 ? <p className="text-sm text-gray-500">{t("portalUi.noNoShow")}</p> : noShowDemos.map(demo => (
                 <div key={demo.id} className="border-t pt-3 space-y-2">
                   <DemoContactBlock demo={demo} />
@@ -1004,7 +1011,7 @@ export function SalesPortal() {
               </div>
               {completedDemos.length === 0 ? (
                 <div className="p-8 text-center text-gray-500">
-                  No completed demos yet.
+                  {t("portalUi.noCompletedDemos")}
                 </div>
               ) : (
                 <Table>
@@ -1045,8 +1052,8 @@ export function SalesPortal() {
               <div className="p-4 border-b border-gray-200">
                 <h2 className="font-semibold text-gray-900">{t("portalUi.conversions")}</h2>
                 <p className="text-sm text-gray-500">
-                  ${SALES_CONVERSION_PAYOUT_DOLLARS} when your demo lead becomes a paying Pro subscriber. Free plan signups
-                  do not qualify.
+                  <bdi dir="ltr">${SALES_CONVERSION_PAYOUT_DOLLARS}</bdi>{" "}
+                  {t("portalUi.payingDemo")} {t("portalUi.freeExcluded")}
                 </p>
               </div>
               {conversions.length === 0 ? (
@@ -1071,7 +1078,7 @@ export function SalesPortal() {
                         <TableCell>
                           {c.payoutEligible === false ? (
                             <Badge variant="outline" className="text-amber-700">
-                              Ineligible
+                              {t("portalUi.ineligiblePayout")}
                             </Badge>
                           ) : (
                             <Badge className="bg-green-100 text-green-800">{t("portalUi.eligible")}</Badge>
@@ -1097,14 +1104,14 @@ export function SalesPortal() {
           <TabsContent value="setup-pending">
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="p-4 border-b border-gray-200">
-                <h2 className="font-semibold text-gray-900">Growth Engine — concierge / launch setup</h2>
+                <h2 className="font-semibold text-gray-900">{t("portalUi.conciergeTitle")}</h2>
                 <p className="text-sm text-gray-500">
-                  Tasks created after purchase and onboarding submission. Mark complete after the launch session is delivered.
+                  {t("portalUi.conciergeHelp")}
                 </p>
               </div>
               {pendingSetup.length === 0 ? (
                 <div className="p-8 text-center text-gray-500">
-                  No open setup tasks.
+                  {t("portalUi.noSetupTasks")}
                 </div>
               ) : (
                 <div className="divide-y divide-gray-100">
@@ -1154,7 +1161,7 @@ export function SalesPortal() {
                           ) : (
                             <>
                               <CheckCircle className="h-4 w-4 mr-1" />
-                              Mark setup complete
+                              {t("portalUi.markSetupComplete")}
                             </>
                           )}
                         </Button>
@@ -1263,7 +1270,7 @@ export function SalesPortal() {
 
               {earningsBreakdownMismatch && (
                 <div className="px-4 py-3 text-xs text-amber-900 bg-amber-50 border-t border-amber-200">
-                  Earned total may differ from your account ledger if older payout records were tracked separately.
+                  {t("portalUi.ledgerDifference")}
                 </div>
               )}
             </div>
@@ -1278,17 +1285,17 @@ export function SalesPortal() {
       />
 
       <Dialog open={!!declineDemoId} onOpenChange={(open) => !open && setDeclineDemoId(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Decline demo assignment</DialogTitle>
+        <DialogContent dir={i18n.dir()} className="sm:max-w-md">
+          <DialogHeader className="text-start">
+            <DialogTitle>{t("portalUi.declineTitle")}</DialogTitle>
             <DialogDescription>
-              A reason is required. This demo will return to the assignment pool for another salesperson.
+              {t("portalUi.declineHelp")}
             </DialogDescription>
           </DialogHeader>
           <Textarea
             value={declineReason}
             onChange={(e) => setDeclineReason(e.target.value)}
-            placeholder="Why are you declining this demo?"
+            placeholder={t("portalUi.declinePlaceholder")}
             rows={4}
           />
           <div className="flex justify-end gap-2">
@@ -1302,7 +1309,7 @@ export function SalesPortal() {
                 declineDemoId && declineDemo.mutate({ id: declineDemoId, reason: declineReason.trim() })
               }
             >
-              {declineDemo.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Decline demo"}
+              {declineDemo.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : t("portalUi.declineDemo")}
             </Button>
           </div>
         </DialogContent>

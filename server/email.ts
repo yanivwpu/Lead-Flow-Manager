@@ -1,3 +1,4 @@
+import { renderLocalizedPartnerWelcome } from "./partnerWelcomeEmailCopy";
 import { getShopifyOnboardingTranslation } from "./shopifyOnboardingEmailCopy";
 import { renderLocalizedSubscriptionConfirmation } from "./subscriptionEmailCopy";
 import { getShopifySetupTranslation } from "./shopifySetupEmailCopy";
@@ -1099,9 +1100,13 @@ export async function sendPartnerWelcomeEmail(
   name: string,
   email: string,
   refCode: string,
-  password?: string
+  password?: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
   const portalUrl = `${APP_URL}/partner-portal`;
+
+  const translated = renderLocalizedPartnerWelcome(name, email, refCode, portalUrl, password, recipientLanguage);
+  if (translated) return sendEmail({ to: email, ...translated });
 
   const credentials = [
     `<p style="margin: 0 0 12px; color: #475569; font-size: 14px;"><span style="font-size: 11px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Portal URL</span><br/>${escapeHtml(portalUrl)}</p>`,

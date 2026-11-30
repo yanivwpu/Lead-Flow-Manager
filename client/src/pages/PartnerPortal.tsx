@@ -488,7 +488,7 @@ export function PartnerPortal() {
                   className="text-brand-green hover:underline"
                   data-testid="link-partner-forgot-password"
                 >
-                  Forgot password?
+                  {t("auth.forgotPassword")}
                 </Link>
               </p>
             </div>
@@ -502,7 +502,7 @@ export function PartnerPortal() {
               {isLoggingIn ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Logging in...
+                  {t("portalUi.loggingIn")}
                 </>
               ) : 'Log In'}
             </Button>
@@ -620,7 +620,7 @@ export function PartnerPortal() {
           </div>
           <Button variant="ghost" onClick={handleLogout} data-testid="button-logout">
             <LogOut className="h-4 w-4 mr-2" />
-            Log Out
+            {t("portalUi.logout")}
           </Button>
         </div>
       </header>
@@ -647,12 +647,12 @@ export function PartnerPortal() {
               {copied ? (
                 <>
                   <CheckCircle className="h-4 w-4 mr-2" />
-                  Copied!
+                  {t("portalUi.referralCopied")}
                 </>
               ) : (
                 <>
                   <Copy className="h-4 w-4 mr-2" />
-                  Copy Link
+                  {t("portalUi.copyReferral")}
                 </>
               )}
             </Button>
@@ -661,7 +661,7 @@ export function PartnerPortal() {
           <div className="mt-6 pt-6 border-t border-green-400/30">
             <p className="text-green-100 text-sm mb-4 font-medium flex items-center gap-2">
               <Share2 className="h-4 w-4" />
-              Quick Share to Social Media
+              {t("portalUi.quickShare")}
             </p>
             <div className="flex flex-wrap gap-3">
               <Button
@@ -690,7 +690,7 @@ export function PartnerPortal() {
                 data-testid="button-share-x"
               >
                 <XIcon className="h-4 w-4" />
-                Share on X
+                {t("portalUi.shareX")}
               </Button>
               <Button
                 variant="secondary"
@@ -699,7 +699,7 @@ export function PartnerPortal() {
                 onClick={() => {
                   const url = stats?.refLink || `${MARKETING_URL}/?ref=${partner?.refCode}`;
                   navigator.clipboard.writeText(`Check out WhaChatCRM! The best WhatsApp CRM for sales teams: ${url}`);
-                  alert("Link and message copied for Instagram! Since Instagram doesn't support direct link sharing in posts, you can now paste this into your Bio or Story.");
+                  alert(t("portalUi.instagramCopied"));
                 }}
                 data-testid="button-share-instagram"
               >
@@ -923,7 +923,7 @@ export function PartnerPortal() {
                           data-testid={`button-copy-content-${content.id}`}
                         >
                           <Copy className="h-3 w-3" />
-                          Copy Link
+                          {t("portalUi.copyReferral")}
                         </Button>
                         <Button
                           size="sm"

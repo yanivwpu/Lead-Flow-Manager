@@ -10536,7 +10536,10 @@ export async function registerRoutes(
 
       // Send welcome email to new partner
       const { sendPartnerWelcomeEmail } = await import("./email");
-      sendPartnerWelcomeEmail(partner.name, partner.email, partner.refCode, password)
+      storage.getUserByEmail(partner.email)
+        .then((recipient) => recipient?.emailVerifiedAt && !recipient.deletionRequestedAt ? recipient.language : undefined)
+        .catch(() => undefined)
+        .then((locale) => sendPartnerWelcomeEmail(partner.name, partner.email, partner.refCode, password, locale))
         .then((sent: boolean) => {
           if (sent) {
             console.log(`[Admin] Welcome email sent to partner: ${partner.email}`);

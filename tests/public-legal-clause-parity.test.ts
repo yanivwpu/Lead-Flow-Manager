@@ -54,3 +54,18 @@ for (const document of documents) {
     }
   });
 }
+
+test("Sales Portal payout policy translations preserve the existing clauses and rates", async () => {
+  const { SALESPERSON_AGREEMENT_TEXT, SALESPERSON_AGREEMENT_VERSION } = await import("../shared/salespersonAgreement");
+  const structure = (copy: string) => copy.trimEnd().split("\n").map(line =>
+    line.match(/^\d+\./)?.[0] ?? (line.startsWith("- ") ? "bullet" : line ? "text" : ""),
+  );
+  assert.equal(SALESPERSON_AGREEMENT_VERSION, "2026-06-07");
+  for (const language of ["he", "es"]) {
+    const translated = readFileSync(`client/src/content/legal/sales-payout.${language}.txt`, "utf8");
+    assert.deepEqual(structure(translated), structure(SALESPERSON_AGREEMENT_TEXT));
+    assert.match(translated, /\b100\b/);
+    assert.match(translated, /\b50\b/);
+    assert.match(translated, /(?:פלורידה|Florida)/);
+  }
+});
