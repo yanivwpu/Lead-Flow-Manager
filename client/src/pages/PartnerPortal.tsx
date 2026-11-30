@@ -295,6 +295,24 @@ I understand that my acceptance is legally binding and that my IP address, times
 
 export function PartnerPortal() {
   const { t, i18n } = useTranslation();
+  // Localize known first-party errors at render time; keep unfamiliar provider text intact.
+  const portalError = (message: string) => {
+    switch (message) {
+      case "Login failed": return t("portalUi.loginFailed");
+      case "Email and password required": return t("portalUi.emailPasswordRequired");
+      case "Email and login code (or password) required": return t("portalUi.emailCodeRequired");
+      case "Invalid email or password": return t("portalUi.invalidPassword");
+      case "Invalid email or login code": return t("portalUi.invalidCode");
+      case "Account is inactive": return t("portalUi.accountInactive");
+      case "Account is paused": return t("portalUi.accountPaused");
+      case "Not authenticated": return t("portalUi.notAuthenticated");
+      case "Partner not found": return t("portalUi.partnerMissing");
+      case "Salesperson not found": return t("portalUi.salespersonMissing");
+      case "Failed to accept agreement": return t("portalUi.agreementFailed");
+      case "Failed to accept agreement. Please try again.": return t("portalUi.agreementFailed");
+      default: return message;
+    }
+  };
   const noindex = <NoIndexHelmet />;
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [partner, setPartner] = useState<PartnerInfo | null>(null);
@@ -434,7 +452,7 @@ export function PartnerPortal() {
           <form onSubmit={handleLogin} className="space-y-4">
             {loginError && (
               <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm" data-testid="text-login-error">
-                {loginError}
+                {portalError(loginError)}
               </div>
             )}
             
@@ -549,7 +567,7 @@ export function PartnerPortal() {
           <div className="space-y-4">
             {acceptError && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-                {acceptError}
+                {portalError(acceptError)}
               </div>
             )}
 
@@ -811,7 +829,7 @@ export function PartnerPortal() {
                       <TableCell>
                         <div className="flex items-center gap-2 text-gray-600">
                           <Calendar className="h-4 w-4" />
-                          {user.signupDate ? new Date(user.signupDate).toLocaleDateString(i18n.resolvedLanguage) : 'N/A'}
+                          {user.signupDate ? new Date(user.signupDate).toLocaleDateString(i18n.resolvedLanguage) : t("portalUi.notAvailable")}
                         </div>
                       </TableCell>
                       <TableCell>
