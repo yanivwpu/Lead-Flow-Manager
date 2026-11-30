@@ -42,7 +42,6 @@ import {
 } from "@shared/salesCompensation";
 import { formatDemoScheduledDate, formatDemoScheduleDisplay } from "@shared/demoBookingDisplay";
 import {
-  SALES_PAYOUT_REVIEW_NOTE,
   computeAggregatePayoutTotals,
 } from "@/lib/salesPayoutTotals";
 import { useToast } from "@/hooks/use-toast";
@@ -211,39 +210,40 @@ function SalesPortalEarningsDialog({
   onEarningsOpenChange: (open: boolean) => void;
   stats?: Stats;
 }) {
+  const { t, i18n } = useTranslation();
   const setupPayout =
     stats?.effectiveTaskPayoutDollars ?? stats?.defaultTaskPayoutDollars ?? SETUP_PAYOUT_DEFAULT_DOLLARS;
 
   return (
     <Dialog open={earningsOpen} onOpenChange={onEarningsOpenChange}>
-      <DialogContent className="max-w-md gap-0 p-0 overflow-hidden sm:max-w-md">
+      <DialogContent dir={i18n.dir()} className="max-w-md gap-0 p-0 overflow-hidden sm:max-w-md">
         <DialogHeader className="px-5 pt-5 pb-0 text-start space-y-1">
-          <DialogTitle className="text-base font-semibold text-slate-900">How earnings work</DialogTitle>
+          <DialogTitle className="text-base font-semibold text-slate-900">{t("portalUi.earningsHow")}</DialogTitle>
           <DialogDescription className="text-sm text-slate-500">
-            Demo conversion payouts plus Growth Engine setup payouts.
+            {t("portalUi.earningsIntro")}
           </DialogDescription>
         </DialogHeader>
         <div className="px-5 pb-5 pt-3 max-h-[min(70vh,520px)] overflow-y-auto">
-          <EarningsInfoSection title="Demo conversion payouts">
-            <ul className="list-disc pl-4 space-y-1.5 text-sm text-slate-600 leading-relaxed">
+          <EarningsInfoSection title={t("portalUi.demoPayouts")}>
+            <ul className="list-disc ps-4 space-y-1.5 text-sm text-slate-600 leading-relaxed">
               <li>
-                <span className="font-medium text-slate-800">${SALES_CONVERSION_PAYOUT_DOLLARS.toFixed(0)}</span> when
-                your demo lead becomes a paying Pro subscriber.
+                <span className="font-medium text-slate-800">${SALES_CONVERSION_PAYOUT_DOLLARS.toFixed(0)}</span>{" "}
+                {t("portalUi.payingDemo")}
               </li>
-              <li>Free plan signups do not qualify.</li>
-              <li>Demo completion alone does not create a payout.</li>
+              <li>{t("portalUi.freeExcluded")}</li>
+              <li>{t("portalUi.demoOnly")}</li>
             </ul>
           </EarningsInfoSection>
-          <EarningsInfoSection title="Growth Engine setup payouts">
-            <ul className="list-disc pl-4 space-y-1.5 text-sm text-slate-600 leading-relaxed">
+          <EarningsInfoSection title={t("portalUi.setupPayouts")}>
+            <ul className="list-disc ps-4 space-y-1.5 text-sm text-slate-600 leading-relaxed">
               <li>
-                <span className="font-medium text-slate-800">${setupPayout.toFixed(0)}</span> per completed
-                setup/onboarding session
-                {stats?.hasCustomTaskPayout ? " (custom rate)" : ""}.
+                <span className="font-medium text-slate-800">${setupPayout.toFixed(0)}</span>{" "}
+                {t("portalUi.perSetup")}
+                {stats?.hasCustomTaskPayout ? ` (${t("portalUi.customRate")})` : ""}.
               </li>
             </ul>
           </EarningsInfoSection>
-          <p className="text-sm text-slate-600 leading-relaxed pt-2">{SALES_PAYOUT_REVIEW_NOTE}</p>
+          <p className="text-sm text-slate-600 leading-relaxed pt-2">{t("portalUi.payoutReview")}</p>
         </div>
       </DialogContent>
     </Dialog>
@@ -749,7 +749,7 @@ export function SalesPortal() {
             <div>
               <h1 className="text-lg font-display font-bold text-gray-900">{t("portalRecovery.sales")}</h1>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
-                <p className="text-sm text-gray-500">Welcome, {salesperson?.name}</p>
+                <p className="text-sm text-gray-500">{t("portalUi.portalWelcome", { name: salesperson?.name ?? "" })}</p>
                 {salesperson?.email && (
                   <p className="text-xs text-gray-400">{salesperson.email}</p>
                 )}
@@ -760,7 +760,7 @@ export function SalesPortal() {
                   data-testid="button-how-earnings-work"
                 >
                   <CircleHelp className="h-3 w-3 text-slate-400" />
-                  How earnings work
+                  {t("portalUi.earningsHow")}
                 </button>
               </div>
             </div>
@@ -1065,7 +1065,7 @@ export function SalesPortal() {
                     {conversions.map((c) => (
                       <TableRow key={c.id}>
                         <TableCell>
-                          {new Date(c.conversionDate || c.createdAt).toLocaleDateString()}
+                          {new Date(c.conversionDate || c.createdAt).toLocaleDateString(i18n.resolvedLanguage)}
                         </TableCell>
                         <TableCell>${parseFloat(c.amount || "0").toFixed(2)}</TableCell>
                         <TableCell>
@@ -1140,7 +1140,7 @@ export function SalesPortal() {
                           ) : null}
                           {task.sessionBooking?.startTime ? (
                             <p className="text-xs text-emerald-700">
-                              Session: {new Date(task.sessionBooking.startTime).toLocaleString()}
+                              Session: {new Date(task.sessionBooking.startTime).toLocaleString(i18n.resolvedLanguage)}
                             </p>
                           ) : null}
                         </div>
@@ -1188,7 +1188,7 @@ export function SalesPortal() {
                         <TableCell className="font-medium">{task.userName || "—"}</TableCell>
                         <TableCell>{task.userEmail || "—"}</TableCell>
                         <TableCell>
-                          {task.completedAt ? new Date(task.completedAt).toLocaleString() : "—"}
+                          {task.completedAt ? new Date(task.completedAt).toLocaleString(i18n.resolvedLanguage) : "—"}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -1201,28 +1201,28 @@ export function SalesPortal() {
           <TabsContent value="earnings">
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="p-4 border-b border-gray-200">
-                <p className="text-sm text-gray-600">{SALES_PAYOUT_REVIEW_NOTE}</p>
+                <p className="text-sm text-gray-600">{t("portalUi.payoutReview")}</p>
               </div>
               <div className="grid gap-3 p-4 sm:grid-cols-3 border-b border-gray-200">
                 <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
                   <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{t("portalUi.earnedPayouts")}</p>
                   <p className="mt-1 text-2xl font-bold text-gray-900">${payoutTotals.earned.toFixed(2)}</p>
                   <p className="mt-2 text-[11px] leading-snug text-gray-500">
-                    Credited when an eligible conversion or setup session completes.
+                    {t("portalUi.earnedHelp")}
                   </p>
                 </div>
                 <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
                   <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{t("portalUi.paidPayouts")}</p>
                   <p className="mt-1 text-2xl font-bold text-emerald-800">${payoutTotals.paid.toFixed(2)}</p>
                   <p className="mt-2 text-[11px] leading-snug text-gray-500">
-                    Demo conversions marked paid by admin.
+                    {t("portalUi.paidHelp")}
                   </p>
                 </div>
                 <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
                   <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{t("portalUi.unpaidPayouts")}</p>
                   <p className="mt-1 text-2xl font-bold text-amber-800">${payoutTotals.unpaid.toFixed(2)}</p>
                   <p className="mt-2 text-[11px] leading-snug text-gray-500">
-                    Earned but not yet marked paid (includes GE setup until paid out).
+                    {t("portalUi.unpaidHelp")}
                   </p>
                 </div>
               </div>
@@ -1244,11 +1244,11 @@ export function SalesPortal() {
                     </div>
                   </dl>
                   <p className="mt-2 text-[11px] leading-snug text-gray-500">
-                    ${SALES_CONVERSION_PAYOUT_DOLLARS} per Pro subscriber from your demos.
+                    {t("portalUi.conversionRate", { amount: `$${SALES_CONVERSION_PAYOUT_DOLLARS}` })}
                   </p>
                 </div>
                 <div className="rounded-lg border border-gray-100 bg-gray-50/50 p-4">
-                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">GE setup</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{t("portalUi.engineSetup")}</p>
                   <dl className="mt-2 space-y-1 text-sm">
                     <div className="flex justify-between gap-2">
                       <dt className="text-gray-600">{t("portalUi.earned")}</dt>

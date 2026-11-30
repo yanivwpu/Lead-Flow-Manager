@@ -34,6 +34,7 @@ export async function runTrialExpirationEmails(): Promise<{
         id: users.id,
         name: users.name,
         email: users.email,
+        language: users.language,
         deletionRequestedAt: users.deletionRequestedAt,
         shopifyShop: users.shopifyShop,
         trialEndsAt: users.trialEndsAt,
@@ -75,7 +76,7 @@ export async function runTrialExpirationEmails(): Promise<{
       }
 
       try {
-        const ok = await sendTrialExpirationEmail(firstName(user.name), user.email);
+        const ok = await sendTrialExpirationEmail(firstName(user.name), user.email, user.language);
         if (ok) {
           await db
             .update(users)

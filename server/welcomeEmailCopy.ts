@@ -1,0 +1,71 @@
+import { normalizeUserLanguage } from "@shared/userLanguage";
+
+const translations = {
+  he: {
+    subject: "ברוכים הבאים ל־WhachatCRM — כך תוכלו להתחיל 🚀",
+    title: "חשבון WhachatCRM שלכם מוכן",
+    preview: "חשבון WhachatCRM שלכם מוכן — כך תוכלו להתחיל.",
+    greeting: "שלום",
+    introduction: "אלה התכונות הזמינות לכם כבר עכשיו בתוכנית Free, ללא שדרוג בתשלום:",
+    features: [
+      ["Prospect AI", "מצאו והעריכו לקוחות פוטנציאליים שמתאימים לעסקים שאליהם אתם רוצים למכור. Prospect AI כלול ב־Free במסגרת המגבלות הנוכחיות של התוכנית.", "מנועי צמיחה ← Prospect AI"],
+      ["תיבת הודעות מאוחדת", "נהלו שיחות עם לקוחות מהערוצים המחוברים במקום אחד.", "תיבת הודעות"],
+      ["אינטגרציות", "חברו כלים שהעסק שלכם כבר משתמש בהם.", "אינטגרציות"],
+      ["תבניות WhatsApp", "נהלו תבניות WhatsApp מאושרות והשתמשו בתבניות הנתמכות בשיחות אישיות במסגרת Free. קמפיינים המוניים באמצעות תבניות ואוטומציה של תהליכי עבודה אינם כלולים ב־Free.", "תבניות"],
+      ["ערוצי הודעות", "חברו WhatsApp, Instagram, Facebook Messenger, Gmail או דוא״ל וערוצים נתמכים אחרים (בכפוף לדרישות הספק של כל ערוץ).", "הגדרות ← ערוצים"],
+    ],
+    coexistence: "שימוש מקביל ב־WhatsApp",
+    coexistenceQuestion: "כבר משתמשים באפליקציית WhatsApp Business?",
+    coexistenceBody: "באמצעות שימוש מקביל ב־WhatsApp תוכלו להמשיך להשתמש באפליקציית WhatsApp Business עם המספר הקיים וגם לחבר אותו ל־WhachatCRM. אפליקציית WhatsApp Business נשארת האפליקציה בנייד ואינה הופכת לתיבת ההודעות של WhachatCRM. ‏WhachatCRM מספקת לצוות שלכם תיבת הודעות משותפת לאותו מספר.",
+    trial: "החשבון החדש שלכם כולל גם 14 ימי ניסיון ב־Pro עם AI Brain, כדי שתוכלו לנסות תכונות בינה מלאכותית ואוטומציה מתקדמות לפני שתחליטו אם הן נחוצות לכם. עם סיום הניסיון תכונות Free שלמעלה יישארו זמינות, אלא אם תבחרו בתוכנית בתשלום. AI Brain כלול ב־Pro ואינו כלול ב־Free לאחר הניסיון.",
+    explore: "גילוי Prospect AI",
+    location: "מיקום",
+    nav: ["תיבת הודעות", "אינטגרציות", "תבניות", "ערוצים"],
+    thanks: "תודה שנרשמתם ל־WhachatCRM. אנו מקווים שתמצאו בו כלי יעיל ומעשי להרחבת העסק ולניהול שיחות עם לקוחות.",
+    help: "אם יש לכם שאלות או שאתם זקוקים לעזרה בתחילת הדרך, אל תהססו לפנות אלינו. אנחנו כאן כדי לעזור.",
+    closing: "בברכה,",
+    founder: "מייסד WhachatCRM",
+    browser: "הצגה בדפדפן",
+    questions: "יש שאלות?",
+    reason: "קיבלתם הודעה זו כי נרשמתם ל־WhachatCRM.",
+    unsubscribe: "ביטול הרשמה",
+    privacy: "מדיניות פרטיות",
+    rights: "כל הזכויות שמורות.",
+  },
+  es: {
+    subject: "Te damos la bienvenida a WhachatCRM. Así puedes empezar 🚀",
+    title: "Tu cuenta de WhachatCRM está lista",
+    preview: "Tu cuenta de WhachatCRM está lista. Así puedes empezar.",
+    greeting: "Hola",
+    introduction: "Ya puedes usar estas funciones del plan Free sin cambiar a un plan de pago:",
+    features: [
+      ["Prospect AI", "Encuentra y califica clientes potenciales que coincidan con las empresas a las que quieres vender. Prospect AI está incluido en Free, dentro de los límites actuales del plan.", "Motores de crecimiento → Prospect AI"],
+      ["Bandeja de entrada unificada", "Gestiona las conversaciones con clientes de los canales conectados desde un solo lugar.", "Bandeja de entrada"],
+      ["Integraciones", "Conecta las herramientas que ya usa tu empresa.", "Integraciones"],
+      ["Plantillas de WhatsApp", "Gestiona plantillas de WhatsApp aprobadas y usa las plantillas admitidas en conversaciones individuales con Free. Las campañas masivas con plantillas y la automatización de flujos de trabajo no están incluidas en Free.", "Plantillas"],
+      ["Canales de mensajería", "Conecta WhatsApp, Instagram, Facebook Messenger, Gmail o correo electrónico y otros canales compatibles, según los requisitos del proveedor de cada canal.", "Configuración → Canales"],
+    ],
+    coexistence: "Coexistencia de WhatsApp",
+    coexistenceQuestion: "¿Ya usas la aplicación WhatsApp Business?",
+    coexistenceBody: "Con la coexistencia de WhatsApp puedes seguir usando la aplicación WhatsApp Business con tu número actual y conectarlo también a WhachatCRM. La aplicación WhatsApp Business sigue siendo tu aplicación móvil y no se convierte en la bandeja de WhachatCRM. WhachatCRM ofrece a tu equipo una bandeja compartida para ese mismo número.",
+    trial: "Tu cuenta nueva también incluye una prueba de 14 días de Pro con AI Brain. Puedes probar las funciones avanzadas de IA y automatización antes de decidir si las necesitas. Al terminar la prueba, conservas las funciones de Free mencionadas arriba, salvo que elijas un plan de pago. AI Brain está incluido en Pro y se excluye de Free tras la prueba.",
+    explore: "Explorar Prospect AI",
+    location: "Ubicación",
+    nav: ["Bandeja de entrada", "Integraciones", "Plantillas", "Canales"],
+    thanks: "Gracias por registrarte en WhachatCRM. Esperamos que te resulte una herramienta práctica y eficaz para hacer crecer tu empresa y gestionar las conversaciones con tus clientes.",
+    help: "Si tienes preguntas o necesitas ayuda para empezar, ponte en contacto con nosotros. Estamos aquí para ayudarte.",
+    closing: "Atentamente,",
+    founder: "Fundador de WhachatCRM",
+    browser: "Ver en el navegador",
+    questions: "¿Tienes preguntas?",
+    reason: "Recibes este mensaje porque te registraste en WhachatCRM.",
+    unsubscribe: "Cancelar suscripción a estos correos",
+    privacy: "Política de privacidad",
+    rights: "Todos los derechos reservados.",
+  },
+};
+
+export function getWelcomeTranslation(recipientLanguage: unknown) {
+  const language = normalizeUserLanguage(recipientLanguage);
+  return language === "he" || language === "es" ? { language, copy: translations[language] } : undefined;
+}

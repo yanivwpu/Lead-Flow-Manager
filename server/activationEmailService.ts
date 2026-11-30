@@ -88,6 +88,7 @@ const activationUserSelect = {
   id: users.id,
   name: users.name,
   email: users.email,
+  language: users.language,
   createdAt: users.createdAt,
   trialStartedAt: users.trialStartedAt,
   shopifyInstalledAt: users.shopifyInstalledAt,
@@ -196,6 +197,7 @@ export async function runActivationEmails(): Promise<{
             id: user.id,
             name: user.name,
             email: user.email,
+            language: user.language,
             welcomeEmailSentAt: user.welcomeEmailSentAt,
           });
           if (ok) welcomeSent++;
@@ -213,7 +215,7 @@ export async function runActivationEmails(): Promise<{
           `[Cron] Sending day-5 activation email to ${user.email} (${days} full day(s) since ${activationStart?.toISOString() ?? "unknown"})`,
         );
         try {
-          const ok = await sendActivationEmailDay5(firstName(user.name), user.email);
+          const ok = await sendActivationEmailDay5(firstName(user.name), user.email, user.language);
           if (ok) {
             await db
               .update(users)
@@ -236,7 +238,7 @@ export async function runActivationEmails(): Promise<{
           `[Cron] Sending day-10 activation email to ${user.email} (${days} full day(s) since ${activationStart?.toISOString() ?? "unknown"})`,
         );
         try {
-          const ok = await sendActivationEmailDay10(firstName(user.name), user.email);
+          const ok = await sendActivationEmailDay10(firstName(user.name), user.email, user.language);
           if (ok) {
             await db
               .update(users)

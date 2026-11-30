@@ -153,13 +153,14 @@ export async function trySendWelcomeEmailForUser(user: {
   name: string;
   email: string;
   welcomeEmailSentAt?: Date | string | null;
+  language?: string | null;
   shopifyShop?: string | null;
   shopifyInstalledAt?: Date | string | null;
 }): Promise<boolean> {
   if (user.welcomeEmailSentAt) return true;
   if (isShopifyLinkedAccount(user)) return true;
   if (!user.email || isExcludedFromActivationEmails(user.email)) return true;
-  const sent = await sendWelcomeEmail(user.name, user.email);
+  const sent = await sendWelcomeEmail(user.name, user.email, user.language);
   if (sent) {
     await storage.updateUser(user.id, { welcomeEmailSentAt: new Date() } as any);
   }

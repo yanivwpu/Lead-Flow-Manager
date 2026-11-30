@@ -415,3 +415,27 @@ test("Connected Shopify merchants get setup-specific Day 5/10, not another conne
   assert.match(service, /sendShopifyGrowthEngineSetupEmail/);
   assert.match(service, /withShopifyMailPrivacyFence/);
 });
+
+test("localized setup reminders keep each Shopify destination and unsubscribe link", () => {
+  const links = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map(([, href]) => href);
+  for (const step of ["activate_engine", "sync_products"] as const) {
+    const english = renderShopifyGrowthEngineSetupEmailHtml("Acme", step, { appUrl });
+    for (const [recipientLanguage, direction] of [["he", "rtl"], ["es", "ltr"]]) {
+      const translated = renderShopifyGrowthEngineSetupEmailHtml("Acme", step, { appUrl, recipientLanguage });
+      assert.ok(translated.includes(`<html lang="${recipientLanguage}" dir="${direction}"`));
+      assert.deepEqual(links(translated), links(english));
+    }
+  }
+});
+
+test("Shopify welcome and activation emails localize without changing provider links", () => {
+  const links = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map(([, href]) => href);
+  for (const render of [renderShopifyWelcomeEmailHtml, renderShopifyActivationEmailDay5Html, renderShopifyActivationEmailDay10Html]) {
+    const english = render("Acme", { appUrl });
+    for (const [recipientLanguage, direction] of [["he", "rtl"], ["es", "ltr"]]) {
+      const translated = render("Acme", { appUrl, recipientLanguage });
+      assert.ok(translated.includes(`<html lang="${recipientLanguage}" dir="${direction}"`));
+      assert.deepEqual(links(translated), links(english));
+    }
+  }
+});

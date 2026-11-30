@@ -773,7 +773,7 @@ export function PartnerPortal() {
             </TabsTrigger>
             <TabsTrigger value="content" data-testid="tab-content">
               <BookOpen className="h-4 w-4 mr-2" />
-              Shareable Content
+              {t("portalUi.shareable")}
             </TabsTrigger>
           </TabsList>
 
@@ -811,7 +811,7 @@ export function PartnerPortal() {
                       <TableCell>
                         <div className="flex items-center gap-2 text-gray-600">
                           <Calendar className="h-4 w-4" />
-                          {user.signupDate ? new Date(user.signupDate).toLocaleDateString() : 'N/A'}
+                          {user.signupDate ? new Date(user.signupDate).toLocaleDateString(i18n.resolvedLanguage) : 'N/A'}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -856,7 +856,7 @@ export function PartnerPortal() {
                   {commissions.map((commission) => (
                     <TableRow key={commission.id} data-testid={`row-commission-${commission.id}`}>
                       <TableCell>
-                        {new Date(commission.createdAt).toLocaleDateString()}
+                        {new Date(commission.createdAt).toLocaleDateString(i18n.resolvedLanguage)}
                       </TableCell>
                       <TableCell className="font-medium text-green-600">
                         ${parseFloat(commission.amount).toFixed(2)}
@@ -871,7 +871,7 @@ export function PartnerPortal() {
                         )}
                       </TableCell>
                       <TableCell>
-                        {commission.paidAt ? new Date(commission.paidAt).toLocaleDateString() : '-'}
+                        {commission.paidAt ? new Date(commission.paidAt).toLocaleDateString(i18n.resolvedLanguage) : '-'}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -882,9 +882,9 @@ export function PartnerPortal() {
 
           <TabsContent value="content" className="p-4">
             <div className="mb-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">Share Content & Earn</h3>
+              <h3 className="text-lg font-semibold text-gray-900 mb-2">{t("portalUi.shareAndEarn")}</h3>
               <p className="text-gray-600 text-sm">
-                Share these blog posts and guides on social media. All links include your referral code automatically!
+                {t("portalUi.shareInstructions")}
               </p>
             </div>
             
@@ -955,7 +955,7 @@ export function PartnerPortal() {
                           data-testid={`button-view-content-${content.id}`}
                         >
                           <ExternalLink className="h-3 w-3" />
-                          View
+                          {t("portalUi.viewShared")}
                         </Button>
                       </div>
                     </CardContent>
@@ -970,9 +970,9 @@ export function PartnerPortal() {
                   <Share2 className="h-5 w-5 text-brand-green" />
                 </div>
                 <div>
-                  <h4 className="font-medium text-gray-900">Pro Tip: Personalize Your Shares</h4>
+                  <h4 className="font-medium text-gray-900">{t("portalUi.shareTipTitle")}</h4>
                   <p className="text-sm text-gray-600 mt-1">
-                    Add your own experience or insights when sharing. Personal recommendations convert 3x better than generic shares!
+                    {t("portalUi.shareTipBody")}
                   </p>
                 </div>
               </div>

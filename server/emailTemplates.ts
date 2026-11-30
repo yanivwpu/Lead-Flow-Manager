@@ -23,6 +23,7 @@ export interface BrandedEmailOptions {
   footerHtml?: string;
   /** Optional top-of-email "View in browser" href. Omit to hide the link. */
   browserViewHref?: string;
+  browserViewLabel?: string;
   /** Hidden preview text for inbox snippets. */
   preheader?: string;
 }
@@ -43,6 +44,7 @@ export function renderBrandedEmail({
   bodyHtml,
   footerHtml,
   browserViewHref,
+  browserViewLabel,
   preheader,
   language,
 }: BrandedEmailOptions): string {
@@ -51,7 +53,7 @@ export function renderBrandedEmail({
   const preview = preheader
     ? `<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: #f8fafc; opacity: 0;">${escapeHtml(preheader)}</div>`
     : "";
-  const browserRow = browserViewHref ? emailBrowserViewLink(browserViewHref) : "";
+  const browserRow = browserViewHref ? emailBrowserViewLink(browserViewHref, browserViewLabel) : "";
 
   return `<!DOCTYPE html>
 <html lang="${language ?? "en"}"${language ? ` dir="${language === "he" ? "rtl" : "ltr"}"` : ""} xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
