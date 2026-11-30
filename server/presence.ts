@@ -198,6 +198,17 @@ function deliverUserNotification(userId: string, payload: Record<string, unknown
   }
 }
 
+/** Typing can hold an automated reply. No presence row is needed to send. */
+export async function hasInboxHumanTyping(workspaceId: string, conversationId: string): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT 1 FROM inbox_presence_sessions
+    WHERE workspace_id = ${workspaceId} AND room_id = ${conversationId}
+      AND expires_at > now() AND typing_until > now()
+    LIMIT 1
+  `);
+  return result.rows.length > 0;
+}
+
 async function broadcastChatPresence(chatId: string, workspaceUserId: string) {
   const room = [...clients.values()].filter(c => c.chatId === chatId && c.workspaceUserId === workspaceUserId);
   const valid: ClientConnection[] = [];

@@ -15,6 +15,7 @@ import { consumeRateLimit } from "./rateLimitMiddleware";
 import { coordinatedSend, replyState, InboxCoordinationError } from "./inboxSendCoordination";
 import { contactHasDoNotContact, withAutomationSendGuard } from "./automationSendGuard";
 import { evaluateFullAutoSend, businessKnowledgeFromAiRecord } from "./aiAutoSendGate";
+import { hasInboxHumanTyping } from "./presence";
 import { channelService } from "./channelService";
 
 const KIND = "rge_whatsapp_ai_reply";
@@ -103,6 +104,7 @@ type ReplyDependencies = {
   guardSend: typeof withAutomationSendGuard;
   send: typeof channelService.sendMessage;
   rateLimit: typeof consumeRateLimit;
+  humanTyping: typeof hasInboxHumanTyping;
   generate?: typeof import("./aiService").aiService.suggestReply;
 };
 
@@ -112,6 +114,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   guardSend: withAutomationSendGuard,
   send: channelService.sendMessage.bind(channelService),
   rateLimit: consumeRateLimit,
+  humanTyping: hasInboxHumanTyping,
 }) {
   const turn = job.payload as TurnJob;
   const skip = (reason: string) => storage.markAutomationTimerJobSkipped(job.id, reason);
@@ -141,6 +144,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (control.paused || contactHasAutomationsPaused(contact) || isConversationHandoffActive(activity, conversation.id)) {
       return { reason: "human_takeover" } as const;
     }
+    if (await dependencies.humanTyping(job.userId, conversation.id)) return { reason: "human_typing" } as const;
     if (contactHasDoNotContact(contact).blocked) return { reason: "opt_out" } as const;
     if (!Number.isFinite(turn.receivedAtMs) || turn.receivedAtMs > Date.now() + 120_000 || turn.receivedAtMs <= Date.now() - (86_400_000 - 120_000) ||
         !conversation.windowExpiresAt || !(conversation.windowExpiresAt.getTime() > Date.now() + 120_000)) {
@@ -206,16 +210,20 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         !Number.isFinite(generated.confidence) || generated.confidence < 0.8 || !gate.allowed) return skip("confidence_or_grounding");
   }
 
+  const validateBeforeSend = async () => {
+    const live = await load();
+    if (!live.inbound || live.inbound.content !== inboundText) throw new InboxCoordinationError(live.reason || "turn_superseded");
+    if (!approvedHousingReply(classifyRgeWhatsAppTurn(live.inbound.content), draft, [], inboundText)) {
+      throw new InboxCoordinationError("reply_policy_hold");
+    }
+  };
   try {
     const result = await dependencies.coordinate({
       ...target, ai: true, aiEpoch: state.control.generationEpoch, revision: before.revision,
       attemptId: `${KIND}:${job.userId}:${turn.messageId}`, payload: { content: draft },
+      beforeDispatch: validateBeforeSend,
     }, async () => {
-      const live = await load();
-      if (!live.inbound || live.inbound.content !== inboundText) return { success: false, reason: live.reason || "turn_superseded" };
-      if (!approvedHousingReply(classifyRgeWhatsAppTurn(live.inbound.content), draft, [], inboundText)) {
-        return { success: false, reason: "reply_policy_hold" };
-      }
+      await validateBeforeSend();
       const guarded = await dependencies.guardSend({
         userId: job.userId, contactId: turn.contactId, conversationId: turn.conversationId, channel: "whatsapp",
         source: "delayed_job", idempotencyKey: `${KIND}:${job.userId}:${turn.messageId}`,

@@ -57,6 +57,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   let timeoutAfterAcceptance = false;
   let entitlement = true;
   let unsafeDraft = false;
+  let typing = false;
   let takeOverDuringGeneration = false;
   let latestReply: Date | null = null;
   t.mock.method(storage, "getContact", async () => contact);
@@ -82,6 +83,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
       latestReply: latestReply ? { id: "outbound", createdAt: latestReply, generatedBy: "ai_brain" } : null,
     }),
     rateLimit: async () => ({ allowed: true, count: 1 }),
+    humanTyping: async () => typing,
     coordinate: async (_input, work) => work(),
     guardSend: async (_input, work) => ({ ok: true, result: await work({ ok: true }) }),
     send: async (params) => {
@@ -136,6 +138,9 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   conv.windowExpiresAt = new Date(0);
   await attempt(buyer, "whatsapp_window_closed");
   conv.windowExpiresAt = new Date(Date.now() + 3600_000);
+  typing = true;
+  await attempt(buyer, "human_typing");
+  typing = false;
   unknown = true;
   await attempt(buyer, "delivery_unknown");
   unknown = false;

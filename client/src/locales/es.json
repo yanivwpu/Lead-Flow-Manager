@@ -4426,6 +4426,7 @@
       "unverified_intent": "La consulta inmobiliaria no se pudo verificar",
       "human_review": "La última consulta requiere revisión humana",
       "human_takeover": "Un miembro del equipo tiene el control",
+      "human_typing": "Un miembro del equipo está escribiendo",
       "whatsapp_window_closed": "La ventana de respuesta de WhatsApp se cerró",
       "chatbot_owns_reply": "El chatbot atendió el último mensaje",
       "workflow_owns_reply": "Un flujo de RGE tiene el último mensaje",

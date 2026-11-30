@@ -36,6 +36,7 @@ interface Context extends SendTarget {
   ai: boolean;
   leaseId?: string;
   aiEpoch?: number;
+  beforeDispatch?: () => Promise<void>;
 }
 const sending = new AsyncLocalStorage<Context>();
 function stable(value: unknown): unknown {
@@ -139,6 +140,8 @@ export async function beforeInboxProviderDispatch() {
   )
     throw new InboxCoordinationError("workspace_access_revoked", 403);
   if (ctx.ai) await aiAllowed(ctx);
+  await ctx.beforeDispatch?.();
+  assertInboxFence();
   await db
     .update(inboxSendAttempts)
     .set({ state: "dispatching", updatedAt: new Date() })
@@ -157,6 +160,7 @@ export async function coordinatedSend<
     leaseId?: string;
     aiEpoch?: number;
     reviewedRevision?: string;
+    beforeDispatch?: () => Promise<void>;
   },
   work: () => Promise<T>,
 ): Promise<T> {

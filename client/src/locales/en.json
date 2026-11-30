@@ -4408,6 +4408,7 @@
       "unverified_intent": "The last message had no verified real-estate inquiry",
       "human_review": "The last inquiry needs human review",
       "human_takeover": "A team member has control",
+      "human_typing": "A team member is typing a reply",
       "whatsapp_window_closed": "The WhatsApp reply window closed",
       "chatbot_owns_reply": "Chatbot handled the last turn",
       "workflow_owns_reply": "An RGE workflow has the last turn",
