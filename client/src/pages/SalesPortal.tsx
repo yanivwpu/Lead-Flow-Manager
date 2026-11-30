@@ -153,32 +153,6 @@ async function fetchSalesPortalCheck(): Promise<{
 
 function DemoContactBlock({ demo }: { demo: Demo }) {
   const { t, i18n } = useTranslation();
-  // Localize known first-party errors at render time; keep unfamiliar provider text intact.
-  const portalError = (message: string) => {
-    switch (message) {
-      case "Login failed": return t("portalUi.loginFailed");
-      case "Email and password required": return t("portalUi.emailPasswordRequired");
-      case "Email and login code (or password) required": return t("portalUi.emailCodeRequired");
-      case "Invalid email or password": return t("portalUi.invalidPassword");
-      case "Invalid email or login code": return t("portalUi.invalidCode");
-      case "Account is inactive": return t("portalUi.accountInactive");
-      case "Account is paused": return t("portalUi.accountPaused");
-      case "Not authenticated": return t("portalUi.notAuthenticated");
-      case "Partner not found": return t("portalUi.partnerMissing");
-      case "Salesperson not found": return t("portalUi.salespersonMissing");
-      case "Failed to accept agreement": return t("portalUi.agreementFailed");
-      case "Failed to accept agreement. Please try again.": return t("portalUi.agreementFailed");
-      case "Demo not found": return t("portalUi.demoMissing");
-      case "Demo is not awaiting acceptance": return t("portalUi.demoNotAwaiting");
-      case "Decline reason is required": return t("portalUi.declineReasonRequired");
-      case "Failed to decline demo": return t("portalUi.declineFailed");
-      case "Only accepted demos can be marked no-show": return t("portalUi.noShowAcceptedOnly");
-      case "The scheduled demo time has not arrived": return t("portalUi.demoTooEarly");
-      case "Failed to mark no-show": return t("portalUi.noShowFailed");
-      case "Unable to mark no-show": return t("portalUi.noShowFailed");
-      default: return message;
-    }
-  };
   const meetingLink = demo.meetingLink?.trim() || "";
   return (
     <div className="space-y-1">
@@ -284,6 +258,32 @@ function SalesPortalEarningsDialog({
 
 export function SalesPortal() {
   const { t, i18n } = useTranslation();
+  // Localize known first-party errors at render time; keep unfamiliar provider text intact.
+  const portalError = (message: string) => {
+    switch (message) {
+      case "Login failed": return t("portalUi.loginFailed");
+      case "Email and password required": return t("portalUi.emailPasswordRequired");
+      case "Email and login code (or password) required": return t("portalUi.emailCodeRequired");
+      case "Invalid email or password": return t("portalUi.invalidPassword");
+      case "Invalid email or login code": return t("portalUi.invalidCode");
+      case "Account is inactive": return t("portalUi.accountInactive");
+      case "Account is paused": return t("portalUi.accountPaused");
+      case "Not authenticated": return t("portalUi.notAuthenticated");
+      case "Partner not found": return t("portalUi.partnerMissing");
+      case "Salesperson not found": return t("portalUi.salespersonMissing");
+      case "Failed to accept agreement": return t("portalUi.agreementFailed");
+      case "Failed to accept agreement. Please try again.": return t("portalUi.agreementFailed");
+      case "Demo not found": return t("portalUi.demoMissing");
+      case "Demo is not awaiting acceptance": return t("portalUi.demoNotAwaiting");
+      case "Decline reason is required": return t("portalUi.declineReasonRequired");
+      case "Failed to decline demo": return t("portalUi.declineFailed");
+      case "Only accepted demos can be marked no-show": return t("portalUi.noShowAcceptedOnly");
+      case "The scheduled demo time has not arrived": return t("portalUi.demoTooEarly");
+      case "Failed to mark no-show": return t("portalUi.noShowFailed");
+      case "Unable to mark no-show": return t("portalUi.noShowFailed");
+      default: return message;
+    }
+  };
   const demoStatusLabels: Record<string, string> = {
     [DEMO_BOOKING_STATUS.awaitingSchedule]: t("portalUi.awaitingSchedule"),
     [DEMO_BOOKING_STATUS.pendingAcceptance]: t("portalUi.pendingAcceptance"),
