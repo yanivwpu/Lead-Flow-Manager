@@ -142,7 +142,7 @@ const RESOURCE_LINKS: SiteFooterLinkDef[] = [
   {
     id: "partner-program",
     href: "/partner-program",
-    localizeHref: false,
+    localizeHref: true,
     label: "Partner Program",
   },
   { id: "ghl-agencies", href: "/go-high-level-agencies", localizeHref: true, label: "GoHighLevel Agencies" },
@@ -153,31 +153,31 @@ const COMPARE_LINKS: SiteFooterLinkDef[] = [
   {
     id: "best-whatsapp-crm",
     href: "/best-whatsapp-crm-2026",
-    localizeHref: false,
+    localizeHref: true,
     label: "Best WhatsApp CRM",
   },
   {
     id: "wati-alt",
     href: "/wati-alternative",
-    localizeHref: false,
+    localizeHref: true,
     label: "WATI Alternative",
   },
   {
     id: "respond-alt",
     href: "/respond-io-alternative",
-    localizeHref: false,
+    localizeHref: true,
     label: "Respond.io Alternative",
   },
   {
     id: "manychat-alt",
     href: "/manychat-alternative",
-    localizeHref: false,
+    localizeHref: true,
     label: "ManyChat Alternative",
   },
   {
     id: "more-alternatives",
     href: "/best-whatsapp-crm-2026",
-    localizeHref: false,
+    localizeHref: true,
     label: "More Alternatives",
   },
 ];

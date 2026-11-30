@@ -117,7 +117,7 @@ test("locale route parsing and generation", () => {
   assert.equal(localizePath("/", "he"), "/he/");
   assert.equal(localizePath("/blog", "es"), null);
   assert.equal(hasLocalizedVersion("/pricing"), true);
-  assert.equal(hasLocalizedVersion("/wati-alternative"), false);
+  assert.equal(hasLocalizedVersion("/wati-alternative"), true);
   assert.equal(stripLocalePrefix("/he/solutions/ecommerce"), "/solutions/ecommerce");
   assert.equal(isLocaleRootRedirect("/es"), true);
   assert.equal(isLocaleRootRedirect("/es/"), false);
