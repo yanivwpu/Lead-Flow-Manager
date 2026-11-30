@@ -11,6 +11,7 @@ const STEERING = /\b(?:people like (?:me|us|them)|fit in|right kind of people|ne
 const GROUP_LOCATION = /\b(?:neighbou?rhoods?|areas?|communities|buildings?|barrios?|zonas?|edificios?) (?:with|full of|for|mostly|con|para|lleno de)\b|שכונ[הת] (?:עם|של|ל)/u;
 const SCREENING = /\b(?:approve|eligible|accept|admit|qualif\w*|screen|reject|aprob\w*|acept\w*|rechaz\w*)\b|לקבל|לאשר|לפסול/u;
 const SENSITIVE = /\b(?:unsubscribe|stop messaging|do not (?:contact|text)|opt out|lawsuit|lawyer|legal advice|negotiate|counteroffer|lease dispute|complaint|approve (?:my|the) application|screen tenants|background check|abogado|demanda|negociar|contraoferta|queja|aprobar solicitud|deja de escribir)\b|הסר אותי|אל תשלח|תפסיק|עורך דין|תביעה|תלונה|משא ומתן|אישור בקשה/u;
+const DECLINED = /\b(?:not interested|no longer (?:want|looking)|don.t want to (?:buy|rent|sell)|no me interesa|ya no (?:quiero|busco)|no quiero que (?:me )?escrib\w*)\b|לא מעוניי[ןנ]|לא רוצ[היםות]|כבר לא מחפש/u;
 const ACCESSIBILITY = /\b(?:wheelchair.accessible|step.free|accessible bathroom|elevator|accesible|silla de ruedas|ascensor|sin escalones)\b|נגיש|כיסא גלגלים|מעלית|ללא מדרגות/u;
 
 export const housingReplies = {
@@ -59,7 +60,7 @@ export function classifyRgeWhatsAppTurn(raw: string) {
       /\b(?:birthday party|come (?:over|to my house)|pick up the kids|family dinner|fiesta de cumplea[nñ]os|cena familiar)\b|יום הולדת|ארוחת משפחה/u.test(text)) {
     return { locale, kind: "unverified_intent" } as const;
   }
-  if (SENSITIVE.test(text) || /^(?:stop|baja|הסר)[.! ]*$/u.test(text)) return { locale, kind: "human_review" } as const;
+  if (SENSITIVE.test(text) || DECLINED.test(text) || /^(?:stop|baja|הסר)[.! ]*$/u.test(text)) return { locale, kind: "human_review" } as const;
   if ((PROPERTY.test(text) || TRANSACTION.test(text)) && fairHousingConcern(text)) return { locale, kind: "fair_housing" } as const;
   if (!PROPERTY.test(text) || !REQUEST.test(text)) return { locale, kind: "unverified_intent" } as const;
   if (ACCESSIBILITY.test(text)) return { locale, kind: "accessibility" } as const;

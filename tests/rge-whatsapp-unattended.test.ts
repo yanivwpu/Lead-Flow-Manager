@@ -27,6 +27,9 @@ test("current-turn real estate intent, neutrality and accessibility in three lan
     ["Come to my house for a birthday party", "en", "unverified_intent"],
     ["I need to rent a car", "en", "unverified_intent"],
     ["Can you call me tomorrow?", "en", "unverified_intent"],
+    ["I don't want to buy a house", "en", "human_review"],
+    ["Ya no quiero alquilar un apartamento", "es", "human_review"],
+    ["אני לא רוצה לקנות דירה", "he", "human_review"],
     ["I want legal advice about a lease dispute", "en", "human_review"],
   ] as const;
   for (const [message, locale, kind] of samples) {
