@@ -65,6 +65,9 @@ test("Sheets uses the inventory grid and its editor survives background refresh 
     let workspaceId = "a";
     let failSources = false;
     let failSheets = false;
+    const syncActions: string[] = [];
+    let phase3a = false;
+    let syncMode = "inactive";
     let pendingSheetsRefresh: Promise<void> | undefined;
     let sheetsRequests = 0;
     const url = "https://inventory.fixture.test";
@@ -83,7 +86,20 @@ test("Sheets uses the inventory grid and its editor survives background refresh 
         if (pendingSheetsRefresh) await pendingSheetsRefresh;
         if (failSheets) return route.fulfill({ status: 503, body: "Unavailable" });
         return route.fulfill(status === "denied" ?
-          { status: 403, json: { code: "accessRequired" } } : { json: { available: true, status, workspaceId } });
+          { status: 403, json: { code: "accessRequired" } } : { json: { available: true, status, workspaceId,
+            ...(phase3a ? { dataset: { spreadsheetId: "fixture", tabId: 7, title: "Listings", mapping: {} }, sync: {
+              mode: syncMode, state: "success", freshness: "fresh", total: 4, available: 3, unavailable: 1,
+              invalid: 0, warnings: 0, lastSuccessfulAt: "2026-11-29T17:00:00.000Z", nextSyncAt: null, error: null,
+            } } : {}),
+          } });
+      }
+      if (path.endsWith("/sync")) {
+        const { action } = route.request().postDataJSON();
+        syncActions.push(action);
+        syncMode = action === "pause" ? "paused" : "active";
+        return route.fulfill({ json: { sync: { mode: syncMode, state: "success", freshness: "fresh",
+          total: 4, available: 3, unavailable: 1, invalid: 0, warnings: 0,
+          lastSuccessfulAt: "2026-11-29T17:00:00.000Z", nextSyncAt: null, error: null } } });
       }
       if (path.endsWith("/tabs")) return route.fulfill({ json: { tabs: [{ id: 7, title: "Listings" }] } });
       if (path.endsWith("/headers")) return route.fulfill({
@@ -211,6 +227,16 @@ test("Sheets uses the inventory grid and its editor survives background refresh 
     await editor.getByRole("button", { name: dictionary.rgeSheets.reconnect, exact: true }).waitFor();
     await sheetsSource.getByText(dictionary.rgeSheets.status.configuring).waitFor();
     assert.equal(new URL(page.url()).searchParams.has("sheets"), false);
+    phase3a = true;
+    status = "connected";
+    await page.evaluate(() => (window as unknown as { refreshInventory(): Promise<void> }).refreshInventory());
+    await sheetsSource.getByText(dictionary.rgeSheets.syncInactive).waitFor();
+    assert.deepEqual(syncActions, [], "saved settings do not activate inventory");
+    await sheetsSource.getByRole("button", { name: dictionary.rgeSheets.sync.activate }).click();
+    await sheetsSource.getByRole("button", { name: dictionary.rgeSheets.sync.now }).click();
+    await sheetsSource.getByRole("button", { name: dictionary.rgeSheets.sync.pause }).click();
+    await sheetsSource.getByRole("button", { name: dictionary.rgeSheets.sync.resume }).click();
+    assert.deepEqual(syncActions, ["activate", "sync", "pause", "resume"]);
     await second.close();
     await context.close();
   }

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import {
   inventoryListings,
   inventorySources,
@@ -134,7 +134,7 @@ export async function deleteInventorySource(sourceId: string, userId: string): P
   return deleted.length > 0;
 }
 
-function listingRowFromNormalized(
+export function listingRowFromNormalized(
   userId: string,
   sourceId: string,
   normalized: NormalizedInventoryListing,
@@ -155,7 +155,7 @@ function listingRowFromNormalized(
     city: normalized.address.city ?? null,
     state: normalized.address.state ?? null,
     zip: normalized.address.zip ?? null,
-    country: normalized.address.country ?? "US",
+    country: normalized.address.country ?? (normalized.provider === "google_sheets" ? null : "US"),
     latitude: normalized.latitude,
     longitude: normalized.longitude,
     beds: normalized.beds != null ? String(normalized.beds) : null,
@@ -229,7 +229,7 @@ export async function countListingStatsBySourceForUser(
       matchable: sql<number>`count(*) filter (where ${inventoryListings.status} in ('active', 'coming_soon'))::int`,
     })
     .from(inventoryListings)
-    .where(eq(inventoryListings.userId, userId))
+    .where(and(eq(inventoryListings.userId, userId), ne(inventoryListings.provider, "google_sheets")))
     .groupBy(inventoryListings.sourceId);
 
   const out: Record<string, SourceListingStats> = {};
@@ -780,6 +780,7 @@ export async function fetchActiveListingsForMatching(
 export async function countActiveListingsForUser(userId: string): Promise<number> {
   const conditions = [
     eq(inventoryListings.userId, userId),
+    ne(inventoryListings.provider, "google_sheets"),
     inArray(inventoryListings.status, [...MATCHABLE_INVENTORY_STATUSES]),
   ];
   const devSeedExclude = devSeedListingExcludeCondition();
@@ -803,7 +804,7 @@ export type AgentShareExclusionCounts = {
 export async function getAgentShareExclusionCountsForUser(
   userId: string,
 ): Promise<AgentShareExclusionCounts> {
-  const conditions = [eq(inventoryListings.userId, userId)];
+  const conditions = [eq(inventoryListings.userId, userId), ne(inventoryListings.provider, "google_sheets")];
   const devSeedExclude = devSeedListingExcludeCondition();
   if (devSeedExclude) conditions.push(devSeedExclude);
 
@@ -837,7 +838,7 @@ export async function countAllListingsForUser(userId: string): Promise<number> {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(inventoryListings)
-    .where(eq(inventoryListings.userId, userId));
+    .where(and(eq(inventoryListings.userId, userId), ne(inventoryListings.provider, "google_sheets")));
   return row?.count ?? 0;
 }
 
@@ -871,7 +872,7 @@ export async function listInventoryListings(
 ): Promise<{ rows: InventoryListing[]; total: number }> {
   const { userId, sourceId, status, city, page, limit } = params;
   const offset = (page - 1) * limit;
-  const conditions = [eq(inventoryListings.userId, userId)];
+  const conditions = [eq(inventoryListings.userId, userId), ne(inventoryListings.provider, "google_sheets")];
   if (sourceId) conditions.push(eq(inventoryListings.sourceId, sourceId));
   if (status) conditions.push(eq(inventoryListings.status, status));
   if (city) conditions.push(eq(inventoryListings.city, city));
@@ -900,7 +901,7 @@ export async function getInventoryListing(
   const [row] = await db
     .select(MATCHING_LISTING_SELECT)
     .from(inventoryListings)
-    .where(and(eq(inventoryListings.id, listingId), eq(inventoryListings.userId, userId)))
+    .where(and(eq(inventoryListings.id, listingId), eq(inventoryListings.userId, userId), ne(inventoryListings.provider, "google_sheets")))
     .limit(1);
   if (!row || isBlockedDevSeedListingRow(row)) return undefined;
   return inventoryListingFromMatchingRow(row);
@@ -941,7 +942,7 @@ export async function getInventoryListingWithFlyerFields(
     const [row] = await db
       .select(PUBLIC_SHARE_LISTING_SELECT)
       .from(inventoryListings)
-      .where(and(eq(inventoryListings.id, listingId), eq(inventoryListings.userId, userId)))
+      .where(and(eq(inventoryListings.id, listingId), eq(inventoryListings.userId, userId), ne(inventoryListings.provider, "google_sheets")))
       .limit(1);
     if (!row || isBlockedDevSeedListingRow(row)) return undefined;
     return mapPublicShareListingRow(row);
@@ -1078,7 +1079,7 @@ export async function setListingPublication(
   await db
     .update(inventoryListings)
     .set(patch)
-    .where(and(eq(inventoryListings.id, listingId), eq(inventoryListings.userId, userId)));
+    .where(and(eq(inventoryListings.id, listingId), eq(inventoryListings.userId, userId), ne(inventoryListings.provider, "google_sheets")));
 
   return getInventoryListing(userId, listingId);
 }
@@ -1097,7 +1098,7 @@ export type ListingPublicationStats = {
 };
 
 function listingCountConditions(userId: string) {
-  const conditions = [eq(inventoryListings.userId, userId)];
+  const conditions = [eq(inventoryListings.userId, userId), ne(inventoryListings.provider, "google_sheets")];
   const devSeedExclude = devSeedListingExcludeCondition();
   if (devSeedExclude) conditions.push(devSeedExclude);
   return conditions;
@@ -1233,7 +1234,7 @@ function eligiblePublicationConditions(userId: string) {
 async function applyDirectShareMlsGate(
   listing: InventoryListing | undefined,
 ): Promise<InventoryListing | undefined> {
-  if (!listing) return undefined;
+  if (!listing || listing.provider === "google_sheets") return undefined;
   if (
     !canDirectShareListing({
       status: listing.status,
@@ -1565,7 +1566,7 @@ export async function getInventoryListingsByIds(
   const rows = await db
     .select()
     .from(inventoryListings)
-    .where(and(eq(inventoryListings.userId, userId), inArray(inventoryListings.id, listingIds)));
+    .where(and(eq(inventoryListings.userId, userId), inArray(inventoryListings.id, listingIds), ne(inventoryListings.provider, "google_sheets")));
   if (!isProductionDevSeedGuardEnabled()) return rows;
   return rows.filter((row) => !isDevSeedProviderListingId(row.providerListingId));
 }
