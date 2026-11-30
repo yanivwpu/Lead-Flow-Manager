@@ -412,3 +412,9 @@ The short Hebrew shell label is **תיבת שיחות**, appropriate for an omni
 | `/best-whatsapp-crm-2026` and WATI, Respond.io, ManyChat, Zoko, Pabbly, Interakt, Waba360 alternatives | Existing routes and legacy redirect preserved | Full comparison copy and prefixed routing pending | Full comparison copy and prefixed routing pending |
 
 - Passed 22 targeted SEO, footer and locale-routing tests. Localization guardrails reported 3,164 legacy findings and zero new or increased fingerprints. The public Website Chat launcher still uses its official tenant settings and existing visitor-locale resolution. No launcher configuration changes or live widget verification. Blog, private Admin, the User Guide, approved legal copy and dashboard code remain outside this PR.
+
+### First-party launcher follow-up
+
+- The public launcher now follows the URL language for the existing WhachatCRM widget on the apex and www marketing hosts. The button uses localized labels, open/close accessibility names and direction on direct access, refresh and in-page navigation. Other widget IDs and hosts retain their configured copy. Conversation copy, widget payloads and stored settings are preserved.
+- Synthetic Chromium verified the real loader in Hebrew, Spanish and English, including the Hebrew close label and isolation by widget ID and host. The 12 targeted widget localization, page-rule and coverage regressions passed. No live widget calls or writes were used.
+- The comparison and Partner Program rows in the route matrix remain open. Their English URLs and SEO behavior are preserved. This draft remains open for those translations and their complete locale-navigation verification.
