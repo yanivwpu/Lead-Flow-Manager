@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -15,12 +16,22 @@ interface BookDemoModalProps {
 }
 
 export function BookDemoModal({ isOpen, onClose, bookingSource = "web" }: BookDemoModalProps) {
+  const { t, i18n } = useTranslation();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [consent, setConsent] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const displayError = (message: string) => {
+    switch (message) {
+      case "Please fill in all fields": return t("finalPublicUi.fillFields");
+      case "Please agree to be contacted": return t("finalPublicUi.consentRequired");
+      case "Failed to start demo booking": return t("finalPublicUi.demoFailed");
+      case "Calendar link unavailable. Please try again later.": return t("finalPublicUi.calendarUnavailable");
+      default: return message;
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,23 +100,22 @@ export function BookDemoModal({ isOpen, onClose, bookingSource = "web" }: BookDe
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent dir={i18n.dir()} className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-xl font-display">Book a Demo</DialogTitle>
+          <DialogTitle className="text-xl font-display">{t("finalPublicUi.demoTitle")}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <p className="text-gray-600 text-sm">
-            Enter your details below. We&apos;ll assign your demo specialist and take you directly to
-            their live calendar to choose a convenient date and time.
+            {t("finalPublicUi.demoIntro")}
           </p>
 
           {error && (
-            <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm">{error}</div>
+            <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm">{displayError(error)}</div>
           )}
 
           <div>
-            <Label htmlFor="name">Your Name</Label>
+            <Label htmlFor="name">{t("finalPublicUi.yourName")}</Label>
             <Input
               id="name"
               value={name}
@@ -118,10 +128,10 @@ export function BookDemoModal({ isOpen, onClose, bookingSource = "web" }: BookDe
           </div>
 
           <div>
-            <Label htmlFor="email">Email Address</Label>
+            <Label htmlFor="email">{t("finalPublicUi.emailAddress")}</Label>
             <Input
               id="email"
-              type="email"
+              type="email" dir="ltr"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="john@company.com"
@@ -132,10 +142,10 @@ export function BookDemoModal({ isOpen, onClose, bookingSource = "web" }: BookDe
           </div>
 
           <div>
-            <Label htmlFor="phone">Phone Number</Label>
+            <Label htmlFor="phone">{t("finalPublicUi.phone")}</Label>
             <Input
               id="phone"
-              type="tel"
+              type="tel" dir="ltr"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+1 (555) 123-4567"
@@ -154,7 +164,7 @@ export function BookDemoModal({ isOpen, onClose, bookingSource = "web" }: BookDe
               data-testid="checkbox-consent"
             />
             <Label htmlFor="consent" className="text-sm text-gray-600 leading-tight cursor-pointer">
-              I agree to be contacted by a WhachatCRM representative regarding this demo request.
+              {t("finalPublicUi.consent")}
             </Label>
           </div>
 
@@ -166,11 +176,11 @@ export function BookDemoModal({ isOpen, onClose, bookingSource = "web" }: BookDe
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Opening calendar…
+                <Loader2 className="h-4 w-4 animate-spin me-2" />
+                {t("finalPublicUi.openingCalendar")}
               </>
             ) : (
-              "Choose a Time"
+              t("finalPublicUi.chooseTime")
             )}
           </Button>
         </form>
