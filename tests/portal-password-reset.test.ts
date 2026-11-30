@@ -170,11 +170,13 @@ function hashToken(raw: string): string {
 
   const partnerUi = readFileSync(join(root, "client/src/pages/PartnerPortal.tsx"), "utf8");
   assert.ok(partnerUi.includes("/partner-portal/forgot-password"));
-  assert.ok(partnerUi.includes("Forgot password?"));
+  assert.ok(partnerUi.includes('t("auth.forgotPassword")'));
 
   const salesUi = readFileSync(join(root, "client/src/pages/SalesPortal.tsx"), "utf8");
   assert.ok(salesUi.includes("/sales-portal/forgot-password"));
-  assert.ok(salesUi.includes("Forgot password?"));
+  assert.ok(salesUi.includes('t("auth.forgotPassword")'));
+  const english = JSON.parse(readFileSync(join(root, "client/src/locales/en.json"), "utf8"));
+  assert.equal(english.auth.forgotPassword, "Forgot password?");
 
   const adminUi = readFileSync(join(root, "client/src/pages/Admin.tsx"), "utf8");
   assert.ok(adminUi.includes("Send password reset email"));

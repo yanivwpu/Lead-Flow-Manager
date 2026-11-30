@@ -1,3 +1,6 @@
+import { partnerAgreementTranslations } from "@/content/partnerAgreementTranslations";
+import { useTranslation } from "react-i18next";
+import { LanguageSelector } from "@/components/LanguageSelector";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -291,6 +294,25 @@ I have read and agree to the Partner Referral Agreement.
 I understand that my acceptance is legally binding and that my IP address, timestamp, and agreement version will be recorded.`;
 
 export function PartnerPortal() {
+  const { t, i18n } = useTranslation();
+  // Localize known first-party errors at render time; keep unfamiliar provider text intact.
+  const portalError = (message: string) => {
+    switch (message) {
+      case "Login failed": return t("portalUi.loginFailed");
+      case "Email and password required": return t("portalUi.emailPasswordRequired");
+      case "Email and login code (or password) required": return t("portalUi.emailCodeRequired");
+      case "Invalid email or password": return t("portalUi.invalidPassword");
+      case "Invalid email or login code": return t("portalUi.invalidCode");
+      case "Account is inactive": return t("portalUi.accountInactive");
+      case "Account is paused": return t("portalUi.accountPaused");
+      case "Not authenticated": return t("portalUi.notAuthenticated");
+      case "Partner not found": return t("portalUi.partnerMissing");
+      case "Salesperson not found": return t("portalUi.salespersonMissing");
+      case "Failed to accept agreement": return t("portalUi.agreementFailed");
+      case "Failed to accept agreement. Please try again.": return t("portalUi.agreementFailed");
+      default: return message;
+    }
+  };
   const noindex = <NoIndexHelmet />;
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [partner, setPartner] = useState<PartnerInfo | null>(null);
@@ -416,25 +438,26 @@ export function PartnerPortal() {
     return (
       <>
         {noindex}
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+      <div dir={i18n.dir()} className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-md">
+          <div className="flex justify-end"><LanguageSelector /></div>
           <div className="text-center mb-6">
             <div className="h-14 w-14 bg-brand-green rounded-xl flex items-center justify-center mx-auto mb-4">
               <Users className="h-7 w-7 text-white" />
             </div>
-            <h1 className="text-2xl font-display font-bold text-gray-900" data-testid="text-page-title">Partner Portal</h1>
-            <p className="text-gray-600 mt-2">Login to your partner dashboard</p>
+            <h1 className="text-2xl font-display font-bold text-gray-900" data-testid="text-page-title">{t("portalRecovery.partner")}</h1>
+            <p className="text-gray-600 mt-2">{t("portalUi.partnerLogin")}</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
             {loginError && (
               <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm" data-testid="text-login-error">
-                {loginError}
+                {portalError(loginError)}
               </div>
             )}
             
             <div>
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">{t("auth.email")}</Label>
               <div className="relative mt-1">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                 <Input 
@@ -443,7 +466,7 @@ export function PartnerPortal() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="pl-10"
-                  placeholder="partner@example.com"
+                  dir="ltr" placeholder="partner@example.com"
                   required
                   data-testid="input-email"
                 />
@@ -452,14 +475,14 @@ export function PartnerPortal() {
             </div>
 
             <div>
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">{t("auth.password")}</Label>
               <div className="relative mt-1">
                 <Input 
                   id="password" 
                   type={showPassword ? "text" : "password"} 
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Your password"
+                  placeholder={t("portalUi.passwordPlaceholder")}
                   required
                   className="pr-10"
                   data-testid="input-password"
@@ -483,7 +506,7 @@ export function PartnerPortal() {
                   className="text-brand-green hover:underline"
                   data-testid="link-partner-forgot-password"
                 >
-                  Forgot password?
+                  {t("auth.forgotPassword")}
                 </Link>
               </p>
             </div>
@@ -497,7 +520,7 @@ export function PartnerPortal() {
               {isLoggingIn ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Logging in...
+                  {t("portalUi.loggingIn")}
                 </>
               ) : 'Log In'}
             </Button>
@@ -513,27 +536,30 @@ export function PartnerPortal() {
     return (
       <>
         {noindex}
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+      <div dir={i18n.dir()} className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-2xl">
+          <div className="flex justify-end"><LanguageSelector /></div>
           <div className="text-center mb-6">
             <div className="h-14 w-14 bg-amber-100 rounded-xl flex items-center justify-center mx-auto mb-4">
               <FileText className="h-7 w-7 text-amber-600" />
             </div>
-            <h1 className="text-2xl font-display font-bold text-gray-900">Partner Referral Agreement</h1>
-            <p className="text-gray-600 mt-2">Please review and accept the agreement to continue</p>
+            <h1 className="text-2xl font-display font-bold text-gray-900">{t("portalUi.agreement")}</h1>
+            <p className="text-gray-600 mt-2">{t("portalUi.agreementReview")}</p>
           </div>
 
           <div className="mb-6">
             <div className="flex items-center gap-2 mb-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
               <AlertCircle className="h-5 w-5 text-amber-600 flex-shrink-0" />
               <p className="text-sm text-amber-800">
-                You must accept this agreement before accessing the Partner Portal.
+                {t("portalUi.agreementRequired")}
               </p>
             </div>
 
             <ScrollArea className="h-80 border rounded-lg p-4 bg-gray-50">
               <pre className="whitespace-pre-wrap text-sm text-gray-700 font-sans">
-                {PARTNER_AGREEMENT_TEXT}
+                {i18n.resolvedLanguage === "he" || i18n.resolvedLanguage === "es"
+                  ? partnerAgreementTranslations[i18n.resolvedLanguage]
+                  : PARTNER_AGREEMENT_TEXT}
               </pre>
             </ScrollArea>
           </div>
@@ -541,7 +567,7 @@ export function PartnerPortal() {
           <div className="space-y-4">
             {acceptError && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-                {acceptError}
+                {portalError(acceptError)}
               </div>
             )}
 
@@ -556,8 +582,7 @@ export function PartnerPortal() {
                 htmlFor="agreement-check" 
                 className="text-sm text-gray-700 cursor-pointer leading-relaxed"
               >
-                I have read and agree to the Partner Referral Agreement. I understand that my acceptance 
-                is legally binding and my IP address and timestamp will be recorded.
+                {t("portalUi.agreementAcknowledgment")}
               </label>
             </div>
 
@@ -571,12 +596,12 @@ export function PartnerPortal() {
                 {isAccepting ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Accepting...
+                    {t("portalUi.agreementAccepting")}
                   </>
                 ) : (
                   <>
                     <CheckCircle className="h-4 w-4 mr-2" />
-                    I Agree
+                    {t("portalUi.agree")}
                   </>
                 )}
               </Button>
@@ -586,7 +611,7 @@ export function PartnerPortal() {
                 data-testid="button-logout-agreement"
               >
                 <LogOut className="h-4 w-4 mr-2" />
-                Log Out
+                {t("portalUi.logout")}
               </Button>
             </div>
           </div>
@@ -599,7 +624,7 @@ export function PartnerPortal() {
   return (
     <>
       {noindex}
-    <div className="min-h-screen bg-gray-50">
+    <div dir={i18n.dir()} className="min-h-screen bg-gray-50">
       <header className="bg-white border-b">
         <div className="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
           <div className="flex items-center gap-3">
@@ -613,7 +638,7 @@ export function PartnerPortal() {
           </div>
           <Button variant="ghost" onClick={handleLogout} data-testid="button-logout">
             <LogOut className="h-4 w-4 mr-2" />
-            Log Out
+            {t("portalUi.logout")}
           </Button>
         </div>
       </header>
@@ -622,7 +647,7 @@ export function PartnerPortal() {
         <div className="bg-gradient-to-r from-brand-green to-green-600 rounded-2xl p-6 mb-8 text-white">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <p className="text-green-100 text-sm mb-1">Your Referral Link</p>
+              <p className="text-green-100 text-sm mb-1">{t("portalUi.referralLink")}</p>
               <div className="flex items-center gap-2">
                 <Link2 className="h-5 w-5" />
                 <span className="font-mono text-lg" data-testid="text-ref-link">
@@ -640,12 +665,12 @@ export function PartnerPortal() {
               {copied ? (
                 <>
                   <CheckCircle className="h-4 w-4 mr-2" />
-                  Copied!
+                  {t("portalUi.referralCopied")}
                 </>
               ) : (
                 <>
                   <Copy className="h-4 w-4 mr-2" />
-                  Copy Link
+                  {t("portalUi.copyReferral")}
                 </>
               )}
             </Button>
@@ -654,7 +679,7 @@ export function PartnerPortal() {
           <div className="mt-6 pt-6 border-t border-green-400/30">
             <p className="text-green-100 text-sm mb-4 font-medium flex items-center gap-2">
               <Share2 className="h-4 w-4" />
-              Quick Share to Social Media
+              {t("portalUi.quickShare")}
             </p>
             <div className="flex flex-wrap gap-3">
               <Button
@@ -683,7 +708,7 @@ export function PartnerPortal() {
                 data-testid="button-share-x"
               >
                 <XIcon className="h-4 w-4" />
-                Share on X
+                {t("portalUi.shareX")}
               </Button>
               <Button
                 variant="secondary"
@@ -692,7 +717,7 @@ export function PartnerPortal() {
                 onClick={() => {
                   const url = stats?.refLink || `${MARKETING_URL}/?ref=${partner?.refCode}`;
                   navigator.clipboard.writeText(`Check out WhaChatCRM! The best WhatsApp CRM for sales teams: ${url}`);
-                  alert("Link and message copied for Instagram! Since Instagram doesn't support direct link sharing in posts, you can now paste this into your Bio or Story.");
+                  alert(t("portalUi.instagramCopied"));
                 }}
                 data-testid="button-share-instagram"
               >
@@ -710,7 +735,7 @@ export function PartnerPortal() {
               <div className="h-10 w-10 rounded-lg bg-blue-50 flex items-center justify-center">
                 <Users className="h-5 w-5 text-blue-600" />
               </div>
-              <span className="text-gray-600 text-sm">Total Referrals</span>
+              <span className="text-gray-600 text-sm">{t("portalUi.totalReferrals")}</span>
             </div>
             <p className="text-3xl font-display font-bold text-gray-900" data-testid="text-total-referrals">
               {stats?.totalReferrals || 0}
@@ -722,7 +747,7 @@ export function PartnerPortal() {
               <div className="h-10 w-10 rounded-lg bg-green-50 flex items-center justify-center">
                 <CheckCircle className="h-5 w-5 text-green-600" />
               </div>
-              <span className="text-gray-600 text-sm">Paid Users</span>
+              <span className="text-gray-600 text-sm">{t("portalUi.paidUsers")}</span>
             </div>
             <p className="text-3xl font-display font-bold text-gray-900" data-testid="text-paid-users">
               {stats?.activePaidUsers || 0}
@@ -734,7 +759,7 @@ export function PartnerPortal() {
               <div className="h-10 w-10 rounded-lg bg-amber-50 flex items-center justify-center">
                 <TrendingUp className="h-5 w-5 text-amber-600" />
               </div>
-              <span className="text-gray-600 text-sm">Pending</span>
+              <span className="text-gray-600 text-sm">{t("portalUi.pending")}</span>
             </div>
             <p className="text-3xl font-display font-bold text-gray-900" data-testid="text-pending-earnings">
               ${parseFloat(stats?.pendingEarnings || '0').toFixed(2)}
@@ -746,7 +771,7 @@ export function PartnerPortal() {
               <div className="h-10 w-10 rounded-lg bg-purple-50 flex items-center justify-center">
                 <DollarSign className="h-5 w-5 text-purple-600" />
               </div>
-              <span className="text-gray-600 text-sm">Total Earned</span>
+              <span className="text-gray-600 text-sm">{t("portalUi.earnedTotal")}</span>
             </div>
             <p className="text-3xl font-display font-bold text-gray-900" data-testid="text-total-earnings">
               ${parseFloat(stats?.totalEarnings || '0').toFixed(2)}
@@ -766,7 +791,7 @@ export function PartnerPortal() {
             </TabsTrigger>
             <TabsTrigger value="content" data-testid="tab-content">
               <BookOpen className="h-4 w-4 mr-2" />
-              Shareable Content
+              {t("portalUi.shareable")}
             </TabsTrigger>
           </TabsList>
 
@@ -774,17 +799,17 @@ export function PartnerPortal() {
             {referrals.length === 0 ? (
               <div className="text-center py-12 text-gray-500">
                 <Users className="h-12 w-12 mx-auto mb-4 opacity-30" />
-                <p>No referrals yet</p>
-                <p className="text-sm mt-1">Share your referral link to start earning</p>
+                <p>{t("portalUi.noReferrals")}</p>
+                <p className="text-sm mt-1">{t("portalUi.shareReferral")}</p>
               </div>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>User</TableHead>
-                    <TableHead>Signup Date</TableHead>
-                    <TableHead>Subscription</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead>{t("portalUi.user")}</TableHead>
+                    <TableHead>{t("portalUi.signupDate")}</TableHead>
+                    <TableHead>{t("portalUi.subscription")}</TableHead>
+                    <TableHead>{t("portalUi.status")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -804,7 +829,7 @@ export function PartnerPortal() {
                       <TableCell>
                         <div className="flex items-center gap-2 text-gray-600">
                           <Calendar className="h-4 w-4" />
-                          {user.signupDate ? new Date(user.signupDate).toLocaleDateString() : 'N/A'}
+                          {user.signupDate ? new Date(user.signupDate).toLocaleDateString(i18n.resolvedLanguage) : t("portalUi.notAvailable")}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -814,11 +839,11 @@ export function PartnerPortal() {
                       </TableCell>
                       <TableCell>
                         {user.subscriptionStatus === 'active' && user.subscriptionPlan !== 'free' ? (
-                          <Badge className="bg-green-100 text-green-700">Active</Badge>
+                          <Badge className="bg-green-100 text-green-700">{t("portalUi.active")}</Badge>
                         ) : user.subscriptionStatus === 'trialing' ? (
-                          <Badge className="bg-blue-100 text-blue-700">Trial</Badge>
+                          <Badge className="bg-blue-100 text-blue-700">{t("portalUi.trial")}</Badge>
                         ) : (
-                          <Badge variant="secondary">Inactive</Badge>
+                          <Badge variant="secondary">{t("portalUi.inactive")}</Badge>
                         )}
                       </TableCell>
                     </TableRow>
@@ -832,39 +857,39 @@ export function PartnerPortal() {
             {commissions.length === 0 ? (
               <div className="text-center py-12 text-gray-500">
                 <DollarSign className="h-12 w-12 mx-auto mb-4 opacity-30" />
-                <p>No commissions yet</p>
-                <p className="text-sm mt-1">Commissions are generated when referred users pay</p>
+                <p>{t("portalUi.noCommissions")}</p>
+                <p className="text-sm mt-1">{t("portalUi.commissionHelp")}</p>
               </div>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Amount</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Paid Date</TableHead>
+                    <TableHead>{t("portalUi.date")}</TableHead>
+                    <TableHead>{t("portalUi.amount")}</TableHead>
+                    <TableHead>{t("portalUi.status")}</TableHead>
+                    <TableHead>{t("portalUi.paidDate")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {commissions.map((commission) => (
                     <TableRow key={commission.id} data-testid={`row-commission-${commission.id}`}>
                       <TableCell>
-                        {new Date(commission.createdAt).toLocaleDateString()}
+                        {new Date(commission.createdAt).toLocaleDateString(i18n.resolvedLanguage)}
                       </TableCell>
                       <TableCell className="font-medium text-green-600">
                         ${parseFloat(commission.amount).toFixed(2)}
                       </TableCell>
                       <TableCell>
                         {commission.status === 'paid' ? (
-                          <Badge className="bg-green-100 text-green-700">Paid</Badge>
+                          <Badge className="bg-green-100 text-green-700">{t("portalUi.paid")}</Badge>
                         ) : commission.status === 'pending' ? (
-                          <Badge className="bg-amber-100 text-amber-700">Pending</Badge>
+                          <Badge className="bg-amber-100 text-amber-700">{t("portalUi.pending")}</Badge>
                         ) : (
                           <Badge variant="secondary">{commission.status}</Badge>
                         )}
                       </TableCell>
                       <TableCell>
-                        {commission.paidAt ? new Date(commission.paidAt).toLocaleDateString() : '-'}
+                        {commission.paidAt ? new Date(commission.paidAt).toLocaleDateString(i18n.resolvedLanguage) : '-'}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -875,9 +900,9 @@ export function PartnerPortal() {
 
           <TabsContent value="content" className="p-4">
             <div className="mb-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">Share Content & Earn</h3>
+              <h3 className="text-lg font-semibold text-gray-900 mb-2">{t("portalUi.shareAndEarn")}</h3>
               <p className="text-gray-600 text-sm">
-                Share these blog posts and guides on social media. All links include your referral code automatically!
+                {t("portalUi.shareInstructions")}
               </p>
             </div>
             
@@ -916,7 +941,7 @@ export function PartnerPortal() {
                           data-testid={`button-copy-content-${content.id}`}
                         >
                           <Copy className="h-3 w-3" />
-                          Copy Link
+                          {t("portalUi.copyReferral")}
                         </Button>
                         <Button
                           size="sm"
@@ -948,7 +973,7 @@ export function PartnerPortal() {
                           data-testid={`button-view-content-${content.id}`}
                         >
                           <ExternalLink className="h-3 w-3" />
-                          View
+                          {t("portalUi.viewShared")}
                         </Button>
                       </div>
                     </CardContent>
@@ -963,9 +988,9 @@ export function PartnerPortal() {
                   <Share2 className="h-5 w-5 text-brand-green" />
                 </div>
                 <div>
-                  <h4 className="font-medium text-gray-900">Pro Tip: Personalize Your Shares</h4>
+                  <h4 className="font-medium text-gray-900">{t("portalUi.shareTipTitle")}</h4>
                   <p className="text-sm text-gray-600 mt-1">
-                    Add your own experience or insights when sharing. Personal recommendations convert 3x better than generic shares!
+                    {t("portalUi.shareTipBody")}
                   </p>
                 </div>
               </div>

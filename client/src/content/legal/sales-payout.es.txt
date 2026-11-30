@@ -1,0 +1,95 @@
+Política interna de pagos del equipo de ventas
+
+Este documento define los requisitos para recibir pagos, las reglas de atribución y las condiciones de pago para representantes internos de ventas y especialistas en incorporación de WhachatCRM.
+
+1. Finalidad
+Esta política regula los requisitos para recibir pagos, la atribución de demostraciones, los pagos por tareas de configuración y las condiciones de pago para los integrantes del equipo interno que participan en la captación de clientes, demostraciones, incorporación u otras actividades relacionadas que generen ingresos.
+
+2. Requisitos
+Un representante de ventas o especialista puede recibir una compensación si:
+- Realiza o contribuye de manera sustancial a una demostración, sesión de incorporación o proceso de venta
+- El prospecto se convierte en cliente de pago que cumple los requisitos o completa una tarea de configuración elegible
+- WhachatCRM cobra el pago correctamente, cuando corresponde
+
+Los requisitos y la atribución se determinan mediante los sistemas internos de seguimiento y los registros administrativos de WhachatCRM.
+
+3. Titularidad de prospectos y atribución
+- La asignación de prospectos y la titularidad de demostraciones se gestionan mediante los sistemas internos de WhachatCRM
+- El crédito por el pago de conversión de una demostración se basa en la atribución registrada en el momento de la conversión
+- Los pagos por tareas internas de configuración se basan en los registros de finalización de las tareas asignadas
+- Las decisiones de la dirección sobre la atribución o las disputas son definitivas
+
+4. Estructura de pagos
+
+A) Pago único por conversión de una demostración
+Los representantes internos de ventas que cumplan los requisitos pueden recibir:
+- Un pago único de $100 cuando un prospecto de una demostración contrata Pro como suscriptor de pago
+- La atribución debe producirse dentro del plazo de conversión que determine la empresa, contado desde la fecha de la demostración
+- Los registros en planes gratuitos no califican
+- Completar una demostración por sí solo no genera ningún pago
+
+Esta política no contempla comisiones recurrentes por suscripciones para representantes internos de ventas.
+
+B) Pagos por motores de crecimiento y tareas internas de configuración
+Los especialistas que cumplan los requisitos pueden recibir:
+- Pagos fijos por tareas internas de configuración o incorporación completadas y aprobadas
+- Compensación por servicios de incorporación personalizados
+- Compensación por la instalación o configuración de motores de crecimiento
+- Otros pagos por tareas operativas definidas por la empresa
+
+El pago de configuración predeterminado es de $50 por sesión completada, salvo que se configure una tarifa personalizada para la tarea.
+
+Los pagos por tareas:
+- Son importes fijos, no porcentajes de suscripciones
+- Pueden ser configurados por la dirección
+- Se acreditan al completarse el trabajo elegible y registrarse en el portal
+
+Los administradores pueden definir valores predeterminados de pago globales o excepciones individuales.
+
+5. Cambios de política
+WhachatCRM se reserva el derecho de:
+- Modificar los importes de pago
+- Cambiar las estructuras de pago
+- Ajustar los requisitos
+- Actualizar las reglas de atribución
+- Suspender o terminar los programas de pago
+
+Todo cambio futuro en la política se aplicará de forma prospectiva.
+
+6. Exclusiones
+No se paga ninguna conversión de demostración por:
+- Registros en planes gratuitos
+- Demostraciones completadas sin una conversión de pago que cumpla los requisitos
+- Registros orgánicos sin participación sustancial del equipo de ventas
+- Clientes referidos por socios, salvo aprobación expresa
+- Cuentas internas de prueba
+- Cuentas reembolsadas o que no pagan
+- Actividad fraudulenta o abusiva
+
+Los pagos por tareas solo se aplican a asignaciones aprobadas, completadas y acreditadas conforme a la política de la empresa.
+
+7. Plazos de pago
+- Los pagos se registran automáticamente en el Portal de ventas
+- Los pagos se revisan antes de efectuarse
+- Las devoluciones de cargo, los reembolsos o las disputas de pago pueden dar lugar a reversiones o ajustes de los pagos
+
+8. Situación laboral
+La elegibilidad para recibir pagos no modifica la clasificación laboral, la condición de contratista ni las condiciones de empleo.
+Participar en los programas de pago no garantiza la continuidad del empleo, la contratación de servicios ni la elegibilidad futura para recibir pagos.
+
+9. Conducta indebida
+Manipular la atribución, actuar en beneficio propio en un conflicto de intereses, falsificar actividades, abusar de los sistemas o infringir políticas de la empresa puede dar lugar a:
+- Pérdida de pagos
+- Suspensión de la cuenta
+- Terminación
+- Acciones legales, cuando corresponda
+
+10. Ley aplicable
+Esta política se rige por las leyes del estado de Florida, EE. UU.
+
+11. Aceptación
+Al acceder al Portal de ventas de WhachatCRM o utilizarlo, reconoce que:
+- Ha leído y comprendido esta política
+- Acepta las condiciones descritas arriba
+- Su aceptación es jurídicamente vinculante
+- Podemos almacenar su dirección IP, la marca de tiempo, el agente de usuario y el identificador de su cuenta de representante de ventas con fines de cumplimiento y auditoría

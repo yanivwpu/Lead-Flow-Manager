@@ -28,6 +28,7 @@ import {
   renderActivationEmailDay5Html,
   renderActivationEmailDay10Html,
   renderWelcomeEmailHtml,
+  renderWelcomeEmailText,
 } from "../server/email";
 
 const root = process.cwd();
@@ -261,4 +262,23 @@ test("Day 5/10 use WhachatCRM branding; activation-status API is unchanged", () 
   const channels = readFileSync(join(root, "server/routes/channels.ts"), "utf8");
   assert.ok(channels.includes("const hasAnyMessagingChannel = whatsappConnected || metaConnected"));
   assert.ok(!channels.includes("getUserMessagingChannelStatusForEmails"));
+});
+
+test("welcome and activation render in the recipient language with unchanged destinations", () => {
+  const links = (content: string) => [...content.matchAll(/href="([^"]+)"/g)].map(([, href]) => href);
+  const renderers = [renderWelcomeEmailHtml, renderActivationEmailDay5Html, renderActivationEmailDay10Html];
+  for (const [recipientLanguage, language, dir, preview] of [
+    ["he-IL", "he", "rtl", "חשבון WhachatCRM שלכם מוכן"],
+    ["es-MX", "es", "ltr", "Tu cuenta de WhachatCRM está lista"],
+  ]) {
+    for (const render of renderers) {
+      const localized = render("Alex & Co", { appUrl, recipientLanguage });
+      assert.ok(localized.includes(`<html lang="${language}" dir="${dir}"`));
+      assert.deepEqual(links(localized), links(render("Alex & Co", { appUrl })));
+    }
+    const text = renderWelcomeEmailText("Alex & Co", { appUrl, recipientLanguage });
+    assert.ok(text.includes(preview));
+    assert.ok(text.includes(`${appUrl}/unsubscribe`));
+    assert.ok(text.includes(`${appUrl}/privacy-policy`));
+  }
 });

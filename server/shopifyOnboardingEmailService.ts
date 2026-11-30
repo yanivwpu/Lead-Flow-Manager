@@ -114,7 +114,7 @@ export async function trySendShopifyWelcomeEmailForUser(user: {
     if (current.shopifyWelcomeEmailSentAt) return true;
     const recipient = usableShopifyOwnerEmail(current.shopifyOwnerEmail);
     if (!recipient) return false;
-    const sent = await sendShopifyWelcomeEmail(current.name, recipient);
+    const sent = await sendShopifyWelcomeEmail(current.name, recipient, current.language);
     if (sent) await storage.updateUser(current.id, { shopifyWelcomeEmailSentAt: new Date() });
     return sent;
   });
@@ -240,8 +240,8 @@ export async function runShopifyOnboardingEmails(): Promise<{
             const recipient = usableShopifyOwnerEmail(current.shopifyOwnerEmail);
             if (!recipient) return false;
             const sent = choice.setupStep
-              ? await sendShopifyGrowthEngineSetupEmail(firstName(current.name), recipient, 5, choice.setupStep)
-              : await sendShopifyActivationEmailDay5(firstName(current.name), recipient);
+              ? await sendShopifyGrowthEngineSetupEmail(firstName(current.name), recipient, 5, choice.setupStep, current.language)
+              : await sendShopifyActivationEmailDay5(firstName(current.name), recipient, current.language);
             if (sent) await db.update(users).set({ shopifyActivationEmailDay5SentAt: now }).where(eq(users.id, current.id));
             return sent;
           });
@@ -260,8 +260,8 @@ export async function runShopifyOnboardingEmails(): Promise<{
             const recipient = usableShopifyOwnerEmail(current.shopifyOwnerEmail);
             if (!recipient) return false;
             const sent = choice.setupStep
-              ? await sendShopifyGrowthEngineSetupEmail(firstName(current.name), recipient, 10, choice.setupStep)
-              : await sendShopifyActivationEmailDay10(firstName(current.name), recipient);
+              ? await sendShopifyGrowthEngineSetupEmail(firstName(current.name), recipient, 10, choice.setupStep, current.language)
+              : await sendShopifyActivationEmailDay10(firstName(current.name), recipient, current.language);
             if (sent) await db.update(users).set({
               shopifyActivationEmailDay10SentAt: now,
               ...(choice.alsoCompleteDay5 ? { shopifyActivationEmailDay5SentAt: now } : {}),

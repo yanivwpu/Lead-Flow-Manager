@@ -1,3 +1,8 @@
+import { useTranslation } from "react-i18next";
+import { LanguageSelector } from "@/components/LanguageSelector";
+import { localizeClauses } from "@/content/legal/localizeClauses";
+import spanishPrivacy from "@/content/legal/privacy.es.txt?raw";
+import hebrewPrivacy from "@/content/legal/privacy.he.txt?raw";
 import { Link } from "wouter";
 import { Helmet } from "react-helmet";
 import { ArrowLeft } from "lucide-react";
@@ -5,8 +10,17 @@ import { MARKETING_URL } from "@/lib/marketingUrl";
 import { SiteFooter } from "@/components/SiteFooter";
 
 export function PrivacyPolicy() {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
+  const copy = locale === "he" ? hebrewPrivacy : locale === "es" ? spanishPrivacy : undefined;
+  const links = {
+    deletion: <Link href="/data-deletion" className="text-brand-green hover:underline" />,
+    terms: <Link href="/terms-of-use" className="text-brand-green hover:underline" />,
+    support: <a dir="ltr" href="mailto:support@whachatcrm.com" className="text-brand-green hover:underline" />,
+  };
+
   return (
-    <div className="min-h-screen bg-gray-50 py-12 px-4">
+    <div dir={i18n.dir()} className="min-h-screen bg-gray-50 py-12 px-4">
       <Helmet>
         <title>Privacy Policy | WhachatCRM</title>
         <meta
@@ -21,13 +35,23 @@ export function PrivacyPolicy() {
         <meta name="twitter:card" content="summary" />
       </Helmet>
       <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-sm border border-gray-100 p-8 md:p-12">
+        <div className="flex justify-end"><LanguageSelector /></div>
         <Link href="/">
           <a className="inline-flex items-center text-sm text-gray-500 hover:text-brand-green mb-6">
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to Home
+            <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
+            {copy ? t("publicLegal.back") : "Back to Home"}
           </a>
         </Link>
 
+        <PrivacyPolicyBody copy={copy} links={links} />
+      </div>
+      <SiteFooter />
+    </div>
+  );
+}
+
+function PrivacyPolicyBody({ copy, links }: { copy?: string; links: Parameters<typeof localizeClauses>[2] }) {
+  const document = (<>
         <h1 className="text-3xl font-display font-bold text-gray-900 mb-2">Privacy Policy</h1>
         <p className="text-sm text-gray-500 mb-8">Last updated: July 29, 2026</p>
 
@@ -523,8 +547,6 @@ export function PrivacyPolicy() {
           <p>WhatsApp Business API access is typically provided through approved providers or direct Meta connections you configure.</p>
           <p>Gmail and Google Workspace are trademarks of Google LLC. Use of Google APIs is subject to Google&apos;s applicable terms and policies.</p>
         </div>
-      </div>
-      <SiteFooter />
-    </div>
-  );
+  </>);
+  return copy ? localizeClauses(document, copy, links) : document;
 }

@@ -231,7 +231,9 @@ describe("API wiring", () => {
       portal.indexOf('<TabsContent value="pending-acceptance">'),
     );
     assert.doesNotMatch(awaitingContent, /acceptDemo\.mutate/);
-    assert.match(awaitingContent, /Not scheduled|No scheduled date/);
+    assert.match(awaitingContent, /t\("portalUi\.awaitingHint"\)/);
+    const english = JSON.parse(fs.readFileSync(path.join(process.cwd(), "client/src/locales/en.json"), "utf8"));
+    assert.match(english.portalUi.awaitingHint, /No scheduled date/);
   });
 });
 

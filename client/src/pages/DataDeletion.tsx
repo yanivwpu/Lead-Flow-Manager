@@ -1,3 +1,5 @@
+import { Trans, useTranslation } from "react-i18next";
+import { LanguageSelector } from "@/components/LanguageSelector";
 import { Link } from "wouter";
 import { Helmet } from "react-helmet";
 import { ArrowLeft } from "lucide-react";
@@ -8,8 +10,16 @@ import { SiteFooter } from "@/components/SiteFooter";
  * Public instructions for account / personal data deletion requests (merchant & end-user context).
  */
 export function DataDeletion() {
+  const { t, i18n } = useTranslation();
+  const english = i18n.resolvedLanguage === "en" || !i18n.resolvedLanguage;
+  const policyLinks = {
+    support: <a dir="ltr" href="mailto:support@whachatcrm.com" className="text-brand-green hover:underline" />,
+    policy: <Link href="/privacy-policy" className="text-brand-green hover:underline" />,
+    subject: <bdi dir="ltr" className="font-mono text-sm" />,
+    em: <em />,
+  };
   return (
-    <div className="min-h-screen bg-gray-50 py-12 px-4">
+    <div dir={i18n.dir()} className="min-h-screen bg-gray-50 py-12 px-4">
       <Helmet>
         <title>Data Deletion | WhachatCRM</title>
         <meta
@@ -20,17 +30,18 @@ export function DataDeletion() {
         <meta property="og:url" content={`${MARKETING_URL}/data-deletion`} />
       </Helmet>
       <div className="mx-auto max-w-3xl rounded-2xl border border-gray-100 bg-white p-8 shadow-sm md:p-12">
+        <div className="flex justify-end"><LanguageSelector /></div>
         <Link href="/">
           <a className="mb-6 inline-flex items-center text-sm text-gray-500 hover:text-brand-green">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Home
+            <ArrowLeft className="me-2 h-4 w-4 rtl:rotate-180" />
+            {t("publicLegal.back")}
           </a>
         </Link>
 
-        <h1 className="mb-2 font-display text-3xl font-bold text-gray-900">Data deletion</h1>
-        <p className="mb-8 text-sm text-gray-500">Last updated: July 15, 2026</p>
+        <h1 className="mb-2 font-display text-3xl font-bold text-gray-900">{english ? "Data deletion" : t("publicLegal.deleteTitle")}</h1>
+        <p className="mb-8 text-sm text-gray-500">{english ? "Last updated: July 15, 2026" : t("publicLegal.deleteDate")}</p>
 
-        <div className="prose prose-gray max-w-none">
+        {english ? <div className="prose prose-gray max-w-none">
           <p className="text-gray-600 mb-4">
             WhachatCRM is a customer communication and CRM platform. This page explains how to request deletion of
             information we hold about <strong>you</strong> as a WhachatCRM customer or authorized user. It also notes how
@@ -93,7 +104,18 @@ export function DataDeletion() {
             </a>
             .
           </p>
-        </div>
+        </div> : <div className="prose prose-gray max-w-none">
+          <p className="text-gray-600 mb-4"><Trans i18nKey="publicLegal.deleteIntro" components={policyLinks} /></p>
+          <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">{t("publicLegal.holders")}</h2>
+          <p className="text-gray-600 mb-4"><Trans i18nKey="publicLegal.holderRequest" components={policyLinks} /></p>
+          <p className="text-gray-600 mb-4"><Trans i18nKey="publicLegal.holderProcess" components={policyLinks} /></p>
+          <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">{t("publicLegal.merchants")}</h2>
+          <p className="text-gray-600 mb-4"><Trans i18nKey="publicLegal.merchantProcess" components={policyLinks} /></p>
+          <p className="text-gray-600 mb-4"><Trans i18nKey="publicLegal.merchantDuty" components={policyLinks} /></p>
+          <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">{t("publicLegal.customers")}</h2>
+          <p className="text-gray-600 mb-4"><Trans i18nKey="publicLegal.customerProcess" components={policyLinks} /></p>
+          <p className="text-gray-600 mb-4"><Trans i18nKey="publicLegal.questions" components={policyLinks} /></p>
+        </div>}
       </div>
       <SiteFooter />
     </div>

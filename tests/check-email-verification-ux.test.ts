@@ -1,3 +1,4 @@
+import { renderVerificationEmail } from "../server/accountAccessEmailCopy";
 /**
  * Dedicated /check-email verification UX + 24h token contracts.
  * Run: npx tsx tests/check-email-verification-ux.test.ts
@@ -66,10 +67,12 @@ section("signup routes to /check-email and establishes a pending session");
 
 section("email copy and i18n");
 {
-  const email = src("server/email.ts");
-  assert.ok(email.includes("Verify your email to start your 14-day Pro trial with AI Brain"));
-  assert.ok(email.includes("Verify email and start my 14-day trial"));
-  assert.ok(email.includes("This link expires in 24 hours"));
+  const verifyUrl = "https://app.example.invalid/verify-email?token=fixture";
+  const email = renderVerificationEmail("Fixture", verifyUrl, "en");
+  assert.equal(email.subject, "Verify your email to start your 14-day Pro trial with AI Brain");
+  assert.match(email.html, /Verify email and start my 14-day trial/);
+  assert.match(email.html, /This link expires in 24 hours/);
+  assert.ok(email.html.includes(verifyUrl));
 
   const en = JSON.parse(src("client/src/locales/en.json"));
   const es = JSON.parse(src("client/src/locales/es.json"));
