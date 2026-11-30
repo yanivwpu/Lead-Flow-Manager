@@ -294,7 +294,9 @@ run("Not Qualified success clears active selection and refreshes shared counts",
   assert.ok(panel.includes('data-testid="pi-filter-more"'));
   assert.ok(panel.includes("PROSPECT_REVIEW_LIFECYCLE_FILTERS"));
   assert.ok(panel.includes('data-testid="pi-not-qualified-reason"'));
-  assert.ok(panel.includes('"Restore as Qualified"'));
+  assert.ok(panel.includes('detailIsNotQualified ? t("finalProspectUi.restoreQualified")'));
+  const english = JSON.parse(readFileSync(join(process.cwd(), "client/src/locales/en.json"), "utf8"));
+  assert.equal(english.finalProspectUi.restoreQualified, "Restore as Qualified");
 });
 
 console.log("prospect-review-presentation.test.ts: all assertions passed");
