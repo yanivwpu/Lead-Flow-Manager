@@ -176,6 +176,12 @@
     "save": "Save preferences"
   },
   "portalUi": {
+    "unscheduledDemo": "Not scheduled yet",
+    "demoAccepted": "Accepted",
+    "demoConverted": "Converted",
+    "demoCancelled": "Cancelled",
+    "demoNoShow": "No-show",
+    "demoReassign": "Needs Reassignment",
     "awaitingHelp": "These leads submitted a demo request and were assigned to you, but have not chosen a Calendly time yet. Contact them — this is not an accepted or scheduled demo.",
     "awaitingHint": "No scheduled date. Reach out using the contact details. Accept/decline appears after they book a time.",
     "acceptanceWindow": "Accept or decline within 24 hours. Declined demos return to the assignment pool.",

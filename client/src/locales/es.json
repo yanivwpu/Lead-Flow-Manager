@@ -176,6 +176,12 @@
     "save": "Guardar preferencias"
   },
   "portalUi": {
+    "unscheduledDemo": "Aún sin programar",
+    "demoAccepted": "Aceptada",
+    "demoConverted": "Convertida",
+    "demoCancelled": "Cancelada",
+    "demoNoShow": "Inasistencia",
+    "demoReassign": "Requiere reasignación",
     "awaitingHelp": "Estos prospectos solicitaron una demostración y se te asignaron, pero aún no han elegido una hora en Calendly. Ponte en contacto con ellos. La demostración aún no se ha aceptado ni programado.",
     "awaitingHint": "Aún no hay fecha programada. Usa los datos de contacto para comunicarte con el prospecto. Podrás aceptar o rechazar cuando reserve una hora.",
     "acceptanceWindow": "Acepta o rechaza en un plazo de 24 horas. Las demostraciones rechazadas vuelven a la lista de asignaciones.",

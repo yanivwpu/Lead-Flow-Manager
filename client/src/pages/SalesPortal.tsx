@@ -35,7 +35,7 @@ import {
 } from "@shared/salespersonAgreement";
 import {
   SALES_CONVERSION_PAYOUT_DOLLARS,
-  demoStatusLabel as sharedDemoStatusLabel,
+  DEMO_BOOKING_STATUS,
   isDemoAwaitingAcceptance,
   isDemoAwaitingSchedule,
   isDemoUpcoming,
@@ -152,7 +152,7 @@ async function fetchSalesPortalCheck(): Promise<{
 }
 
 function DemoContactBlock({ demo }: { demo: Demo }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const meetingLink = demo.meetingLink?.trim() || "";
   return (
     <div className="space-y-1">
@@ -169,7 +169,10 @@ function DemoContactBlock({ demo }: { demo: Demo }) {
       </div>
       <p className="text-sm text-brand-green font-medium">
         <Calendar className="h-3.5 w-3.5 inline mr-1" />
-        {formatDemoScheduleDisplay(demo.scheduledDate, demo.status)}
+        {formatDemoScheduleDisplay(demo.scheduledDate, demo.status, {
+          locale: i18n.resolvedLanguage,
+          unscheduledLabel: t("portalUi.unscheduledDemo"),
+        })}
       </p>
       {meetingLink ? (
         <Button
@@ -255,6 +258,16 @@ function SalesPortalEarningsDialog({
 
 export function SalesPortal() {
   const { t, i18n } = useTranslation();
+  const demoStatusLabels: Record<string, string> = {
+    [DEMO_BOOKING_STATUS.awaitingSchedule]: t("portalUi.awaitingSchedule"),
+    [DEMO_BOOKING_STATUS.pendingAcceptance]: t("portalUi.pendingAcceptance"),
+    [DEMO_BOOKING_STATUS.accepted]: t("portalUi.demoAccepted"),
+    [DEMO_BOOKING_STATUS.completed]: t("portalUi.completed"),
+    [DEMO_BOOKING_STATUS.converted]: t("portalUi.demoConverted"),
+    [DEMO_BOOKING_STATUS.cancelled]: t("portalUi.demoCancelled"),
+    [DEMO_BOOKING_STATUS.noShow]: t("portalUi.demoNoShow"),
+    [DEMO_BOOKING_STATUS.needsReassignment]: t("portalUi.demoReassign"),
+  };
   const noindex = <NoIndexHelmet />;
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [salesperson, setSalesperson] = useState<SalespersonInfo | null>(null);
@@ -1034,10 +1047,10 @@ export function SalesPortal() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          {formatDemoScheduledDate(demo.scheduledDate)}
+                          {formatDemoScheduledDate(demo.scheduledDate, i18n.resolvedLanguage)}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="secondary">{sharedDemoStatusLabel(demo.status)}</Badge>
+                          <Badge variant="secondary">{demoStatusLabels[normalizeDemoBookingStatus(demo.status)] ?? demo.status}</Badge>
                         </TableCell>
                       </TableRow>
                     ))}
