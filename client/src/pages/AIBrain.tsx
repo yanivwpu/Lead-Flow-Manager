@@ -308,6 +308,24 @@ function AIBrainContent() {
     enabled: !subscriptionLoading && (hasAIAssist || effectiveHasAIBrain),
     retry: false,
   });
+  const whatsappAuto = (aiSettings as AISettings | undefined)?.rgeWhatsAppAuto;
+  const whatsappHoldLabels: Record<string, string> = {
+    unverified_intent: t("brain3d.whatsappHold.unverified_intent"),
+    human_review: t("brain3d.whatsappHold.human_review"),
+    human_takeover: t("brain3d.whatsappHold.human_takeover"),
+    human_typing: t("brain3d.whatsappHold.human_typing"),
+    whatsapp_window_closed: t("brain3d.whatsappHold.whatsapp_window_closed"),
+    chatbot_owns_reply: t("brain3d.whatsappHold.chatbot_owns_reply"),
+    workflow_owns_reply: t("brain3d.whatsappHold.workflow_owns_reply"),
+    fair_housing_request_not_applied: t("brain3d.whatsappHold.fair_housing_request_not_applied"),
+    confidence_or_grounding: t("brain3d.whatsappHold.confidence_or_grounding"),
+    reply_policy_hold: t("brain3d.whatsappHold.reply_policy_hold"),
+    delivery_unknown: t("brain3d.whatsappHold.delivery_unknown"),
+    opt_out: t("brain3d.whatsappHold.opt_out"),
+    canned_reply_configured: t("brain3d.whatsappHold.canned_reply_configured"),
+    business_hours_policy: t("brain3d.whatsappHold.business_hours_policy"),
+  };
+
 
   const { data: businessKnowledge, isLoading: knowledgeLoading } = useQuery({
     queryKey: ["/api/ai/business-knowledge"],
@@ -793,28 +811,27 @@ function AIBrainContent() {
                 <p className="text-xs text-slate-600" data-testid="text-whatsapp-ai-mode">
                   {t("brain3d.whatsappAiMode")}
                 </p>
-                {(aiSettings as AISettings | undefined)?.rgeWhatsAppAuto?.installed && (
+                {whatsappAuto?.installed && (
                   <div className="space-y-2 rounded-lg border border-slate-200 p-3">
                     <label className="flex items-center gap-2 text-sm font-medium">
                       <input
                         type="checkbox"
                         data-testid="rge-whatsapp-unattended-opt-in"
-                        checked={(aiSettings as AISettings).rgeWhatsAppAuto?.enabled === true}
-                        disabled={saveSettingsMutation.isPending || (!(aiSettings as AISettings).rgeWhatsAppAuto?.available &&
-                          !(aiSettings as AISettings).rgeWhatsAppAuto?.enabled)}
+                        checked={whatsappAuto.enabled === true}
+                        disabled={saveSettingsMutation.isPending || (!whatsappAuto.available &&
+                          !whatsappAuto.enabled)}
                         onChange={(event) => saveSettingsMutation.mutate({ rgeWhatsAppAutoEnabled: event.target.checked })}
                       />
                       {t("brain3d.whatsappUnattendedOptIn")}
                     </label>
                     <p className="text-xs text-slate-600">{t("brain3d.whatsappUnattendedHelp")}</p>
                     <p className="text-xs font-medium text-slate-700" role="status">
-                      {(aiSettings as AISettings).rgeWhatsAppAuto?.state === "enabled"
+                      {whatsappAuto.state === "enabled"
                         ? t("brain3d.whatsappUnattendedEnabled")
-                        : (aiSettings as AISettings).rgeWhatsAppAuto?.state === "unavailable"
+                        : whatsappAuto.state === "unavailable"
                           ? t("brain3d.whatsappUnattendedUnavailable") : t("brain3d.whatsappUnattendedPaused")}
-                      {(aiSettings as AISettings).rgeWhatsAppAuto?.reason && (
-                        <> · {t(`brain3d.whatsappHold.${(aiSettings as AISettings).rgeWhatsAppAuto?.reason}`,
-                          { defaultValue: t("brain3d.whatsappHold.other") })}</>
+                      {whatsappAuto.reason && (
+                        <> · {whatsappHoldLabels[whatsappAuto.reason] ?? t("brain3d.whatsappHold.other")}</>
                       )}
                     </p>
                   </div>
