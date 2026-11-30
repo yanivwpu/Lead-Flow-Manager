@@ -60,7 +60,10 @@ function safeLink(raw: string) {
   }
 }
 
-export function previewSheetRows(rows: Partial<Record<SheetField, unknown>>[]): SheetPreview {
+export function previewSheetRows(
+  rows: Partial<Record<SheetField, unknown>>[],
+  collect?: (id: string, valid: Record<string, unknown> | null) => void,
+): SheetPreview {
   const result: SheetPreview = { total: 0, valid: 0, warnings: 0, invalid: 0, duplicateIds: [], duplicateCount: 0, issues: [], samples: [] };
   const ids = new Map<string, number>();
   const read = (row: Partial<Record<SheetField, unknown>>, field: SheetField) => String(row[field] ?? "").trim();
@@ -97,6 +100,7 @@ export function previewSheetRows(rows: Partial<Record<SheetField, unknown>>[]): 
     const price = read(row, "price");
     const period = choice(read(row, "period"), periods);
     if ((currency || price) && !currencies.has(currency)) add("currency", "currency");
+    if (currencies.has(currency)) sample.currency = currency;
     if ((read(row, "period") || (transaction === "rent" && price)) && !period) add("period", "period");
     if (price) {
       const fractionDigits = currencies.has(currency) ?
@@ -132,7 +136,8 @@ export function previewSheetRows(rows: Partial<Record<SheetField, unknown>>[]): 
       if (!raw && !rawUnit) continue;
       const unit = choice(rawUnit, units);
       const value = Number(raw);
-      if (!decimal.test(raw) || !Number.isFinite(value) || value <= 0) add(sizeField, "number");
+      if (!decimal.test(raw) || !Number.isFinite(value) || value <= 0 ||
+        (sizeField === "size" && value * (unit === "sqm" ? 10.763910417 : 1) > 2147483647)) add(sizeField, "number");
       if (!unit) add(unitField, "unit");
       if (unit && Number.isFinite(value) && value > 0) {
         sample[sizeField] = { value, unit };
@@ -156,7 +161,9 @@ export function previewSheetRows(rows: Partial<Record<SheetField, unknown>>[]): 
       else sample.sourceUpdatedAt = new Date(updated).toISOString();
     }
     if (issues.some(issue => issue.severity === "warning")) result.warnings++;
-    if (issues.some(issue => issue.severity === "error")) result.invalid++;
+    const invalid = issues.some(issue => issue.severity === "error");
+    collect?.(id, invalid ? null : sample);
+    if (invalid) result.invalid++;
     else {
       result.valid++;
       if (result.samples.length < 5) result.samples.push(sample);

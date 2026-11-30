@@ -35,12 +35,21 @@ export type FetchListingsResult = {
   diagnostics?: ResoSyncDiagnostics;
 };
 
+export type AuthoritativeInventorySnapshot = {
+  tabTitle: string;
+  records: Record<string, unknown>[];
+  present: Set<string>;
+  invalid: number;
+  warnings: number;
+};
+
 /** Provider adapter — auth/config/normalization; replication uses shared RESO engine. */
 export interface InventoryProviderAdapter {
   readonly provider: InventoryProvider;
   validateConnection(ctx: InventoryAdapterContext): Promise<ValidateConnectionResult>;
   fetchListings(ctx: InventoryAdapterContext, options: FetchListingsOptions): Promise<FetchListingsResult>;
   normalizeListing(raw: unknown, ctx: InventoryAdapterContext): NormalizedInventoryListing | null;
+  fetchAuthoritativeSnapshot?(ctx: InventoryAdapterContext): Promise<AuthoritativeInventorySnapshot>;
   disconnect?(ctx: InventoryAdapterContext): Promise<void>;
 }
 

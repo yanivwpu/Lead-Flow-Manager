@@ -7,8 +7,9 @@ import { inventorySources, type InventorySource } from "@shared/schema";
 import { sheetMappingSchema, sheetTemplate } from "@shared/inventory/googleSheetsInventory";
 import { RGE_INVENTORY_SETTINGS_HASH, RGE_TEMPLATE_DETAIL_PATH } from "@shared/rgePaths";
 import { requireInboxWorkspace, isInboxAdmin, inboxWorkspaceId } from "../inboxWorkspaceAccess";
-import { evaluateGrowthEngineAccess } from "../growthEngineEntitlements";
-import { canUseInventoryConnector } from "../inventory/inventoryGate";
+import { canManageSheets } from "../inventory/googleSheetsAccess";
+import { changeSheetsSync, sheetsSyncView } from "../inventory/googleSheetsSync";
+export { canManageSheets, sheetsPilotWorkspaceAllowed } from "../inventory/googleSheetsAccess";
 import { getInventorySourceByProvider, encryptSourceCredentials, decryptSourceCredentials } from "../inventory/inventoryDb";
 import { isEncrypted } from "../userTwilio";
 import {
@@ -21,7 +22,7 @@ const base = "/api/inventory/google-sheets";
 const provider = "google_sheets";
 const sheetInput = z.object({ url: z.string().trim().max(2048), tabId: z.number().int().min(0).max(2147483647) });
 const previewInput = sheetInput.extend({ mapping: sheetMappingSchema });
-const confirmInput = previewInput.extend({ authorization: z.literal(true), proof: z.string().regex(/^[a-f0-9]{64}$/) });
+const confirmInput = previewInput.extend({ authorization: z.literal(true), proof: z.string().regex(/^[a-f0-9]{64}$/), replaceDataset: z.boolean().optional() });
 
 declare module "express-session" {
   interface SessionData {
@@ -46,25 +47,6 @@ function scopedSource(workspace: string) {
 
 function sourceConfig(source?: InventorySource) {
   return source?.config as Record<string, unknown> | undefined;
-}
-
-// Match the explicit workspace-ID allowlist pattern used by the Shopify pilot.
-export function sheetsPilotWorkspaceAllowed(workspace: string, configuredIds?: string): boolean {
-  const ids = (configuredIds ?? "").split(",").map(id => id.trim());
-  return ids.every(id => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) &&
-    ids.includes(workspace);
-}
-
-export async function canManageSheets(
-  workspace: string,
-  manager: boolean,
-  inventoryAccess: (workspace: string) => Promise<{ ok: boolean }> = canUseInventoryConnector,
-  entitlement: (workspace: string, options: { readOnly: boolean }) => Promise<{ ok: boolean }> = evaluateGrowthEngineAccess,
-) {
-  return manager &&
-    sheetsPilotWorkspaceAllowed(workspace, process.env.RGE_GOOGLE_SHEETS_PILOT_WORKSPACE_IDS) &&
-    (await inventoryAccess(workspace)).ok &&
-    (await entitlement(workspace, { readOnly: true })).ok;
 }
 
 function workspaceRoute(access: typeof canManageSheets, handler: (req: Request, res: Response, workspace: string) => Promise<unknown>) {
@@ -120,10 +102,11 @@ export function registerGoogleSheetsInventoryRoutes(app: Express, access = canMa
   app.get(base, requireInboxWorkspace, workspaceRoute(access, async (_req, res, workspace) => {
     const source = await getInventorySourceByProvider(workspace, provider);
     const config = sourceConfig(source);
-    const dataset = config?.dataset as { spreadsheetId: string; tabId: number; mapping: unknown } | undefined;
+    const dataset = config?.dataset as { spreadsheetId: string; tabId: number; mapping: unknown; title?: string } | undefined;
     res.json({
       workspaceId: workspace, available: sheetsOAuthReady(), status: source?.connectionStatus ?? "disconnected",
-      dataset: dataset && { spreadsheetId: dataset.spreadsheetId, tabId: dataset.tabId, mapping: dataset.mapping },
+      dataset: dataset && { spreadsheetId: dataset.spreadsheetId, tabId: dataset.tabId, mapping: dataset.mapping, title: dataset.title },
+      sync: sheetsSyncView(source),
     });
   }));
 
@@ -161,10 +144,11 @@ export function registerGoogleSheetsInventoryRoutes(app: Express, access = canMa
       const token = await sheetsToken({ code: req.query.code, verifier: pending.verifier });
       if (!await access(workspace, isInboxAdmin(req))) throw new SheetsError("accessRequired", 403);
       const credentialsEnc = encryptSourceCredentials({ refreshToken: token.refreshToken });
-      const config = JSON.stringify({ grant: newSheetsSecret(), scope: sheetsScope });
+      const config = JSON.stringify({ grant: newSheetsSecret(), grantActor: pending.actor, scope: sheetsScope, sync: { mode: "inactive" } });
       const [saved] = await db.update(inventorySources).set({
         credentialsEnc, config: sql`(${inventorySources.config} - 'pending') || ${config}::jsonb`,
-        connectionStatus: "configuring", updatedAt: new Date(),
+        connectionStatus: sql`case when ${inventorySources.config} ? 'dataset' then 'connected' else 'configuring' end`,
+        lastSyncAt: null, lastSyncStats: {}, lastSyncStatus: null, lastSyncError: null, updatedAt: new Date(),
       }).where(and(scopedSource(workspace), sql`${inventorySources.config}->>'pending' = ${pending.state}`))
         .returning({ id: inventorySources.id });
       return res.redirect(303, returnTo(saved ? "authorized" : "invalidState"));
@@ -201,21 +185,36 @@ export function registerGoogleSheetsInventoryRoutes(app: Express, access = canMa
       throw new SheetsError("previewChanged", 409);
     }
     if (!preview.valid) throw new SheetsError("noValidRows");
-    const dataset = JSON.stringify({
-      dataset: { spreadsheetId, tabId: tab.id, mapping: input.mapping, mappedHeaders, version: 1 },
-      attestation: { actor: req.user!.id, at: new Date().toISOString(), version: 1 },
+    const dataset = { spreadsheetId, tabId: tab.id, title: tab.title, mapping: input.mapping, mappedHeaders, version: 1 };
+    const saved = await db.transaction(async tx => {
+      const [source] = await tx.select().from(inventorySources).where(scopedSource(workspace)).for("update");
+      const config = sourceConfig(source);
+      if (!source || config?.grant !== grant) throw new SheetsError("reconnectRequired", 409);
+      const previous = config.dataset as { spreadsheetId: string; tabId: number } | undefined;
+      const replacing = !!previous && (previous.spreadsheetId !== spreadsheetId || previous.tabId !== tab.id);
+      if (replacing && !input.replaceDataset) throw new SheetsError("replaceDatasetRequired", 409);
+      const [result] = await tx.update(inventorySources).set({
+        config: { ...config, dataset, datasetGeneration: replacing ? newSheetsSecret() : config.datasetGeneration ?? newSheetsSecret(),
+          attestation: { actor: req.user!.id, at: new Date().toISOString(), version: 1 }, sync: { mode: "inactive" } },
+        connectionStatus: "connected", lastSyncAt: null, lastSyncStatus: null, lastSyncError: null, lastSyncStats: {},
+        updatedAt: new Date(),
+      }).where(eq(inventorySources.id, source.id)).returning();
+      return result;
     });
-    const [saved] = await db.update(inventorySources).set({
-      config: sql`${inventorySources.config} || ${dataset}::jsonb`, connectionStatus: "connected", updatedAt: new Date(),
-    }).where(and(scopedSource(workspace), sql`${inventorySources.config}->>'grant' = ${grant}`))
-      .returning({ id: inventorySources.id });
-    if (!saved) throw new SheetsError("reconnectRequired", 409);
-    res.json({ status: "connected", dataset: { spreadsheetId, tabId: tab.id, mapping: input.mapping } });
+    res.json({ status: "connected", dataset: { spreadsheetId, tabId: tab.id, title: tab.title, mapping: input.mapping }, sync: sheetsSyncView(saved) });
+  }));
+
+  app.post(base + "/sync", requireInboxWorkspace, workspaceRoute(access, async (req, res, workspace) => {
+    const action = z.enum(["activate", "sync", "pause", "resume"]).parse(req.body?.action);
+    res.json({ sync: await changeSheetsSync(workspace, action) });
   }));
 
   app.delete(base, requireInboxWorkspace, workspaceRoute(access, async (_req, res, workspace) => {
     await db.update(inventorySources).set({
-      credentialsEnc: {}, config: {}, connectionStatus: "disconnected_by_user", isActive: false, updatedAt: new Date(),
+      credentialsEnc: {},
+      config: sql`jsonb_strip_nulls(jsonb_build_object('reservation', ${inventorySources.config}->'reservation'))`,
+      connectionStatus: "disconnected_by_user", isActive: false,
+      lastSyncAt: null, lastSyncStatus: null, lastSyncError: null, lastSyncStats: {}, updatedAt: new Date(),
     }).where(scopedSource(workspace));
     res.json({ status: "disconnected_by_user" });
   }));
