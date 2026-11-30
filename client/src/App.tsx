@@ -270,7 +270,7 @@ function MarketingRoutes() {
       <Route path="/sales-portal/reset-password" component={SalesResetPassword} />
       <Route path="/sales-portal" component={SalesPortal} />
       <Route path="/partner-program" component={PartnerProgram} />
-      <Route path="/go-high-level-agencies" component={GoHighLevelAgencies} />
+      {localeRoutes("/go-high-level-agencies", GoHighLevelAgencies)}
       <Route path="/partner-portal/forgot-password" component={PartnerForgotPassword} />
       <Route path="/partner-portal/reset-password" component={PartnerResetPassword} />
       <Route path="/partner-portal" component={PartnerPortal} />

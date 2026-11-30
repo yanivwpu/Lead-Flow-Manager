@@ -33,6 +33,7 @@ const PHASE2 = [
   "/solutions/local-service-businesses",
   "/solutions/marketing-agencies",
   "/solutions/med-spas",
+  "/go-high-level-agencies",
 ];
 
 const BASE = "https://www.whachatcrm.com";

@@ -1,3 +1,4 @@
+import { GHL_AGENCIES_LOCALES } from "../shared/goHighLevelAgenciesLocales";
 import { publishedSeoHtml } from "../shared/seoPublishedContent";
 import {
   BLOG_POSTS,
@@ -848,6 +849,11 @@ function resolveMarketingSsrPage(
       ],
       linksHtml: locale === "en" ? base.linksHtml : localizeSsrLinksHtml(base.linksHtml, locale),
     };
+  }
+
+  if (englishPath === "/go-high-level-agencies" && locale !== "en") {
+    const { hero } = GHL_AGENCIES_LOCALES[locale];
+    return { h1: hero.h1, lead: hero.subheading, bullets: hero.trustStatements, linksHtml: "" };
   }
 
   if (englishPath === "/prospect-ai" && locale !== "en") {

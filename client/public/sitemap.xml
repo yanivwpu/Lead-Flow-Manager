@@ -39,6 +39,10 @@
     <lastmod>2026-07-09</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.whachatcrm.com/go-high-level-agencies"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://www.whachatcrm.com/es/go-high-level-agencies"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://www.whachatcrm.com/he/go-high-level-agencies"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.whachatcrm.com/go-high-level-agencies"/>
   </url>
   
   <!-- Industry/Feature Pages -->
@@ -774,5 +778,25 @@
     <xhtml:link rel="alternate" hreflang="es" href="https://www.whachatcrm.com/es/shopify-growth-engine"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://www.whachatcrm.com/he/shopify-growth-engine"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.whachatcrm.com/shopify-growth-engine"/>
+  </url>
+  <url>
+    <loc>https://www.whachatcrm.com/es/go-high-level-agencies</loc>
+    <lastmod>2026-08-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.whachatcrm.com/go-high-level-agencies"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://www.whachatcrm.com/es/go-high-level-agencies"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://www.whachatcrm.com/he/go-high-level-agencies"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.whachatcrm.com/go-high-level-agencies"/>
+  </url>
+  <url>
+    <loc>https://www.whachatcrm.com/he/go-high-level-agencies</loc>
+    <lastmod>2026-08-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.whachatcrm.com/go-high-level-agencies"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://www.whachatcrm.com/es/go-high-level-agencies"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://www.whachatcrm.com/he/go-high-level-agencies"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.whachatcrm.com/go-high-level-agencies"/>
   </url>
 </urlset>

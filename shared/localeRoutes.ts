@@ -30,6 +30,7 @@ export const PHASE2_LOCALIZED_PATHS = [
   "/solutions/local-service-businesses",
   "/solutions/marketing-agencies",
   "/solutions/med-spas",
+  "/go-high-level-agencies",
 ] as const;
 
 export type Phase2LocalizedPath = (typeof PHASE2_LOCALIZED_PATHS)[number];

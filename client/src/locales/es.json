@@ -1,4 +1,12 @@
 {
+  "marketingLandingCta": {
+    "connect": "Conecta WhatsApp en minutos",
+    "copilot": "Prueba AI Copilot gratis",
+    "noCard": "No se requiere tarjeta de crédito",
+    "headline": "¿Quieres automatizar las conversaciones con clientes?",
+    "startTrial": "Iniciar la prueba gratuita",
+    "bookDemo": "Reservar una demostración"
+  },
   "finalChannelUi": {
     "telegramConnected": "Telegram conectado",
     "telegramConnect": "Conectar Telegram",

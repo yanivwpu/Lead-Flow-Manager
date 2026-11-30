@@ -200,12 +200,12 @@ export const SOLUTION_PAGE_LOCALES = {
           description: "Detalles de sincronización de inventario y matching de propiedades con IA.",
         },
         {
-          label: "AI Lead Scoring",
+          label: "Calificación de prospectos con IA",
           href: "/ai-lead-scoring",
           description: "Cómo Copilot prioriza compradores y vendedores calientes.",
         },
         {
-          label: "Automation Templates",
+          label: "Plantillas de automatización",
           href: "/automation-templates",
           description: "Flujos de seguimiento listos para personalizar.",
         },
@@ -406,7 +406,7 @@ export const SOLUTION_PAGE_LOCALES = {
           description: "Inbox omnicanal para conversaciones de compradores y soporte.",
         },
         {
-          label: "Automation Templates",
+          label: "Plantillas de automatización",
           href: "/automation-templates",
           description: "Flujos predefinidos para seguimiento y nurturing.",
         },
@@ -612,12 +612,12 @@ export const SOLUTION_PAGE_LOCALES = {
           description: "Mensajería compartida para conversaciones de servicio.",
         },
         {
-          label: "AI Lead Scoring",
+          label: "Calificación de prospectos con IA",
           href: "/ai-lead-scoring",
           description: "Prioriza los trabajos que necesitan atención ahora.",
         },
         {
-          label: "Automation Templates",
+          label: "Plantillas de automatización",
           href: "/automation-templates",
           description: "Flujos de seguimiento para nurturing y reactivación.",
         },
@@ -1021,12 +1021,12 @@ export const SOLUTION_PAGE_LOCALES = {
           description: "Inbox compartido para conversaciones de tratamiento y consulta.",
         },
         {
-          label: "AI Lead Scoring",
+          label: "Calificación de prospectos con IA",
           href: "/ai-lead-scoring",
           description: "Prioriza consultas listas para reservar.",
         },
         {
-          label: "Automation Templates",
+          label: "Plantillas de automatización",
           href: "/automation-templates",
           description: "Flujos de seguimiento para nurturing y reactivación.",
         },
@@ -1235,12 +1235,12 @@ export const SOLUTION_PAGE_LOCALES = {
           description: "סנכרון מלאי והתאמת נכסים ב-AI.",
         },
         {
-          label: "AI Lead Scoring",
+          label: "דירוג לידים בבינה מלאכותית",
           href: "/ai-lead-scoring",
           description: "איך Copilot מתעדף קונים ומוכרים חמים.",
         },
         {
-          label: "Automation Templates",
+          label: "תבניות אוטומציה",
           href: "/automation-templates",
           description: "תהליכי מעקב מוכנים להתאמה.",
         },
@@ -1441,7 +1441,7 @@ export const SOLUTION_PAGE_LOCALES = {
           description: "תיבת דואר omnichannel לשיחות קונים ותמיכה.",
         },
         {
-          label: "Automation Templates",
+          label: "תבניות אוטומציה",
           href: "/automation-templates",
           description: "תהליכים מוכנים למעקב וטיפוח.",
         },
@@ -1642,12 +1642,12 @@ export const SOLUTION_PAGE_LOCALES = {
           description: "הודעות משותפות לשיחות שירות.",
         },
         {
-          label: "AI Lead Scoring",
+          label: "דירוג לידים בבינה מלאכותית",
           href: "/ai-lead-scoring",
           description: "תעדפו עבודות שדורשות תשומת לב עכשיו.",
         },
         {
-          label: "Automation Templates",
+          label: "תבניות אוטומציה",
           href: "/automation-templates",
           description: "תהליכי מעקב לטיפוח וריאנגagement.",
         },
@@ -2050,12 +2050,12 @@ export const SOLUTION_PAGE_LOCALES = {
           description: "Inbox משותף לשיחות טיפול וייעוץ.",
         },
         {
-          label: "AI Lead Scoring",
+          label: "דירוג לידים בבינה מלאכותית",
           href: "/ai-lead-scoring",
           description: "תעדפו פניות מוכנות לייעוץ.",
         },
         {
-          label: "Automation Templates",
+          label: "תבניות אוטומציה",
           href: "/automation-templates",
           description: "תהליכי מעקב לטיפוח וריאנגagement.",
         },
