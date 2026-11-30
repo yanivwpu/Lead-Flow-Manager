@@ -19,12 +19,15 @@ import {
 import { SiteFooter } from "@/components/SiteFooter";
 import { MARKETING_URL } from "@/lib/marketingUrl";
 
+import { REAL_ESTATE_SEO_2027_CONTENT } from "@shared/blogContent";
+
 const BLOG_FAQ_SCHEMA: Record<string, Record<string, unknown>> = {
   "realtor-growth-engine-complete-guide": REALTOR_GROWTH_ENGINE_GUIDE_FAQ,
   "whatsapp-service-message-pricing-october-2026": WHATSAPP_SERVICE_PRICING_OCT_2026_FAQ,
 };
 
 export const BLOG_CONTENT: Record<string, string> = {
+  "real-estate-seo-2027-organic-leads": REAL_ESTATE_SEO_2027_CONTENT,
   "whatsapp-service-message-pricing-october-2026": WHATSAPP_SERVICE_PRICING_OCT_2026_CONTENT,
   "realtor-growth-engine-complete-guide": REALTOR_GROWTH_ENGINE_GUIDE_CONTENT,
   "whatsapp-crm-complete-guide-2025": `
