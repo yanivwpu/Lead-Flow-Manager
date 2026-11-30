@@ -18,10 +18,10 @@ test("target guards reject missing opt-in, production, wrong Railway context and
   assert.throws(() => validateStagingTarget({ ...env, DATABASE_URL: "postgres://unused:unused@remote.example.invalid/whachat_staging_bootstrap_test" }));
   assert.throws(() => validateStagingTarget({ ...env, RAILWAY_PROJECT_ID: "production" }));
   assert.throws(() => validateStagingTarget({ ...env, DATABASE_URL: "postgres://unused:unused@localhost/production" }));
-  const pinned = { STAGING_DATABASE_BOOTSTRAP: "1", DATABASE_URL: "postgres://unused:unused@postgres.railway.internal/railway",
-    RAILWAY_PROJECT_ID: "1d22ff35-a259-4977-9375-377dda1cdd2b", RAILWAY_ENVIRONMENT_ID: "43e4c163-6da9-4be5-ad93-0a3534234613",
-    RAILWAY_SERVICE_ID: "7663b193-b936-41cd-a810-a4940d9912fc", RAILWAY_ENVIRONMENT_NAME: "staging" };
-  assert.equal(validateStagingTarget(pinned).database, "railway");
+  const pinned = { STAGING_DATABASE_BOOTSTRAP: "1", DATABASE_URL: "postgres://rge_qa:unused@postgres.railway.internal:5432/rge_qa",
+    RAILWAY_PROJECT_ID: "628f296c-d744-4868-96b4-c5f7bbd06253", RAILWAY_ENVIRONMENT_ID: "a1b6e020-ede9-4c83-9652-e5ab6f185217",
+    RAILWAY_SERVICE_ID: "354b8058-f60a-49e6-935d-7d834bbe5598", RAILWAY_ENVIRONMENT_NAME: "qa" };
+  assert.equal(validateStagingTarget(pinned).database, "rge_qa");
   assert.throws(() => validateStagingTarget({ ...pinned, RAILWAY_ENVIRONMENT_NAME: "production" }));
   assert.throws(() => validateStagingTarget({ ...pinned, RAILWAY_SERVICE_ID: "another-service" }));
 });
