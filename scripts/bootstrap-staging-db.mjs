@@ -4,9 +4,9 @@ import { pathToFileURL } from "node:url";
 import pg from "pg";
 
 const STAGING = {
-  project: "1d22ff35-a259-4977-9375-377dda1cdd2b",
-  environment: "43e4c163-6da9-4be5-ad93-0a3534234613",
-  service: "7663b193-b936-41cd-a810-a4940d9912fc",
+  project: "628f296c-d744-4868-96b4-c5f7bbd06253",
+  environment: "a1b6e020-ede9-4c83-9652-e5ab6f185217",
+  service: "354b8058-f60a-49e6-935d-7d834bbe5598",
 };
 const MARKER = "whachat_staging_schema_bootstrap";
 const LOCK = 18643109;
@@ -23,9 +23,9 @@ export function validateStagingTarget(env) {
   const railway = env.RAILWAY_PROJECT_ID === STAGING.project &&
     env.RAILWAY_ENVIRONMENT_ID === STAGING.environment &&
     env.RAILWAY_SERVICE_ID === STAGING.service &&
-    env.RAILWAY_ENVIRONMENT_NAME === "staging" &&
+    env.RAILWAY_ENVIRONMENT_NAME === "qa" &&
     target.hostname === "postgres.railway.internal" &&
-    target.pathname === "/railway" &&
+    target.pathname === "/rge_qa" && target.username === "rge_qa" && target.port === "5432" &&
     !target.search && !target.hash;
   if (!disposable && !railway) throw new Error("staging_target_not_allowlisted");
   return { url: target.toString(), database: decodeURIComponent(target.pathname.slice(1)) };

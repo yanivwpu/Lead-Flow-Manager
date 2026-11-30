@@ -1,3 +1,4 @@
+import { assertQaPhoneRecipient } from "../rgeQaRecipientGuard";
 import { assertInboxFence } from "../inboxDispatchFence";
 import { sql, type SQL } from "drizzle-orm";
 import { runTrackedWork } from '../runtimeDrain';
@@ -159,9 +160,11 @@ export function withGlobalDncEmailBoundary<T>(workspace: string, recipients: str
 
 /** Caller prepares credentials and local payload validation before entering this lock. */
 export function withGlobalDncPhoneBoundary<T>(workspace: string, phone: string, send: () => Promise<T>, executor?:MarketingBoundaryExecutor): Promise<T> {
+  assertQaPhoneRecipient(phone);
   return withGlobalDncBoundary(workspace,[{userId:workspace,phone:normalizeStoredMarketingPhone(phone)}],send,false,executor);
 }
 
 export function withGlobalDncContactBoundary<T>(workspace: string, contact: {userId: string; email?: string | null; phone?: string | null}, send: () => Promise<T>): Promise<T> {
+  if (contact.phone) assertQaPhoneRecipient(contact.phone);
   return withGlobalDncBoundary(workspace,[contact],send);
 }
