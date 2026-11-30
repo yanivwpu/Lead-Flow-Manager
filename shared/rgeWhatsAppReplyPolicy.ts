@@ -8,6 +8,8 @@ const TRANSACTION = /\b(?:buy|rent|rental|selling|sell|sale|lease|purchase|compr
 const PROTECTED = /\b(?:race|racial|ethnic\w*|religio\w*|nationalit\w*|national origin|immigrants?|foreigners?|citizenship|(?:skin )?colou?r|black|white|asian|muslims?|jews?|christians?|famil(?:y|ies)|child(?:ren)?|kids|pregnan\w*|disab\w*|handicap\w*|sex|gender|gay|lesbians?|transgender|sexual orientation|section 8|vouchers?|razas?|etnia|religi[oó]n|inmigrantes?|extranjeros?|nacionalidad|niñ[oa]s?|familias?|discapacid\w*|embaraz\w*|g[eé]nero|orientaci[oó]n sexual)\b|גזע|לאום|דתיים|דת |מוסלמ|יהודי|ערבי|מהגר|משפחות|ילדים|מוגבלות|נטייה מינית|זהות מגדרית/u;
 const EXCLUSION = /\b(?:only|without|no|exclude|avoid|reject|refuse|screen|prefer|don.?t rent|not rent|keep out|filter|none|just|sin|solo|s[oó]lo|exclu\w*|evitar|rechaz\w*|no alquil\w*|no acept\w*|prefer\w*)\b|בלי|ללא|רק |לא (?:משכיר|מקבל|רוצה)|להוציא|לסנן/u;
 const STEERING = /\b(?:people like (?:me|us|them)|fit in|right kind of people|neighbou?rhood demographics|safe for (?:people|families)|gente como (?:yo|nosotros)|tipo de gente|perfil demogr[aá]fico|segur[oa] para (?:gente|familias))\b|אנשים כמוני|אנשים כמונו|הרכב דמוגרפי|בטוח ל(?:אנשים|משפחות)/u;
+const GROUP_LOCATION = /\b(?:neighbou?rhoods?|areas?|communities|buildings?|barrios?|zonas?|edificios?) (?:with|full of|for|mostly|con|para|lleno de)\b|שכונ[הת] (?:עם|של|ל)/u;
+const SCREENING = /\b(?:approve|eligible|accept|admit|qualif\w*|screen|reject|aprob\w*|acept\w*|rechaz\w*)\b|לקבל|לאשר|לפסול/u;
 const SENSITIVE = /\b(?:unsubscribe|stop messaging|do not (?:contact|text)|opt out|lawsuit|lawyer|legal advice|negotiate|counteroffer|lease dispute|complaint|approve (?:my|the) application|screen tenants|background check|abogado|demanda|negociar|contraoferta|queja|aprobar solicitud|deja de escribir)\b|הסר אותי|אל תשלח|תפסיק|עורך דין|תביעה|תלונה|משא ומתן|אישור בקשה/u;
 const ACCESSIBILITY = /\b(?:wheelchair.accessible|step.free|accessible bathroom|elevator|accesible|silla de ruedas|ascensor|sin escalones)\b|נגיש|כיסא גלגלים|מעלית|ללא מדרגות/u;
 
@@ -45,7 +47,9 @@ export function fairHousingConcern(raw: string): boolean {
     .toLowerCase();
   // A term without context can be a legitimate accessibility request or property description.
   const folded = text.replace(/[013457]/g, (digit) => ({ "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t" })[digit] ?? digit);
-  return STEERING.test(text) || (EXCLUSION.test(text) && (PROTECTED.test(text) || PROTECTED.test(folded)));
+  const protectedTerm = PROTECTED.test(text) || PROTECTED.test(folded);
+  return STEERING.test(text) ||
+    (protectedTerm && (EXCLUSION.test(text) || GROUP_LOCATION.test(text) || SCREENING.test(text)));
 }
 
 export function classifyRgeWhatsAppTurn(raw: string) {
