@@ -800,7 +800,8 @@ function AIBrainContent() {
                         type="checkbox"
                         data-testid="rge-whatsapp-unattended-opt-in"
                         checked={(aiSettings as AISettings).rgeWhatsAppAuto?.enabled === true}
-                        disabled={saveSettingsMutation.isPending || !(aiSettings as AISettings).rgeWhatsAppAuto?.available}
+                        disabled={saveSettingsMutation.isPending || (!(aiSettings as AISettings).rgeWhatsAppAuto?.available &&
+                          !(aiSettings as AISettings).rgeWhatsAppAuto?.enabled)}
                         onChange={(event) => saveSettingsMutation.mutate({ rgeWhatsAppAutoEnabled: event.target.checked })}
                       />
                       {t("brain3d.whatsappUnattendedOptIn")}

@@ -5,6 +5,7 @@ import { approvedHousingReply, classifyRgeWhatsAppTurn, housingReplyChoices } fr
 import { contactHasAutomationsPaused } from "@shared/contactAutomationsPause";
 import { isConversationHandoffActive } from "@shared/handoffActivity";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
+import { AI_BRAIN_PRO_CREDIT_BONUS, INBOX_AI_REPLY_GENERATIONS_MONTHLY, countInboxAiReplyGenerations } from "@shared/pricingEntitlements";
 import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
 import { detectHighConfidenceBookingIntent } from "@shared/bookingIntent";
 import { storage } from "./storage";
@@ -29,20 +30,26 @@ type TurnJob = {
 };
 
 export async function rgeWhatsAppAutoStatus(userId: string) {
-  const [settings, install, user] = await Promise.all([
+  const [settings, install, user, access] = await Promise.all([
     storage.getAiSettings(userId), storage.getTemplateInstall(userId, RGE_TEMPLATE_ID), storage.getUserForSession(userId),
+    evaluateGrowthEngineAccess(userId, { readOnly: true }),
   ]);
   if (install?.installStatus !== "installed" || !user || deriveWhatsappConnectedReason(user) === "none") {
     return { installed: install?.installStatus === "installed", available: false, enabled: settings?.rgeWhatsAppAutoEnabled === true, state: "unavailable", reason: null };
   }
   const enabled = settings?.rgeWhatsAppAutoEnabled === true;
+  if (!access.ok || !access.limits.effectiveHasAIBrain) {
+    return { installed: true, available: false, enabled, state: "unavailable", reason: "entitlement" };
+  }
   const auto = settings?.aiMode === "full_auto" || settings?.aiMode === "auto";
   const [latest] = enabled ? await db.select({ status: automationTimerJobs.status, reason: automationTimerJobs.lastError })
     .from(automationTimerJobs).where(and(eq(automationTimerJobs.userId, userId), eq(automationTimerJobs.kind, KIND)))
     .orderBy(desc(automationTimerJobs.createdAt)).limit(1) : [];
+  const settingsHold = settings?.businessHoursOnly ? "business_hours_policy" :
+    user.autoReplyEnabled || (user.businessHoursEnabled && user.awayMessageEnabled) ? "canned_reply_configured" : null;
   return {
-    installed: true, available: true, enabled, state: enabled && auto ? "enabled" : "paused",
-    reason: enabled && auto && latest?.status === "skipped" ? latest.reason : null,
+    installed: true, available: true, enabled, state: enabled && auto && !settingsHold ? "enabled" : "paused",
+    reason: enabled && auto ? settingsHold ?? (latest?.status === "skipped" ? latest.reason : null) : null,
   };
 }
 
@@ -170,7 +177,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   let draft = choices[0];
   if (classification.kind !== "fair_housing") {
     const usage = await storage.getCurrentAiUsage(job.userId);
-    if (usage?.usageLimitReached || (usage?.repliesSuggested ?? 0) >= 10_000) return skip("usage_limit");
+    if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
     const knowledge = await storage.getAiBusinessKnowledge(job.userId);
     const history = [{ role: "user", content: inboundText }];
     const generate = dependencies.generate ?? (async (...args) => {
@@ -181,7 +188,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       job.userId, turn.conversationId,
       [{ role: "system", content: `Select the single most appropriate approved housing response for the current inquiry. Copy it exactly, with no additions: ${JSON.stringify(choices)}` }, ...history],
       knowledge || undefined, state.settings, undefined, classification.locale, undefined, undefined, "whatsapp",
-    );
+    ).catch(() => null);
+    if (!generated) return skip("generation_unavailable");
     if (generated.modelGenerationSucceeded) await storage.incrementAiUsage(job.userId, "repliesSuggested");
     draft = generated.suggestion.trim();
     if (!approvedHousingReply(classification, draft, [], inboundText) || generated.sendApprovedAssetId || generated.requiresPaymentLinkApproval) {

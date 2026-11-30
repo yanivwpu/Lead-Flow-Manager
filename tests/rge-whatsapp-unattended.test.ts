@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { approvedHousingReply, classifyRgeWhatsAppTurn, housingReplies } from "../shared/rgeWhatsAppReplyPolicy";
-import { processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
+import { enqueueRgeWhatsAppReply, processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { db } from "../drizzle/db";
 import { storage } from "../server/storage";
 import { subscriptionService } from "../server/subscriptionService";
 import type { AutomationTimerJob } from "../shared/schema";
@@ -160,4 +163,36 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   await attempt(buyer, "delivery_unknown");
   await attempt(buyer, "delivery_unknown");
   assert.equal(sendCount, 3, "uncertain delivery never repeats the provider call");
+});
+
+test("durable WhatsApp enqueue stores one job per inbound and stays off until explicitly enabled", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const fixtureDb = drizzle(pg);
+  await pg.exec(`
+    CREATE TABLE automation_timer_jobs (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(), user_id varchar NOT NULL, kind text NOT NULL,
+      run_at timestamp NOT NULL, status varchar NOT NULL DEFAULT 'pending', dedup_key text UNIQUE NOT NULL,
+      payload jsonb NOT NULL, snapshot_last_inbound_at timestamp, stuck_recoveries integer DEFAULT 0,
+      fail_count integer DEFAULT 0, max_fail_retries integer DEFAULT 3, locked_at timestamp,
+      last_error text, created_at timestamp DEFAULT now()
+    );
+  `);
+  t.mock.method(db, "insert", fixtureDb.insert.bind(fixtureDb));
+  const settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: false };
+  t.mock.method(storage, "getAiSettings", async () => settings);
+  t.mock.method(storage, "getActiveWorkflowsByTrigger", async () => []);
+  const turn = {
+    contactId: "contact", conversationId: "conversation", messageId: "persisted-inbound",
+    provider: "meta" as const, destination: "meta", owner: null, receivedAtMs: Date.now(), sender: "15550000001",
+  };
+  const action = () => enqueueRgeWhatsAppReply("owner", turn, true, "I want to buy a condo");
+  const jobs = () => pg.query(`SELECT kind, status, payload FROM automation_timer_jobs`);
+  await action();
+  assert.equal((await jobs()).rows.length, 0);
+  settings.rgeWhatsAppAutoEnabled = true;
+  await Promise.all([action(), action(), action()]);
+  const rows = (await jobs()).rows;
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0], { kind: "rge_whatsapp_ai_reply", status: "pending", payload: turn });
 });
