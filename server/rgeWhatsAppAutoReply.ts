@@ -1,7 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import { automationTimerJobs, type AutomationTimerJob } from "@shared/schema";
-import { approvedHousingReply, classifyRgeWhatsAppTurn, housingReplyChoices } from "@shared/rgeWhatsAppReplyPolicy";
+import { classifyRgeWhatsAppTurn, fairHousingConcern, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
 import { contactHasAutomationsPaused } from "@shared/contactAutomationsPause";
 import { isConversationHandoffActive } from "@shared/handoffActivity";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
@@ -18,17 +18,8 @@ import { evaluateFullAutoSend, businessKnowledgeFromAiRecord } from "./aiAutoSen
 import { hasInboxHumanTyping } from "./presence";
 import { channelService } from "./channelService";
 
-const KIND = "rge_whatsapp_ai_reply";
-type TurnJob = {
-  contactId: string;
-  conversationId: string;
-  messageId: string;
-  provider: "meta" | "twilio";
-  destination: string;
-  owner: "chatbot" | "workflow" | null;
-  receivedAtMs: number;
-  sender: string;
-};
+import { availableHousingQuestions, renderHousingPlan, resolveHousingConversation } from "./rgeWhatsAppConversation";
+import { RGE_WHATSAPP_REPLY_JOB as KIND, releaseWhatsAppReply, type WhatsAppReplyTurn as TurnJob } from "./rgeWhatsAppOutbox";
 
 export async function rgeWhatsAppAutoStatus(userId: string) {
   const [settings, install, user, access] = await Promise.all([
@@ -50,7 +41,7 @@ export async function rgeWhatsAppAutoStatus(userId: string) {
     user.autoReplyEnabled || (user.businessHoursEnabled && user.awayMessageEnabled) ? "canned_reply_configured" : null;
   return {
     installed: true, available: true, enabled, state: enabled && auto && !settingsHold ? "enabled" : "paused",
-    reason: enabled && auto ? settingsHold ?? (latest?.status === "skipped" ? latest.reason : null) : null,
+    reason: enabled && auto ? settingsHold ?? (latest?.status === "failed" ? "generation_unavailable" : latest?.status === "skipped" || latest?.status === "completed" ? latest.reason : null) : null,
   };
 }
 
@@ -59,15 +50,19 @@ export async function wantsUnattendedRgeWhatsApp(userId: string) {
   return settings?.rgeWhatsAppAutoEnabled === true && ["full_auto", "auto"].includes(settings.aiMode);
 }
 
-export async function canPreferUnattendedRgeWhatsApp(userId: string, text: string, first: boolean) {
-  const { kind } = classifyRgeWhatsAppTurn(text);
+export async function canPreferUnattendedRgeWhatsApp(userId: string, text: string, first: boolean, conversationId?: string) {
+  const settings = await storage.getAiSettings(userId);
+  if (settings?.rgeWhatsAppAutoEnabled !== true || !["full_auto", "auto"].includes(settings.aiMode)) return false;
+  const { kind } = conversationId
+    ? resolveHousingConversation(await storage.getMessages(conversationId, 7),
+      readConversationAiControl((await storage.getConversation(conversationId))?.aiControl).generationEpoch).classification
+    : classifyRgeWhatsAppTurn(text);
   if (kind === "unverified_intent" || kind === "human_review") return false;
-  const [settings, user, install, access] = await Promise.all([
-    storage.getAiSettings(userId), storage.getUserForSession(userId),
+  const [user, install, access] = await Promise.all([
+    storage.getUserForSession(userId),
     storage.getTemplateInstall(userId, RGE_TEMPLATE_ID), evaluateGrowthEngineAccess(userId, { readOnly: true }),
   ]);
-  return settings?.rgeWhatsAppAutoEnabled === true && ["full_auto", "auto"].includes(settings.aiMode) &&
-    !settings.businessHoursOnly && install?.installStatus === "installed" && access.ok && access.limits.effectiveHasAIBrain &&
+  return !settings.businessHoursOnly && install?.installStatus === "installed" && access.ok && access.limits.effectiveHasAIBrain &&
     !!user && !user.autoReplyEnabled && !(user.businessHoursEnabled && user.awayMessageEnabled) &&
     deriveWhatsappConnectedReason(user) !== "none" && !(await rgeWhatsAppWorkflowOwnsReply(userId, false, text)) &&
     (!first || !(await hasCustomRgeIntro(userId)));
@@ -86,10 +81,7 @@ async function hasCustomRgeIntro(userId: string) {
 export async function enqueueRgeWhatsAppReply(userId: string, turn: TurnJob, first: boolean, text: string) {
   if (!(await wantsUnattendedRgeWhatsApp(userId))) return;
   if (!turn.owner && await rgeWhatsAppWorkflowOwnsReply(userId, first, text)) turn = { ...turn, owner: "workflow" };
-  await db.insert(automationTimerJobs).values({
-    userId, kind: KIND, runAt: new Date(), dedupKey: `${KIND}:${userId}:${turn.messageId}`, payload: turn,
-    maxFailRetries: 1,
-  }).onConflictDoNothing({ target: automationTimerJobs.dedupKey });
+  await releaseWhatsAppReply(userId, turn);
 }
 
 /** W1/W3 reserve their existing outbound turn. W2/routing ownership comes from their actual result. */
@@ -130,7 +122,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const turn = job.payload as TurnJob;
   const skip = (reason: string) => storage.markAutomationTimerJobSkipped(job.id, reason);
   const target = { workspaceId: job.userId, contactId: turn.contactId, conversationId: turn.conversationId, channel: "whatsapp" };
-  if (turn.owner) return skip(`${turn.owner}_owns_reply`);
+  if (turn.owner && !turn.awaitingArbitration) return skip(`${turn.owner}_owns_reply`);
   const load = async () => {
     const [contact, conversation, settings, user, install, access, rows, activity, canonical] = await Promise.all([
       storage.getContact(turn.contactId), storage.getConversation(turn.conversationId), storage.getAiSettings(job.userId),
@@ -161,18 +153,46 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         !conversation.windowExpiresAt || !(conversation.windowExpiresAt.getTime() > Date.now() + 120_000)) {
       return { reason: "whatsapp_window_closed" } as const;
     }
+    const delivered = rows.find((message) => {
+      const meta = message.generationMeta as { source?: string; inboundMessageId?: string; policy?: string } | null;
+      return message.direction === "outbound" && message.generatedBy === "ai_brain" &&
+        ["sent", "delivered", "read"].includes(message.status) && meta?.source === KIND && meta.inboundMessageId === turn.messageId;
+    });
+    if (delivered) return { reason: "already_delivered", delivered } as const;
     const inbound = rows.at(-1);
     if (!inbound || inbound.id !== turn.messageId || inbound.direction !== "inbound" || inbound.userId !== job.userId ||
         (inbound.generatedBy && inbound.generatedBy !== "human") || inbound.contentType !== "text") {
       return { reason: "turn_superseded" } as const;
     }
-    return { inbound, settings, control } as const;
+    return { inbound, settings, control, rows } as const;
   };
 
   const state = await load();
-  if (!state.inbound) return skip(state.reason);
+  if (!state.inbound) {
+    if (state.delivered) {
+      const meta = state.delivered.generationMeta as { policy?: string } | null;
+      return storage.markAutomationTimerJobCompleted(job.id, meta?.policy === "fair_housing" ? "fair_housing_redirect_sent" : undefined);
+    }
+    return skip(state.reason);
+  }
+  if (turn.awaitingArbitration) {
+    const { evaluateChatbotInboundArbitration } = await import("./chatbotEngine");
+    const chatbot = await evaluateChatbotInboundArbitration({
+      userId: job.userId, contactId: turn.contactId, conversationId: turn.conversationId,
+      channel: "whatsapp", message: state.inbound.content || "", isNewConversation: turn.first === true,
+    });
+    if (chatbot.flowMatched) return skip("chatbot_owns_reply");
+    if (await rgeWhatsAppWorkflowOwnsReply(job.userId, false, state.inbound.content || "") ||
+        (turn.first && await hasCustomRgeIntro(job.userId))) return skip("workflow_owns_reply");
+    const [w2] = await db.select({ id: automationTimerJobs.id }).from(automationTimerJobs)
+      .where(and(eq(automationTimerJobs.userId, job.userId), inArray(automationTimerJobs.kind, ["w2_qualification", "w2_routing"]),
+        inArray(automationTimerJobs.status, ["pending", "running", "completed"]),
+        sql`${automationTimerJobs.payload}->>'contactId' = ${turn.contactId}`,
+        sql`${automationTimerJobs.snapshotLastInboundAt} >= ${state.inbound.createdAt?.toISOString() || new Date(turn.receivedAtMs).toISOString()}::timestamp - interval '2 seconds'`)).limit(1);
+    if (w2) return skip("workflow_owns_reply");
+  }
   const inboundText = state.inbound.content || "";
-  const classification = classifyRgeWhatsAppTurn(inboundText);
+  const { classification, context, captured } = resolveHousingConversation(state.rows, state.control.generationEpoch);
   if (classification.kind === "unverified_intent") return skip(classification.kind);
   if (classification.kind === "human_review") {
     await storage.createActivityEvent({
@@ -186,30 +206,36 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   if (before.latestReply?.createdAt && state.inbound.createdAt && before.latestReply.createdAt >= state.inbound.createdAt) return skip("already_replied");
   if (!(await dependencies.rateLimit(`rge-wa-ai:${job.userId}`, 30, 3_600_000)).allowed) return skip("rate_limit");
 
-  // Never pass contact history, inferred profiles or inventory into the model.
-  // Model output must independently satisfy the exact localized reply contract.
-  const choices = housingReplyChoices(classification, inboundText);
-  let draft = choices[0];
-  if (classification.kind !== "fair_housing") {
+  const safeRedirect = classification.kind === "fair_housing";
+  let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : "";
+  let nextContext = context;
+  if (!safeRedirect && context) {
+    const choices = availableHousingQuestions(context);
+    const planOptions = choices.length ? choices : ["complete"];
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
     const knowledge = await storage.getAiBusinessKnowledge(job.userId);
     const history = [{ role: "user", content: inboundText }];
+    const task = `Choose the most helpful next action for this ${context.kind} inquiry using its confirmed objective criteria. Set the JSON reply field to exactly one action from ${JSON.stringify(planOptions)}. Confirmed criteria: ${JSON.stringify(context.criteria)}. Do not draft an answer or invent property information.`;
     const generate = dependencies.generate ?? (async (...args) => {
       const { aiService } = await import("./aiService");
       return aiService.suggestReply(...args);
     });
     const generated = await generate(
       job.userId, turn.conversationId,
-      [{ role: "system", content: `Select the single most appropriate approved housing response for the current inquiry. Copy it exactly, with no additions: ${JSON.stringify(choices)}` }, ...history],
+      [{ role: "system", content: task }, ...history],
       knowledge || undefined, state.settings, undefined, classification.locale, undefined, undefined, "whatsapp",
     ).catch(() => null);
     if (!generated) return skip("generation_unavailable");
     if (generated.modelGenerationSucceeded) await storage.incrementAiUsage(job.userId, "repliesSuggested");
-    draft = generated.suggestion.trim();
-    if (!approvedHousingReply(classification, draft, [], inboundText) || generated.sendApprovedAssetId || generated.requiresPaymentLinkApproval) {
+    const action = generated.suggestion.trim().toLowerCase();
+    const ask = choices.find((choice) => choice === action) ?? null;
+    if ((!ask && (action !== "complete" || choices.length)) || generated.sendApprovedAssetId || generated.requiresPaymentLinkApproval) {
       return skip("reply_policy_hold");
     }
+    nextContext = { ...context, ask };
+    draft = renderHousingPlan(context, captured || {}, ask);
+    if (fairHousingConcern(draft)) return skip("reply_policy_hold");
     const gate = evaluateFullAutoSend({
       businessMode: "auto", channel: "whatsapp", conversationHistory: history, suggestion: draft,
       confidence: generated.confidence, confidenceProvided: generated.confidenceProvided,
@@ -224,7 +250,10 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const validateBeforeSend = async () => {
     const live = await load();
     if (!live.inbound || live.inbound.content !== inboundText) throw new InboxCoordinationError(live.reason || "turn_superseded");
-    if (!approvedHousingReply(classifyRgeWhatsAppTurn(live.inbound.content), draft, [], inboundText)) {
+    const latest = resolveHousingConversation(live.rows, live.control.generationEpoch);
+    if (!draft || fairHousingConcern(draft) || latest.classification.kind !== classification.kind ||
+        live.control.generationEpoch !== state.control.generationEpoch ||
+        (!safeRedirect && JSON.stringify(latest.context?.criteria) !== JSON.stringify(context?.criteria))) {
       throw new InboxCoordinationError("reply_policy_hold");
     }
   };
@@ -241,7 +270,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       }, () => dependencies.send({
         userId: job.userId, contactId: turn.contactId, forceChannel: "whatsapp", suppressFallback: true,
         enforceWhatsAppCustomerServiceWindow: true, content: draft, generatedBy: "ai_brain",
-        generationMeta: { inboundMessageId: turn.messageId, source: KIND, policy: classification.kind, listingIds: [] },
+        generationMeta: { inboundMessageId: turn.messageId, source: KIND, policy: classification.kind, housingContext: nextContext, listingIds: [] },
       }));
       return guarded.ok ? { ...guarded.result, reason: "provider_hold" } : { success: false, reason: guarded.reason };
     });
@@ -254,7 +283,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
           recommendationIds: [], actor: "ai_brain",
         },
       }).catch(() => undefined);
-      return skip("fair_housing_request_not_applied");
+      return storage.markAutomationTimerJobCompleted(job.id, "fair_housing_redirect_sent");
     }
     return storage.markAutomationTimerJobCompleted(job.id);
   } catch (error) {

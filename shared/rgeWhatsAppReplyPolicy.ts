@@ -14,28 +14,10 @@ const SENSITIVE = /\b(?:unsubscribe|stop messaging|do not (?:contact|text)|opt o
 const DECLINED = /\b(?:not interested|no longer (?:want|looking)|don.t want to (?:buy|rent|sell)|no me interesa|ya no (?:quiero|busco)|no quiero que (?:me )?escrib\w*)\b|לא מעוניי[ןנ]|לא רוצ[היםות]|כבר לא מחפש/u;
 const ACCESSIBILITY = /\b(?:wheelchair.accessible|step.free|accessible bathroom|elevator|accesible|silla de ruedas|ascensor|sin escalones)\b|נגיש|כיסא גלגלים|מעלית|ללא מדרגות/u;
 
-export const housingReplies = {
-  en: {
-    buyer: "I can help with your home search. What location, budget, or property features are most important to you?",
-    seller: "I can help get your selling inquiry started. Where is the property located, and when are you hoping to sell?",
-    rental: "I can help with your rental search. What area, monthly budget, or move-in date works for you?",
-    accessibility: "Accessibility is a valid part of your search. Which features would you like the Realtor to verify?",
-    fair_housing: "Housing inquiries are handled using objective criteria. I can help with location, budget, size, amenities, or accessibility requirements.",
-  },
-  es: {
-    buyer: "Puedo ayudarte con la búsqueda de vivienda. ¿Qué zona, presupuesto o características son más importantes para ti?",
-    seller: "Puedo ayudarte a iniciar tu consulta de venta. ¿Dónde está la propiedad y cuándo esperas venderla?",
-    rental: "Puedo ayudarte a buscar un alquiler. ¿Qué zona, presupuesto mensual o fecha de mudanza te conviene?",
-    accessibility: "La accesibilidad es un criterio válido de búsqueda. ¿Qué características quieres que verifique el agente?",
-    fair_housing: "Las consultas de vivienda se atienden con criterios objetivos. Puedo ayudarte con la ubicación, el presupuesto, el tamaño, las comodidades o la accesibilidad.",
-  },
-  he: {
-    buyer: "אפשר לעזור בחיפוש נכס לרכישה. אילו אזור, תקציב או מאפיינים הכי חשובים לך?",
-    seller: "אפשר לעזור להתחיל את תהליך המכירה. היכן נמצא הנכס ומתי תרצה למכור?",
-    rental: "אפשר לעזור בחיפוש דירה להשכרה. איזה אזור, תקציב חודשי או תאריך כניסה מתאימים לך?",
-    accessibility: "נגישות היא קריטריון תקף לחיפוש נכס. אילו מאפייני נגישות תרצה שהמתווך יאמת?",
-    fair_housing: "פניות בנושא דיור נבדקות לפי קריטריונים ענייניים. אפשר לעזור לפי מיקום, תקציב, גודל, מאפייני הנכס או דרישות נגישות.",
-  },
+export const fairHousingReplies = {
+  en: "Housing inquiries are handled using objective criteria. I can help with location, budget, size, amenities, or accessibility requirements.",
+  es: "Las consultas de vivienda se atienden con criterios objetivos. Puedo ayudarte con la ubicación, el presupuesto, el tamaño, las comodidades o la accesibilidad.",
+  he: "פניות בנושא דיור נבדקות לפי קריטריונים ענייניים. אפשר לעזור לפי מיקום, תקציב, גודל, מאפייני הנכס או דרישות נגישות.",
 } as const;
 
 export function housingLanguage(text: string) {
@@ -68,58 +50,4 @@ export function classifyRgeWhatsAppTurn(raw: string) {
   if (/\b(?:sell|selling|vender)\b|למכור/u.test(text)) return { locale, kind: "seller" } as const;
   if (/\b(?:rent|rental|lease|alquilar|rentar|alquiler|arrendar)\b|לשכור|להשכרה|שכירות/u.test(text)) return { locale, kind: "rental" } as const;
   return { locale, kind: "buyer" } as const;
-}
-
-/** Exact per-turn response contract. Future listing sends must use a separate verified policy. */
-export function approvedHousingReply(
-  turn: ReturnType<typeof classifyRgeWhatsAppTurn>,
-  draft: string,
-  listingIds: readonly string[] = [],
-  inboundText = "",
-): boolean {
-  if (listingIds.length || turn.kind === "human_review" || turn.kind === "unverified_intent") return false;
-  return housingReplyChoices(turn, inboundText).includes(draft) && !fairHousingConcern(draft);
-}
-
-const objectiveQuestions = {
-  en: {
-    geography: "Which area would you like the Realtor to focus on?",
-    budget: "What budget range would you like the Realtor to work with?",
-    size: "How many bedrooms or bathrooms would you like?",
-    timing: "What timing would work best for your move?",
-  },
-  es: {
-    geography: "¿En qué zona quieres que se enfoque el agente?",
-    budget: "¿Con qué rango de presupuesto quieres que trabaje el agente?",
-    size: "¿Cuántas habitaciones o baños necesitas?",
-    timing: "¿Cuándo te convendría mudarte?",
-  },
-  he: {
-    geography: "באיזה אזור כדאי למתווך להתמקד?",
-    budget: "מה טווח התקציב שכדאי למתווך לעבוד איתו?",
-    size: "כמה חדרי שינה או חדרי רחצה דרושים לך?",
-    timing: "מתי נוח לך לעבור?",
-  },
-} as const;
-
-/** Objective categories only. Never carry inferred identities or raw criteria into a property selector. */
-export function objectiveHousingCriteriaPresent(raw: string) {
-  const text = customerAuthoredText(raw).trim().toLowerCase();
-  if (fairHousingConcern(text)) return [];
-  return [
-    { key: "geography", present: /\b(?:near|close to|cerca de|junto a)\b|ליד|קרוב ל/u.test(text) },
-    { key: "budget", present: /[$€₪]\s*[0-9]|\b(?:budget|presupuesto)\b|תקציב/u.test(text) },
-    { key: "size", present: /\b[0-9]{1,2} (?:beds?|bedrooms?|baths?|habitaciones?|ba[ñn]os?)\b|חדרים/u.test(text) },
-    { key: "timing", present: /\b(?:next month|this month|asap|este mes|pr[oó]ximo mes)\b|חודש|מייד/u.test(text) },
-  ].filter((criterion) => criterion.present).map((criterion) => criterion.key);
-}
-
-export function housingReplyChoices(turn: ReturnType<typeof classifyRgeWhatsAppTurn>, inboundText: string): readonly string[] {
-  if (turn.kind === "unverified_intent" || turn.kind === "human_review") return [];
-  const standard = housingReplies[turn.locale][turn.kind];
-  if (turn.kind !== "buyer" && turn.kind !== "rental") return [standard];
-  const covered = objectiveHousingCriteriaPresent(inboundText);
-  return [standard, ...Object.entries(objectiveQuestions[turn.locale])
-    .filter(([key]) => !covered.includes(key))
-    .map(([, question]) => question)];
 }

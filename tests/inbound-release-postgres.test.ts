@@ -18,7 +18,7 @@ test('inbound receipts preserve legacy duplicates and fence concurrent/recovered
   const pool = new Pool({ connectionString: url.toString() });
   try {
     const dialect = new PgDialect();
-    for (const table of [tables.users, tables.contacts, tables.conversations, tables.messages]) {
+    for (const table of [tables.users, tables.contacts, tables.conversations, tables.messages, tables.aiSettings, tables.automationTimerJobs]) {
       const config = getTableConfig(table);
       const columns = config.columns.map(c => {
         let out = '"' + c.name + '" ' + c.getSQLType() + (c.primary ? ' PRIMARY KEY' : '');
@@ -101,6 +101,41 @@ test('inbound receipts preserve legacy duplicates and fence concurrent/recovered
         await persistClaimedInbound({userId:'owner',externalMessageId:second,direction:'inbound',contactId:'contact-b',conversationId:'tg-b',content:'Different customer'});
       });
       assert.equal((await pool.query("SELECT count(*)::int n FROM messages WHERE id='old-telegram'")).rows[0].n,1);
+    });
+    await t.test("WhatsApp receipt commits with the outbox and recovers across a lost webhook response", async () => {
+      const { stageWhatsAppReply, reserveWhatsAppWorkflowReply } = await import("../server/rgeWhatsAppOutbox");
+      const { storage } = await import("../server/storage");
+      await pool.query("CREATE UNIQUE INDEX fixture_timer_dedup ON automation_timer_jobs(dedup_key)");
+      await pool.query("INSERT INTO ai_settings(user_id,ai_mode,rge_whatsapp_auto_enabled) VALUES ('owner','full_auto',true)");
+      await pool.query("INSERT INTO conversations(id,user_id,contact_id,channel) VALUES ('wa','owner','contact','whatsapp')");
+      const receipt = { provider: "meta" as const, destination: "synthetic-destination", sender: "15550000001", receivedAtMs: Date.now() };
+      const insert = (id: string) => ({
+        userId: "owner", contactId: "contact", conversationId: "wa", direction: "inbound", contentType: "text",
+        externalMessageId: id, content: "I want to buy a home",
+      });
+      await assert.rejects(withInboundEvent("owner", "whatsapp", "before-commit", () =>
+        persistClaimedInbound(insert("before-commit"), async (tx, row) => {
+          await stageWhatsAppReply(tx, row, receipt, true);
+          throw Error("interrupted before commit");
+        })), /before commit/);
+      assert.equal((await pool.query("SELECT id FROM messages WHERE external_message_id='before-commit'")).rowCount, 0);
+      assert.equal((await pool.query("SELECT id FROM automation_timer_jobs")).rowCount, 0);
+      await assert.rejects(withInboundEvent("owner", "whatsapp", "after-commit", async () => {
+        await storage.createMessage(insert("after-commit"), { ...receipt, first: true });
+        throw Error("process stopped after commit");
+      }), /stopped after commit/);
+      await assert.rejects(withInboundEvent("owner", "whatsapp", "after-commit", () =>
+        storage.createMessage(insert("after-commit"), { ...receipt, first: true })), (err: any) => err.code === "23505");
+      const queued = (await pool.query("SELECT payload, status FROM automation_timer_jobs")).rows;
+      assert.equal(queued.length, 1);
+      assert.equal(queued[0].status, "pending");
+      assert.equal(queued[0].payload.awaitingArbitration, true);
+      await pool.query("UPDATE automation_timer_jobs SET run_at=now()-interval '1 second'");
+      const [job] = await storage.claimPendingAutomationTimerJobs();
+      assert.ok(job);
+      assert.equal((await storage.claimPendingAutomationTimerJobs()).length, 0);
+      assert.equal(await reserveWhatsAppWorkflowReply("owner", queued[0].payload.messageId), false,
+        "a late W2 handler yields to an already claimed recovery job");
     });
     await t.test('post-persist uncertainty does not replay downstream work', async () => {
       await assert.rejects(withInboundEvent('owner','facebook','accepted',async()=>{

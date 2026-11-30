@@ -1,0 +1,137 @@
+import { classifyRgeWhatsAppTurn, fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
+import type { Message } from "@shared/schema";
+import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
+import { RGE_WHATSAPP_REPLY_JOB } from "./rgeWhatsAppOutbox";
+
+const fields = ["geography", "budget", "size", "timing"] as const;
+type Field = typeof fields[number];
+type Kind = "buyer" | "seller" | "rental" | "accessibility";
+type Locale = "en" | "es" | "he";
+type Criteria = Partial<Record<Field, string>>;
+type Context = { kind: Kind; locale: Locale; criteria: Criteria; ask: Field | null; epoch: number };
+
+function criteriaIn(text: string, expected?: Field | null, locale?: Locale): Criteria {
+  const raw = text.trim().normalize("NFKC");
+  if (!raw || raw.length > 180 || fairHousingConcern(raw)) return {};
+  const budget = raw.replace(/^(?:budget|presupuesto|תקציב)[ :]{1,4}/iu, "");
+  const amount = findW2BudgetAmount(budget, getW2QualificationLanguage(raw) ?? getW2QualificationLanguage(locale === "he" ? "תקציב" : locale === "es" ? "presupuesto" : ""));
+  if (amount && [amount, amount + ".", amount + ","].includes(budget)) return { budget: amount };
+  if (expected === "budget" && /^\d{3,9}$/u.test(budget)) return { budget };
+  const size = /^([1-9][0-9]?)[ ]*(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדר(?:ים|י שינה)?)[.!]?$/iu.exec(raw)?.[1];
+  if (size) return { size };
+  const timing = /^(?:(?:move.in|moving|available|mudanza|entrada|כניסה|מעבר)[ :]{1,4})?((?:in |en |בעוד )?[1-9][0-9]?[ ]*(?:days?|weeks?|months?|d[ií]as?|semanas?|mes(?:es)?|ימים|שבועות|חודשים)|(?:next|this) (?:month|week)|(?:este|el pr[oó]ximo) mes|חודש הבא|החודש|\d{4}-\d{2}-\d{2}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ ]+[0-3]?\d)[.!]?$/iu.exec(raw)?.[1];
+  if (timing) return { timing };
+  const explicit = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu.exec(raw)?.[1];
+  const barePlace = expected === "geography" && /^(?:[\p{Lu}][\p{L}'-]{1,22})(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3}$/u.test(raw) ? raw : undefined;
+  const geography = explicit || barePlace;
+  if (geography && /^\p{L}{2,24}(?:[ '-]\p{L}{1,24}){0,3}$/u.test(geography) &&
+      !/\b(?:call|text|meet|dinner|birthday|thanks|hello|happy|friday|weekend|good|are|you|my|kids|school|family|people|llama|hola|gracias|familia|gente|white|black|christian|muslim|jewish)\b|תתקשר|תשלח|תודה|שלום|משפחה|ילדים|יהודי|מוסלמי|ערבי/iu.test(geography)) return { geography };
+  return {};
+}
+
+function priorContext(message: Message | undefined, inbound: Message, epoch: number): Context | undefined {
+  if (message?.direction !== "outbound" || message.userId !== inbound.userId ||
+      message.conversationId !== inbound.conversationId || message.contactId !== inbound.contactId ||
+      message.generatedBy !== "ai_brain" || !["sent", "delivered", "read"].includes(message.status) ||
+      !message.createdAt || !inbound.createdAt || inbound.createdAt.getTime() < message.createdAt.getTime() ||
+      inbound.createdAt.getTime() - message.createdAt.getTime() > 86_400_000) return;
+  const meta = message.generationMeta as { source?: string; housingContext?: Context } | null;
+  const context = meta?.housingContext;
+  if (meta?.source === RGE_WHATSAPP_REPLY_JOB && context?.epoch === epoch &&
+      ["buyer", "seller", "rental", "accessibility"].includes(context.kind) &&
+      ["en", "es", "he"].includes(context.locale)) return context;
+}
+
+function inboundCriteria(text: string, locale: Locale): Criteria {
+  if (fairHousingConcern(text)) return {};
+  const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text));
+  const bedrooms = /\b([1-9][0-9]?)[ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(text)?.[1];
+  return { ...criteriaIn(text, null, locale), ...(amount ? { budget: amount } : {}), ...(bedrooms ? { size: bedrooms } : {}) };
+}
+
+/** Only a contiguous, short burst may span the gap before the next accepted reply. */
+function recentHousingContext(rows: Message[], inbound: Message, epoch: number) {
+  const earlier = rows.slice(-7, -1);
+  const fragments: Message[] = [];
+  for (let i = earlier.length - 1; i >= 0; i--) {
+    const candidate = earlier[i];
+    if (candidate.userId !== inbound.userId || candidate.conversationId !== inbound.conversationId ||
+        candidate.contactId !== inbound.contactId || !candidate.createdAt || !inbound.createdAt) return;
+    let anchor: Context | undefined;
+    if (candidate.direction === "outbound") {
+      anchor = priorContext(candidate, inbound, epoch);
+      if (!anchor) return;
+    } else {
+      const elapsed = inbound.createdAt.getTime() - candidate.createdAt.getTime();
+      if (candidate.contentType !== "text" || (candidate.generatedBy && candidate.generatedBy !== "human") ||
+          elapsed < 0 || elapsed > 120_000) return;
+      const text = candidate.content || "";
+      const result = classifyRgeWhatsAppTurn(text);
+      if (result.kind === "fair_housing" || result.kind === "human_review") return;
+      if (result.kind !== "unverified_intent") {
+        anchor = { ...result, epoch, ask: null, criteria: inboundCriteria(text, result.locale) };
+      }
+    }
+    if (!anchor) {
+      fragments.unshift(candidate);
+      continue;
+    }
+    let captured: Criteria = {};
+    for (const fragment of fragments) {
+      const answer = criteriaIn(fragment.content || "", anchor.ask, anchor.locale);
+      if (!Object.keys(answer).length) return;
+      captured = { ...captured, ...answer };
+    }
+    return { context: { ...anchor, criteria: { ...anchor.criteria, ...captured } }, captured };
+  }
+}
+
+export function resolveHousingConversation(rows: Message[], epoch: number) {
+  const inbound = rows.at(-1);
+  const text = inbound?.content || "";
+  const classification = classifyRgeWhatsAppTurn(text);
+  const prior = inbound ? recentHousingContext(rows, inbound, epoch) : undefined;
+  const previous = prior?.context;
+  if (classification.kind === "human_review" || classification.kind === "fair_housing") return { classification };
+  if (previous && fairHousingConcern(text)) return { classification: { kind: "fair_housing", locale: previous.locale } as const };
+  if (classification.kind === "unverified_intent") {
+    const answer = criteriaIn(text, previous?.ask, previous?.locale);
+    if (!previous || !Object.keys(answer).length) return { classification };
+    const context = { ...previous, criteria: { ...previous.criteria, ...answer } };
+    return { classification: { kind: context.kind, locale: context.locale }, context, captured: { ...prior?.captured, ...answer } };
+  }
+  const captured = inboundCriteria(text, classification.locale);
+  const sameTopic = previous?.kind === classification.kind ? previous : undefined;
+  const context: Context = {
+    ...classification, epoch, ask: null, criteria: { ...sameTopic?.criteria, ...captured },
+  };
+  return { classification, context, captured };
+}
+
+const prompts = {
+  en: { geography: "Which area should the Realtor focus on?", budget: "What budget range works for you?",
+    size: "How many bedrooms are you looking for?", timing: "When are you hoping to move?", sellerTiming: "When are you hoping to sell?",
+    captured: "Thanks, I have those details.", complete: "The Realtor can review these details and confirm next steps.",
+    labels: { geography: "area", budget: "budget", size: "bedrooms", timing: "timing" } },
+  es: { geography: "¿En qué zona quieres que se enfoque el agente?", budget: "¿Qué rango de presupuesto te conviene?",
+    size: "¿Cuántos dormitorios buscas?", timing: "¿Cuándo esperas mudarte?", sellerTiming: "¿Cuándo esperas vender?",
+    captured: "Gracias, ya tengo esos datos.", complete: "El agente puede revisar estos datos y confirmar los próximos pasos.",
+    labels: { geography: "zona", budget: "presupuesto", size: "dormitorios", timing: "fecha" } },
+  he: { geography: "באיזה אזור כדאי למתווך להתמקד?", budget: "איזה טווח תקציב מתאים לך?",
+    size: "כמה חדרי שינה דרושים לך?", timing: "מתי מתאים לך לעבור?", sellerTiming: "מתי מתאים לך למכור?",
+    captured: "תודה, הפרטים נקלטו.", complete: "המתווך יכול לבדוק את הפרטים ולאשר את הצעדים הבאים.",
+    labels: { geography: "אזור", budget: "תקציב", size: "חדרי שינה", timing: "מועד" } },
+} as const;
+
+export function availableHousingQuestions(context: Context): Field[] {
+  const applicable = context.kind === "seller" ? ["geography", "timing"] : fields;
+  return fields.filter((field) => applicable.includes(field) && !context.criteria[field]);
+}
+
+/** Render facts from validated inbound values. The model selects the next action. */
+export function renderHousingPlan(context: Context, captured: Criteria, ask: Field | null) {
+  const language = prompts[context.locale];
+  const values = fields.filter((field) => captured[field]).map((field) => `${language.labels[field]}: ${captured[field]}`);
+  const acknowledgment = values.length ? `${language.captured} ${values.join(", ")}. ` : "";
+  return acknowledgment + (ask ? context.kind === "seller" && ask === "timing" ? language.sellerTiming : language[ask] : language.complete);
+}

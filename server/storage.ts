@@ -1,3 +1,4 @@
+import { stageWhatsAppReply, type WhatsAppInboundReceipt } from "./rgeWhatsAppOutbox";
 import { runtimeDrain } from "./runtimeDrain";
 import { persistClaimedInbound, inboundMessageIdPredicate } from "./inboundDedup";
 import { safeDatabaseErrorDiagnostic } from "./startupSchemaDiagnostics";
@@ -421,7 +422,7 @@ export interface IStorage {
   getMessage(id: string): Promise<Message | undefined>;
   getMessageByExternalId(externalMessageId: string): Promise<Message | undefined>;
   getMessageByUserExternalId(userId: string, externalMessageId: string, channel?: string): Promise<Message | undefined>;
-  createMessage(message: InsertMessage): Promise<Message>;
+  createMessage(message: InsertMessage, whatsapp?: WhatsAppInboundReceipt & { first: boolean }): Promise<Message>;
   updateMessage(id: string, updates: Partial<Message>): Promise<Message | undefined>;
   deleteMessage(id: string): Promise<void>;
   
@@ -575,7 +576,7 @@ export interface IStorage {
   cancelPendingAutomationTimerJobsForUserContactKinds(userId: string, contactId: string, kinds: string[]): Promise<number>;
   recoverStuckAutomationTimerJobs(): Promise<{ requeued: number; failedTerminal: number }>;
   claimPendingAutomationTimerJobs(limit?: number): Promise<AutomationTimerJob[]>;
-  markAutomationTimerJobCompleted(id: string): Promise<void>;
+  markAutomationTimerJobCompleted(id: string, outcome?: string): Promise<void>;
   markAutomationTimerJobFailed(id: string, errorMessage: string): Promise<void>;
   markAutomationTimerJobSkipped(id: string, reason: string): Promise<void>;
 
@@ -3081,9 +3082,18 @@ export class DbStorage implements IStorage {
     return result[0];
   }
 
-  async createMessage(message: InsertMessage): Promise<Message> {
-    const claimed = await persistClaimedInbound(message);
+  async createMessage(message: InsertMessage, whatsapp?: WhatsAppInboundReceipt & { first: boolean }): Promise<Message> {
+    const afterInsert = whatsapp ? (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], row: Message) =>
+      stageWhatsAppReply(tx, row, whatsapp, whatsapp.first) : undefined;
+    const claimed = await persistClaimedInbound(message, afterInsert);
     if (claimed) return claimed;
+    if (afterInsert) {
+      return db.transaction(async (tx) => {
+        const [row] = await tx.insert(messages).values(message).returning();
+        await afterInsert(tx, row);
+        return row;
+      });
+    }
     const result = await db.insert(messages).values(message).returning();
     return result[0];
   }
@@ -4979,10 +4989,10 @@ export class DbStorage implements IStorage {
     });
   }
 
-  async markAutomationTimerJobCompleted(id: string): Promise<void> {
+  async markAutomationTimerJobCompleted(id: string, outcome?: string): Promise<void> {
     await db
       .update(automationTimerJobs)
-      .set({ status: "completed", lockedAt: null, lastError: null })
+      .set({ status: "completed", lockedAt: null, lastError: outcome ?? null })
       .where(eq(automationTimerJobs.id, id));
   }
 

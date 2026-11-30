@@ -70,7 +70,7 @@ export async function withInboundEvent<T>(userId: string, channel: string, exter
 }
 
 /** Claim ownership and message persistence commit atomically. A recovered owner fences the old process. */
-export async function persistClaimedInbound(message: InsertMessage): Promise<Message | undefined> {
+export async function persistClaimedInbound(message: InsertMessage, afterInsert?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], row: Message) => Promise<void>): Promise<Message | undefined> {
   const claim = claims.getStore();
   if (!claim || message.direction !== 'inbound' || message.userId !== claim.userId || message.externalMessageId !== claim.externalId) return undefined;
   return db.transaction(async tx => {
@@ -82,6 +82,7 @@ export async function persistClaimedInbound(message: InsertMessage): Promise<Mes
       AND p.id=${message.contactId} AND p.user_id=${claim.userId}`));
     if (!target) throw new InboundRetryError();
     const [saved] = await tx.insert(messages).values(message).returning();
+    await afterInsert?.(tx, saved);
     await tx.execute(sql`UPDATE inbound_message_receipts SET message_id=${saved.id},lease_until=NULL WHERE ${key(claim)}`);
     return saved;
   });

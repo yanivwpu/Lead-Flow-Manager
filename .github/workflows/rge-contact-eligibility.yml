@@ -18,7 +18,7 @@ on:
       - 'server/inventory/**'
       - 'server/routes/googleSheetsInventory.ts'
       - 'server/workflowEngine.ts'
-      - 'server/rgeWhatsAppAutoReply.ts'
+      - 'server/rgeWhatsApp*.ts'
       - 'shared/rgeWhatsAppReplyPolicy.ts'
       - 'server/automationTimerHandlers.ts'
       - 'tests/rge-*.test.ts'

@@ -1181,6 +1181,7 @@ class ChannelService {
     preferredContactId?: string;
     /** Commerce mirror on existing messaging threads — skips chatbot, keyword workflows, AI handoff, auto-reply. */
     inboundMode?: "commerce";
+    whatsappReceipt?: import("./rgeWhatsAppOutbox").WhatsAppInboundReceipt;
     /** Public webchat attribution — e.g. agent page embed sets `agent_page`. */
     webchatLeadSource?: "agent_page" | "agent_page_embed" | "website";
     webchatPageContext?: import("@shared/webchatPageContext").WebchatPageContext;
@@ -1562,7 +1563,8 @@ class ChannelService {
         status: "delivered",
         externalMessageId,
         ...(templateVariables ? { templateVariables } : {}),
-      });
+      }, channel === "whatsapp" && !isCommerceInbound && params.whatsappReceipt
+        ? { ...params.whatsappReceipt, first: isNewConversation } : undefined);
     } catch (err: unknown) {
       if (externalMessageId && isUniqueExternalMessageViolation(err)) {
         logInboundDuplicateIgnored(channel, externalMessageId);

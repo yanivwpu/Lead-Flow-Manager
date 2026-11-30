@@ -1,5 +1,6 @@
-import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus, wantsUnattendedRgeWhatsApp } from "./rgeWhatsAppAutoReply";
-import { classifyRgeWhatsAppTurn, fairHousingConcern, housingLanguage, housingReplies } from "@shared/rgeWhatsAppReplyPolicy";
+import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
+import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
+import { classifyRgeWhatsAppTurn, fairHousingConcern, housingLanguage, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { replyState } from "./inboxSendCoordination";
@@ -2441,6 +2442,7 @@ export async function registerRoutes(
         mediaUrl: parsed.mediaUrl,
         mediaFilename: hasTwilioMedia ? `mms-${parsed.messageSid}` : undefined,
         externalMessageId: parsed.messageSid,
+        whatsappReceipt: channel === "whatsapp" ? { provider: "twilio", destination: matchedPhone, sender: normalizedFrom } : undefined,
       });
       requireInboundPersistence(inboxResult);
       const {
@@ -2463,7 +2465,7 @@ export async function registerRoutes(
 
       let w2OwnsWhatsAppTurn = false;
       const preferUnattended = channel === "whatsapp" && !hasTwilioMedia && !inboxChatbotWillFire &&
-        await canPreferUnattendedRgeWhatsApp(userId, parsed.body || "", isNewChat && inboxIsNewConv).catch(() => false);
+        await canPreferUnattendedRgeWhatsApp(userId, parsed.body || "", isNewChat && inboxIsNewConv, inboxConversation.id).catch(() => false);
       // Trigger workflow automations (Pro feature) — centralized dispatcher
       const updatedChat = await storage.getChat(chat.id);
       if (updatedChat) {
@@ -2505,7 +2507,9 @@ export async function registerRoutes(
                 const routing = await runServiceRoutingEngine(userId, updatedChat, parsed.body, inboxContact);
                 const routingMsg = routing.offerMessage || routing.routingMessage;
                 w2OwnsWhatsAppTurn = Boolean(w2.qualificationQuestion || routingMsg);
-                if (!inboxChatbotWillFire && inboxContact?.id && updatedChat.whatsappPhone) {
+                if (!inboxChatbotWillFire && inboxContact?.id && updatedChat.whatsappPhone &&
+                    (channel !== "whatsapp" || !w2OwnsWhatsAppTurn ||
+                      await reserveWhatsAppWorkflowReply(userId, inboxMessage.id))) {
                   const snap = inboxContact.lastIncomingAt ?? null;
                   const { scheduleW2FollowUpTimers } = await import("./automationTimerHandlers");
                   await scheduleW2FollowUpTimers({
@@ -3018,6 +3022,10 @@ export async function registerRoutes(
               // Store Meta media ID in platform_media_id so the proxy can fetch it on demand
               platformMediaId: incomingMessage.mediaId,
               externalMessageId: incomingMessage.messageId,
+              whatsappReceipt: signatureValid && Buffer.isBuffer(rawBodyBuffer) ? {
+                provider: "meta", destination: incomingMessage.phoneNumberId, sender: incomingMessage.from,
+                receivedAtMs: Number(incomingMessage.timestamp) * 1000 || 0,
+              } : undefined,
             }).then((result) => {
               requireInboundPersistence(result);
               metaInboxResult = { chatbotWillFire: result.chatbotWillFire, isNewConversation: result.isNewConversation, deduped: result.deduped };
@@ -3388,9 +3396,7 @@ export async function registerRoutes(
         }
       }
 
-      const holdMetaAckForRge = Boolean(metaInboxContact?.userId && metaInboxMessageId && incomingMessage?.type === "text" &&
-        await wantsUnattendedRgeWhatsApp(metaInboxContact.userId).catch(() => false));
-      if (!holdMetaAckForRge) res.status(200).send("EVENT_RECEIVED");
+      res.status(200).send("EVENT_RECEIVED");
 
       // Process legacy chat write and other side effects asynchronously (non-critical)
       if (incomingMessage && metaInboxContact && metaInboxConversationId && metaInboxMessageId &&
@@ -3439,8 +3445,8 @@ export async function registerRoutes(
             await markMessageAsRead(user.id, incomingMessage.messageId);
 
             const persisted = metaInboxResult as { chatbotWillFire: boolean; isNewConversation: boolean } | null;
-            const preferUnattended = Boolean(holdMetaAckForRge && !persisted?.chatbotWillFire &&
-              await canPreferUnattendedRgeWhatsApp(user.id, incomingMessage.text || "", messages.length === 1 && !!persisted?.isNewConversation).catch(() => false));
+            const preferUnattended = Boolean(signatureValid && Buffer.isBuffer(rawBodyBuffer) && !persisted?.chatbotWillFire &&
+              await canPreferUnattendedRgeWhatsApp(user.id, incomingMessage.text || "", messages.length === 1 && !!persisted?.isNewConversation, metaInboxConversationId).catch(() => false));
             if (messages.length === 1 || incomingMessage.text) {
               const metaInboundText = incomingMessage.text || "";
               const metaBookingIntent = detectHighConfidenceBookingIntent(metaInboundText);
@@ -3487,7 +3493,8 @@ export async function registerRoutes(
                       const routing = await runServiceRoutingEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact ?? undefined);
                       const routingMsg = routing.offerMessage || routing.routingMessage;
                       w2OwnsWhatsAppTurn = Boolean(w2.qualificationQuestion || routingMsg);
-                      if (!chatbotHandlesReplyMeta && metaInboxContact?.id && incomingMessage.from) {
+                      if (!chatbotHandlesReplyMeta && metaInboxContact?.id && incomingMessage.from &&
+                          (!w2OwnsWhatsAppTurn || await reserveWhatsAppWorkflowReply(user.id, metaInboxMessageId))) {
                         const snap = metaInboxContact.lastIncomingAt ?? null;
                         const { scheduleW2FollowUpTimers } = await import("./automationTimerHandlers");
                         await scheduleW2FollowUpTimers({
@@ -3541,8 +3548,6 @@ export async function registerRoutes(
           }
         }
       }
-
-      if (holdMetaAckForRge) res.status(200).send("EVENT_RECEIVED");
 
       if (statusUpdate) {
         devLog("Meta status update:", statusUpdate);
@@ -11587,7 +11592,7 @@ export async function registerRoutes(
             const latest = (await storage.getMessages(convOwned.id, 12)).reverse().find((message) => message.direction === "inbound");
             if (latest?.content && fairHousingConcern(latest.content)) {
               return res.json({
-                suggestion: housingReplies[housingLanguage(latest.content)].fair_housing,
+                suggestion: fairHousingReplies[housingLanguage(latest.content)],
                 autoSendAllowed: false, autoSendReason: "fair_housing_request_not_applied",
               });
             }
@@ -12183,7 +12188,7 @@ export async function registerRoutes(
       if (messagingChannel === "whatsapp" && suggestion.suggestion && fairHousingConcern(suggestion.suggestion) &&
           (await storage.getTemplateInstall(userId, "realtor-growth-engine"))?.installStatus === "installed") {
         return res.json({
-          suggestion: housingReplies[housingLanguage(lastInbound)].fair_housing,
+          suggestion: fairHousingReplies[housingLanguage(lastInbound)],
           autoSendAllowed: false, autoSendReason: "fair_housing_request_not_applied",
         });
       }
