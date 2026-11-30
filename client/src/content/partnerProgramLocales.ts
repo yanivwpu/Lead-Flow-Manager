@@ -43,6 +43,8 @@ const es = {
   links: ["Bandeja unificada", "Configuración de WhatsApp Business API", "AI Copilot", "Plantillas de automatización", "CRM para Shopify", "CRM inmobiliario", "Integración MLS", "Páginas de agentes", "Realtor Growth Engine", "CRM para WhatsApp", "Calificación de leads con IA", "Precios"],
   chrome: {
     program: "Programa de partners",
+    home: "Inicio",
+    clientCountExample: "P. ej., 25",
     portal: "Portal de partners",
     pricing: "Precios",
     apply: "Solicitar",
@@ -100,6 +102,8 @@ const he: typeof es = {
   links: ["תיבה מאוחדת", "חיבור WhatsApp Business API", "AI Copilot", "תבניות אוטומציה", "CRM ל-Shopify", "CRM לנדל״ן", "חיבור ל-MLS", "דפי סוכנים", "Realtor Growth Engine", "CRM ל-WhatsApp", "דירוג לידים עם AI", "מחירים"],
   chrome: {
     program: "תוכנית שותפים",
+    home: "בית",
+    clientCountExample: "לדוגמה, 25",
     portal: "פורטל שותפים",
     pricing: "מחירים",
     apply: "הגשת בקשה",
@@ -125,6 +129,8 @@ const he: typeof es = {
 
 const englishChrome = {
   program: "Partner Program",
+  home: "Home",
+  clientCountExample: "e.g. 25",
   portal: "Partner Portal",
   pricing: "Pricing",
   apply: "Apply",

@@ -82,7 +82,7 @@ export function PartnerProgram() {
   const canonical = getCanonicalUrl(PAGE_PATH, locale, MARKETING_URL)!;
   const href = (destination: string) => localizedInternalHref(destination, locale);
   const {
-    program, portal, pricing, apply, applyToPartner, bookCall, models, modelsIntro,
+    program, home, clientCountExample, portal, pricing, apply, applyToPartner, bookCall, models, modelsIntro,
     why, whyIntro, how, howIntro, faq, explore, ready, join, inboxCaption,
     copilotTitle, channelsTitle, channelsCaption, emailExample,
   } = copy.chrome;
@@ -247,7 +247,7 @@ export function PartnerProgram() {
         <div className="mx-auto max-w-6xl">
           <MarketingBreadcrumbs
             items={[
-              { label: locale === "he" ? "בית" : locale === "es" ? "Inicio" : "Home", href: href("/") },
+              { label: home, href: href("/") },
               { label: program, href: href(PAGE_PATH) },
             ]}
             className="mb-5"
@@ -516,7 +516,7 @@ export function PartnerProgram() {
                     <Input
                       value={clientCount}
                       onChange={(e) => setClientCount(e.target.value)}
-                      placeholder={locale === "en" ? "e.g. 25" : locale === "es" ? "P. ej., 25" : "לדוגמה, 25"}
+                      placeholder={clientCountExample}
                     />
                   </div>
                 </div>
