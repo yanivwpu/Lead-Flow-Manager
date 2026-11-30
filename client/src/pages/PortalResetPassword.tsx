@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { LanguageSelector } from "@/components/LanguageSelector";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -11,20 +13,17 @@ type PortalKind = "partner" | "sales";
 const COPY: Record<
   PortalKind,
   {
-    title: string;
     api: string;
     loginHref: string;
     Icon: typeof Users;
   }
 > = {
   partner: {
-    title: "Partner Portal",
     api: "/api/partner-portal/reset-password",
     loginHref: "/partner-portal",
     Icon: Users,
   },
   sales: {
-    title: "Sales Portal",
     api: "/api/sales-portal/reset-password",
     loginHref: "/sales-portal",
     Icon: Briefcase,
@@ -40,6 +39,7 @@ export function SalesResetPassword() {
 }
 
 function PortalResetPassword({ portal }: { portal: PortalKind }) {
+  const { t, i18n } = useTranslation();
   const cfg = COPY[portal];
   const Icon = cfg.Icon;
   const [, setLocation] = useLocation();
@@ -48,13 +48,13 @@ function PortalResetPassword({ portal }: { portal: PortalKind }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<"token" | "mismatch" | "length" | "rate" | "retry" | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const tokenParam = params.get("token");
-    if (!tokenParam) setError("Invalid or missing reset token");
+    if (!tokenParam) setError("token");
     else setToken(tokenParam);
   }, []);
 
@@ -68,15 +68,15 @@ function PortalResetPassword({ portal }: { portal: PortalKind }) {
     e.preventDefault();
     setError(null);
     if (!token) {
-      setError("Invalid or missing reset token");
+      setError("token");
       return;
     }
     if (password !== confirmPassword) {
-      setError("Passwords do not match");
+      setError("mismatch");
       return;
     }
     if (Array.from(password).length < 7) {
-      setError("Password must be at least 7 characters");
+      setError("length");
       return;
     }
     setIsLoading(true);
@@ -86,11 +86,13 @@ function PortalResetPassword({ portal }: { portal: PortalKind }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password, confirmPassword }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to reset password");
+      if (!res.ok) {
+        setError(res.status === 429 ? "rate" : "retry");
+        return;
+      }
       setIsSuccess(true);
-    } catch (err: any) {
-      setError(err.message || "Failed to reset password");
+    } catch {
+      setError("retry");
     } finally {
       setIsLoading(false);
     }
@@ -99,8 +101,9 @@ function PortalResetPassword({ portal }: { portal: PortalKind }) {
   return (
     <>
       <NoIndexHelmet />
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+      <div dir={i18n.dir()} className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-md">
+          <div className="flex justify-end"><LanguageSelector /></div>
           <div className="text-center mb-6">
             <div className="h-14 w-14 bg-brand-green rounded-xl flex items-center justify-center mx-auto mb-4">
               {isSuccess ? (
@@ -109,19 +112,19 @@ function PortalResetPassword({ portal }: { portal: PortalKind }) {
                 <Icon className="h-7 w-7 text-white" />
               )}
             </div>
-            <h1 className="text-2xl font-display font-bold text-gray-900">{cfg.title}</h1>
+            <h1 className="text-2xl font-display font-bold text-gray-900">{portal === "partner" ? t("portalRecovery.partner") : t("portalRecovery.sales")}</h1>
             <p className="text-gray-600 mt-2">
-              {isSuccess ? "Password updated" : "Choose a new password"}
+              {isSuccess ? t("portalRecovery.updated") : t("portalRecovery.choosePassword")}
             </p>
           </div>
 
           {isSuccess ? (
             <div className="space-y-4 text-center" data-testid="portal-reset-success">
               <p className="text-sm text-emerald-800">
-                Password updated successfully. You can now sign in.
+                {t("portalRecovery.updatedHelp")}
               </p>
               <Link href={cfg.loginHref}>
-                <Button className="w-full bg-brand-green hover:bg-green-700">Go to login</Button>
+                <Button className="w-full bg-brand-green hover:bg-green-700">{t("publicAccess.loginGo")}</Button>
               </Link>
             </div>
           ) : (
@@ -131,11 +134,17 @@ function PortalResetPassword({ portal }: { portal: PortalKind }) {
                   className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600"
                   data-testid="portal-reset-error"
                 >
-                  {error}
+                  {{
+                    token: t("publicAccess.missingToken"),
+                    mismatch: t("publicAccess.mismatch"),
+                    length: t("publicAccess.minLength"),
+                    rate: t("portalRecovery.rateLimited"),
+                    retry: t("publicAccess.resetRetry"),
+                  }[error]}
                 </div>
               ) : null}
               <div>
-                <Label htmlFor="portal-new-password">New password</Label>
+                <Label htmlFor="portal-new-password">{t("publicAccess.newPassword")}</Label>
                 <div className="relative mt-1">
                   <Input
                     id="portal-new-password"
@@ -143,12 +152,13 @@ function PortalResetPassword({ portal }: { portal: PortalKind }) {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="pr-10"
+                    className="pe-10"
                     data-testid="portal-reset-password"
                   />
                   <button
                     type="button"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
+                    aria-label={showPassword ? t("publicAccess.hidePassword") : t("publicAccess.showPassword")}
+                    className="absolute end-3 top-1/2 -translate-y-1/2 text-gray-400"
                     onClick={() => setShowPassword((v) => !v)}
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -156,7 +166,7 @@ function PortalResetPassword({ portal }: { portal: PortalKind }) {
                 </div>
               </div>
               <div>
-                <Label htmlFor="portal-confirm-password">Confirm new password</Label>
+                <Label htmlFor="portal-confirm-password">{t("publicAccess.confirmNew")}</Label>
                 <Input
                   id="portal-confirm-password"
                   type={showPassword ? "text" : "password"}
@@ -175,16 +185,16 @@ function PortalResetPassword({ portal }: { portal: PortalKind }) {
               >
                 {isLoading ? (
                   <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Updating…
+                    <Loader2 className="me-2 h-4 w-4 animate-spin" />
+                    {t("portalRecovery.updating")}
                   </>
                 ) : (
-                  "Update password"
+                  t("portalRecovery.update")
                 )}
               </Button>
               <p className="text-center text-sm text-gray-500">
                 <Link href={cfg.loginHref} className="text-brand-green hover:underline">
-                  Back to login
+                  {t("publicAccess.loginBack")}
                 </Link>
               </p>
             </form>

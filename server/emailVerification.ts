@@ -128,9 +128,9 @@ export async function createEmailVerificationToken(userId: string): Promise<stri
  * Unused prior tokens are invalidated only after Resend accepts the replacement.
  * Does not reveal whether the user already exists to the caller — caller controls messaging.
  */
-export async function issueEmailVerification(userId: string, email: string, name: string): Promise<boolean> {
+export async function issueEmailVerification(userId: string, email: string, name: string, recipientLanguage?: unknown): Promise<boolean> {
   const issued = await insertEmailVerificationToken(userId);
-  const sent = await sendEmailVerificationEmail(name, email, issued.rawToken);
+  const sent = await sendEmailVerificationEmail(name, email, issued.rawToken, recipientLanguage);
   if (sent) {
     await markVerificationEmailAccepted(userId, issued.tokenId);
     return true;
@@ -251,6 +251,6 @@ export async function resendVerificationForEmail(email: string): Promise<{
   if (!user || isEmailVerified(user)) {
     return { attempted: false };
   }
-  const ok = await issueEmailVerification(user.id, user.email, user.name);
+  const ok = await issueEmailVerification(user.id, user.email, user.name, user.language);
   return { attempted: ok, userId: user.id };
 }

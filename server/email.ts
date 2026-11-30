@@ -1,3 +1,5 @@
+import { renderTeamInvitationEmail, renderVerificationEmail } from "./accountAccessEmailCopy";
+export { EMAIL_VERIFICATION_REMINDER_SUBJECT } from "./accountAccessEmailCopy";
 import { renderPasswordResetEmail } from "./passwordResetEmailCopy";
 import { runTrackedWork, runtimeDrain } from './runtimeDrain';
 import {
@@ -60,8 +62,6 @@ export const SHOPIFY_ACTIVATION_DAY5_EMAIL_SUBJECT =
   "Connect WhatsApp to your Shopify store conversations";
 export const SHOPIFY_ACTIVATION_DAY10_EMAIL_SUBJECT =
   "Need help connecting WhachatCRM to your store?";
-export const EMAIL_VERIFICATION_REMINDER_SUBJECT =
-  "Reminder: verify your email to start your 14-day Pro trial with AI Brain";
 
 interface EmailOptions {
   to: string;
@@ -562,68 +562,30 @@ export async function sendEmailVerificationEmail(
   name: string,
   email: string,
   rawToken: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
   const verifyUrl = `${APP_URL}/verify-email?token=${encodeURIComponent(rawToken)}`;
-  const body = [
-    emailParagraph(`Hi ${escapeHtml(name)}!`),
-    emailParagraph(
-      "Please verify your email address to activate your WhachatCRM account and start your 14-day Pro trial with AI Brain.",
-    ),
-    emailButton(verifyUrl, "Verify email and start my 14-day trial"),
-    emailHighlightBox(
-      "<strong>This link expires in 24 hours</strong> and can only be used once. If you did not create an account, you can ignore this email.",
-    ),
-    emailParagraph("Having trouble with the button? Copy and paste this link into your browser:"),
-    emailInfoBox(
-      `<span style="font-family: monospace; font-size: 12px; color: #64748b; word-break: break-all;">${escapeHtml(verifyUrl)}</span>`,
-    ),
-  ].join("");
-
-  return sendEmail({
-    to: email,
-    subject: "Verify your email to start your 14-day Pro trial with AI Brain",
-    html: renderBrandedEmail({ title: "Verify your email", bodyHtml: body }),
-  });
+  return sendEmail({ to: email, ...renderVerificationEmail(name, verifyUrl, recipientLanguage) });
 }
 
 export function renderEmailVerificationReminderHtml(
   name: string,
   rawToken: string,
-  options?: { appUrl?: string },
+  options?: { appUrl?: string; recipientLanguage?: unknown },
 ): string {
   const appUrl = (options?.appUrl || APP_URL).replace(/\/+$/, "");
   const verifyUrl = `${appUrl}/verify-email?token=${encodeURIComponent(rawToken)}`;
-  const body = [
-    emailParagraph(`Hi ${escapeHtml(name)}!`),
-    emailParagraph(
-      "You signed up for WhachatCRM, but your email is still unverified. This is a one-time reminder.",
-    ),
-    emailParagraph(
-      "Please verify your email address to activate your account and start your 14-day Pro trial with AI Brain. Your trial does not begin until you verify.",
-    ),
-    emailButton(verifyUrl, "Verify email and start my 14-day trial"),
-    emailHighlightBox(
-      "<strong>This link expires in 24 hours</strong> and can only be used once. If you did not create an account, you can ignore this email.",
-    ),
-    emailParagraph("Having trouble with the button? Copy and paste this link into your browser:"),
-    emailInfoBox(
-      `<span style="font-family: monospace; font-size: 12px; color: #64748b; word-break: break-all;">${escapeHtml(verifyUrl)}</span>`,
-    ),
-  ].join("");
-
-  return renderBrandedEmail({ title: "Verify your email", bodyHtml: body });
+  return renderVerificationEmail(name, verifyUrl, options?.recipientLanguage, true).html;
 }
 
 export async function sendEmailVerificationReminderEmail(
   name: string,
   email: string,
   rawToken: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
-  return sendEmail({
-    to: email,
-    subject: EMAIL_VERIFICATION_REMINDER_SUBJECT,
-    html: renderEmailVerificationReminderHtml(name, rawToken),
-  });
+  const verifyUrl = `${APP_URL.replace(/\/+$/, "")}/verify-email?token=${encodeURIComponent(rawToken)}`;
+  return sendEmail({ to: email, ...renderVerificationEmail(name, verifyUrl, recipientLanguage, true) });
 }
 
 export async function sendPasswordResetEmail(email: string, resetToken: string, recipientLanguage?: unknown): Promise<boolean> {
@@ -1500,15 +1462,7 @@ export async function sendDailyHotListEmail(
 }
 
 /** Uses the existing transactional mail transport; never includes a capability in logs. */
-export async function sendTeamInvitationEmail(email: string, token: string): Promise<boolean> {
+export async function sendTeamInvitationEmail(email: string, token: string, recipientLanguage?: unknown): Promise<boolean> {
   const href = `${APP_URL.replace(/\/+$/, "")}/team-invitation#${token}`;
-  return sendEmail({
-    to: email,
-    subject: "Your WhachatCRM workspace invitation",
-    privacyContext: "team",
-    text: `You have been invited to a shared WhachatCRM Inbox. Sign in or register with this email address, then accept the invitation. This link expires in 7 days: ${href}`,
-    html: renderBrandedEmail({ title: "Join your team", bodyHtml:
-      emailParagraph("You have been invited to a shared WhachatCRM Inbox. Sign in or register with this email address, then accept the invitation. This link expires in 7 days.") +
-      emailButton(href, "Review invitation") }),
-  });
+  return sendEmail({ to: email, privacyContext: "team", ...renderTeamInvitationEmail(href, recipientLanguage) });
 }

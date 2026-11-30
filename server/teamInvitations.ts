@@ -117,7 +117,16 @@ export function invitationFailure(res: Response, error: unknown) {
 }
 export async function deliverTeamInvitation(member: TeamMember) {
   const token = invitationToken(member);
-  const delivered = await sendTeamInvitationEmail(member.email, token);
+  // A missing account or locale lookup failure must not prevent delivery.
+  let language: string | null | undefined;
+  try {
+    const [recipient] = await db.select({ language: users.language }).from(users)
+      .where(eq(sql<string>`lower(${users.email})`, normalize(member.email))).limit(1);
+    language = recipient?.language;
+  } catch {
+    language = undefined;
+  }
+  const delivered = await sendTeamInvitationEmail(member.email, token, language);
   return { ...member, deliveryStatus: delivered ? "sent" : "failed" };
 }
 export function registerTeamInvitationRoutes(app: Express) {

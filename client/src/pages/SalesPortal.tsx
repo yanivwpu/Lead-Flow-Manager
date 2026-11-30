@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { LanguageSelector } from "@/components/LanguageSelector";
 import { useState, useEffect, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -249,6 +251,7 @@ function SalesPortalEarningsDialog({
 }
 
 export function SalesPortal() {
+  const { t, i18n } = useTranslation();
   const noindex = <NoIndexHelmet />;
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [salesperson, setSalesperson] = useState<SalespersonInfo | null>(null);
@@ -560,14 +563,15 @@ export function SalesPortal() {
     return (
       <>
         {noindex}
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+      <div dir={i18n.dir()} className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-md">
+          <div className="flex justify-end"><LanguageSelector /></div>
           <div className="text-center mb-6">
             <div className="h-14 w-14 bg-brand-green rounded-xl flex items-center justify-center mx-auto mb-4">
               <User className="h-7 w-7 text-white" />
             </div>
-            <h1 className="text-2xl font-display font-bold text-gray-900">Sales Portal</h1>
-            <p className="text-gray-600 mt-2">Login with your email and ID code</p>
+            <h1 className="text-2xl font-display font-bold text-gray-900">{t("portalRecovery.sales")}</h1>
+            <p className="text-gray-600 mt-2">{t("portalUi.salesLogin")}</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
@@ -578,13 +582,13 @@ export function SalesPortal() {
             )}
 
             <div>
-              <Label htmlFor="email">Email Address</Label>
+              <Label htmlFor="email">{t("auth.email")}</Label>
               <Input
                 id="email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="your@email.com"
+                dir="ltr" placeholder="your@email.com"
                 required
                 data-testid="input-portal-email"
               />
@@ -592,14 +596,14 @@ export function SalesPortal() {
             </div>
 
             <div>
-              <Label htmlFor="loginCode">Password or login code</Label>
+              <Label htmlFor="loginCode">{t("portalUi.passwordOrCode")}</Label>
               <div className="relative">
                 <Input
                   id="loginCode"
                   type={showCode ? "text" : "password"}
                   value={loginCode}
                   onChange={(e) => setLoginCode(e.target.value)}
-                  placeholder="Your password or 6-digit code"
+                  placeholder={t("portalUi.codePlaceholder")}
                   required
                   className="pr-10"
                   data-testid="input-portal-code"
@@ -647,7 +651,7 @@ export function SalesPortal() {
     return (
       <>
         {noindex}
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+      <div dir={i18n.dir()} className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-2xl">
           <div className="text-center mb-6">
             <div className="h-14 w-14 bg-amber-100 rounded-xl flex items-center justify-center mx-auto mb-4">
@@ -735,7 +739,7 @@ export function SalesPortal() {
   return (
     <>
       {noindex}
-    <div className="min-h-screen bg-gray-50">
+    <div dir={i18n.dir()} className="min-h-screen bg-gray-50">
       <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
           <div className="flex items-center gap-3">
@@ -743,7 +747,7 @@ export function SalesPortal() {
               <span className="text-white font-bold text-lg">W</span>
             </div>
             <div>
-              <h1 className="text-lg font-display font-bold text-gray-900">Sales Portal</h1>
+              <h1 className="text-lg font-display font-bold text-gray-900">{t("portalRecovery.sales")}</h1>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
                 <p className="text-sm text-gray-500">Welcome, {salesperson?.name}</p>
                 {salesperson?.email && (
@@ -845,14 +849,14 @@ export function SalesPortal() {
           <TabsContent value="awaiting-schedule">
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="p-4 border-b border-gray-200">
-                <h2 className="font-semibold text-gray-900">Awaiting schedule</h2>
+                <h2 className="font-semibold text-gray-900">{t("portalUi.awaitingSchedule")}</h2>
                 <p className="text-sm text-gray-500">
                   These leads submitted a demo request and were assigned to you, but have not chosen a
                   Calendly time yet. Contact them — this is not an accepted or scheduled demo.
                 </p>
               </div>
               {awaitingScheduleDemos.length === 0 ? (
-                <div className="p-8 text-center text-gray-500">No unscheduled demo requests.</div>
+                <div className="p-8 text-center text-gray-500">{t("portalUi.noSchedule")}</div>
               ) : (
                 <div className="divide-y divide-gray-100">
                   {awaitingScheduleDemos.map((demo) => (
@@ -874,13 +878,13 @@ export function SalesPortal() {
           <TabsContent value="pending-acceptance">
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="p-4 border-b border-gray-200">
-                <h2 className="font-semibold text-gray-900">Pending Acceptance</h2>
+                <h2 className="font-semibold text-gray-900">{t("portalUi.pendingAcceptance")}</h2>
                 <p className="text-sm text-gray-500">
                   Accept or decline within 24 hours. Declined demos return to the assignment pool.
                 </p>
               </div>
               {pendingAcceptanceDemos.length === 0 ? (
-                <div className="p-8 text-center text-gray-500">No demos awaiting your acceptance.</div>
+                <div className="p-8 text-center text-gray-500">{t("portalUi.noAcceptance")}</div>
               ) : (
                 <div className="divide-y divide-gray-100">
                   {pendingAcceptanceDemos.map((demo) => (
@@ -916,13 +920,13 @@ export function SalesPortal() {
           <TabsContent value="upcoming">
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="p-4 border-b border-gray-200">
-                <h2 className="font-semibold text-gray-900">Upcoming Demos</h2>
+                <h2 className="font-semibold text-gray-900">{t("portalUi.upcoming")}</h2>
                 <p className="text-sm text-gray-500">
                   Mark complete after the demo call. Demo completion alone does not create a payout.
                 </p>
               </div>
               {upcomingDemos.length === 0 ? (
-                <div className="p-8 text-center text-gray-500">No accepted upcoming demos.</div>
+                <div className="p-8 text-center text-gray-500">{t("portalUi.noUpcoming")}</div>
               ) : (
                 <div className="divide-y divide-gray-100">
                   {upcomingDemos.map((demo) => (
@@ -960,9 +964,9 @@ export function SalesPortal() {
 
           <TabsContent value="canceled">
             <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-4">
-              <h2 className="font-semibold">Cancelled demos</h2>
+              <h2 className="font-semibold">{t("portalUi.cancelled")}</h2>
               <p className="text-sm text-gray-500">Calendly cancellation detected. Contact the prospect before arranging another meeting; no message is sent automatically.</p>
-              {canceledDemos.length === 0 ? <p className="text-sm text-gray-500">No cancelled demos.</p> : canceledDemos.map(demo => (
+              {canceledDemos.length === 0 ? <p className="text-sm text-gray-500">{t("portalUi.noCancelled")}</p> : canceledDemos.map(demo => (
                 <div key={demo.id} className="border-t pt-3 space-y-2">
                   <DemoContactBlock demo={demo} />
                   <Button variant="outline" size="sm" asChild>
@@ -977,9 +981,9 @@ export function SalesPortal() {
 
           <TabsContent value="no-shows">
             <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-4">
-              <h2 className="font-semibold">No-shows</h2>
+              <h2 className="font-semibold">{t("portalUi.noShow")}</h2>
               <p className="text-sm text-gray-500">Contact the prospect to coordinate a new time. No message is sent automatically.</p>
-              {noShowDemos.length === 0 ? <p className="text-sm text-gray-500">No no-shows recorded.</p> : noShowDemos.map(demo => (
+              {noShowDemos.length === 0 ? <p className="text-sm text-gray-500">{t("portalUi.noNoShow")}</p> : noShowDemos.map(demo => (
                 <div key={demo.id} className="border-t pt-3 space-y-2">
                   <DemoContactBlock demo={demo} />
                   <Button variant="outline" size="sm" asChild>
@@ -995,8 +999,8 @@ export function SalesPortal() {
           <TabsContent value="completed">
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="p-4 border-b border-gray-200">
-                <h2 className="font-semibold text-gray-900">Past Demos</h2>
-                <p className="text-sm text-gray-500">Reach out to prospects for follow-up</p>
+                <h2 className="font-semibold text-gray-900">{t("portalUi.pastDemos")}</h2>
+                <p className="text-sm text-gray-500">{t("portalUi.followUp")}</p>
               </div>
               {completedDemos.length === 0 ? (
                 <div className="p-8 text-center text-gray-500">
@@ -1006,10 +1010,10 @@ export function SalesPortal() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Contact</TableHead>
-                      <TableHead>Demo Date</TableHead>
-                      <TableHead>Status</TableHead>
+                      <TableHead>{t("common.name")}</TableHead>
+                      <TableHead>{t("portalUi.contact")}</TableHead>
+                      <TableHead>{t("portalUi.demoDate")}</TableHead>
+                      <TableHead>{t("portalUi.status")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1039,22 +1043,22 @@ export function SalesPortal() {
           <TabsContent value="conversions">
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="p-4 border-b border-gray-200">
-                <h2 className="font-semibold text-gray-900">Conversions</h2>
+                <h2 className="font-semibold text-gray-900">{t("portalUi.conversions")}</h2>
                 <p className="text-sm text-gray-500">
                   ${SALES_CONVERSION_PAYOUT_DOLLARS} when your demo lead becomes a paying Pro subscriber. Free plan signups
                   do not qualify.
                 </p>
               </div>
               {conversions.length === 0 ? (
-                <div className="p-8 text-center text-gray-500">No conversions yet.</div>
+                <div className="p-8 text-center text-gray-500">{t("portalUi.noConversions")}</div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Eligible</TableHead>
-                      <TableHead>Payment status</TableHead>
+                      <TableHead>{t("portalUi.date")}</TableHead>
+                      <TableHead>{t("portalUi.amount")}</TableHead>
+                      <TableHead>{t("portalUi.eligible")}</TableHead>
+                      <TableHead>{t("portalUi.paymentStatus")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1070,16 +1074,16 @@ export function SalesPortal() {
                               Ineligible
                             </Badge>
                           ) : (
-                            <Badge className="bg-green-100 text-green-800">Eligible</Badge>
+                            <Badge className="bg-green-100 text-green-800">{t("portalUi.eligible")}</Badge>
                           )}
                         </TableCell>
                         <TableCell>
                           {c.payoutEligible === false ? (
                             <span className="text-sm text-gray-400">—</span>
                           ) : c.paid ? (
-                            <Badge>Paid</Badge>
+                            <Badge>{t("portalUi.paid")}</Badge>
                           ) : (
-                            <Badge variant="outline">Unpaid</Badge>
+                            <Badge variant="outline">{t("portalUi.unpaid")}</Badge>
                           )}
                         </TableCell>
                       </TableRow>
@@ -1165,17 +1169,17 @@ export function SalesPortal() {
           <TabsContent value="setup-done">
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="p-4 border-b border-gray-200">
-                <h2 className="font-semibold text-gray-900">Completed Growth Engine setups</h2>
+                <h2 className="font-semibold text-gray-900">{t("portalUi.setupDone")}</h2>
               </div>
               {completedSetup.length === 0 ? (
-                <div className="p-8 text-center text-gray-500">No completed setup tasks yet.</div>
+                <div className="p-8 text-center text-gray-500">{t("portalUi.noSetupDone")}</div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Customer</TableHead>
-                      <TableHead>Email</TableHead>
-                      <TableHead>Completed</TableHead>
+                      <TableHead>{t("portalUi.customer")}</TableHead>
+                      <TableHead>{t("auth.email")}</TableHead>
+                      <TableHead>{t("portalUi.completed")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1201,21 +1205,21 @@ export function SalesPortal() {
               </div>
               <div className="grid gap-3 p-4 sm:grid-cols-3 border-b border-gray-200">
                 <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Earned payouts</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{t("portalUi.earnedPayouts")}</p>
                   <p className="mt-1 text-2xl font-bold text-gray-900">${payoutTotals.earned.toFixed(2)}</p>
                   <p className="mt-2 text-[11px] leading-snug text-gray-500">
                     Credited when an eligible conversion or setup session completes.
                   </p>
                 </div>
                 <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Paid payouts</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{t("portalUi.paidPayouts")}</p>
                   <p className="mt-1 text-2xl font-bold text-emerald-800">${payoutTotals.paid.toFixed(2)}</p>
                   <p className="mt-2 text-[11px] leading-snug text-gray-500">
                     Demo conversions marked paid by admin.
                   </p>
                 </div>
                 <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Unpaid payouts</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{t("portalUi.unpaidPayouts")}</p>
                   <p className="mt-1 text-2xl font-bold text-amber-800">${payoutTotals.unpaid.toFixed(2)}</p>
                   <p className="mt-2 text-[11px] leading-snug text-gray-500">
                     Earned but not yet marked paid (includes GE setup until paid out).
@@ -1224,18 +1228,18 @@ export function SalesPortal() {
               </div>
               <div className="grid gap-3 p-4 sm:grid-cols-2">
                 <div className="rounded-lg border border-gray-100 bg-gray-50/50 p-4">
-                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Demo conversions</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{t("portalUi.demoConversions")}</p>
                   <dl className="mt-2 space-y-1 text-sm">
                     <div className="flex justify-between gap-2">
-                      <dt className="text-gray-600">Earned</dt>
+                      <dt className="text-gray-600">{t("portalUi.earned")}</dt>
                       <dd className="font-medium text-gray-900">${payoutTotals.conversionEarned.toFixed(2)}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-gray-600">Paid</dt>
+                      <dt className="text-gray-600">{t("portalUi.paid")}</dt>
                       <dd className="font-medium text-emerald-800">${payoutTotals.conversionPaid.toFixed(2)}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-gray-600">Unpaid</dt>
+                      <dt className="text-gray-600">{t("portalUi.unpaid")}</dt>
                       <dd className="font-medium text-amber-800">${payoutTotals.conversionUnpaid.toFixed(2)}</dd>
                     </div>
                   </dl>
@@ -1247,7 +1251,7 @@ export function SalesPortal() {
                   <p className="text-xs font-medium uppercase tracking-wide text-gray-500">GE setup</p>
                   <dl className="mt-2 space-y-1 text-sm">
                     <div className="flex justify-between gap-2">
-                      <dt className="text-gray-600">Earned</dt>
+                      <dt className="text-gray-600">{t("portalUi.earned")}</dt>
                       <dd className="font-medium text-gray-900">${payoutTotals.setupEarned.toFixed(2)}</dd>
                     </div>
                   </dl>

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
   createContext,
   useCallback,
@@ -47,6 +48,7 @@ export function useCookieConsent(): CookieConsentContextValue {
 }
 
 export function CookieConsentRoot({ children }: { children: ReactNode }) {
+  const { t, i18n } = useTranslation();
   const [stored, setStored] = useState<StoredCookieConsent | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
@@ -172,22 +174,22 @@ export function CookieConsentRoot({ children }: { children: ReactNode }) {
             "pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           )}
           role="region"
-          aria-label="Cookie consent"
+          dir={i18n.dir()}
+          aria-label={t("cookieNotice.label")}
         >
           <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:py-3.5 md:px-6">
             <p className="text-sm leading-snug text-gray-600">
-              We use essential cookies to run WhachatCRM. With your permission, we also use analytics cookies to improve
-              the product.
+              {t("cookieNotice.banner")}
             </p>
             <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
               <Button type="button" variant="ghost" size="sm" className="text-gray-600 h-9" onClick={openPreferences}>
-                Manage preferences
+                {t("cookieNotice.manage")}
               </Button>
               <Button type="button" variant="outline" size="sm" className="h-9 border-gray-200" onClick={rejectAnalytics}>
-                Reject analytics
+                {t("cookieNotice.reject")}
               </Button>
               <Button type="button" size="sm" className="h-9 bg-gray-900 text-white hover:bg-gray-800" onClick={acceptAnalytics}>
-                Accept analytics
+                {t("cookieNotice.accept")}
               </Button>
             </div>
           </div>
@@ -195,31 +197,31 @@ export function CookieConsentRoot({ children }: { children: ReactNode }) {
       )}
 
       <Dialog open={prefsOpen} onOpenChange={setPrefsOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent dir={i18n.dir()} className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-lg font-semibold">Cookie preferences</DialogTitle>
+            <DialogTitle className="text-lg font-semibold">{t("cookieNotice.preferences")}</DialogTitle>
             <DialogDescription className="text-sm text-gray-500">
-              Choose whether we may use analytics cookies. Essential cookies are always on so the service works.
+              {t("cookieNotice.description")}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-5 py-2">
             <div className="rounded-lg border border-gray-100 bg-gray-50/80 px-3 py-3">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <Label className="text-sm font-medium text-gray-900">Essential cookies</Label>
-                  <p className="mt-0.5 text-xs text-gray-500">Required for sign-in, security, and core functionality.</p>
+                  <Label className="text-sm font-medium text-gray-900">{t("cookieNotice.essential")}</Label>
+                  <p className="mt-0.5 text-xs text-gray-500">{t("cookieNotice.essentialHelp")}</p>
                 </div>
-                <span className="text-xs font-medium text-gray-400">Always on</span>
+                <span className="text-xs font-medium text-gray-400">{t("cookieNotice.always")}</span>
               </div>
             </div>
             <div className="rounded-lg border border-gray-100 px-3 py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <Label htmlFor="analytics-cookies" className="text-sm font-medium text-gray-900">
-                    Analytics cookies
+                    {t("cookieNotice.analytics")}
                   </Label>
                   <p className="mt-0.5 text-xs text-gray-500">
-                    Help us understand usage in aggregate (Google Analytics). No ads personalization from this toggle.
+                    {t("cookieNotice.analyticsHelp")}
                   </p>
                 </div>
                 <Switch
@@ -233,10 +235,10 @@ export function CookieConsentRoot({ children }: { children: ReactNode }) {
           </div>
           <DialogFooter className="gap-2 sm:gap-2">
             <Button type="button" variant="outline" onClick={() => setPrefsOpen(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button type="button" className="bg-gray-900 text-white hover:bg-gray-800" onClick={savePreferences}>
-              Save preferences
+              {t("cookieNotice.save")}
             </Button>
           </DialogFooter>
         </DialogContent>

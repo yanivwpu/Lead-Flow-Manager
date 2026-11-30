@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { LanguageSelector } from "@/components/LanguageSelector";
 import { useState } from "react";
 import { Link } from "wouter";
 import { Helmet } from "react-helmet";
@@ -74,6 +76,14 @@ function CompactBulletList({
 }
 
 export function PartnerProgram() {
+  const { t, i18n } = useTranslation();
+  const partnerTypeLabels: Record<(typeof PARTNER_TYPES)[number], string> = {
+    "Referral Partner": t("portalUi.referralType"),
+    "Agency Partner": t("portalUi.agencyType"),
+    "Real Estate Partner": t("portalUi.realEstateType"),
+    "Shopify / Ecommerce Partner": t("portalUi.commerceType"),
+    Other: t("portalUi.otherType"),
+  };
   const { toast } = useToast();
   const [showDemoModal, setShowDemoModal] = useState(false);
   const [name, setName] = useState("");
@@ -112,8 +122,7 @@ export function PartnerProgram() {
     e.preventDefault();
     if (!name || !email || !company || !partnerType) {
       toast({
-        title: "Missing fields",
-        description: "Please fill in name, email, company, and partner type.",
+        title: t("portalUi.missingFields"),
         variant: "destructive",
       });
       return;
@@ -140,11 +149,10 @@ export function PartnerProgram() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, message: body }),
       });
-      const data = await res.json();
       if (res.ok) {
         toast({
-          title: "Application sent",
-          description: "We will review your application and reply within a few business days.",
+          title: t("portalUi.applicationSent"),
+          description: t("portalUi.applicationNext"),
         });
         setName("");
         setEmail("");
@@ -156,15 +164,15 @@ export function PartnerProgram() {
         setMessage("");
       } else {
         toast({
-          title: "Could not send",
-          description: data.error || "Please try again or email hello@whachatcrm.com",
+          title: t("portalUi.applicationFailed"),
+          description: t("portalUi.applicationFallback"),
           variant: "destructive",
         });
       }
     } catch {
       toast({
-        title: "Error",
-        description: "Please email hello@whachatcrm.com with your partner application.",
+        title: t("portalUi.applicationFailed"),
+        description: t("portalUi.applicationFallback"),
         variant: "destructive",
       });
     } finally {
@@ -191,7 +199,7 @@ export function PartnerProgram() {
         <script type="application/ld+json">{JSON.stringify(webPageSchema)}</script>
       </Helmet>
 
-      <nav className="mx-auto flex max-w-6xl items-center justify-between p-4 md:px-6 md:py-5">
+      <nav dir={i18n.dir()} className="mx-auto flex max-w-6xl items-center justify-between p-4 md:px-6 md:py-5">
         <Link href="/">
           <a className="flex cursor-pointer items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-green">
@@ -217,6 +225,7 @@ export function PartnerProgram() {
             Apply
           </button>
         </div>
+        <LanguageSelector variant="compact" />
       </nav>
 
       <header className="border-b border-gray-100 bg-gradient-to-b from-gray-50 to-white px-4 pb-12 pt-6 md:px-6 md:pb-14 md:pt-8">
@@ -424,27 +433,28 @@ export function PartnerProgram() {
           </div>
         </section>
 
-        <section id="apply" className="mb-12 scroll-mt-24 md:mb-14">
+        <section dir={i18n.dir()} id="apply" className="mb-12 scroll-mt-24 md:mb-14">
           <div className="max-w-2xl">
             <div className="rounded-2xl border border-gray-100 bg-gray-50 p-6 md:p-8">
-              <h2 className="font-display mb-2 text-2xl font-bold text-gray-900">Apply to the partner program</h2>
+              <h2 className="font-display mb-2 text-2xl font-bold text-gray-900">{t("portalUi.apply")}</h2>
               <p className="mb-5 text-sm text-gray-600">
-                Tell us about your business and clients. Already approved?{" "}
+                {t("portalUi.applicationIntro")}{" "}
                 <Link href="/partner-portal">
-                  <a className="font-medium text-brand-green hover:underline">Sign in to the Partner Portal</a>
+                  <a className="font-medium text-brand-green hover:underline">{t("portalUi.partnerSignIn")}</a>
                 </Link>
                 .
               </p>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-gray-700">Name *</label>
-                    <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+                    <label className="mb-1.5 block text-sm font-medium text-gray-700">{t("common.name")} *</label>
+                    <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("accountSettings.yourName")} />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-gray-700">Email *</label>
+                    <label className="mb-1.5 block text-sm font-medium text-gray-700">{t("auth.email")} *</label>
                     <Input
                       type="email"
+                      dir="ltr"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@company.com"
@@ -453,17 +463,17 @@ export function PartnerProgram() {
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-gray-700">Company *</label>
-                    <Input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company name" />
+                    <label className="mb-1.5 block text-sm font-medium text-gray-700">{t("accountSettings.company")} *</label>
+                    <Input value={company} onChange={(e) => setCompany(e.target.value)} placeholder={t("accountSettings.company")} />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-gray-700">Website</label>
-                    <Input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://" />
+                    <label className="mb-1.5 block text-sm font-medium text-gray-700">{t("accountSettings.website")}</label>
+                    <Input value={website} onChange={(e) => setWebsite(e.target.value)} dir="ltr" placeholder="https://" />
                   </div>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-gray-700">Partner type *</label>
+                    <label className="mb-1.5 block text-sm font-medium text-gray-700">{t("portalUi.partnerType")} *</label>
                     <select
                       value={partnerType}
                       onChange={(e) => setPartnerType(e.target.value)}
@@ -471,13 +481,13 @@ export function PartnerProgram() {
                     >
                       {PARTNER_TYPES.map((t) => (
                         <option key={t} value={t}>
-                          {t}
+                          {partnerTypeLabels[t]}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-gray-700">Number of clients</label>
+                    <label className="mb-1.5 block text-sm font-medium text-gray-700">{t("portalUi.clients")}</label>
                     <Input
                       value={clientCount}
                       onChange={(e) => setClientCount(e.target.value)}
@@ -487,20 +497,20 @@ export function PartnerProgram() {
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                    What services do you provide?
+                    {t("portalUi.services")}
                   </label>
                   <Input
                     value={services}
                     onChange={(e) => setServices(e.target.value)}
-                    placeholder="Marketing, CRM setup, Shopify, real estate coaching…"
+                    placeholder={t("portalUi.serviceSample")}
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-gray-700">Message</label>
+                  <label className="mb-1.5 block text-sm font-medium text-gray-700">{t("portalUi.message")}</label>
                   <Textarea
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Tell us about your audience and how you would promote WhachatCRM."
+                    placeholder={t("portalUi.messageHint")}
                     rows={4}
                   />
                 </div>
@@ -510,7 +520,7 @@ export function PartnerProgram() {
                   className="inline-flex h-11 items-center gap-2 rounded-full bg-brand-green px-7 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
                 >
                   {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  Submit application
+                  {t("portalUi.submitApplication")}
                 </button>
               </form>
             </div>
