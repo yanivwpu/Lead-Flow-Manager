@@ -10,6 +10,17 @@ type Locale = "en" | "es" | "he";
 type Criteria = Partial<Record<Field, string>>;
 type Context = { kind: Kind; locale: Locale; criteria: Criteria; ask: Field | null; epoch: number };
 
+const placeLabel = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu;
+const placeName = /^(?:[\p{Lu}][\p{L}'-]{1,22})(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3}$/u;
+
+function geographicAnswer(text: string, expected?: Field | null) {
+  return placeLabel.exec(text)?.[1] || (expected === "geography" && placeName.test(text) ? text : undefined);
+}
+
+function isProtectedGeographicCriterion(place: string) {
+  return fairHousingConcern("Only " + place) || /\b(?:adults? only|child.free|sin niñ[oa]s?)\b|למבוגרים בלבד/iu.test(place);
+}
+
 function criteriaIn(text: string, expected?: Field | null, locale?: Locale): Criteria {
   const raw = text.trim().normalize("NFKC");
   if (!raw || raw.length > 180 || fairHousingConcern(raw)) return {};
@@ -21,10 +32,8 @@ function criteriaIn(text: string, expected?: Field | null, locale?: Locale): Cri
   if (size) return { size };
   const timing = /^(?:(?:move.in|moving|available|mudanza|entrada|כניסה|מעבר)[ :]{1,4})?((?:in |en |בעוד )?[1-9][0-9]?[ ]*(?:days?|weeks?|months?|d[ií]as?|semanas?|mes(?:es)?|ימים|שבועות|חודשים)|(?:next|this) (?:month|week)|(?:este|el pr[oó]ximo) mes|חודש הבא|החודש|\d{4}-\d{2}-\d{2}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ ]+[0-3]?\d)[.!]?$/iu.exec(raw)?.[1];
   if (timing) return { timing };
-  const explicit = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu.exec(raw)?.[1];
-  const barePlace = expected === "geography" && /^(?:[\p{Lu}][\p{L}'-]{1,22})(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3}$/u.test(raw) ? raw : undefined;
-  const geography = explicit || barePlace;
-  if (geography && /^\p{L}{2,24}(?:[ '-]\p{L}{1,24}){0,3}$/u.test(geography) &&
+  const geography = geographicAnswer(raw, expected);
+  if (geography && !isProtectedGeographicCriterion(geography) && /^\p{L}{2,24}(?:[ '-]\p{L}{1,24}){0,3}$/u.test(geography) &&
       !/\b(?:call|text|meet|dinner|birthday|thanks|hello|happy|friday|weekend|good|are|you|my|kids|school|family|people|llama|hola|gracias|familia|gente|white|black|christian|muslim|jewish)\b|תתקשר|תשלח|תודה|שלום|משפחה|ילדים|יהודי|מוסלמי|ערבי/iu.test(geography)) return { geography };
   return {};
 }
@@ -93,7 +102,8 @@ export function resolveHousingConversation(rows: Message[], epoch: number) {
   const prior = inbound ? recentHousingContext(rows, inbound, epoch) : undefined;
   const previous = prior?.context;
   if (classification.kind === "human_review" || classification.kind === "fair_housing") return { classification };
-  if (previous && fairHousingConcern(text)) return { classification: { kind: "fair_housing", locale: previous.locale } as const };
+  const geographic = geographicAnswer(text.trim(), previous?.ask);
+  if (previous && (fairHousingConcern(text) || (geographic && isProtectedGeographicCriterion(geographic)))) return { classification: { kind: "fair_housing", locale: previous.locale } as const };
   if (classification.kind === "unverified_intent") {
     const answer = criteriaIn(text, previous?.ask, previous?.locale);
     if (!previous || !Object.keys(answer).length) return { classification };

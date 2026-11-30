@@ -1,4 +1,4 @@
-import { classifyRgeWhatsAppTurn } from "@shared/rgeWhatsAppReplyPolicy";
+import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { isInventoryContactEligible, isRgeContactEligible, requiresRgeContactIntent, requiresBuyerPropertyIntent } from "./inventory/inventoryContactEligibility";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
 import { storage } from "./storage";
@@ -1076,7 +1076,7 @@ export async function triggerNewChatWorkflows(
     }
     const workflows = await storage.getActiveWorkflowsByTrigger(userId, "new_chat");
     for (const workflow of workflows) {
-      if (isRgeNewLeadWorkflow(workflow) && classifyRgeWhatsAppTurn(inboundMessage || "").kind === "fair_housing" &&
+      if (isRgeNewLeadWorkflow(workflow) && fairHousingConcern(inboundMessage || "") &&
           conversationId && (await storage.getConversation(conversationId))?.channel === "whatsapp") continue;
       await executeWorkflowActions(
         suppressRgeIntro && isRgeNewLeadWorkflow(workflow) ? {
@@ -1294,7 +1294,7 @@ export async function triggerKeywordWorkflows(
       const templateKey = (workflow.triggerConditions as { templateKey?: string } | undefined)?.templateKey;
       if (isRgeBuyerQualificationWorkflow(workflow)) continue;
       if (conversationChannel === "whatsapp" && templateKey !== "W7" && isGrowthEngineWorkflow(workflow) &&
-          classifyRgeWhatsAppTurn(message).kind === "fair_housing") continue;
+          fairHousingConcern(message)) continue;
       if (templateKey === "W3" && (sysCalendlyInbound || conversationChannel === "calendly")) {
         continue;
       }
@@ -1383,7 +1383,7 @@ export async function runW2QualificationEngine(
 ): Promise<W2Result> {
   const skipped = { scoreAdjustment: 0, qualificationQuestion: null, fieldUpdates: {}, signalsDetected: [] };
   if (!message.trim() || !contact || contact.userId !== userId || chat.userId !== userId ||
-      classifyRgeWhatsAppTurn(message).kind === "fair_housing") return skipped;
+      fairHousingConcern(message)) return skipped;
   const access = await evaluateGrowthEngineAccess(userId, { readOnly: true });
   if (!access.ok) return skipped;
   // Older installs have a W2 workflow row. Newer installs run the same engine without one.

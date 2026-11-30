@@ -1,5 +1,5 @@
 import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
-import { classifyRgeWhatsAppTurn } from "@shared/rgeWhatsAppReplyPolicy";
+import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { coordinatedSend, insideCoordinatedSend, beforeInboxProviderDispatch } from "./inboxSendCoordination";
 import {canonicalMatchedShopifyPhone} from "@shared/shopifyContactPrivacy";
 import { runTrackedWork } from "./runtimeDrain";
@@ -1663,7 +1663,7 @@ class ChannelService {
       automationState: { status: "skipped", reason: "recipient_opt_out" }, errors: [],
     });
 
-    if (channel === "whatsapp" && classifyRgeWhatsAppTurn(content).kind === "fair_housing" &&
+    if (channel === "whatsapp" && fairHousingConcern(content) &&
         (await storage.getTemplateInstall(userId, RGE_TEMPLATE_ID))?.installStatus === "installed") {
       return buildInboundResult({
         success: true, contact, conversation, message, channel, isNewConversation,

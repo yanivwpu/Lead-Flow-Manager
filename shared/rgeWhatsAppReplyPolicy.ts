@@ -31,8 +31,9 @@ export function fairHousingConcern(raw: string): boolean {
   // A term without context can be a legitimate accessibility request or property description.
   const folded = text.replace(/[013457]/g, (digit) => ({ "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t" })[digit] ?? digit);
   const protectedTerm = PROTECTED.test(text) || PROTECTED.test(folded);
+  const labelledLocation = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:/u.test(text);
   return STEERING.test(text) ||
-    (protectedTerm && (EXCLUSION.test(text) || GROUP_LOCATION.test(text) || SCREENING.test(text)));
+    (protectedTerm && (labelledLocation || EXCLUSION.test(text) || GROUP_LOCATION.test(text) || SCREENING.test(text)));
 }
 
 export function classifyRgeWhatsAppTurn(raw: string) {

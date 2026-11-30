@@ -257,6 +257,7 @@ test("objective follow-ups inherit only a recent accepted reply on the same hous
       assert.equal(resolveHousingConversation([previous, inbound(answer)], 9).classification.kind, "unverified_intent");
       assert.equal(resolveHousingConversation([previous, inbound("Call me about dinner")], 8).classification.kind, "unverified_intent");
       assert.equal(resolveHousingConversation([previous, inbound("only without immigrants")], 8).classification.kind, "fair_housing");
+      assert.equal(resolveHousingConversation([previous, inbound("Location: immigrants")], 8).classification.kind, "fair_housing");
       active = resolveHousingConversation([previous, inbound(answer)], 8);
       assert.equal(active.classification.kind, kind);
       assert.ok(active.context?.criteria[field], answer);

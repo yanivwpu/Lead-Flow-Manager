@@ -1,6 +1,6 @@
 import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
 import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
-import { classifyRgeWhatsAppTurn, fairHousingConcern, housingLanguage, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
+import { fairHousingConcern, housingLanguage, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { replyState } from "./inboxSendCoordination";
@@ -2492,7 +2492,7 @@ export async function registerRoutes(
                 console.log(`[W2] Outbound suppressed (Twilio) — chatbot owns this reply for userId: ${userId}`);
               }
 
-              if (channel === "whatsapp" && classifyRgeWhatsAppTurn(inboundBody).kind === "fair_housing") return;
+              if (channel === "whatsapp" && fairHousingConcern(inboundBody)) return;
               const w2 = await runW2QualificationEngine(userId, updatedChat, inboundBody, inboxContact, {
                 conversationId: inboxConversation.id,
                 messageId: inboxMessage.id,
@@ -3477,7 +3477,7 @@ export async function registerRoutes(
                       devLog(`[W2] Outbound suppressed (Meta) — chatbot owns this reply for userId: ${user.id}`);
                     }
 
-                    if (classifyRgeWhatsAppTurn(incomingMessage.text!).kind === "fair_housing") return;
+                    if (fairHousingConcern(incomingMessage.text!)) return;
                     const freshChat = await storage.getChat(chat.id);
                     if (!freshChat) return;
                     const w2 = await runW2QualificationEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact, {
