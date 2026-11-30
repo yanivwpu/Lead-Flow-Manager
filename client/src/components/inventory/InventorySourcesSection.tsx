@@ -1,5 +1,6 @@
+import type { SheetsSyncAction } from "@shared/inventory/googleSheetsSync";
 import { closeSheetsEditor, openSheetsEditor, useSheetsEditorScope } from "@/lib/rgeSheetsEditorSession";
-import { fetchSheetsConnection, GoogleSheetsInventoryCard, type SheetsConnection } from "./GoogleSheetsInventoryCard";
+import { fetchSheetsConnection, GoogleSheetsInventoryCard, requestSheetsSync, type SheetsConnection } from "./GoogleSheetsInventoryCard";
 import { lastSuccessfulSyncIso } from "@/lib/inventorySourceConnectionUi";
 import type { TFunction } from "i18next";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
@@ -234,6 +235,11 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     enabled: sourcesEnabled && !!user?.id,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
+    refetchInterval: query => {
+      const sync = query.state.data?.sync;
+      if (sync?.state === "queued" || sync?.state === "running") return 5_000;
+      return sync?.mode === "active" || sync?.mode === "paused" ? 30_000 : false;
+    },
     retry: 1,
   });
   const sheetsEditor = useSheetsEditorScope();
@@ -269,6 +275,13 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     queryClient.setQueryData<SheetsConnection | null>(sheetsKey, current =>
       current?.workspaceId === next.workspaceId ? next : current);
   }
+
+  const syncSheets = useMutation({
+    mutationFn: async ({ connection, action }: { connection: SheetsConnection; action: SheetsSyncAction }) =>
+      ({ ...connection, ...(await requestSheetsSync(connection, action)) }),
+    onSuccess: updateSheetsConnection,
+    onSettled: () => { void queryClient.invalidateQueries({ queryKey: sheetsKey }); },
+  });
 
   const {
     data: sourcesBundle,
@@ -688,6 +701,11 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
     replacing: replacingSecret,
   });
   const sheetsConnected = !!sheets && ["connected", "configuring", "error"].includes(sheets.status);
+  const sheetsSync = sheets?.sync;
+  const syncStateLabel = sheetsSync?.state === "queued" ? t("rgeSheets.sync.queued") :
+    sheetsSync?.state === "running" ? t("rgeSheets.sync.running") :
+    sheetsSync?.state === "success" ? t("rgeSheets.sync.success") :
+    sheetsSync?.state === "failed" ? t("rgeSheets.sync.failed") : t("rgeSheets.sync.idle");
   const hasConnectedSource = connectedSummaries.length > 0 || sheetsConnected;
   const connectors = sheets && !sheetsConnected ? [{
     id: "google_sheets" as const,
@@ -763,16 +781,65 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
                         <div>
                           <p className="text-sm font-semibold text-gray-900">{t("rgeSheets.title")}</p>
                           <p className="text-xs text-muted-foreground">
-                            {sheets.status === "connected" ? t("rgeSheets.status.connected")
+                            {sheets.status === "connected" ? t("rgeSheets.sync.configured")
                               : sheets.status === "configuring" ? t("rgeSheets.status.configuring") : t("rgeSheets.status.error")}
                           </p>
-                          <p className="text-xs text-muted-foreground">{t("rgeSheets.syncInactive")}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {sheetsSync?.mode === "active" ? syncStateLabel : sheetsSync?.mode === "paused"
+                              ? t("rgeSheets.sync.paused") : t("rgeSheets.syncInactive")}
+                          </p>
                         </div>
                         <Button type="button" size="sm" variant="outline" aria-expanded={sheetsEditorOpen}
                           onClick={() => sheetsEditorOpen ? closeSheetsEditor(sheetsEditor) : showSheetsEditor(sheets)}>
                           {sheetsEditorOpen ? t("rgeSheets.close") : t("rgeSheets.setup")}
                         </Button>
                       </div>
+                      {sheets.dataset && (
+                        <div className="space-y-2 text-xs text-muted-foreground">
+                          <p className="break-words">
+                            {t("rgeSheets.sync.worksheet", { name: sheets.dataset.title ?? String(sheets.dataset.tabId) })}
+                            {" · "}
+                            <a className="underline" href={"https://docs.google.com/spreadsheets/d/" + encodeURIComponent(sheets.dataset.spreadsheetId) + "/edit"}
+                              target="_blank" rel="noreferrer">{t("rgeSheets.sync.spreadsheet")}</a>
+                          </p>
+                          {sheetsSync && sheetsSync.mode !== "inactive" && (
+                            <>
+                              <p>{t("rgeSheets.sync.counts", {
+                                total: number(sheetsSync.total), available: number(sheetsSync.available),
+                                unavailable: number(sheetsSync.unavailable), invalid: number(sheetsSync.invalid), warnings: number(sheetsSync.warnings),
+                              })}</p>
+                              {sheetsSync.freshness === "unconfirmed" && <p>{t("rgeSheets.sync.unconfirmed")}</p>}
+                              <p>{t("rgeSheets.sync.last", { time: sheetsSync.lastSuccessfulAt ?
+                                formatRegionalDate(new Date(sheetsSync.lastSuccessfulAt), i18n.language, { dateStyle: "short", timeStyle: "short" }) : t("rgeMatching.never") })}</p>
+                              {sheetsSync.nextSyncAt && <p>{t("rgeSheets.sync.next", { time:
+                                formatRegionalDate(new Date(sheetsSync.nextSyncAt), i18n.language, { dateStyle: "short", timeStyle: "short" }),
+                              })}</p>}
+                              {sheetsSync.error && <p role="status">{sheetsSync.error === "mapping" ? t("rgeSheets.sync.mapping") :
+                                sheetsSync.error === "identity" ? t("rgeSheets.sync.identity") :
+                                sheetsSync.error === "reconnect" ? t("rgeSheets.errors.reconnectRequired") :
+                                sheetsSync.error === "rateLimit" ? t("rgeSheets.sync.rateLimit") : t("rgeSheets.sync.retry")}</p>}
+                            </>
+                          )}
+                          <div className="flex flex-wrap gap-2">
+                            {sheetsSync?.mode !== "active" && sheets.status === "connected" && (
+                              <Button type="button" size="sm" variant="outline" disabled={!sheets.available || syncSheets.isPending}
+                                onClick={() => syncSheets.mutate({ connection: sheets, action: sheetsSync?.mode === "paused" ? "resume" : "activate" })}>
+                                {sheetsSync?.mode === "paused" ? t("rgeSheets.sync.resume") : t("rgeSheets.sync.activate")}
+                              </Button>
+                            )}
+                            {sheetsSync?.mode === "active" && (
+                              <>
+                                <Button type="button" size="sm" variant="outline"
+                                  disabled={syncSheets.isPending || sheetsSync.state === "running" || sheetsSync.state === "queued" || sheetsSync.error === "rateLimit" || sheets.status !== "connected"}
+                                  onClick={() => syncSheets.mutate({ connection: sheets, action: "sync" })}>{t("rgeSheets.sync.now")}</Button>
+                                <Button type="button" size="sm" variant="outline" disabled={syncSheets.isPending}
+                                  onClick={() => syncSheets.mutate({ connection: sheets, action: "pause" })}>{t("rgeSheets.sync.pause")}</Button>
+                              </>
+                            )}
+                            {syncSheets.isError && <p role="alert">{t("rgeSheets.sync.actionError")}</p>}
+                          </div>
+                        </div>
+                      )}
                       {sheetsConfiguration}
                     </div>
                   )}

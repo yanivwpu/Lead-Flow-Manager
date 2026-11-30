@@ -37,6 +37,18 @@ export const inventoryListingDetailsSchema = z.object({
   view: z.string().optional(),
   /** Normalized sale vs rent — set at RESO sync / backfill. */
   listingTransactionType: z.enum(["sale", "rent"]).optional(),
+  sheets: z.object({
+    originalPropertyId: z.string(),
+    title: z.string().optional(),
+    neighborhood: z.string().optional(),
+    originalPrice: z.object({
+      amount: z.string(),
+      currency: z.string(),
+      rentalPeriod: z.enum(["day", "week", "month", "year"]).optional(),
+    }).optional(),
+    originalSize: z.object({ value: z.number(), unit: z.enum(["sqm", "sqft"]) }).optional(),
+    originalLotSize: z.object({ value: z.number(), unit: z.enum(["sqm", "sqft"]) }).optional(),
+  }).optional(),
 });
 
 export type InventoryListingDetails = z.infer<typeof inventoryListingDetailsSchema>;

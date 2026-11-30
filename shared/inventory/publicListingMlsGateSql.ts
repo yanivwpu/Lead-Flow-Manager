@@ -10,6 +10,7 @@ const lc = inventoryListings.listingCompliance;
 export function publicListingMlsGateSql(): SQL {
   return sql`
     ${inventoryListings.status} in ('active', 'coming_soon')
+    and ${inventoryListings.provider} <> 'google_sheets'
     and coalesce(${lc}->>'mlgCanView', '') != 'false'
     and coalesce(${lc}->>'internetEntireListingDisplay', '') != 'false'
     and coalesce(${lc}->>'internetDisplay', '') != 'false'
