@@ -1,4 +1,3 @@
-import type { WhatsAppHealthRecord } from "./whatsappAccountHealth";
 import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, integer, bigint, bigserial, timestamp, boolean, jsonb, numeric, json, index, unique, uniqueIndex, doublePrecision, date, primaryKey, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -103,7 +102,6 @@ export const users = pgTable("users", {
   metaWebhookLastCheckedAt: timestamp("meta_webhook_last_checked_at"),
   /** connected | needs_attention | failed | disconnected | pending */
   metaIntegrationStatus: text("meta_integration_status"),
-  metaAccountHealth: jsonb("meta_account_health").$type<WhatsAppHealthRecord>(),
   metaLastErrorCode: text("meta_last_error_code"),
   metaLastErrorMessage: text("meta_last_error_message"),
   /** Safe structured diagnostics from last Embedded Signup OAuth completion attempt (no secrets/tokens). */
@@ -178,7 +176,7 @@ export const users = pgTable("users", {
   shopifyInstalledAt: timestamp("shopify_installed_at"),
   shopifyAIBrainEnabled: boolean("shopify_ai_brain_enabled").default(false),
   /**
-   * Shopify Admin GraphQL `shop.email` (store owner), for onboarding and operational support mail.
+   * Shopify Admin GraphQL `shop.email` (store owner). Onboarding mail only.
    * Never copied onto users.email — synthetic `{slug}@shopify.whachatcrm.com` stays identity.
    */
   shopifyOwnerEmail: text("shopify_owner_email"),
