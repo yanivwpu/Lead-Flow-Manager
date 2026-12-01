@@ -73,7 +73,7 @@ export function PartnerProgram() {
   const dir = marketingDirForLocale(locale);
   const copy = getPartnerProgramContent(locale);
   const screenshotControls = locale === "he"
-    ? { enlargeLabel: "הגדלה", closeEnlargedLabel: "סגירת התמונה המוגדלת" }
+    ? { enlargeLabel: "הגדלה", closeEnlargedLabel: "סגירת התמונה המוגדלת", forceLtr: false }
     : locale === "es"
       ? { enlargeLabel: "Ampliar", closeEnlargedLabel: "Cerrar imagen ampliada" }
       : {};
@@ -295,7 +295,7 @@ export function PartnerProgram() {
                 priority
                 alt={locale === "en" ? S.unifiedInbox.alt : inboxCaption}
                 caption={inboxCaption}
-                captionAlign="left"
+                captionAlign={dir === "rtl" ? "center" : "left"}
                 className="my-0 w-full max-w-[min(100%,680px)]"
               />
             </div>
@@ -355,7 +355,7 @@ export function PartnerProgram() {
                 {...screenshotControls}
                 title={copilotTitle}
                 alt={locale === "en" ? S.aiCopilot.alt : copilotTitle}
-                captionAlign="left"
+                captionAlign={dir === "rtl" ? "center" : "left"}
                 className="my-0"
               />
             </div>
@@ -394,7 +394,7 @@ export function PartnerProgram() {
                       title={showcase.screenshotTitle}
                       alt={locale === "en" ? shot.alt : showcase.screenshotTitle}
                       caption={showcase.caption}
-                      captionAlign="left"
+                      captionAlign={dir === "rtl" ? "center" : "left"}
                       className="my-0"
                     />
                   </div>
@@ -451,7 +451,7 @@ export function PartnerProgram() {
                 title={channelsTitle}
                 alt={locale === "en" ? S.channels.alt : channelsTitle}
                 caption={channelsCaption}
-                captionAlign="left"
+                captionAlign={dir === "rtl" ? "center" : "left"}
                 className="my-0"
               />
             </div>
