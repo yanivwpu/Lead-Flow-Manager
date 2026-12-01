@@ -1,4 +1,3 @@
-import { publicWhatsAppHealth } from "./whatsappAccountHealth";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import {
@@ -116,8 +115,6 @@ export type ActivationAccountRow = {
   isProTrial: boolean;
   paidBillingSource: ActivationPaidBillingSource | null;
   whatsappConnected: boolean;
-  whatsappHealth?: ReturnType<typeof publicWhatsAppHealth> & { notificationStatus: string | null };
-  shopifyStore?: string | null;
   facebookConnected: boolean;
   instagramConnected: boolean;
   shopifyConnected: boolean;
@@ -760,12 +757,6 @@ async function loadActivationAccounts(
 
   let accountsWithOrphanMessages = 0;
 
-  const notificationRows = await db.execute<{ user_id: string; status: string }>(sql`
-    SELECT DISTINCT ON (user_id) user_id, status FROM whatsapp_health_notifications
-    ORDER BY user_id, changed_at DESC, created_at DESC
-  `);
-  const notificationByUser = new Map(notificationRows.rows.map((row) => [row.user_id, row.status]));
-
   let rows: ActivationAccountRow[] = allUsers.map((user) => {
     const { activation } = deriveUserConnections(user, channelByUser, ghlUserIds, mailboxByUser);
     const plan = getEffectivePlanForUser(user, now, {
@@ -795,11 +786,6 @@ async function loadActivationAccounts(
       isPaying: billing.isPaidSubscriber,
       isProTrial: billing.isProTrial,
       paidBillingSource: billing.paidBillingSource,
-      shopifyStore: user.shopifyShop,
-      whatsappHealth: user.metaConnected ? {
-        ...publicWhatsAppHealth(user),
-        notificationStatus: notificationByUser.get(user.id) ?? null,
-      } : undefined,
       whatsappConnected: activation.whatsappConnected,
       facebookConnected: activation.facebookConnected,
       instagramConnected: activation.instagramConnected,

@@ -1,5 +1,3 @@
-import { runWhatsAppHealthNotifications } from "./whatsappHealthNotifications";
-import { runWhatsAppAccountHealthCheck } from "./whatsappAccountHealth";
 import { runTrackedWork, runtimeDrain, runScheduledWork } from './runtimeDrain';
 import { runShopifyOfflineTokenTick } from './shopifyOfflineTokenMaintenance';
 import { runShopifyCustomerEffectsTick } from "./shopifyCustomerEffects";
@@ -313,20 +311,6 @@ export async function runDailyHotListEmails(): Promise<{ sent: number; errors: n
 }
 
 let cronInterval: NodeJS.Timeout | null = null;
-let startupHealthTimer: NodeJS.Timeout | null = null;
-let whatsappHealthScanRunning = false;
-
-async function scheduleWhatsAppHealthScan() {
-  if (whatsappHealthScanRunning) return;
-  whatsappHealthScanRunning = true;
-  try {
-    await runScheduledWork("whatsapp-account-health", runWhatsAppAccountHealthCheck);
-  } catch {
-    console.error("[WhatsApp Health] Scheduled check failed");
-  } finally {
-    whatsappHealthScanRunning = false;
-  }
-}
 let hotListRanToday = false;
 let lastWebhookHealthHour = -1;
 
@@ -350,10 +334,7 @@ export function startCronJobs() {
   runTrialExpirySync().catch(err => console.error('[Cron] Trial expiry sync error:', err));
 
   // Run webhook health check once at startup (after 30 s to let DB settle)
-  startupHealthTimer = setTimeout(() => {
-    startupHealthTimer = null;
-    if (runtimeDrain.isDraining) return;
-    void scheduleWhatsAppHealthScan();
+  setTimeout(() => {
     runMetaWebhookHealthCheck().catch(err => console.error('[WebhookHealth] Startup check error:', err));
   }, 30_000);
   
@@ -363,8 +344,6 @@ export function startCronJobs() {
     void runShopifyPrivacyTick();
     void runShopifyCustomerEffectsTick();
     const now = new Date();
-    void runScheduledWork("whatsapp-health-notifications", runWhatsAppHealthNotifications)
-      .catch(() => console.error("[WhatsApp Health] Notification processing failed"));
     const utcHour = now.getUTCHours();
     const utcMin  = now.getUTCMinutes();
 
@@ -430,7 +409,6 @@ export function startCronJobs() {
     if (utcMin === 0 && utcHour !== lastWebhookHealthHour) {
       lastWebhookHealthHour = utcHour;
       runMetaWebhookHealthCheck().catch(err => console.error('[WebhookHealth] Hourly check error:', err));
-      void scheduleWhatsAppHealthScan();
     }
 
     void runScheduledWork("cron-import", () => import("./inventory/googleSheetsSync")
@@ -516,8 +494,6 @@ export function startCronJobs() {
 }
 
 export function stopCronJobs() {
-  if (startupHealthTimer) clearTimeout(startupHealthTimer);
-  startupHealthTimer = null;
   if (cronInterval) {
     clearInterval(cronInterval);
     cronInterval = null;

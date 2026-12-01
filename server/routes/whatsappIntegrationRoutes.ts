@@ -1,4 +1,3 @@
-import { refreshWhatsAppHealth } from "../whatsappAccountHealth";
 /**
  * WhatsApp integration: Meta Embedded Signup + unified status API.
  */
@@ -898,15 +897,6 @@ export function registerWhatsappIntegrationRoutes(app: Express): void {
     }
   });
 
-  app.post("/api/integrations/whatsapp/health", async (req: Request, res: Response) => {
-    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    try {
-      res.json(await refreshWhatsAppHealth(req.user.id));
-    } catch {
-      res.status(503).json({ error: "WhatsApp status temporarily unavailable" });
-    }
-  });
-
   app.get("/api/integrations/whatsapp/status", async (req: Request, res: Response) => {
     try {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
@@ -919,7 +909,6 @@ export function registerWhatsappIntegrationRoutes(app: Express): void {
       const userAfter = await storage.getUserForSession(req.user.id);
       if (!userAfter) return res.status(404).json({ error: "User not found" });
 
-      const accountHealth = await refreshWhatsAppHealth(req.user.id, 3_600_000);
       const base = await getProviderStatus(req.user.id);
       const coexistenceCfg = getWhatsappMetaPublicConfig();
       const oauthDbgRaw =
@@ -963,12 +952,9 @@ export function registerWhatsappIntegrationRoutes(app: Express): void {
       });
 
       const readiness = buildMetaWhatsAppReadinessForUser(userAfter, phoneGraphSnapshot);
-      const metaOperational = readiness.fullyReady && accountHealth &&
-        (accountHealth.state === "operational" || accountHealth.reason === "LIMITED") &&
-        !accountHealth.temporarilyUnavailable;
       const fullyReady =
         base.activeProvider === "meta"
-          ? !!metaOperational
+          ? readiness.fullyReady
           : base.activeProvider === "twilio"
             ? !!base.twilio.connected
             : false;
@@ -1050,8 +1036,7 @@ export function registerWhatsappIntegrationRoutes(app: Express): void {
           meta: {
             ...base.meta,
             /** True only when inbox can send/receive (canonical gate). */
-            fullyReady: base.activeProvider === "meta" && !!metaOperational,
-            accountHealth,
+            fullyReady: base.activeProvider === "meta" ? readiness.fullyReady : false,
             providerLabel: "Meta Cloud API",
             connectionType: userAfter.metaConnectionType || null,
             displayPhoneNumber: userAfter.metaDisplayPhoneNumber || null,

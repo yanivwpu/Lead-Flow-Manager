@@ -146,8 +146,7 @@ describe("Coexistence public gate", () => {
     assert.match(hub, /coexistenceLaunchAllowed/);
     assert.match(hub, /t\("whatsappSettings.disconnectHelp"\)/);
     assert.match(en.whatsappSettings.disconnectHelp, /This disconnects WhachatCRM only/);
-    assert.match(hub, /whatsappAccountHealth.reconnect/);
-    assert.equal(en.whatsappAccountHealth.reconnect, "Reconnect WhatsApp");
+    assert.match(hub, /Reconnect this number/);
   });
 
   it("allowlist is not used for customer gating", () => {
@@ -645,8 +644,8 @@ describe("Readiness + account_update recovery", () => {
 
   it("webhook wires account_update and smb_message_echoes handlers", () => {
     const src = fs.readFileSync(path.join(process.cwd(), "server/routes.ts"), "utf8");
-    assert.match(src, /signatureValid && rawBodyBuffer && matchedSecretSource/);
-    assert.match(src, /await processWhatsAppHealthWebhook\(req.body\)/);
+    assert.match(src, /parseMetaWhatsappAccountUpdate/);
+    assert.match(src, /applyCoexistenceAccountUpdateAttention/);
     assert.match(src, /handleSmbMessageEchoesWebhook/);
   });
 

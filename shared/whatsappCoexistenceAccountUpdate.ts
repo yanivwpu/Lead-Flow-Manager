@@ -83,10 +83,8 @@ export function parseMetaWhatsappAccountUpdate(body: unknown): MetaWhatsappAccou
           : typeof asRecord(value.metadata)?.phone_number_id === "string"
             ? String(asRecord(value.metadata)!.phone_number_id).trim()
             : null;
-      const partnerWabaId = asRecord(value.waba_info)?.waba_id;
       return {
-        wabaId: kind === "partner_removed" && typeof partnerWabaId === "string"
-          ? partnerWabaId.trim() : wabaId,
+        wabaId,
         phoneNumberId: phoneNumberId || null,
         event,
         kind,

@@ -63,13 +63,6 @@ async function buildAll() {
     logLevel: "info",
   });
 
-  // Read-only operator check, invoked manually from the Railway Console.
-  await esbuild({
-    entryPoints: ["scripts/check-whatsapp-production-readiness.ts"],
-    platform: "node", bundle: true, format: "cjs",
-    outfile: "dist/check-whatsapp-production-readiness.cjs", external: externals, logLevel: "info",
-  });
-
   // Explicit invocation only; included so Railway SSH needs no dev tools or source checkout.
   await esbuild({
     entryPoints: ["scripts/smoke-shopify-privacy-email.ts"],
