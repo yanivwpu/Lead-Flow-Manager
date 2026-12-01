@@ -117,7 +117,7 @@ test("locale route parsing and generation", () => {
   assert.equal(localizePath("/", "he"), "/he/");
   assert.equal(localizePath("/blog", "es"), null);
   assert.equal(hasLocalizedVersion("/pricing"), true);
-  assert.equal(hasLocalizedVersion("/wati-alternative"), false);
+  assert.equal(hasLocalizedVersion("/wati-alternative"), true);
   assert.equal(stripLocalePrefix("/he/solutions/ecommerce"), "/solutions/ecommerce");
   assert.equal(isLocaleRootRedirect("/es"), true);
   assert.equal(isLocaleRootRedirect("/es/"), false);
@@ -247,4 +247,22 @@ test("sitemap includes localized URLs and xhtml namespace", () => {
   const he = locs.filter((l) => /\/he(\/|$)/.test(l.replace("https://www.whachatcrm.com", ""))).length;
   assert.equal(es, PHASE2_LOCALIZED_PATHS.length);
   assert.equal(he, PHASE2_LOCALIZED_PATHS.length);
+});
+
+test("GoHighLevel agency routes expose localized crawlable content and reciprocal alternates", () => {
+  const html = '<html lang="en"><head><title>Home</title></head><body></body></html>';
+  for (const [locale, direction, heading] of [
+    ["es", "ltr", "Haz crecer tu agencia GoHighLevel"],
+    ["he", "rtl", "הרחיבו את פעילות סוכנות GoHighLevel"],
+  ] as const) {
+    const route = `/${locale}/go-high-level-agencies`;
+    const head = injectPageMeta(html, route);
+    assert.ok(head.includes(`<html lang="${locale}" dir="${direction}"`));
+    assert.ok(head.includes(`rel="canonical" href="https://www.whachatcrm.com${route}"`));
+    assert.equal([...head.matchAll(/rel="alternate" hreflang=/g)].length, 4);
+    assert.ok(generateMarketingPageSsrHtml(route)?.includes(heading));
+    assert.equal(localizedInternalHref("/go-high-level-agencies", locale), route);
+  }
+  assert.equal(localizedInternalHref("/blog", "he"), "/blog");
+  assert.equal(localizedInternalHref("/privacy-policy", "es"), "/privacy-policy");
 });

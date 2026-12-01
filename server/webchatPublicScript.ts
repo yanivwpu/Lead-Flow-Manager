@@ -1,3 +1,6 @@
+import { MARKETING_WEBSITE_CHAT_HOSTS, MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID } from "@shared/marketingWebsiteChatWidget";
+import { widgetChromeCopyForLocale } from "@shared/webchatWidgetLocale";
+
 /**
  * Public /widget.js runtime. Stable loader — tenant branding is fetched from
  * /api/webchat/:id/settings with cache: "no-store". Layout CSS comes from that payload.
@@ -18,6 +21,10 @@ export type WebchatPublicScriptInput = {
 };
 
 export function buildWebchatPublicScript(input: WebchatPublicScriptInput): string {
+  const marketingLauncherCopy = Object.fromEntries(["en", "he", "es"].map((locale) => {
+    const { launcherLabel, launcherAriaLabel, closeAriaLabel } = widgetChromeCopyForLocale(locale);
+    return [locale, { launcherLabel, launcherAriaLabel, closeAriaLabel }];
+  }));
   const originFallback = String(input.origin || "").replace(/\/$/, "");
   return `(function() {
   'use strict';
@@ -82,6 +89,15 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
     var ICON_SVG = cfg.iconSvg;
     var CLOSE_SVG = cfg.closeIconSvg;
     var LOCALE = cfg.locale || resolveParentLocale() || '';
+    var hostname = window.location.hostname;
+    var marketingLauncher = WIDGET_ID === ${JSON.stringify(MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID)}
+      && ${JSON.stringify(MARKETING_WEBSITE_CHAT_HOSTS)}.indexOf(hostname) !== -1;
+    var marketingCopy = ${JSON.stringify(marketingLauncherCopy)};
+    var renderedLauncherLocale;
+    function marketingLauncherLocale() {
+      var prefix = window.location.pathname.split('/')[1];
+      return prefix === 'he' || prefix === 'es' ? prefix : 'en';
+    }
     var DIR = (LOCALE === 'he' || LOCALE === 'ar') ? 'rtl' : 'ltr';
 
     if (!LAUNCHER_CSS || !WIDGET_ID) return;
@@ -495,7 +511,12 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
 
     function setLauncherOpen(open) {
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      btn.setAttribute('aria-label', open ? ARIA_CLOSE : ARIA_OPEN);
+      var launcherLocale = marketingLauncher ? marketingLauncherLocale() : null;
+      renderedLauncherLocale = launcherLocale;
+      var labels = launcherLocale ? marketingCopy[launcherLocale] : null;
+      btn.setAttribute('dir', launcherLocale ? (launcherLocale === 'he' ? 'rtl' : 'ltr') : DIR);
+      btn.setAttribute('aria-label', open ? (labels ? labels.closeAriaLabel : ARIA_CLOSE)
+        : (labels ? labels.launcherAriaLabel : ARIA_OPEN));
       if (LAUNCHER_STYLE === 'circle') {
         btn.innerHTML = iconHtml(open ? CLOSE_SVG : ICON_SVG);
         return;
@@ -525,7 +546,7 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
       }
       var label = document.createElement('span');
       label.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;';
-      label.textContent = LAUNCHER_STYLE === 'card' ? DISPLAY_NAME : LAUNCHER_LABEL;
+      label.textContent = LAUNCHER_STYLE === 'card' ? DISPLAY_NAME : (labels ? labels.launcherLabel : LAUNCHER_LABEL);
       btn.appendChild(label);
     }
 
@@ -536,7 +557,6 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
       btn.setAttribute('data-testid', 'wcw-launcher');
       btn.style.cssText = LAUNCHER_CSS;
       setLauncherOpen(false);
-      btn.setAttribute('dir', DIR);
       btn.addEventListener('click', toggleChat);
       document.body.appendChild(btn);
     }
@@ -689,6 +709,7 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
       if (nextLocale) LOCALE = nextLocale;
       var localeChanged = Boolean(nextLocale && nextLocale !== prevLocale);
       if (localeChanged) applyDisplayDir(LOCALE);
+      if (marketingLauncher && btn && marketingLauncherLocale() !== renderedLauncherLocale) setLauncherOpen(chatOpen);
       if (!revealed) {
         postPageContext();
         return;

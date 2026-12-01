@@ -397,3 +397,24 @@ The short Hebrew shell label is **תיבת שיחות**, appropriate for an omni
 - All 12 hosted checks passed on the starting head `0b656aee`. The follow-up localizes remaining first-party channel setup, status and guidance copy and Prospect AI classification and qualification feedback. Provider names, API identifiers and Telegram's `/newbot` command remain canonical.
 - Intercepted Chromium passed at 390 and 1366 px in EN, HE RTL and ES LTR for Contact, shared demo booking, QR landing, inventory diagnostics, Prospect AI and channel settings. Verified localized consent and calendar failures, Telegram token validation and guidance, TikTok and Gmail dialogs, inventory counts, and Prospect AI progress. The account preference survived navigation and refresh. Contact and QR booking payloads matched across locales. Channel and Prospect AI inspection caused no writes.
 - Twenty focused locale, AI reply-language, and Prospect AI presentation tests passed. The localization checker reported **3,172** tracked findings with no new or increased fingerprints. The release evidence covers first-party fixture states and reply-language resolution. It leaves live OAuth, provider errors and actual AI generation or delivery outside the test. Blog, private Admin, indexed User Guide, SEO and approved legal content remain excluded and unchanged.
+
+## Post-Batch 9 public marketing corrections
+
+- Platform main at `f6829a68` contained the merged Batch 9. Public route language is URL-authoritative only for routes in the localized registry. Comparison and Partner Program footer definitions still designate English paths and the router does not expose their locale variants, so navigation to those paths can retain the previous RTL document preference while rendering English content.
+- Localized the shared landing CTA and corrected the Automation Templates and AI Lead Scoring link labels in the translated solution overlays. Added EN, HE and ES GoHighLevel agency content, locale-aware footer navigation, SSR metadata, reciprocal alternates and sitemap entries. Preserved the English route, the commission statement, and the existing Partner Program destination.
+- Chromium route matrix passed for the first two rows in EN, HE RTL and ES LTR, with the English fixture at 1366 px and HE/ES at 390 px. Agency verification included footer navigation from the corresponding real-estate page, refresh, direct URL, localized headings, direction, canonical and alternate destinations, and the unchanged 30% figure. The independent server SEO test checks the initial HTML metadata.
+
+| Route or group | EN | HE | ES |
+| --- | --- | --- | --- |
+| `/real-estate-crm` | Existing route and corrected shared CTA verified | Prefixed route, five reported strings verified | Prefixed route, shared CTA and related links verified |
+| `/go-high-level-agencies` | Existing route verified | Prefixed route, footer and direct access verified | Prefixed route, footer and direct access verified |
+| `/partner-program` | Existing URL preserved | Application has prior translations. Full marketing copy and prefixed routing remain pending | Application has prior translations. Full marketing copy and prefixed routing remain pending |
+| `/best-whatsapp-crm-2026` and WATI, Respond.io, ManyChat, Zoko, Pabbly, Interakt, Waba360 alternatives | Existing routes and legacy redirect preserved | Full comparison copy and prefixed routing pending | Full comparison copy and prefixed routing pending |
+
+- Passed 22 targeted SEO, footer and locale-routing tests. Localization guardrails reported 3,164 legacy findings and zero new or increased fingerprints. The public Website Chat launcher still uses its official tenant settings and existing visitor-locale resolution. No launcher configuration changes or live widget verification. Blog, private Admin, the User Guide, approved legal copy and dashboard code remain outside this PR.
+
+### First-party launcher follow-up
+
+- The public launcher now follows the URL language for the existing WhachatCRM widget on the apex and www marketing hosts. The button uses localized labels, open/close accessibility names and direction on direct access, refresh and in-page navigation. Other widget IDs and hosts retain their configured copy. Conversation copy, widget payloads and stored settings are preserved.
+- Synthetic Chromium verified the real loader in Hebrew, Spanish and English, including the Hebrew close label and isolation by widget ID and host. The 12 targeted widget localization, page-rule and coverage regressions passed. No live widget calls or writes were used.
+- The comparison and Partner Program rows in the route matrix remain open. Their English URLs and SEO behavior are preserved. This draft remains open for those translations and their complete locale-navigation verification.

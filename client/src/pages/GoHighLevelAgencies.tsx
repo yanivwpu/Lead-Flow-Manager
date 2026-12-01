@@ -1,3 +1,6 @@
+import { useMarketingUrlLocale } from "@/lib/marketingLocaleRouting";
+import { GHL_AGENCIES_LOCALES } from "@shared/goHighLevelAgenciesLocales";
+import { getCanonicalUrl, getHreflangLinks, localizedInternalHref, marketingDirForLocale } from "@shared/localeRoutes";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { Helmet } from "react-helmet";
@@ -38,7 +41,7 @@ import {
 } from "@/content/goHighLevelAgenciesContent";
 import { WHACHAT_ORGANIZATION_SAME_AS } from "@shared/whachatSocialProfiles";
 
-const CANONICAL = `${MARKETING_URL}/${GHL_AGENCIES_SLUG}`;
+const PAGE_PATH = `/${GHL_AGENCIES_SLUG}`;
 
 const WHY_AGENCY_ICONS = [TrendingUp, Users, Wallet, Layers] as const;
 const USE_CASE_ICONS = [Package, MessageSquare, Store, Inbox] as const;
@@ -69,12 +72,25 @@ function scrollToAgencyUseCases() {
 }
 
 export function GoHighLevelAgencies() {
+  const locale = useMarketingUrlLocale();
+  const copy = locale === "en" ? undefined : GHL_AGENCIES_LOCALES[locale];
+  const canonical = getCanonicalUrl(PAGE_PATH, locale, MARKETING_URL)!;
+  const href = (path: string) => localizedInternalHref(path, locale);
+  const meta = copy?.meta ?? GHL_AGENCIES_META;
+  const hero = copy?.hero ?? GHL_HERO;
+  const whyMore = copy?.whyMore ?? GHL_WHY_MORE_THAN_CRM;
+  const whyAgencies = copy?.whyAgencies ?? GHL_WHY_AGENCIES;
+  const useCases = copy?.useCases ?? GHL_AGENCY_USE_CASES;
+  const extend = copy?.extend ?? GHL_EXTEND_NOT_REPLACE;
+  const ctas = copy?.ctas ?? GHL_PAGE_CTAS;
+  const partner = copy?.partner ?? GHL_PARTNER_NOTE;
+
   const webPageSchema = {
     "@context": "https://schema.org",
     "@type": "WebPage",
-    name: GHL_AGENCIES_META.title,
-    description: GHL_AGENCIES_META.description,
-    url: CANONICAL,
+    name: meta.title,
+    description: meta.description,
+    url: canonical,
     isPartOf: { "@id": `${MARKETING_URL}/#website` },
     about: { "@type": "Thing", name: "GoHighLevel agency services" },
   };
@@ -93,20 +109,23 @@ export function GoHighLevelAgencies() {
       : null;
 
   return (
-    <div className="min-h-screen bg-white">
+    <div dir={marketingDirForLocale(locale)} className="min-h-screen bg-white">
       <Helmet>
-        <title>{GHL_AGENCIES_META.title}</title>
-        <meta name="description" content={GHL_AGENCIES_META.description} />
-        <meta name="keywords" content={GHL_AGENCIES_META.keywords} />
-        <link rel="canonical" href={CANONICAL} />
-        <meta property="og:title" content={GHL_AGENCIES_META.title} />
-        <meta property="og:description" content={GHL_AGENCIES_META.description} />
-        <meta property="og:url" content={CANONICAL} />
+        <title>{meta.title}</title>
+        <meta name="description" content={meta.description} />
+        <meta name="keywords" content={meta.keywords} />
+        <link rel="canonical" href={canonical} />
+        {getHreflangLinks(PAGE_PATH, MARKETING_URL).map(({ hreflang, href }) => (
+          <link key={hreflang} rel="alternate" hrefLang={hreflang} href={href} />
+        ))}
+        <meta property="og:title" content={meta.title} />
+        <meta property="og:description" content={meta.description} />
+        <meta property="og:url" content={canonical} />
         <meta property="og:type" content="website" />
         <meta property="og:image" content={`${MARKETING_URL}/og/og-whachatcrm.png?v=5`} />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content={GHL_AGENCIES_META.title} />
-        <meta name="twitter:description" content={GHL_AGENCIES_META.description} />
+        <meta name="twitter:title" content={meta.title} />
+        <meta name="twitter:description" content={meta.description} />
         <meta name="twitter:image" content={`${MARKETING_URL}/og/og-whachatcrm.png?v=5`} />
         <script type="application/ld+json">{JSON.stringify(organizationSchema)}</script>
         <script type="application/ld+json">{JSON.stringify(webPageSchema)}</script>
@@ -116,7 +135,7 @@ export function GoHighLevelAgencies() {
       </Helmet>
 
       <nav className="mx-auto flex max-w-6xl items-center justify-between p-4 md:px-6 md:py-5">
-        <Link href="/">
+        <Link href={href("/")}>
           <a className="flex cursor-pointer items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-green">
               <span className="text-lg font-bold text-white">W</span>
@@ -125,15 +144,15 @@ export function GoHighLevelAgencies() {
           </a>
         </Link>
         <div className="flex items-center gap-2 md:gap-4">
-          <Link href="/pricing">
-            <a className="hidden text-sm font-medium text-gray-600 hover:text-gray-900 sm:block">Pricing</a>
+          <Link href={href("/pricing")}>
+            <a className="hidden text-sm font-medium text-gray-600 hover:text-gray-900 sm:block">{copy?.navigation.pricing ?? "Pricing"}</a>
           </Link>
           <button
             type="button"
             onClick={scrollToAgencyUseCases}
             className="rounded-full bg-brand-green px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
           >
-            Agency Solutions
+            {copy?.navigation.solutions ?? "Agency Solutions"}
           </button>
         </div>
       </nav>
@@ -141,7 +160,10 @@ export function GoHighLevelAgencies() {
       <header className="border-b border-gray-100 bg-gradient-to-b from-emerald-50/60 via-gray-50 to-white px-4 pb-14 pt-6 md:px-6 md:pb-16 md:pt-8">
         <div className="mx-auto max-w-6xl">
           <MarketingBreadcrumbs
-            items={SEO_BREADCRUMBS.page("GoHighLevel Agencies", GHL_AGENCIES_SLUG)}
+            items={copy ? [
+              { label: copy.navigation.home, href: href("/") },
+              { label: copy.navigation.breadcrumb, href: href(PAGE_PATH) },
+            ] : SEO_BREADCRUMBS.page("GoHighLevel Agencies", GHL_AGENCIES_SLUG)}
             className="mb-5"
           />
           <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,0.5fr)_minmax(0,0.5fr)] lg:gap-12 xl:gap-14">
@@ -153,15 +175,15 @@ export function GoHighLevelAgencies() {
             >
               <span className="mb-4 inline-flex w-fit items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-sm font-medium text-brand-green">
                 <Building2 className="h-4 w-4" />
-                For GoHighLevel Agencies
+                {copy?.navigation.badge ?? "For GoHighLevel Agencies"}
               </span>
               <h1 className="font-display text-balance text-3xl font-bold leading-[1.12] tracking-tight text-gray-900 md:text-4xl lg:text-[2.65rem]">
-                {GHL_HERO.h1}
+                {hero.h1}
               </h1>
-              <p className="mt-5 text-base leading-relaxed text-gray-700 md:text-lg">{GHL_HERO.subheading}</p>
-              <p className="mt-4 text-base leading-relaxed text-gray-600">{GHL_HERO.body}</p>
+              <p className="mt-5 text-base leading-relaxed text-gray-700 md:text-lg">{hero.subheading}</p>
+              <p className="mt-4 text-base leading-relaxed text-gray-600">{hero.body}</p>
               <ul className="mt-6 space-y-2">
-                {GHL_HERO.trustStatements.map((item) => (
+                {hero.trustStatements.map((item) => (
                   <li key={item} className="flex items-center gap-2 text-sm font-medium text-gray-800 md:text-base">
                     <Check className="h-4 w-4 shrink-0 text-brand-green" aria-hidden />
                     {item}
@@ -179,7 +201,8 @@ export function GoHighLevelAgencies() {
                 {...S.unifiedInbox}
                 size="content"
                 priority
-                caption="Add AI messaging and omnichannel inboxes to the services your GoHighLevel agency already sells."
+                caption={copy?.navigation.caption ?? "Add AI messaging and omnichannel inboxes to the services your GoHighLevel agency already sells."}
+                alt={copy?.navigation.alt ?? S.unifiedInbox.alt}
                 captionAlign="left"
                 className="my-0 w-full max-w-[min(100%,680px)]"
               />
@@ -191,10 +214,10 @@ export function GoHighLevelAgencies() {
       <main className="mx-auto max-w-6xl px-4 py-14 md:px-6 md:py-16">
         <motion.section className="mb-16 md:mb-20" {...fadeUp}>
           <h2 className="font-display mb-6 max-w-3xl text-2xl font-bold text-gray-900 md:text-3xl lg:text-4xl">
-            {GHL_WHY_MORE_THAN_CRM.heading}
+            {whyMore.heading}
           </h2>
           <div className="max-w-3xl space-y-4 text-base leading-relaxed text-gray-600 md:text-[1.05rem]">
-            {GHL_WHY_MORE_THAN_CRM.paragraphs.map((paragraph) => (
+            {whyMore.paragraphs.map((paragraph) => (
               <p key={paragraph}>{paragraph}</p>
             ))}
           </div>
@@ -205,9 +228,9 @@ export function GoHighLevelAgencies() {
             />
             <Quote className="mb-4 h-8 w-8 text-brand-green/70" aria-hidden />
             <p className="font-display text-xl font-semibold leading-snug text-gray-900 md:text-2xl">
-              {GHL_WHY_MORE_THAN_CRM.quote.line1}
+              {whyMore.quote.line1}
               <br />
-              <span className="text-brand-green">{GHL_WHY_MORE_THAN_CRM.quote.line2}</span>
+              <span className="text-brand-green">{whyMore.quote.line2}</span>
             </p>
           </blockquote>
         </motion.section>
@@ -217,17 +240,17 @@ export function GoHighLevelAgencies() {
           className="mb-16 scroll-mt-24 md:mb-20"
           {...fadeUp}
         >
-          <div className="mb-10 text-center md:text-left">
+          <div className="mb-10 text-center md:text-start">
             <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-gray-600">
               <Sparkles className="h-3.5 w-3.5 text-brand-green" />
-              Agency use cases
+              {copy?.navigation.useCases ?? "Agency use cases"}
             </span>
             <h2 className="font-display text-2xl font-bold text-gray-900 md:text-3xl lg:text-4xl">
-              {GHL_AGENCY_USE_CASES.heading}
+              {useCases.heading}
             </h2>
           </div>
           <div className="grid gap-5 sm:grid-cols-2">
-            {GHL_AGENCY_USE_CASES.cards.map((card, index) => {
+            {useCases.cards.map((card, index) => {
               const Icon = USE_CASE_ICONS[index] ?? Layers;
               return (
                 <motion.article
@@ -250,17 +273,17 @@ export function GoHighLevelAgencies() {
         </motion.section>
 
         <motion.section className="mb-16 md:mb-20" {...fadeUp}>
-          <div className="mb-10 text-center md:text-left">
+          <div className="mb-10 text-center md:text-start">
             <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-gray-600">
               <Handshake className="h-3.5 w-3.5 text-brand-green" />
-              Agency growth
+              {copy?.navigation.growth ?? "Agency growth"}
             </span>
             <h2 className="font-display text-2xl font-bold text-gray-900 md:text-3xl lg:text-4xl">
-              {GHL_WHY_AGENCIES.heading}
+              {whyAgencies.heading}
             </h2>
           </div>
           <div className="grid gap-5 sm:grid-cols-2">
-            {GHL_WHY_AGENCIES.cards.map((card, index) => {
+            {whyAgencies.cards.map((card, index) => {
               const Icon = WHY_AGENCY_ICONS[index] ?? Layers;
               return (
                 <motion.article
@@ -284,19 +307,19 @@ export function GoHighLevelAgencies() {
 
         <motion.section className="mb-16 md:mb-20" {...fadeUp}>
           <h2 className="font-display mb-5 max-w-3xl text-2xl font-bold text-gray-900 md:text-3xl lg:text-4xl">
-            {GHL_EXTEND_NOT_REPLACE.heading}
+            {extend.heading}
           </h2>
           <p className="max-w-3xl text-base leading-relaxed text-gray-600 md:text-[1.05rem]">
-            {GHL_EXTEND_NOT_REPLACE.body}
+            {extend.body}
           </p>
           <ol className="mt-10 space-y-0">
-            {GHL_EXTEND_NOT_REPLACE.flowSteps.map((step, index) => {
-              const isLast = index === GHL_EXTEND_NOT_REPLACE.flowSteps.length - 1;
+            {extend.flowSteps.map((step, index) => {
+              const isLast = index === extend.flowSteps.length - 1;
               return (
                 <li key={step} className="relative flex gap-4 pb-8 last:pb-0">
                   {!isLast ? (
                     <span
-                      className="absolute left-[1.125rem] top-10 h-[calc(100%-1.5rem)] w-px bg-emerald-200"
+                      className="absolute start-[1.125rem] top-10 h-[calc(100%-1.5rem)] w-px bg-emerald-200"
                       aria-hidden
                     />
                   ) : null}
@@ -328,17 +351,16 @@ export function GoHighLevelAgencies() {
           {...fadeUp}
         >
           <h2 className="font-display text-xl font-bold text-gray-900 md:text-2xl">
-            Ready to add messaging to your agency stack?
+            {copy?.ctas.heading ?? "Ready to add messaging to your agency stack?"}
           </h2>
           <p className="mt-3 max-w-2xl text-base leading-relaxed text-gray-600">
-            Package WhachatCRM into your GoHighLevel client services—setup, managed inboxes, industry workflows, and
-            AI-assisted conversations your clients use every day.
+            {copy?.ctas.body ?? "Package WhachatCRM into your GoHighLevel client services—setup, managed inboxes, industry workflows, and AI-assisted conversations your clients use every day."}
           </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link href="/partner-program">
               <a className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-brand-green px-7 font-semibold text-white hover:bg-emerald-700">
-                {GHL_PAGE_CTAS.primary}
-                <ArrowRight className="h-4 w-4" />
+                {ctas.primary}
+                <ArrowRight className="h-4 w-4 rtl:rotate-180" />
               </a>
             </Link>
             <button
@@ -346,13 +368,13 @@ export function GoHighLevelAgencies() {
               onClick={scrollToAgencyUseCases}
               className="inline-flex h-12 items-center justify-center rounded-full border border-gray-300 bg-white px-7 font-semibold text-gray-900 hover:border-gray-400 hover:bg-gray-50"
             >
-              {GHL_PAGE_CTAS.secondary}
+              {ctas.secondary}
             </button>
           </div>
           <p className="mt-8 max-w-2xl border-t border-gray-200 pt-6 text-sm leading-relaxed text-gray-500">
-            {GHL_PARTNER_NOTE}{" "}
+            {partner}{" "}
             <Link href="/partner-program">
-              <a className="font-medium text-brand-green hover:underline">Learn about the Partner Program</a>
+              <a className="font-medium text-brand-green hover:underline">{copy?.navigation.partnerLink ?? "Learn about the Partner Program"}</a>
             </Link>
             .
           </p>

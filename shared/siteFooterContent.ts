@@ -142,9 +142,10 @@ const RESOURCE_LINKS: SiteFooterLinkDef[] = [
   {
     id: "partner-program",
     href: "/partner-program",
-    localizeHref: false,
+    localizeHref: true,
     label: "Partner Program",
   },
+  { id: "ghl-agencies", href: "/go-high-level-agencies", localizeHref: true, label: "GoHighLevel Agencies" },
   { id: "contact", href: "/contact", localizeHref: false, label: "Contact" },
 ];
 
@@ -152,31 +153,31 @@ const COMPARE_LINKS: SiteFooterLinkDef[] = [
   {
     id: "best-whatsapp-crm",
     href: "/best-whatsapp-crm-2026",
-    localizeHref: false,
+    localizeHref: true,
     label: "Best WhatsApp CRM",
   },
   {
     id: "wati-alt",
     href: "/wati-alternative",
-    localizeHref: false,
+    localizeHref: true,
     label: "WATI Alternative",
   },
   {
     id: "respond-alt",
     href: "/respond-io-alternative",
-    localizeHref: false,
+    localizeHref: true,
     label: "Respond.io Alternative",
   },
   {
     id: "manychat-alt",
     href: "/manychat-alternative",
-    localizeHref: false,
+    localizeHref: true,
     label: "ManyChat Alternative",
   },
   {
     id: "more-alternatives",
     href: "/best-whatsapp-crm-2026",
-    localizeHref: false,
+    localizeHref: true,
     label: "More Alternatives",
   },
 ];
@@ -268,6 +269,7 @@ const CHROME_ES: SiteFooterChrome = {
     help: "Centro de ayuda",
     "user-guide": "Guía de usuario",
     "partner-program": "Programa de partners",
+    "ghl-agencies": "Agencias GoHighLevel",
     contact: "Contacto",
     "best-whatsapp-crm": "Mejor CRM de WhatsApp",
     "wati-alt": "Alternativa a WATI",
@@ -314,6 +316,7 @@ const CHROME_HE: SiteFooterChrome = {
     help: "מרכז עזרה",
     "user-guide": "מדריך למשתמש",
     "partner-program": "תוכנית שותפים",
+    "ghl-agencies": "סוכנויות GoHighLevel",
     contact: "צור קשר",
     "best-whatsapp-crm": "CRM WhatsApp הטוב ביותר",
     "wati-alt": "אלטרנטיבה ל-WATI",

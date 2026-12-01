@@ -1,4 +1,12 @@
 {
+  "marketingLandingCta": {
+    "connect": "חברו את WhatsApp בתוך דקות",
+    "copilot": "נסו את AI Copilot בחינם",
+    "noCard": "אין צורך בכרטיס אשראי",
+    "headline": "מוכנים להפוך שיחות עם לקוחות לאוטומטיות?",
+    "startTrial": "התחלת ניסיון חינם",
+    "bookDemo": "קביעת הדגמה"
+  },
   "finalChannelUi": {
     "telegramConnected": "Telegram מחובר",
     "telegramConnect": "חיבור Telegram",

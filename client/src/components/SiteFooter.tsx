@@ -1,6 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { ShieldCheck } from "lucide-react";
-import { getDirection, getCurrentLanguage, type SupportedLanguage } from "@/lib/i18n";
+import { getCurrentLanguage, type SupportedLanguage } from "@/lib/i18n";
 import { useCookieConsent } from "@/components/CookieConsentRoot";
 import { useMarketingUrlLocale } from "@/lib/marketingLocaleRouting";
 import {
@@ -16,7 +16,7 @@ import {
   type WhachatSocialPlatformId,
 } from "@shared/whachatSocialProfiles";
 import type { MarketingLocale } from "@shared/marketingLocale";
-import { hasLocalizedVersion, localizePath, parseLocalizedPath } from "@shared/localeRoutes";
+import { hasLocalizedVersion, localizePath, marketingDirForLocale, parseLocalizedPath } from "@shared/localeRoutes";
 
 function SocialIcon({ id }: { id: WhachatSocialPlatformId }) {
   const common = {
@@ -149,7 +149,6 @@ const COLUMN_ORDER: SiteFooterColumnId[] = [
 ];
 
 export function SiteFooter() {
-  const dir = getDirection();
   const [location] = useLocation();
   const urlLocale = useMarketingUrlLocale();
   const locale = resolveFooterLocale(urlLocale, location, getCurrentLanguage());
@@ -160,7 +159,7 @@ export function SiteFooter() {
   return (
     <footer
       className="border-t border-gray-200 bg-gray-50 px-4 pt-12 pb-5 md:px-6 md:pb-6"
-      dir={dir}
+      dir={marketingDirForLocale(locale)}
       data-testid="site-footer"
       data-footer-locale={locale}
     >

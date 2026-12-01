@@ -233,13 +233,13 @@ function MarketingRoutes() {
       <Route path="/data-deletion" component={DataDeletion} />
       <Route path="/unsubscribe" component={Unsubscribe} />
       {localeRoutes("/pricing", Pricing)}
-      <Route path="/wati-alternative" component={WatiAlternative} />
-      <Route path="/zoko-alternative" component={ZokoAlternative} />
-      <Route path="/manychat-alternative" component={ManychatAlternative} />
-      <Route path="/pabbly-alternative" component={PabblyAlternative} />
-      <Route path="/interakt-alternative" component={InteraktAlternative} />
-      <Route path="/respond-io-alternative" component={RespondIoAlternative} />
-      <Route path="/waba360-alternative" component={Waba360Alternative} />
+      {localeRoutes("/wati-alternative", WatiAlternative)}
+      {localeRoutes("/zoko-alternative", ZokoAlternative)}
+      {localeRoutes("/manychat-alternative", ManychatAlternative)}
+      {localeRoutes("/pabbly-alternative", PabblyAlternative)}
+      {localeRoutes("/interakt-alternative", InteraktAlternative)}
+      {localeRoutes("/respond-io-alternative", RespondIoAlternative)}
+      {localeRoutes("/waba360-alternative", Waba360Alternative)}
       <Route path="/whatsapp-crm" component={WhatsappCrm} />
       <Route path="/crm-with-mls-integration" component={CrmWithMlsIntegrationPage} />
       {localeRoutes("/real-estate-crm", RealEstateCrmPage)}
@@ -259,7 +259,7 @@ function MarketingRoutes() {
       <Route path="/ai-lead-scoring" component={AiLeadScoringPage} />
       {localeRoutes("/shared-team-inbox", SharedTeamInboxPage)}
       <Route path="/automation-templates" component={AutomationTemplatesPage} />
-      <Route path="/best-whatsapp-crm-2026" component={Comparison} />
+      {localeRoutes("/best-whatsapp-crm-2026", Comparison)}
       <Route path="/crm-for-whatsapp-business" component={CrmForWhatsappBusiness} />
       <Route path="/contact" component={Contact} />
       <Route path="/blog/:slug" component={BlogPost} />
@@ -269,8 +269,8 @@ function MarketingRoutes() {
       <Route path="/sales-portal/forgot-password" component={SalesForgotPassword} />
       <Route path="/sales-portal/reset-password" component={SalesResetPassword} />
       <Route path="/sales-portal" component={SalesPortal} />
-      <Route path="/partner-program" component={PartnerProgram} />
-      <Route path="/go-high-level-agencies" component={GoHighLevelAgencies} />
+      {localeRoutes("/partner-program", PartnerProgram)}
+      {localeRoutes("/go-high-level-agencies", GoHighLevelAgencies)}
       <Route path="/partner-portal/forgot-password" component={PartnerForgotPassword} />
       <Route path="/partner-portal/reset-password" component={PartnerResetPassword} />
       <Route path="/partner-portal" component={PartnerPortal} />
