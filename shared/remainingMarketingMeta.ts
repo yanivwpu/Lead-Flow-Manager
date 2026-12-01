@@ -13,7 +13,7 @@ const pages = {
 } as const;
 
 export function getRemainingMarketingCopy(path: string, locale: MarketingLocale) {
-  if (locale === "en" || !Object.hasOwn(pages, path)) return null;
+  if (locale === "en" || !Object.prototype.hasOwnProperty.call(pages, path)) return null;
   const [esHeading, heHeading, esDescription, heDescription] = pages[path as keyof typeof pages];
   const heading = locale === "he" ? heHeading : esHeading;
   const description = locale === "he" ? heDescription : esDescription;
