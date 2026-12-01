@@ -1,4 +1,19 @@
 {
+  "whatsappAccountHealth": {
+    "limited": "WhatsApp messaging is limited",
+    "reconnect": "Reconnect WhatsApp",
+    "operational": "Connected and operational",
+    "verification_pending": "Verification pending",
+    "restricted": "WhatsApp restricted",
+    "disabled": "WhatsApp disabled",
+    "reconnection_required": "Reconnection required",
+    "disconnected": "WhatsApp disconnected",
+    "unavailable": "WhatsApp status temporarily unavailable",
+    "warning": "Meta has restricted your WhatsApp Business account. WhatsApp messaging is temporarily unavailable. Your other integrations remain unaffected.",
+    "viewMeta": "View Meta account status",
+    "refresh": "Refresh status",
+    "support": "Contact support"
+  },
   "marketingLandingCta": {
     "connect": "Connect WhatsApp in minutes",
     "copilot": "Try AI Copilot free",

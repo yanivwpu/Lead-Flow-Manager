@@ -1,3 +1,5 @@
+import { runWhatsAppHealthNotifications } from "./whatsappHealthNotifications";
+import { runWhatsAppAccountHealthCheck } from "./whatsappAccountHealth";
 import { runTrackedWork, runtimeDrain, runScheduledWork } from './runtimeDrain';
 import { runShopifyOfflineTokenTick } from './shopifyOfflineTokenMaintenance';
 import { runShopifyCustomerEffectsTick } from "./shopifyCustomerEffects";
@@ -344,6 +346,8 @@ export function startCronJobs() {
     void runShopifyPrivacyTick();
     void runShopifyCustomerEffectsTick();
     const now = new Date();
+    void runScheduledWork("whatsapp-health-notifications", runWhatsAppHealthNotifications)
+      .catch(() => console.error("[WhatsApp Health] Notification processing failed"));
     const utcHour = now.getUTCHours();
     const utcMin  = now.getUTCMinutes();
 
@@ -409,6 +413,8 @@ export function startCronJobs() {
     if (utcMin === 0 && utcHour !== lastWebhookHealthHour) {
       lastWebhookHealthHour = utcHour;
       runMetaWebhookHealthCheck().catch(err => console.error('[WebhookHealth] Hourly check error:', err));
+      runScheduledWork("whatsapp-account-health", runWhatsAppAccountHealthCheck)
+        .catch(() => console.error("[WhatsApp Health] Scheduled check failed"));
     }
 
     void runScheduledWork("cron-import", () => import("./inventory/googleSheetsSync")

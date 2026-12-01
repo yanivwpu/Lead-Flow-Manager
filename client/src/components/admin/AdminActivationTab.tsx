@@ -3,7 +3,7 @@ import {
   CRM_CHANNEL_LABEL,
   CRM_SOURCE_LABEL,
 } from "@shared/leadConnectorWhiteLabel";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -77,6 +77,15 @@ type ActivationAccount = {
   isProTrial: boolean;
   paidBillingSource: string | null;
   whatsappConnected: boolean;
+  shopifyStore?: string | null;
+  whatsappHealth?: {
+    state: string;
+    reason: string | null;
+    lastSuccessfulCheckAt: string | null;
+    lastAttemptAt: string | null;
+    temporarilyUnavailable: boolean;
+    notificationStatus: string | null;
+  };
   facebookConnected: boolean;
   instagramConnected: boolean;
   emailConnected: boolean;
@@ -362,6 +371,17 @@ export function AdminActivationTab({ enabled }: { enabled: boolean }) {
     retry: 1,
     staleTime: 30_000,
   });
+  const refreshWhatsApp = useMutation({
+    mutationFn: async (accountId: string) => {
+      const response = await adminFetch(
+        `/api/admin/activation/accounts/${encodeURIComponent(accountId)}/whatsapp-health`,
+        { method: "POST" },
+      );
+      if (!response.ok) throw new Error("WhatsApp status refresh failed");
+      await refetchAccounts();
+    },
+  });
+
 
   const accountRows = accountsData?.accounts ?? accountsData?.rows ?? [];
 
@@ -668,6 +688,26 @@ export function AdminActivationTab({ enabled }: { enabled: boolean }) {
                     </TableCell>
                     <TableCell className="py-1.5">
                       <ChannelBadges row={row} />
+                      {row.whatsappHealth && (
+                        <div className="mt-1 text-[10px] text-gray-600">
+                          <div>WhatsApp · {row.whatsappHealth.state.replaceAll("_", " ")}</div>
+                          {row.shopifyStore && <div>{row.shopifyStore}</div>}
+                          {row.whatsappHealth.reason && <div>Provider status · {row.whatsappHealth.reason}</div>}
+                          {row.whatsappHealth.lastAttemptAt && (
+                            <div>Last check · {new Date(row.whatsappHealth.lastAttemptAt).toLocaleString()}</div>
+                          )}
+                          {row.whatsappHealth.temporarilyUnavailable && <div>Latest check unavailable</div>}
+                          <div>Support email · {row.whatsappHealth.notificationStatus ?? "—"}</div>
+                          <button type="button" className="underline" disabled={refreshWhatsApp.isPending}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              refreshWhatsApp.mutate(row.id);
+                            }}>
+                            {refreshWhatsApp.isError && refreshWhatsApp.variables === row.id
+                              ? "Retry WhatsApp refresh" : "Refresh WhatsApp status"}
+                          </button>
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="py-1.5 tabular-nums">{row.conversationsCount}</TableCell>
                     <TableCell className="py-1.5 tabular-nums">{row.messagesSent}</TableCell>

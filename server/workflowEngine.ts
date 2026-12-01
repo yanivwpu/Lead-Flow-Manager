@@ -528,6 +528,13 @@ async function executeSendMessageTemplateAction(params: {
 
   const conv = await storage.getConversation(conversationId);
   const channel = (conv?.channel || "").toLowerCase();
+  if (channel === "whatsapp") {
+    const { getWhatsAppAvailability } = await import("./whatsappService");
+    const availability = await getWhatsAppAvailability(workflow.userId);
+    if (availability.reason === "whatsapp_account_health_blocked") {
+      return { ok: false, outcome: "guard_skipped", detail: availability.reason };
+    }
+  }
   const policy = evaluateAutomationChannelSendPolicy({
     channel,
     windowExpiresAt: conv?.windowExpiresAt,

@@ -1,4 +1,19 @@
 {
+  "whatsappAccountHealth": {
+    "limited": "La mensajería de WhatsApp está limitada",
+    "reconnect": "Volver a conectar WhatsApp",
+    "operational": "Conectado y operativo",
+    "verification_pending": "Verificación pendiente",
+    "restricted": "WhatsApp restringido",
+    "disabled": "WhatsApp deshabilitado",
+    "reconnection_required": "Es necesario volver a conectar",
+    "disconnected": "WhatsApp desconectado",
+    "unavailable": "Estado de WhatsApp temporalmente no disponible",
+    "warning": "Meta ha restringido tu cuenta de WhatsApp Business. La mensajería de WhatsApp no está disponible temporalmente. Tus otras integraciones siguen funcionando.",
+    "viewMeta": "Ver estado de la cuenta en Meta",
+    "refresh": "Actualizar estado",
+    "support": "Contactar con soporte"
+  },
   "marketingLandingCta": {
     "connect": "Conecta WhatsApp en minutos",
     "copilot": "Prueba AI Copilot gratis",

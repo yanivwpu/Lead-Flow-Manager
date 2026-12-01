@@ -6,7 +6,6 @@
 import { eq, and } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import { users } from "@shared/schema";
-import { storage } from "./storage";
 import type { MetaWhatsappAccountUpdateEvent } from "../shared/whatsappCoexistenceAccountUpdate";
 
 export async function applyCoexistenceAccountUpdateAttention(
@@ -50,7 +49,7 @@ export async function applyCoexistenceAccountUpdateAttention(
       })
       .from(users)
       .where(
-        and(eq(users.metaBusinessAccountId, event.wabaId), eq(users.metaConnectionType, "coexistence")),
+        eq(users.metaBusinessAccountId, event.wabaId),
       )
       .limit(2);
     if (rows.length !== 1) {
@@ -64,7 +63,7 @@ export async function applyCoexistenceAccountUpdateAttention(
     matched = rows[0];
   }
 
-  if (!matched) return { matchedUserId: null, updated: false };
+  if (!matched || !event.wabaId || matched.metaBusinessAccountId !== event.wabaId) return { matchedUserId: null, updated: false };
   if (matched.metaConnectionType !== "coexistence") {
     // Do not reinterpret Standard Embedded connections from ambiguous account_update shapes.
     return { matchedUserId: matched.id, updated: false };
@@ -75,12 +74,17 @@ export async function applyCoexistenceAccountUpdateAttention(
       ? "WhatsApp Business App companion access was removed. Reconnect to restore WhachatCRM messaging."
       : "WhatsApp Business App companion connection needs attention. Reconnect to restore messaging.";
 
-  await storage.updateUser(matched.id, {
+  await db.update(users).set({
     metaIntegrationStatus: "needs_attention",
     metaLastErrorCode: `coexistence_${event.kind}`,
     metaLastErrorMessage: message.slice(0, 500),
     // Preserve connectionType, WABA, phone, and token for reconnect/diagnosis.
-  });
+  }).where(and(
+    eq(users.id, matched.id),
+    eq(users.metaBusinessAccountId, event.wabaId),
+    eq(users.metaConnectionType, "coexistence"),
+    ...(matched.metaPhoneNumberId ? [eq(users.metaPhoneNumberId, matched.metaPhoneNumberId)] : []),
+  ));
 
   console.warn("[Meta WhatsApp] Coexistence marked needs_attention from account_update", {
     userIdTail: matched.id.slice(-6),

@@ -1,3 +1,5 @@
+import { blocksWhatsAppSending } from "@shared/whatsappAccountHealth";
+import { publicWhatsAppHealth } from "./whatsappAccountHealth";
 import { runTrackedWork, runtimeDrain } from './runtimeDrain';
 import type { User } from "@shared/schema";
 import {
@@ -235,6 +237,16 @@ export async function getWhatsAppAvailability(userId: string): Promise<Availabil
   }
 
   if (activeProvider === "meta") {
+    const health = publicWhatsAppHealth(user);
+    if (blocksWhatsAppSending(health.state, health.reason)) {
+      return {
+        available: false,
+        provider: "meta",
+        fullyReady: false,
+        reason: "whatsapp_account_health_blocked",
+        message: "WhatsApp messaging is unavailable for this account.",
+      };
+    }
     const oauthDbg =
       user.metaLastOAuthDebug && typeof user.metaLastOAuthDebug === "object"
         ? (user.metaLastOAuthDebug as Record<string, unknown>)

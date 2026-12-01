@@ -146,7 +146,8 @@ describe("Coexistence public gate", () => {
     assert.match(hub, /coexistenceLaunchAllowed/);
     assert.match(hub, /t\("whatsappSettings.disconnectHelp"\)/);
     assert.match(en.whatsappSettings.disconnectHelp, /This disconnects WhachatCRM only/);
-    assert.match(hub, /Reconnect this number/);
+    assert.match(hub, /whatsappAccountHealth.reconnect/);
+    assert.equal(en.whatsappAccountHealth.reconnect, "Reconnect WhatsApp");
   });
 
   it("allowlist is not used for customer gating", () => {

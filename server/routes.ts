@@ -1,3 +1,4 @@
+import { processWhatsAppFailedDelivery, processWhatsAppHealthWebhook, publicWhatsAppHealth, refreshWhatsAppHealth } from "./whatsappAccountHealth";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { replyState } from "./inboxSendCoordination";
@@ -2924,12 +2925,24 @@ export async function registerRoutes(
       const statusUpdate = parseMetaStatusWebhook(req.body);
       let smbEchoHandled = false;
 
+      if (signatureValid && matchedSecretSource === "META_APP_SECRET") {
+        try {
+          await processWhatsAppHealthWebhook(req.body);
+          if (statusUpdate?.status === "failed" && webhookObjectType === "whatsapp_business_account") {
+            await processWhatsAppFailedDelivery(req.body.entry?.[0]?.id, statusUpdate.phoneNumberId, statusUpdate.errorCode);
+          }
+        } catch {
+          console.warn("[WhatsApp Health] Account update processing failed");
+        }
+      }
+
       try {
         const { parseMetaWhatsappAccountUpdate } = await import(
           "../shared/whatsappCoexistenceAccountUpdate"
         );
         const accountUpdate = parseMetaWhatsappAccountUpdate(req.body);
-        if (accountUpdate) {
+        if (accountUpdate?.kind === "partner_removed" && accountUpdate.event === "PARTNER_REMOVED" &&
+          signatureValid && matchedSecretSource === "META_APP_SECRET") {
           const { applyCoexistenceAccountUpdateAttention } = await import(
             "./whatsappCoexistenceAccountUpdateHandler"
           );
@@ -6553,12 +6566,21 @@ export async function registerRoutes(
           const provider: string = (userSession as any)?.whatsappProvider ?? 'twilio';
 
           if (provider === 'meta') {
-            const metaFullyOk = waCanon;
-            entry.checks.tokenValid = metaFullyOk;
+            const health = userSession ? publicWhatsAppHealth(userSession) : null;
+            const limited = health?.reason === "LIMITED";
+            const metaFullyOk = waCanon && (health?.state === "operational" || limited) &&
+              !health?.temporarilyUnavailable;
+            entry.checks.tokenValid = health?.state === "reconnection_required" ? false : null;
             entry.checks.subscriptionOk = !!(userSession as any)?.metaWebhookSubscribed;
-            if (!metaFullyOk) entry.issues.push('Meta WhatsApp is not fully connected — check Settings');
-            entry.healthy = metaFullyOk ? true : false;
-            entry.healthState = metaFullyOk ? "healthy" : "unhealthy";
+            if (limited) {
+              entry.warnings.push('Meta WhatsApp messaging is limited');
+            } else if (health?.state === 'restricted' || health?.state === 'disabled') {
+              entry.issues.push('Meta WhatsApp messaging is restricted');
+            } else if (!waCanon) {
+              entry.issues.push('Meta WhatsApp setup requires attention');
+            }
+            entry.healthy = health?.state === "unavailable" || health?.temporarilyUnavailable ? null : metaFullyOk;
+            entry.healthState = entry.healthy == null || (metaFullyOk && limited) ? "degraded" : metaFullyOk ? "healthy" : "unhealthy";
 
           } else {
             // Twilio — validate credentials against Twilio API
@@ -10431,6 +10453,16 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error importing GHL installs CSV:", error);
       res.status(500).json({ error: "Failed to import CRM installs" });
+    }
+  });
+
+  app.post("/api/admin/activation/accounts/:id/whatsapp-health", requireAdmin, async (req, res) => {
+    try {
+      const health = await refreshWhatsAppHealth(req.params.id);
+      if (!health) return res.status(404).json({ error: "Account not found" });
+      res.json(health);
+    } catch {
+      res.status(503).json({ error: "WhatsApp status temporarily unavailable" });
     }
   });
 
