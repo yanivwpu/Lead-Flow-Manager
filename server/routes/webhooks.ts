@@ -236,10 +236,11 @@ export function registerWebhookRoutes(app: Express): void {
         return res.status(429).json(WEBCHAT_GENERIC_RATE_LIMIT);
       }
 
-      const matched = matchWidgetPageRule(access.owner.widgetSettings, parentUrl || "", locale);
+      const matched = matchWidgetPageRule(access.owner.widgetSettings, parentUrl || "", locale, access.owner.widgetPublicId);
       const validatedAction = resolveTrustedPageRuleInboundAction({
         originAuthorized: true,
         settings: access.owner.widgetSettings,
+        widgetId: access.owner.widgetPublicId,
         parentUrl,
         locale,
         message,
@@ -340,11 +341,12 @@ export function registerWebhookRoutes(app: Express): void {
       } = await import("@shared/webchatWidgetLocale");
       const locale = resolveWidgetDisplayLocale({
         href: hrefParam,
+        widgetId: access.owner.widgetPublicId,
         explicit: sanitizeWidgetLocaleParam(localeParam) || (typeof ws.widgetLocale === "string" ? ws.widgetLocale : ""),
       });
       let matched = null;
       try {
-        matched = hrefParam ? matchWidgetPageRule(ws, hrefParam, locale) : null;
+        matched = hrefParam ? matchWidgetPageRule(ws, hrefParam, locale, access.owner.widgetPublicId) : null;
       } catch {
         matched = null;
       }

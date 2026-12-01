@@ -159,7 +159,7 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
 
   const [parentPageHref, setParentPageHref] = useState<string | null>(initialParentHref);
   const [parentPageLocale, setParentPageLocale] = useState(() =>
-    resolveWidgetDisplayLocale({ href: initialParentHref, explicit: urlLocale }),
+    resolveWidgetDisplayLocale({ href: initialParentHref, explicit: urlLocale, widgetId }),
   );
   const [parentPageTitle, setParentPageTitle] = useState("");
   const expectedParentOrigin = useMemo(() => {
@@ -293,7 +293,7 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
         const next = nextWidgetHrefLocale(
           parsed.href,
           { lastPrefixedLocale: lastPrefixedLocaleRef.current },
-          { explicit: live || prev || urlLocale },
+          { explicit: live || prev || urlLocale, widgetId: userId },
         );
         lastPrefixedLocaleRef.current = next.lastPrefixedLocale;
         return next.locale;
@@ -313,6 +313,7 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
     if (parentPageHref) settingsQs.set("href", parentPageHref);
     const displayLocale = resolveWidgetDisplayLocale({
       href: parentPageHref,
+      widgetId: userId,
       explicit: parentPageLocale || urlLocale,
     });
     if (displayLocale) settingsQs.set("locale", displayLocale);
@@ -379,6 +380,7 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
         setLeadForm(sanitizeWebchatFormDefinition(data?.leadForm));
         const resolvedLocale = resolveWidgetDisplayLocale({
           href: parentPageHref,
+          widgetId: userId,
           explicit: typeof data?.locale === "string" ? data.locale : parentPageLocale || urlLocale,
         });
         setWidgetLocale(resolvedLocale);

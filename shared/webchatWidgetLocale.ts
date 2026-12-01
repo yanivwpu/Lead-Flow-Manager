@@ -4,6 +4,7 @@
  */
 
 import { parseLocalizedPath } from "./localeRoutes";
+import { parseMarketingWidgetParentUrl } from "./marketingWebsiteChatWidget";
 
 export const WIDGET_STATIC_LOCALES = ["en", "es", "he"] as const;
 export type WidgetStaticLocale = (typeof WIDGET_STATIC_LOCALES)[number];
@@ -146,8 +147,8 @@ export function widgetLocaleFromPrefixedHref(href: string | null | undefined): "
 /**
  * Display locale for the current parent page.
  * Prefixed /es and /he paths win over stale boot/query/html snapshots.
- * After leaving a prefixed route, the next unprefixed URL is English so
- * /he/pricing → /pricing updates immediately in the same session.
+ * The official widget uses URL-authoritative marketing locales and the live
+ * page locale elsewhere. Other widgets retain their legacy route transition.
  */
 export function nextWidgetHrefLocale(
   href: string | null | undefined,
@@ -156,8 +157,17 @@ export function nextWidgetHrefLocale(
     explicit?: string | null;
     htmlLang?: string | null;
     browserLanguage?: string | null;
+    widgetId?: string | null;
   },
 ): { locale: WidgetStaticLocale; lastPrefixedLocale: string } {
+  const marketingPage = parseMarketingWidgetParentUrl(fallbacks?.widgetId, href);
+  if (marketingPage) {
+    const parsed = parseLocalizedPath(marketingPage.pathname);
+    const locale = parsed.isSupported ? parsed.locale
+      : widgetLocaleFromHtmlLang(fallbacks?.explicit) ?? widgetLocaleFromHtmlLang(fallbacks?.htmlLang) ?? "en";
+    return { locale, lastPrefixedLocale: parsed.isLocalePrefixed ? locale : "" };
+  }
+
   const prefixed = widgetLocaleFromPrefixedHref(href);
   if (prefixed) return { locale: prefixed, lastPrefixedLocale: prefixed };
   if (session.lastPrefixedLocale === "es" || session.lastPrefixedLocale === "he") {
@@ -180,6 +190,7 @@ export function resolveWidgetDisplayLocale(input: {
   htmlLang?: string | null;
   browserLanguage?: string | null;
   lastPrefixedLocale?: string | null;
+  widgetId?: string | null;
 }): WidgetStaticLocale {
   return nextWidgetHrefLocale(input.href, { lastPrefixedLocale: input.lastPrefixedLocale }, input).locale;
 }

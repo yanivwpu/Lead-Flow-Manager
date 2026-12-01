@@ -152,8 +152,9 @@ export function matchWidgetPageRule(
   settings: Record<string, unknown> | undefined,
   href: string,
   locale?: string | null,
+  widgetId?: string | null,
 ): MatchedWidgetPageRule | null {
-  return matchWidgetPageRuleShared(settings, href, locale);
+  return matchWidgetPageRuleShared(settings, href, locale, widgetId);
 }
 
 export function parseWebchatInboundBody(body: unknown): { ok: true; data: WebchatInboundBody } | { ok: false } {

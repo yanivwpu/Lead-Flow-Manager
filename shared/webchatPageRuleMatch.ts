@@ -1,3 +1,4 @@
+import { MARKETING_WIDGET_AUTH_PATHS, parseMarketingWidgetParentUrl } from "./marketingWebsiteChatWidget";
 /**
  * Canonical Website Chat page-rule matching.
  * Launcher, iframe, and server must use these helpers so they cannot disagree.
@@ -328,6 +329,7 @@ export function matchWidgetPageRule(
   settings: Record<string, unknown> | null | undefined,
   href: string,
   locale?: string | null,
+  widgetId?: string | null,
 ): MatchedWidgetPageRule | null {
   const rules = Array.isArray(settings?.pageRules) ? settings!.pageRules : [];
   let best: MatchedWidgetPageRule | null = null;
@@ -347,7 +349,16 @@ export function matchWidgetPageRule(
       continue;
     }
   }
-  return best;
+  if (best) return best;
+  // The official registration and login flow inherits the saved homepage rule.
+  const parent = parseMarketingWidgetParentUrl(widgetId, href);
+  if (parent && MARKETING_WIDGET_AUTH_PATHS.some((path) => path === parent.pathname.replace(/\/$/, ""))) {
+    const homepage = locale === "he" || locale === "es"
+      ? matchWidgetPageRule(settings, new URL(`/${locale}/`, parent).href, locale)
+      : null;
+    return homepage ?? matchWidgetPageRule(settings, new URL("/", parent).href, locale);
+  }
+  return null;
 }
 
 export function pageRuleActionLabelsAtIndex(
