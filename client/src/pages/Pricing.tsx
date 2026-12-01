@@ -1,3 +1,4 @@
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { ShopifySupportContact } from "@/components/ShopifySupportContact";
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
@@ -169,7 +170,7 @@ function TableCellValue({ val }: { val: boolean | string }) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function Pricing() {
+export function Pricing({ hideMarketingHeader = false }: { hideMarketingHeader?: boolean }) {
   const { user, isLoading: authLoading } = useAuth();
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
@@ -611,6 +612,8 @@ export function Pricing() {
         <meta name="twitter:title" content={pricingContent.seo.twitterTitle} />
         <meta name="twitter:description" content={pricingContent.seo.twitterDescription} />
       </Helmet>
+
+      {!hideMarketingHeader && <MarketingHeader isLoggedIn={!!user} />}
 
       <div className="max-w-6xl 2xl:max-w-7xl mx-auto px-4 py-10">
 

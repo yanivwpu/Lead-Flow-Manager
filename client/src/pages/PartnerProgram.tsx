@@ -1,6 +1,7 @@
+import { useAuth } from "@/lib/auth-context";
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { useMarketingPageHead } from "@/lib/useMarketingPageHead";
 import { useTranslation } from "react-i18next";
-import { LanguageSelector } from "@/components/LanguageSelector";
 import { useState } from "react";
 import { Link } from "wouter";
 import { Helmet } from "react-helmet";
@@ -67,6 +68,7 @@ function CompactBulletList({
 }
 
 export function PartnerProgram() {
+  const { user } = useAuth();
   const locale = useMarketingUrlLocale();
   useMarketingPageHead();
   const { t } = useTranslation(undefined, { lng: locale });
@@ -82,7 +84,7 @@ export function PartnerProgram() {
   const canonical = getCanonicalUrl(PAGE_PATH, locale, MARKETING_URL)!;
   const href = (destination: string) => localizedInternalHref(destination, locale);
   const {
-    program, home, clientCountExample, portal, pricing, apply, applyToPartner, bookCall, models, modelsIntro,
+    program, home, clientCountExample, portal, apply, applyToPartner, bookCall, models, modelsIntro,
     why, whyIntro, how, howIntro, faq, explore, ready, join, inboxCaption,
     copilotTitle, channelsTitle, channelsCaption, emailExample,
   } = copy.chrome;
@@ -214,33 +216,16 @@ export function PartnerProgram() {
         <script type="application/ld+json">{JSON.stringify(webPageSchema)}</script>
       </Helmet>
 
-      <nav dir={dir} className="mx-auto flex max-w-6xl items-center justify-between p-4 md:px-6 md:py-5">
-        <Link href={href("/")}>
-          <a className="flex cursor-pointer items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-green">
-              <span className="text-lg font-bold text-white">W</span>
-            </div>
-            <span className="font-display text-xl font-bold text-gray-900">WhachatCRM</span>
-          </a>
-        </Link>
-        <div className="flex items-center gap-2 md:gap-4">
-          <Link href="/partner-portal">
-            <a className="hidden text-sm font-medium text-gray-600 hover:text-gray-900 sm:block">
-              {portal}
-            </a>
+      <MarketingHeader isLoggedIn={!!user} />
+      <nav aria-label={program} className="border-b border-gray-100">
+        <div className="mx-auto flex max-w-[1440px] px-4 md:px-6 flex-wrap items-center justify-end gap-4 py-2 text-sm font-medium">
+          <Link href="/partner-portal" className="text-gray-600 hover:text-gray-900">
+            {portal}
           </Link>
-          <Link href={href("/pricing")}>
-            <a className="hidden text-sm font-medium text-gray-600 hover:text-gray-900 sm:block">{pricing}</a>
-          </Link>
-          <button
-            type="button"
-            onClick={scrollToApply}
-            className="rounded-full bg-brand-green px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-          >
+          <button type="button" onClick={scrollToApply} className="text-brand-green hover:underline">
             {apply}
           </button>
         </div>
-        <LanguageSelector variant="compact" navigateOnChange />
       </nav>
 
       <header className="border-b border-gray-100 bg-gradient-to-b from-gray-50 to-white px-4 pb-12 pt-6 md:px-6 md:pb-14 md:pt-8">

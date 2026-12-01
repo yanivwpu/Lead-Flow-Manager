@@ -86,7 +86,7 @@ test("ProductPage and SolutionPage use URL locale for chrome links", () => {
   assert.doesNotMatch(solution, /normalizeMarketingLocale\(i18n\.language/);
 });
 
-test("Pricing back-home and Prospect AI logo preserve URL locale", () => {
+test("Pricing and Prospect AI keep locale-aware home navigation", () => {
   const pricing = read("client/src/pages/Pricing.tsx");
   assert.match(pricing, /useLocalizedHref\("\/"\)|useLocalizedHref\('\/'\)/);
   assert.match(pricing, /homeHref/);
@@ -95,8 +95,7 @@ test("Pricing back-home and Prospect AI logo preserve URL locale", () => {
 
   const prospect = read("client/src/pages/ProspectAiLanding.tsx");
   assert.match(prospect, /useLocalizedHref\("\/"\)/);
-  assert.match(prospect, /useLocalizedHref\("\/pricing"\)/);
-  assert.match(prospect, /data-testid="prospect-ai-logo-home"/);
+  assert.match(prospect, /<MarketingHeader isLoggedIn=\{!!user\} \/>/);
 });
 
 test("bootstrap forces i18n English on unprefixed Phase 2 (no stale es/he first paint)", () => {
