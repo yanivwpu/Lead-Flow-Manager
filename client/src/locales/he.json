@@ -2331,6 +2331,10 @@
     "passwordTooShort": "הסיסמה חייבת להכיל לפחות 7 תווים"
   },
   "language": {
+    "suggestionTitle": "להמשיך בעברית?",
+    "suggestionAccept": "כן, בעברית",
+    "suggestionRetain": "להישאר באנגלית",
+    "suggestionDismiss": "סגירת הצעת השפה",
     "loadFailed": "לא ניתן לטעון את השפה שנבחרה. נסו שוב.",
     "saveFailed": "השפה השתנתה במופע הנוכחי, אך לא ניתן לשמור את העדפת השפה בחשבון.",
     "select": "בחר שפה",

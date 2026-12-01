@@ -2328,6 +2328,10 @@
     "passwordTooShort": "Password must be at least 7 characters"
   },
   "language": {
+    "suggestionTitle": "Continue in English?",
+    "suggestionAccept": "Continue in English",
+    "suggestionRetain": "Keep the current language",
+    "suggestionDismiss": "Dismiss language suggestion",
     "loadFailed": "Could not load the selected language. Try again.",
     "saveFailed": "Language changed for this session. Your account preference could not be saved.",
     "select": "Select Language",

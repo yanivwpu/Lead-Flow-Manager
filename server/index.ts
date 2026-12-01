@@ -1,3 +1,4 @@
+import { getTrustedLanguageCountry } from "./languageCountry";
 import { drainHttpGate, trackHttpHandlers, installDrainSignals, runtimeDrain, runScheduledWork } from "./runtimeDrain";
 import { ensureInboundDedupSchema } from "./inboundDedup";
 import { registerShopifyWebhookBodyParser } from "./shopifyWebhookBodyParser";
@@ -147,6 +148,12 @@ installDrainSignals(() => httpServer.close());
 
 // CORS first: credentialed SPA fetches (www ↔ app) + localhost dev; OPTIONS must not be redirected.
 app.use(corsMiddleware);
+
+// Public, same-origin hint on both hosts. No session or request address is needed.
+app.get("/api/language-country", (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  res.json({ country: getTrustedLanguageCountry(req.headers) });
+});
 
 // Host routing: apex / www must not serve OAuth or API under wrong host
 app.use((req, res, next) => {

@@ -14,8 +14,12 @@ import {
 
 async function mount() {
   const parsed = parseLocalizedPath(window.location.pathname || "/");
-  let lang = localStorage.getItem(LANGUAGE_CACHE_KEY) || "";
-  const languageSource = localStorage.getItem(LANGUAGE_SOURCE_KEY);
+  let lang = "";
+  let languageSource: string | null = null;
+  try {
+    lang = localStorage.getItem(LANGUAGE_CACHE_KEY) || "";
+    languageSource = localStorage.getItem(LANGUAGE_SOURCE_KEY);
+  } catch { /* Storage is optional. */ }
 
   if (parsed.isLocalePrefixed && parsed.isSupported) {
     // Explicit /es or /he URL is authoritative — ignore stale storage.
@@ -29,24 +33,23 @@ async function mount() {
   ) {
     // Authenticated /app routes: detector cache is untrusted without a user marker.
     lang = "en";
-    overwriteUntrustedLanguageCache(localStorage);
+    try { overwriteUntrustedLanguageCache(localStorage); } catch { /* Storage is optional. */ }
   }
 
   const isAppPath = parsed.englishPath === "/app" || parsed.englishPath.startsWith("/app/");
   const loginLocale = isAppPath ? getLoginTransitionLanguage() : null;
   if (loginLocale) syncDocumentLanguage(document, window.location.pathname, loginLocale);
-  if (loginLocale || (parsed.englishPath === "/auth" && (lang === "he" || lang === "es"))) {
-    await changeLanguage(loginLocale ?? (lang === "he" ? "he" : "es"));
-  }
-
-  // Public pages mount immediately. AuthProvider restores the account language before publishing its session.
-  createRoot(document.getElementById("root")!).render(<App />);
-
-  if (!isAppPath && (lang === "he" || lang === "es") && i18n.language !== lang) {
+  if (loginLocale) {
+    await changeLanguage(loginLocale);
+  } else if (!isAppPath && (lang === "he" || lang === "es") && i18n.language !== lang) {
     await changeLanguage(lang);
   } else if (!isAppPath && lang === "en" && i18n.language !== "en") {
     await changeLanguage("en");
   }
+
+  // Auth routes resolve language before their forms mount. Authenticated app routes
+  // still wait for the account's preference in AuthProvider.
+  createRoot(document.getElementById("root")!).render(<App />);
 }
 
 mount();

@@ -1,3 +1,5 @@
+import { MarketingLanguageSuggestion } from "@/components/MarketingLanguageSuggestion";
+import { useAuthFlowLanguage } from "@/lib/useAuthFlowLanguage";
 import { DirectionProvider } from "@radix-ui/react-direction";
 import { rememberCommerceWelcome } from "@/lib/commerceWelcome";
 import { Switch, Route, Redirect, useLocation } from "wouter";
@@ -193,6 +195,8 @@ function localeRoutes(path: string, Component: ComponentType) {
 function MarketingRoutes() {
   const [location] = useLocation();
   useSyncLanguageFromMarketingUrl();
+  const authLanguageReady = useAuthFlowLanguage(location);
+  if (!authLanguageReady) return <PageLoader />;
 
   if (!isMarketingHomepagePath(location)) {
     hideStaticMarketingShell();
@@ -568,6 +572,7 @@ function App() {
           <CookieConsentRoot>
             <GoogleAnalyticsRouteTracker />
             <MarketingWebsiteChatWidget />
+            <MarketingLanguageSuggestion />
             <ReferralCapture />
             <Toaster />
             <Suspense fallback={<PageLoader />}>
