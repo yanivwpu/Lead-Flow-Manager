@@ -395,6 +395,17 @@ export function ConnectWhatsAppHub({
   const platformBlocked = accountHealth?.reason === "APP_BLOCKED";
   const displayHealth = platformBlocked ? "unavailable" :
     accountHealth?.reason === "LIMITED" ? "limited" : healthState;
+  const healthLabels = {
+    operational: t("whatsappAccountHealth.operational"),
+    verification_pending: t("whatsappAccountHealth.verification_pending"),
+    restricted: t("whatsappAccountHealth.restricted"),
+    disabled: t("whatsappAccountHealth.disabled"),
+    reconnection_required: t("whatsappAccountHealth.reconnection_required"),
+    disconnected: t("whatsappAccountHealth.disconnected"),
+    unavailable: t("whatsappAccountHealth.unavailable"),
+    limited: t("whatsappAccountHealth.limited"),
+  };
+  const healthLabel = healthLabels[displayHealth ?? "unavailable"];
   const phoneRegistrationRequired =
     status?.phoneRegistrationRequired === true ||
     meta?.phoneRegistrationRequired === true ||
@@ -916,7 +927,7 @@ export function ConnectWhatsAppHub({
     <div className="space-y-4 mt-2">
       {accountHealth && (status?.activeProvider === "meta" || accountRestricted) && (
         <div className={cn("rounded-lg border px-3 py-2 text-sm", accountRestricted && "border-amber-200 bg-amber-50 text-amber-900")}>
-          <p className="font-medium">{t(`whatsappAccountHealth.${displayHealth}`)}</p>
+          <p className="font-medium">{healthLabel}</p>
           {accountRestricted && !platformBlocked && <p>{t("whatsappAccountHealth.warning")}</p>}
           {accountHealth.temporarilyUnavailable && healthState !== "unavailable" && (
             <p>{t("whatsappAccountHealth.unavailable")}</p>
@@ -1032,7 +1043,7 @@ export function ConnectWhatsAppHub({
                 )}
               >
                 {accountRestricted
-                  ? t(`whatsappAccountHealth.${displayHealth}`)
+                  ? healthLabel
                   : phoneRegistrationRequired
                   ? t("whatsappPhoneRegistration.statusRequired")
                   : metaTestConnected

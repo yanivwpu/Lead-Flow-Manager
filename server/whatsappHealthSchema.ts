@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS whatsapp_health_notifications (
   provider_message_id text,
   UNIQUE (user_id, changed_at, kind)
 );
+ALTER TABLE whatsapp_health_notifications ADD COLUMN IF NOT EXISTS first_attempt_at timestamptz;
 CREATE INDEX IF NOT EXISTS whatsapp_health_notifications_pending_idx
   ON whatsapp_health_notifications (next_attempt_at) WHERE status = 'pending';
 `;

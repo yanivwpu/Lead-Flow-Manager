@@ -1,6 +1,5 @@
 import { Pool } from "pg";
 import { classifyWhatsAppGraphHealth } from "../shared/whatsappAccountHealth";
-import { decryptMetaCredentialOrNull, isEncrypted } from "../server/metaCredentialCrypto";
 import { getMetaGraphApiBase } from "../server/metaGraphVersion";
 
 async function readProvider(url: URL, token: string) {
@@ -91,6 +90,7 @@ async function main() {
   }, null, 2));
 
   if (!connection || connection.waba !== expectedWaba || connection.phone !== expectedPhone) return;
+  const { decryptMetaCredentialOrNull, isEncrypted } = await import("../server/metaCredentialCrypto");
   const token = connection.token && (isEncrypted(connection.token)
     ? decryptMetaCredentialOrNull(connection.token) : connection.token);
   if (!token) {

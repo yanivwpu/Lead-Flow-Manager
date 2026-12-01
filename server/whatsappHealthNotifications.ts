@@ -28,12 +28,13 @@ export async function runWhatsAppHealthNotifications() {
         ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
       ), claimed AS (
         UPDATE whatsapp_health_notifications n
-        SET attempts = attempts + 1, next_attempt_at = now() + interval '5 minutes'
+        SET attempts = attempts + 1, next_attempt_at = now() + interval '5 minutes',
+            first_attempt_at = COALESCE(first_attempt_at, CASE WHEN attempts > 0 THEN created_at ELSE now() END)
         FROM candidate WHERE n.id = candidate.id
         RETURNING n.*
       )
       SELECT n.id, n.kind, n.attempts, n.user_id, n.changed_at, u.email, u.language, u.shopify_shop,
-        (u.meta_connected IS TRUE AND u.deletion_requested_at IS NULL AND n.created_at > now() - interval '23 hours'
+        (u.meta_connected IS TRUE AND u.deletion_requested_at IS NULL AND n.first_attempt_at > now() - interval '23 hours'
           AND (u.meta_account_health->>'changedAt')::timestamptz = n.changed_at
           AND u.meta_account_health->>'state' = CASE WHEN n.kind = 'restored' THEN 'operational' ELSE n.kind END
         ) IS TRUE AS current

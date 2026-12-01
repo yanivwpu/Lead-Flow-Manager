@@ -8,7 +8,7 @@ import {
   classifyWhatsAppGraphHealth,
   type WhatsAppHealthObservation,
 } from "@shared/whatsappAccountHealth";
-import { decryptCredential, decryptMetaCredentialOrNull, isEncrypted } from "./metaCredentialCrypto";
+import { decryptMetaCredentialOrNull, isEncrypted } from "./metaCredentialCrypto";
 import { getMetaGraphApiBase } from "./metaGraphVersion";
 
 type Connection = Pick<User, "id" | "metaConnected" | "metaBusinessAccountId" |
@@ -107,9 +107,12 @@ async function recordHealth(
     if (unavailable || confirmed.reason === "APP_BLOCKED") return;
     const priorBlock = prior && prior.reason !== "APP_BLOCKED" && blocksWhatsAppSending(prior.state, prior.reason);
     const customerBlock = blocksWhatsAppSending(confirmed.state, confirmed.reason);
-    const kind = confirmed.state === "operational" && priorBlock ? "restored" :
-      customerBlock && (!priorBlock || prior?.state !== confirmed.state) ? confirmed.state : null;
-    if (kind && process.env.WHATSAPP_HEALTH_EMAILS_ENABLED === "true" && process.env.NODE_ENV === "production") {
+    const deliveryEnabled = process.env.WHATSAPP_HEALTH_EMAILS_ENABLED === "true";
+    const kind = customerBlock ? confirmed.state :
+      deliveryEnabled && confirmed.state === "operational" && priorBlock ? "restored" : null;
+    // Preserve confirmed restrictions while delivery is paused. The transition
+    // key also lets a later scan recover a missing outbox row without duplicates.
+    if (kind && process.env.NODE_ENV === "production") {
       await tx.execute(sql`
         INSERT INTO whatsapp_health_notifications (user_id, changed_at, kind)
         VALUES (${connection.id}, ${changedAt}, ${kind}) ON CONFLICT DO NOTHING
@@ -177,23 +180,6 @@ export async function runWhatsAppAccountHealthCheck() {
       await Promise.all(batch.slice(index, index + 5).map(probe));
     }
   }
-}
-
-export async function getAllowedWhatsAppSendCredentials(userId: string) {
-  const connection = await loadConnection(userId);
-  if (!connection?.metaConnected) return { accessToken: null, phoneNumberId: null };
-  const health = publicWhatsAppHealth(connection);
-  if (blocksWhatsAppSending(health.state, health.reason)) {
-    throw Object.assign(new Error("WhatsApp messaging is unavailable for this account."), {
-      code: "whatsapp_account_health_blocked",
-      httpStatus: 409,
-    });
-  }
-  const token = connection.metaAccessToken;
-  return {
-    accessToken: token && isEncrypted(token) ? decryptCredential(token) : token,
-    phoneNumberId: connection.metaPhoneNumberId,
-  };
 }
 
 export async function processWhatsAppHealthWebhook(body: unknown) {

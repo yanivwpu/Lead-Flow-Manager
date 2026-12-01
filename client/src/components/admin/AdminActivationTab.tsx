@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   CRM_CHANNEL_LABEL,
@@ -310,6 +311,7 @@ function WarningBadge({ flags }: { flags: string[] }) {
 }
 
 export function AdminActivationTab({ enabled }: { enabled: boolean }) {
+  const { t } = useTranslation();
   const [source, setSource] = useState("all");
   const [plan, setPlan] = useState("all");
   const [channelConnected, setChannelConnected] = useState("all");
@@ -690,21 +692,21 @@ export function AdminActivationTab({ enabled }: { enabled: boolean }) {
                       <ChannelBadges row={row} />
                       {row.whatsappHealth && (
                         <div className="mt-1 text-[10px] text-gray-600">
-                          <div>WhatsApp · {row.whatsappHealth.state.replaceAll("_", " ")}</div>
+                          <div>{t("whatsappAccountHealth.adminStatus", { status: row.whatsappHealth.state.replaceAll("_", " ") })}</div>
                           {row.shopifyStore && <div>{row.shopifyStore}</div>}
-                          {row.whatsappHealth.reason && <div>Provider status · {row.whatsappHealth.reason}</div>}
+                          {row.whatsappHealth.reason && <div>{t("whatsappAccountHealth.adminProvider", { reason: row.whatsappHealth.reason })}</div>}
                           {row.whatsappHealth.lastAttemptAt && (
-                            <div>Last check · {new Date(row.whatsappHealth.lastAttemptAt).toLocaleString()}</div>
+                            <div>{t("whatsappAccountHealth.adminLastCheck", { time: new Date(row.whatsappHealth.lastAttemptAt).toLocaleString() })}</div>
                           )}
-                          {row.whatsappHealth.temporarilyUnavailable && <div>Latest check unavailable</div>}
-                          <div>Support email · {row.whatsappHealth.notificationStatus ?? "—"}</div>
+                          {row.whatsappHealth.temporarilyUnavailable && <div>{t("whatsappAccountHealth.adminLatestUnavailable")}</div>}
+                          <div>{t("whatsappAccountHealth.adminEmail", { status: row.whatsappHealth.notificationStatus ?? "—" })}</div>
                           <button type="button" className="underline" disabled={refreshWhatsApp.isPending}
                             onClick={(event) => {
                               event.stopPropagation();
                               refreshWhatsApp.mutate(row.id);
                             }}>
                             {refreshWhatsApp.isError && refreshWhatsApp.variables === row.id
-                              ? "Retry WhatsApp refresh" : "Refresh WhatsApp status"}
+                              ? t("whatsappAccountHealth.adminRetry") : t("whatsappAccountHealth.adminRefresh")}
                           </button>
                         </div>
                       )}

@@ -1,4 +1,5 @@
-import { getAllowedWhatsAppSendCredentials, recordWhatsAppSendError } from "./whatsappAccountHealth";
+import { blocksWhatsAppSending } from "@shared/whatsappAccountHealth";
+import { publicWhatsAppHealth, recordWhatsAppSendError } from "./whatsappAccountHealth";
 import { assertInboxFence } from "./inboxDispatchFence";
 import { beforeInboxProviderDispatch } from "./inboxSendCoordination";
 import { withGlobalDncPhoneBoundary, MarketingSuppressionError, AmbiguousProviderDeliveryError, readProviderDeliveryJson } from "./marketingCompliance/store";
@@ -71,6 +72,23 @@ export interface MetaConnectExtras {
    * (authoritative OAuth completion only). Default false preserves coexistence.
    */
   allowArchitectureChange?: boolean;
+}
+
+async function getAllowedWhatsAppSendCredentials(userId: string) {
+  const connection = await storage.getUserForSession(userId);
+  if (!connection?.metaConnected) return { accessToken: null, phoneNumberId: null };
+  const health = publicWhatsAppHealth(connection);
+  if (blocksWhatsAppSending(health.state, health.reason)) {
+    throw Object.assign(new Error("WhatsApp messaging is unavailable for this account."), {
+      code: "whatsapp_account_health_blocked",
+      httpStatus: 409,
+    });
+  }
+  const token = connection.metaAccessToken;
+  return {
+    accessToken: token && isEncrypted(token) ? decryptCredential(token) : token,
+    phoneNumberId: connection.metaPhoneNumberId,
+  };
 }
 
 export async function getMetaAccessToken(userId: string): Promise<string | null> {

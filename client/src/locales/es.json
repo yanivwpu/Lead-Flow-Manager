@@ -1,5 +1,12 @@
 {
   "whatsappAccountHealth": {
+    "adminStatus": "WhatsApp · {{status}}",
+    "adminProvider": "Estado del proveedor · {{reason}}",
+    "adminLastCheck": "Última comprobación · {{time}}",
+    "adminLatestUnavailable": "Última comprobación no disponible",
+    "adminEmail": "Correo de soporte · {{status}}",
+    "adminRetry": "Reintentar actualización de WhatsApp",
+    "adminRefresh": "Actualizar estado de WhatsApp",
     "limited": "La mensajería de WhatsApp está limitada",
     "reconnect": "Volver a conectar WhatsApp",
     "operational": "Conectado y operativo",

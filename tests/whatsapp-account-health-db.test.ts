@@ -24,14 +24,15 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   t.mock.method(globalThis, "fetch", async (input: URL | string, init?: RequestInit) => {
     const url = new URL(input);
     if (url.hostname === "graph.facebook.com" && init?.method !== "POST") {
-      if (graphStatus === "timeout") throw new Error("mock timeout");
       const phoneId = url.pathname.split("/").at(-1);
+      const status = phoneId === `7${suffix}` ? graphStatus : "AVAILABLE";
+      if (status === "timeout") throw new Error("mock timeout");
       return Response.json({
         health_status: {
-          can_send_message: graphStatus,
+          can_send_message: status,
           entities: [
             { id: phoneId, entity_type: "PHONE_NUMBER", can_send_message: "AVAILABLE" },
-            { id: phoneId === `7${suffix}` ? eventsWaba : otherWaba, entity_type: "WABA", can_send_message: graphStatus },
+            { id: phoneId === `7${suffix}` ? eventsWaba : otherWaba, entity_type: "WABA", can_send_message: status },
           ],
         },
       });
@@ -98,12 +99,31 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   assert.equal((await readWhatsAppHealth(workspace.id))?.state, "restricted");
   assert.equal((await getWhatsAppAvailability(workspace.id)).available, false);
   assert.ok((await channelService.getEnabledChannels(workspace.id)).includes("telegram"));
-  const startupMail = await db.execute(sql`SELECT id FROM whatsapp_health_notifications WHERE user_id = ${workspace.id}`);
-  assert.equal(startupMail.rows.length, 0);
+  await runWhatsAppAccountHealthCheck();
+  await runWhatsAppHealthNotifications();
+  assert.equal(emails.length, 0);
+  const startupMail = await db.execute(sql`
+    SELECT status, attempts FROM whatsapp_health_notifications WHERE user_id = ${workspace.id}
+  `);
+  assert.deepEqual(startupMail.rows, [{ status: "pending", attempts: 0 }]);
+  // Provider idempotency counts from the first attempt, even when rollout
+  // verification and the delivery pause last longer than a day.
+  await db.execute(sql`UPDATE whatsapp_health_notifications
+    SET created_at = now() - interval '2 days' WHERE user_id = ${workspace.id}`);
+  process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "true";
+  await Promise.all([runWhatsAppHealthNotifications(), runWhatsAppHealthNotifications()]);
+  await runWhatsAppAccountHealthCheck();
+  await runWhatsAppHealthNotifications();
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].body.from, "WhachatCRM Support <support@whachatcrm.com>");
+  assert.equal(emails[0].body.reply_to, "support@whachatcrm.com");
+
+  process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "false";
   graphStatus = "AVAILABLE";
   await runWhatsAppAccountHealthCheck();
   assert.equal((await readWhatsAppHealth(workspace.id))?.state, "operational");
   process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "true";
+  emails.length = 0;
   // Webhook timestamps are second-granularity and must follow the startup probe.
   await new Promise((resolve) => setTimeout(resolve, 1_000));
   const disable = webhook(eventsWaba, "DISABLE");
