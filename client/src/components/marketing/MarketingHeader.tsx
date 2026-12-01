@@ -238,6 +238,8 @@ export function MarketingHeader({
     setMobileOpen(false);
   }, []);
 
+  useEffect(closeAll, [locale, closeAll]);
+
   useEffect(() => {
     if (!openId && !mobileOpen) return;
 
@@ -246,6 +248,8 @@ export function MarketingHeader({
     };
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node | null;
+      // The mobile language menu is portaled outside the header.
+      if (target instanceof Element && target.closest("[data-language-selector-menu]")) return;
       if (target && headerRef.current && !headerRef.current.contains(target)) {
         closeAll();
       }
