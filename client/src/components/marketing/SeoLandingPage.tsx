@@ -1,3 +1,5 @@
+import { useAuth } from "@/lib/auth-context";
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { PublishedSeoContent } from "./PublishedSeoContent";
 import { useState } from "react";
 import { Link } from "wouter";
@@ -84,6 +86,7 @@ function LandingSection({
 }
 
 export function SeoLandingPage({ config }: Props) {
+  const { user } = useAuth();
   const [showDemoModal, setShowDemoModal] = useState(false);
   const heroLayout = config.heroLayout ?? "stack";
   const canonical = `${MARKETING_URL}/${config.slug}`;
@@ -161,26 +164,7 @@ export function SeoLandingPage({ config }: Props) {
         ) : null}
       </Helmet>
 
-      <nav className="mx-auto flex max-w-6xl items-center justify-between p-4 md:p-6">
-        <Link href="/">
-          <a className="flex cursor-pointer items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-green">
-              <span className="text-lg font-bold text-white">W</span>
-            </div>
-            <span className="font-display text-xl font-bold text-gray-900">WhachatCRM</span>
-          </a>
-        </Link>
-        <div className="flex items-center gap-2 md:gap-4">
-          <Link href="/pricing">
-            <a className="hidden text-sm font-medium text-gray-600 hover:text-gray-900 sm:block">Pricing</a>
-          </Link>
-          <Link href="/auth">
-            <a className="rounded-full bg-brand-green px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700">
-              Start Free
-            </a>
-          </Link>
-        </div>
-      </nav>
+      <MarketingHeader isLoggedIn={!!user} />
 
       <header className="border-b border-gray-100 bg-gradient-to-b from-gray-50 to-white px-4 pb-12 pt-8 md:px-6 md:pb-16 md:pt-10">
         <div className="mx-auto max-w-6xl">

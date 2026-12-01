@@ -1,8 +1,9 @@
+import { useAuth } from "@/lib/auth-context";
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { useMarketingPageHead } from "@/lib/useMarketingPageHead";
 import { getCanonicalUrl, getHreflangLinks, localizedInternalHref, marketingDirForLocale } from "@shared/localeRoutes";
 import type { MarketingLocale } from "@shared/marketingLocale";
 import { useMarketingUrlLocale } from "@/lib/marketingLocaleRouting";
-import { LanguageSelector } from "@/components/LanguageSelector";
 import { compareText, comparisonCopy, getComparisonScreenshots } from "@/content/seo/comparisonLocales";
 import { comparisonIndexPath, getComparisonIndexContent, indexCopy } from "@/content/seo/comparisonIndexLocales";
 import type { ComparisonCell } from "@/content/seo/bestWhatsappCrm2026Content";
@@ -38,6 +39,7 @@ function ComparisonCellDisplay({ value, locale }: { value: ComparisonCell; local
 }
 
 export function Comparison() {
+  const { user } = useAuth();
   const locale = useMarketingUrlLocale();
   useMarketingPageHead();
   const content = getComparisonIndexContent(locale);
@@ -119,27 +121,7 @@ export function Comparison() {
         <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
       </Helmet>
 
-      <nav className="mx-auto flex max-w-6xl items-center justify-between p-4 md:p-6">
-        <Link href={href("/")}>
-          <a className="flex cursor-pointer items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-green">
-              <span className="text-lg font-bold text-white">W</span>
-            </div>
-            <span className="font-display text-xl font-bold text-gray-900">WhachatCRM</span>
-          </a>
-        </Link>
-        <div className="flex items-center gap-2 md:gap-4">
-          <Link href={href("/pricing")}>
-            <a className="hidden text-sm font-medium text-gray-600 hover:text-gray-900 sm:block">{shared("pricing", 'Pricing')}</a>
-          </Link>
-          <Link href={href("/auth")}>
-            <a className="rounded-full bg-brand-green px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700">
-              {shared("startFree", 'Start Free')}
-            </a>
-          </Link>
-        </div>
-        <LanguageSelector variant="compact" navigateOnChange />
-      </nav>
+      <MarketingHeader isLoggedIn={!!user} />
 
       <nav className="mx-auto max-w-5xl px-4 text-sm text-gray-500 md:px-6" aria-label={shared("breadcrumb", "Breadcrumb")}>
         <ol className="flex flex-wrap items-center gap-1">

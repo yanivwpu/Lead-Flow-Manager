@@ -1,3 +1,5 @@
+import { useAuth } from "@/lib/auth-context";
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { useMarketingUrlLocale } from "@/lib/marketingLocaleRouting";
 import { GHL_AGENCIES_LOCALES } from "@shared/goHighLevelAgenciesLocales";
 import { getCanonicalUrl, getHreflangLinks, localizedInternalHref, marketingDirForLocale } from "@shared/localeRoutes";
@@ -72,6 +74,7 @@ function scrollToAgencyUseCases() {
 }
 
 export function GoHighLevelAgencies() {
+  const { user } = useAuth();
   const locale = useMarketingUrlLocale();
   const copy = locale === "en" ? undefined : GHL_AGENCIES_LOCALES[locale];
   const canonical = getCanonicalUrl(PAGE_PATH, locale, MARKETING_URL)!;
@@ -134,24 +137,10 @@ export function GoHighLevelAgencies() {
         ) : null}
       </Helmet>
 
-      <nav className="mx-auto flex max-w-6xl items-center justify-between p-4 md:px-6 md:py-5">
-        <Link href={href("/")}>
-          <a className="flex cursor-pointer items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-green">
-              <span className="text-lg font-bold text-white">W</span>
-            </div>
-            <span className="font-display text-xl font-bold text-gray-900">WhachatCRM</span>
-          </a>
-        </Link>
-        <div className="flex items-center gap-2 md:gap-4">
-          <Link href={href("/pricing")}>
-            <a className="hidden text-sm font-medium text-gray-600 hover:text-gray-900 sm:block">{copy?.navigation.pricing ?? "Pricing"}</a>
-          </Link>
-          <button
-            type="button"
-            onClick={scrollToAgencyUseCases}
-            className="rounded-full bg-brand-green px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-          >
+      <MarketingHeader isLoggedIn={!!user} />
+      <nav aria-label={copy?.navigation.breadcrumb ?? "GoHighLevel Agencies"} className="border-b border-gray-100">
+        <div className="mx-auto flex max-w-[1440px] px-4 md:px-6 justify-end py-2 text-sm font-medium">
+          <button type="button" onClick={scrollToAgencyUseCases} className="text-brand-green hover:underline">
             {copy?.navigation.solutions ?? "Agency Solutions"}
           </button>
         </div>

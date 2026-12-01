@@ -7,7 +7,7 @@ import {
   getMarketingChrome,
   getLocalizedHomepage,
 } from "@shared/localizeMarketingContent";
-import { localizedInternalHref } from "@shared/localeRoutes";
+import { localizedInternalHref, marketingDirForLocale } from "@shared/localeRoutes";
 import { useMarketingUrlLocale } from "@/lib/marketingLocaleRouting";
 import { cn } from "@/lib/utils";
 
@@ -273,7 +273,8 @@ export function MarketingHeader({
   return (
     <header
       ref={headerRef}
-      className="relative z-40 bg-white"
+      dir={marketingDirForLocale(locale)}
+      className="relative z-40 bg-white [font-family:Inter,'Inter_Fallback',ui-sans-serif,system-ui,sans-serif]"
     >
       <div className="mx-auto grid h-14 max-w-[1440px] grid-cols-[auto_1fr_auto] items-center gap-3 px-4 box-border md:h-[60px] md:px-6">
         <Link

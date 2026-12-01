@@ -27,7 +27,7 @@ export function ShopifyBootstrapRoutes({ destination, postInstallFlow }: Shopify
   return (
     <ShopifyBootstrapFade>
       <Suspense fallback={<ShopifyBootstrapScreen />}>
-        {path === "/pricing" ? <Pricing /> : path === "/auth" ? <AuthPage /> : <ShopifyBootstrapScreen />}
+        {path === "/pricing" ? <Pricing hideMarketingHeader /> : path === "/auth" ? <AuthPage /> : <ShopifyBootstrapScreen />}
       </Suspense>
     </ShopifyBootstrapFade>
   );

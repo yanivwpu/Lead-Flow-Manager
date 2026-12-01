@@ -1,3 +1,5 @@
+import { useAuth } from "@/lib/auth-context";
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { Link } from "wouter";
@@ -11,6 +13,7 @@ import { MARKETING_URL } from "@/lib/marketingUrl";
 import { SiteFooter } from "@/components/SiteFooter";
 
 export function Contact() {
+  const { user } = useAuth();
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const [name, setName] = useState("");
@@ -78,6 +81,8 @@ export function Contact() {
         <meta property="og:type" content="website" />
         <meta name="twitter:card" content="summary" />
       </Helmet>
+
+      <MarketingHeader isLoggedIn={!!user} />
       <div className="max-w-4xl mx-auto px-4 py-12">
         <Link href="/">
           <Button variant="ghost" className="mb-8" data-testid="link-back-home">
