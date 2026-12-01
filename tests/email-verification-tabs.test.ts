@@ -125,7 +125,8 @@ function src(rel: string): string {
   assert.doesNotMatch(page, /setTimeout\(\(\) => setLocation/);
   assert.doesNotMatch(page, /params\.get\("redirect"\)/);
   assert.doesNotMatch(page, /window\.location\.search[\s\S]{0,80}redirect/);
-  assert.match(page, /data\.error \|\| t\("auth\.verifyInvalidLink"\)/);
+  assert.match(page, /data\.error \|\| translation\.current\("auth\.verifyInvalidLink"\)/);
+  assert.doesNotMatch(page, /\[refreshSession,\s*t\]/);
 
   const waiting = src("client/src/pages/CheckEmail.tsx");
   assert.match(waiting, /startEmailVerificationWaiter/);
