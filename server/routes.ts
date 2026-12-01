@@ -2925,7 +2925,7 @@ export async function registerRoutes(
       const statusUpdate = parseMetaStatusWebhook(req.body);
       let smbEchoHandled = false;
 
-      if (signatureValid && matchedSecretSource === "META_APP_SECRET") {
+      if (signatureValid && rawBodyBuffer && matchedSecretSource === "META_APP_SECRET") {
         try {
           await processWhatsAppHealthWebhook(req.body);
           if (statusUpdate?.status === "failed" && webhookObjectType === "whatsapp_business_account") {
@@ -2934,25 +2934,6 @@ export async function registerRoutes(
         } catch {
           console.warn("[WhatsApp Health] Account update processing failed");
         }
-      }
-
-      try {
-        const { parseMetaWhatsappAccountUpdate } = await import(
-          "../shared/whatsappCoexistenceAccountUpdate"
-        );
-        const accountUpdate = parseMetaWhatsappAccountUpdate(req.body);
-        if (accountUpdate?.kind === "partner_removed" && accountUpdate.event === "PARTNER_REMOVED" &&
-          signatureValid && matchedSecretSource === "META_APP_SECRET") {
-          const { applyCoexistenceAccountUpdateAttention } = await import(
-            "./whatsappCoexistenceAccountUpdateHandler"
-          );
-          await applyCoexistenceAccountUpdateAttention(accountUpdate);
-        }
-      } catch (accountUpdateErr) {
-        console.warn(
-          "[Meta Webhook] account_update handling failed (non-fatal)",
-          accountUpdateErr instanceof Error ? accountUpdateErr.message : accountUpdateErr,
-        );
       }
 
       try {

@@ -146,6 +146,11 @@ async function probe(connection: Connection) {
   await recordHealth(connection, observation, observedAt, true);
 }
 
+export async function readWhatsAppHealth(userId: string) {
+  const connection = await loadConnection(userId);
+  return connection ? publicWhatsAppHealth(connection) : null;
+}
+
 export async function refreshWhatsAppHealth(userId: string, minIntervalMs = 30_000) {
   const connection = await loadConnection(userId);
   if (!connection) return null;
@@ -194,7 +199,8 @@ export async function getAllowedWhatsAppSendCredentials(userId: string) {
 export async function processWhatsAppHealthWebhook(body: unknown) {
   for (const signal of parseWhatsAppHealthSignals(body, process.env.META_APP_ID?.trim())) {
     const rows = await db.select(connectionFields).from(users)
-      .where(and(eq(users.metaBusinessAccountId, signal.wabaId), eq(users.metaConnected, true)))
+      .where(and(eq(users.metaBusinessAccountId, signal.wabaId), eq(users.metaConnected, true),
+        signal.phoneId ? eq(users.metaPhoneNumberId, signal.phoneId) : undefined))
       .limit(2);
     if (rows.length !== 1) {
       console.info("[WhatsApp Health] WABA match missing or ambiguous", {

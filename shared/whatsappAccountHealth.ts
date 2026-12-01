@@ -81,13 +81,15 @@ export function parseWhatsAppHealthSignals(body: unknown, appId?: string) {
       field?: string;
       value?: {
         event?: string;
+        phone_number_id?: string;
+        metadata?: { phone_number_id?: string };
         waba_info?: { waba_id?: string; partner_app_id?: string };
         ban_info?: { waba_ban_state?: string };
         restriction_info?: Array<{ restriction_type?: string; expiration?: number }>;
       };
     }> }>;
   } | null;
-  const signals: Array<{ wabaId: string; time: number | null; observation?: WhatsAppHealthObservation }> = [];
+  const signals: Array<{ wabaId: string; phoneId?: string; time: number | null; observation?: WhatsAppHealthObservation }> = [];
   if (payload?.object !== "whatsapp_business_account" || !Array.isArray(payload.entry)) return signals;
   for (const entry of payload.entry) {
     if (typeof entry?.id !== "string" || !/^\d+$/.test(entry.id) || !Array.isArray(entry.changes)) continue;
@@ -98,7 +100,11 @@ export function parseWhatsAppHealthSignals(body: unknown, appId?: string) {
       const appUninstalled = event === "PARTNER_APP_UNINSTALLED" &&
         !!appId && value.waba_info?.partner_app_id === appId;
       const partnerEvent = event === "PARTNER_ADDED" || event === "PARTNER_REMOVED" || appUninstalled;
-      const wabaId = partnerEvent ? value.waba_info?.waba_id : entry.id;
+      const partnerWabaId = value.waba_info?.waba_id;
+      const legacyPhoneId = value.phone_number_id ?? value.metadata?.phone_number_id;
+      const legacyRemoval = event === "PARTNER_REMOVED" && partnerWabaId == null &&
+        typeof legacyPhoneId === "string" && /^\d+$/.test(legacyPhoneId);
+      const wabaId = partnerEvent && !legacyRemoval ? partnerWabaId : entry.id;
       if (typeof wabaId !== "string" || !/^\d+$/.test(wabaId)) continue;
       if (!partnerEvent && value.waba_info?.waba_id && value.waba_info.waba_id !== wabaId) continue;
       const ban = value.ban_info?.waba_ban_state;
@@ -120,7 +126,7 @@ export function parseWhatsAppHealthSignals(body: unknown, appId?: string) {
       }
       const time = typeof entry.time === "number" && entry.time > 0 && entry.time <= 8_640_000_000_000
         ? entry.time * 1000 : null;
-      signals.push({ wabaId, time, observation });
+      signals.push({ wabaId, phoneId: legacyRemoval ? legacyPhoneId : undefined, time, observation });
     }
   }
   return signals;

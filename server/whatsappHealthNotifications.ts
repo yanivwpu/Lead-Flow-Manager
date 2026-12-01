@@ -3,9 +3,8 @@ import { db } from "../drizzle/db";
 import { renderWhatsAppHealthEmail } from "@shared/whatsappHealthEmail";
 import { sendEmailDetailed, WHACHATCRM_SUPPORT_EMAIL, type EmailDispatchResult } from "./email";
 import { withShopifyMailPrivacyFence } from "./shopifyContactService";
-import { usableShopifyOwnerEmail } from "@shared/shopifyOnboardingEmailEligibility";
-import { isShopifySyntheticMerchantEmail } from "@shared/shopifyBilling";
-import { publicWhatsAppHealth } from "./whatsappAccountHealth";
+import { isShopifySyntheticMerchantEmail, sanitizeShopifyOwnerEmail } from "@shared/shopifyBilling";
+import { publicWhatsAppHealth, readWhatsAppHealth } from "./whatsappAccountHealth";
 
 type Notification = {
   id: string;
@@ -51,18 +50,22 @@ export async function runWhatsAppHealthNotifications() {
       privacyContext: "shopify",
     });
     let delivery: EmailDispatchResult | null = null;
+    const expectedState = notification.kind === "restored" ? "operational" : notification.kind;
+    const changedAt = new Date(notification.changed_at).toISOString();
     if (notification.current && isShopifySyntheticMerchantEmail(notification.email) && notification.shopify_shop) {
       await withShopifyMailPrivacyFence(notification.user_id, notification.shopify_shop, async (current) => {
         const health = publicWhatsAppHealth(current);
-        const expectedState = notification.kind === "restored" ? "operational" : notification.kind;
-        const recipient = usableShopifyOwnerEmail(current.shopifyOwnerEmail);
+        const recipient = sanitizeShopifyOwnerEmail(current.shopifyOwnerEmail);
         if (!recipient || health.state !== expectedState ||
-          health.changedAt !== new Date(notification.changed_at).toISOString()) return false;
+          health.changedAt !== changedAt || health.reason === "APP_BLOCKED") return false;
         delivery = await send(recipient, current.language);
         return delivery.ok;
       });
     } else if (notification.current && !isShopifySyntheticMerchantEmail(notification.email)) {
-      delivery = await send(notification.email, notification.language);
+      const health = await readWhatsAppHealth(notification.user_id);
+      if (health?.state === expectedState && health.changedAt === changedAt && health.reason !== "APP_BLOCKED") {
+        delivery = await send(notification.email, notification.language);
+      }
     }
     const result = delivery as EmailDispatchResult | null;
     const status = !result ? "skipped" : result.ok ? "sent" :

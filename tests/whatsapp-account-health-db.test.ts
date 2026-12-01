@@ -51,8 +51,10 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   const { sql, inArray } = await import("drizzle-orm");
   const { users } = await import("../shared/schema");
   const { WHATSAPP_ACCOUNT_HEALTH_SCHEMA } = await import("../server/whatsappHealthSchema");
-  const { refreshWhatsAppHealth, processWhatsAppHealthWebhook } = await import("../server/whatsappAccountHealth");
+  const { refreshWhatsAppHealth, processWhatsAppHealthWebhook, runWhatsAppAccountHealthCheck, readWhatsAppHealth } = await import("../server/whatsappAccountHealth");
   const { getWhatsAppAvailability } = await import("../server/whatsappService");
+  const { storage } = await import("../server/storage");
+  const { channelService } = await import("../server/channelService");
   const { sendMetaWhatsAppMessage } = await import("../server/userMeta");
   const { runWhatsAppHealthNotifications } = await import("../server/whatsappHealthNotifications");
   await db.execute(sql.raw(WHATSAPP_ACCOUNT_HEALTH_SCHEMA));
@@ -73,6 +75,9 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   ]).returning({ id: users.id });
   t.after(() => db.delete(users).where(inArray(users.id, [workspace.id, other.id])));
 
+  await storage.upsertChannelSetting(workspace.id, "telegram", {
+    isEnabled: true, isConnected: true, config: { botToken: "fixture-only" },
+  });
   const webhook = (id: string, ban: string) => ({
     object: "whatsapp_business_account",
     entry: [{
@@ -85,6 +90,22 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   assert.equal((await refreshWhatsAppHealth(other.id, 0))?.state, "operational");
   const healthySend = await sendMetaWhatsAppMessage(other.id, "15550123456", "fixture");
   assert.equal(healthySend.messageId, "mock-message");
+  // With transactional mail disabled, startup discovery still persists a
+  // pre-existing Graph restriction that has no matching webhook history.
+  process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "false";
+  graphStatus = "BLOCKED";
+  await runWhatsAppAccountHealthCheck();
+  assert.equal((await readWhatsAppHealth(workspace.id))?.state, "restricted");
+  assert.equal((await getWhatsAppAvailability(workspace.id)).available, false);
+  assert.ok((await channelService.getEnabledChannels(workspace.id)).includes("telegram"));
+  const startupMail = await db.execute(sql`SELECT id FROM whatsapp_health_notifications WHERE user_id = ${workspace.id}`);
+  assert.equal(startupMail.rows.length, 0);
+  graphStatus = "AVAILABLE";
+  await runWhatsAppAccountHealthCheck();
+  assert.equal((await readWhatsAppHealth(workspace.id))?.state, "operational");
+  process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "true";
+  // Webhook timestamps are second-granularity and must follow the startup probe.
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
   const disable = webhook(eventsWaba, "DISABLE");
   await Promise.all([processWhatsAppHealthWebhook(disable), processWhatsAppHealthWebhook(disable)]);
   graphStatus = "timeout";
@@ -96,9 +117,9 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
     code: "whatsapp_account_health_blocked",
   });
   assert.deepEqual(messageSendPhoneIds, [`8${suffix}`]);
-  const [snapshot] = await db.select({ shop: users.shopifyShop, authorized: users.metaConnected })
+  const [snapshot] = await db.select({ shop: users.shopifyShop, authorized: users.metaConnected, shopToken: users.shopifyAccessToken })
     .from(users).where(inArray(users.id, [workspace.id]));
-  assert.deepEqual(snapshot, { shop: `health-${suffix}.myshopify.com`, authorized: true });
+  assert.deepEqual(snapshot, { shop: `health-${suffix}.myshopify.com`, authorized: true, shopToken: "mock-shopify-token" });
   await Promise.all([runWhatsAppHealthNotifications(), runWhatsAppHealthNotifications()]);
   assert.equal(emails.length, 1);
   assert.equal(emails[0].body.to, `owner-${suffix}@example.test`);
