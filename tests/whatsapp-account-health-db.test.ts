@@ -19,6 +19,7 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   const eventsWaba = `5${suffix}`;
   const otherWaba = `6${suffix}`;
   let graphStatus: "AVAILABLE" | "BLOCKED" | "timeout" = "AVAILABLE";
+  const messageSendPhoneIds: string[] = [];
   const emails: Array<{ body: Record<string, unknown>; key: string | null }> = [];
   t.mock.method(globalThis, "fetch", async (input: URL | string, init?: RequestInit) => {
     const url = new URL(input);
@@ -34,6 +35,10 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
           ],
         },
       });
+    }
+    if (url.hostname === "graph.facebook.com" && url.pathname.endsWith("/messages") && init?.method === "POST") {
+      messageSendPhoneIds.push(url.pathname.split("/").at(-2) ?? "");
+      return Response.json({ messages: [{ id: "mock-message" }] });
     }
     if (url.href === "https://api.resend.com/emails") {
       emails.push({ body: JSON.parse(String(init?.body)), key: new Headers(init?.headers).get("Idempotency-Key") });
@@ -78,6 +83,8 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   assert.equal((await refreshWhatsAppHealth(other.id, 0))?.state, "operational");
   await processWhatsAppHealthWebhook(webhook("99999", "DISABLE"));
   assert.equal((await refreshWhatsAppHealth(other.id, 0))?.state, "operational");
+  const healthySend = await sendMetaWhatsAppMessage(other.id, "15550123456", "fixture");
+  assert.equal(healthySend.messageId, "mock-message");
   const disable = webhook(eventsWaba, "DISABLE");
   await Promise.all([processWhatsAppHealthWebhook(disable), processWhatsAppHealthWebhook(disable)]);
   graphStatus = "timeout";
@@ -88,6 +95,7 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   await assert.rejects(sendMetaWhatsAppMessage(workspace.id, "15550123456", "fixture"), {
     code: "whatsapp_account_health_blocked",
   });
+  assert.deepEqual(messageSendPhoneIds, [`8${suffix}`]);
   const [snapshot] = await db.select({ shop: users.shopifyShop, authorized: users.metaConnected })
     .from(users).where(inArray(users.id, [workspace.id]));
   assert.deepEqual(snapshot, { shop: `health-${suffix}.myshopify.com`, authorized: true });
@@ -105,6 +113,8 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   graphStatus = "AVAILABLE";
   await processWhatsAppHealthWebhook(webhook(eventsWaba, "REINSTATE"));
   assert.equal((await refreshWhatsAppHealth(workspace.id, 0))?.state, "operational");
+  await sendMetaWhatsAppMessage(workspace.id, "15550123456", "after validated restoration");
+  assert.deepEqual(messageSendPhoneIds, [`8${suffix}`, `7${suffix}`]);
   await runWhatsAppHealthNotifications();
   assert.equal(emails.length, 2);
   assert.notEqual(emails[0].key, emails[1].key);

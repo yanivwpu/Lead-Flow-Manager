@@ -209,6 +209,12 @@ async function processDueJobs(): Promise<void> {
           await processAutomationTimerJob(job);
           timerCompleted++;
         } catch (err: any) {
+          if (err?.code === "whatsapp_account_health_blocked") {
+            // Delayed replies are tied to the original inbound turn. Retain the
+            // job record without retrying the reply after that context goes stale.
+            await storage.markAutomationTimerJobSkipped(job.id, err.code);
+            return;
+          }
           timerFailed++;
           console.error(`[FlowJobWorker] ❌ Timer job ${job.id} failed: ${err.message}`);
           try {
