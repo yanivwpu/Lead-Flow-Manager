@@ -86,6 +86,7 @@ type ActivationAccount = {
     lastAttemptAt: string | null;
     temporarilyUnavailable: boolean;
     notificationStatus: string | null;
+    graphEntities?: { type?: string; canSend?: string | null; codes: (number | undefined)[] }[];
   };
   facebookConnected: boolean;
   instagramConnected: boolean;
@@ -695,6 +696,9 @@ export function AdminActivationTab({ enabled }: { enabled: boolean }) {
                           <div>{t("whatsappAccountHealth.adminStatus", { status: row.whatsappHealth.state.replaceAll("_", " ") })}</div>
                           {row.shopifyStore && <div>{row.shopifyStore}</div>}
                           {row.whatsappHealth.reason && <div>{t("whatsappAccountHealth.adminProvider", { reason: row.whatsappHealth.reason })}</div>}
+                          {row.whatsappHealth.graphEntities?.map((entity, index) => (
+                            <div key={index}>{[entity.type, entity.canSend, entity.codes.join(", ")].filter(Boolean).join(" · ")}</div>
+                          ))}
                           {row.whatsappHealth.lastAttemptAt && (
                             <div>{t("whatsappAccountHealth.adminLastCheck", { time: new Date(row.whatsappHealth.lastAttemptAt).toLocaleString() })}</div>
                           )}

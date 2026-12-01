@@ -192,7 +192,7 @@ interface WhatsappStatusResponse {
   };
   phoneGraphSnapshot?: Record<string, unknown> | null;
   meta: {
-    accountHealth?: { state: WhatsAppHealthState; reason: string | null; temporarilyUnavailable: boolean };
+    accountHealth?: { state: WhatsAppHealthState; reason: string | null; temporarilyUnavailable: boolean; enforcementActive: boolean };
     connected: boolean;
     fullyReady?: boolean;
     phoneNumberId: string | null;
@@ -390,8 +390,7 @@ export function ConnectWhatsAppHub({
   const meta = status?.meta;
   const accountHealth = meta?.accountHealth;
   const healthState = accountHealth?.state;
-  const accountRestricted = healthState === "disabled" ||
-    (healthState === "restricted" && accountHealth?.reason !== "LIMITED");
+  const accountRestricted = accountHealth?.enforcementActive === true;
   const platformBlocked = accountHealth?.reason === "APP_BLOCKED";
   const displayHealth = platformBlocked ? "unavailable" :
     accountHealth?.reason === "LIMITED" ? "limited" : healthState;
@@ -927,7 +926,7 @@ export function ConnectWhatsAppHub({
     <div className="space-y-4 mt-2">
       {accountHealth && (status?.activeProvider === "meta" || accountRestricted) && (
         <div className={cn("rounded-lg border px-3 py-2 text-sm", accountRestricted && "border-amber-200 bg-amber-50 text-amber-900")}>
-          <p className="font-medium">{healthLabel}</p>
+          <p className="font-medium">{accountRestricted ? healthLabel : t("whatsappAccountHealth.providerObservation", { status: healthLabel })}</p>
           {accountRestricted && !platformBlocked && <p>{t("whatsappAccountHealth.warning")}</p>}
           {accountHealth.temporarilyUnavailable && healthState !== "unavailable" && (
             <p>{t("whatsappAccountHealth.unavailable")}</p>
@@ -1154,18 +1153,13 @@ export function ConnectWhatsAppHub({
                 <a href="/app/inbox">{t("whatsappSettings.inbox")}</a>
               </Button>
             )}
-            {(metaFullyReady || healthState === "reconnection_required") && meta?.connectionType === "coexistence" && cfg?.coexistenceLaunchAllowed && (
+            {metaFullyReady && meta?.connectionType === "coexistence" && cfg?.coexistenceLaunchAllowed && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => void startEmbeddedSignupViaSdk("coexistence")}
               >
-                {t("whatsappAccountHealth.reconnect")}
-              </Button>
-            )}
-            {healthState === "reconnection_required" && meta?.connectionType !== "coexistence" && (
-              <Button type="button" size="sm" variant="outline" onClick={() => void startEmbeddedSignupViaSdk()}>
                 {t("whatsappAccountHealth.reconnect")}
               </Button>
             )}

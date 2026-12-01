@@ -963,9 +963,7 @@ export function registerWhatsappIntegrationRoutes(app: Express): void {
       });
 
       const readiness = buildMetaWhatsAppReadinessForUser(userAfter, phoneGraphSnapshot);
-      const metaOperational = readiness.fullyReady && accountHealth &&
-        (accountHealth.state === "operational" || accountHealth.reason === "LIMITED") &&
-        !accountHealth.temporarilyUnavailable;
+      const metaOperational = readiness.fullyReady && !accountHealth?.enforcementActive;
       const fullyReady =
         base.activeProvider === "meta"
           ? !!metaOperational

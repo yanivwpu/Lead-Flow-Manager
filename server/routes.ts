@@ -2937,6 +2937,24 @@ export async function registerRoutes(
       }
 
       try {
+        const { parseMetaWhatsappAccountUpdate } = await import(
+          "../shared/whatsappCoexistenceAccountUpdate"
+        );
+        const accountUpdate = parseMetaWhatsappAccountUpdate(req.body);
+        if (accountUpdate) {
+          const { applyCoexistenceAccountUpdateAttention } = await import(
+            "./whatsappCoexistenceAccountUpdateHandler"
+          );
+          await applyCoexistenceAccountUpdateAttention(accountUpdate);
+        }
+      } catch (accountUpdateErr) {
+        console.warn(
+          "[Meta Webhook] account_update handling failed (non-fatal)",
+          accountUpdateErr instanceof Error ? accountUpdateErr.message : accountUpdateErr,
+        );
+      }
+
+      try {
         const { handleSmbMessageEchoesWebhook } = await import("./whatsappSmbMessageEchoHandler");
         const echoResult = await handleSmbMessageEchoesWebhook(req.body);
         smbEchoHandled = echoResult.handled;
@@ -6548,20 +6566,11 @@ export async function registerRoutes(
 
           if (provider === 'meta') {
             const health = userSession ? publicWhatsAppHealth(userSession) : null;
-            const limited = health?.reason === "LIMITED";
-            const metaFullyOk = waCanon && (health?.state === "operational" || limited) &&
-              !health?.temporarilyUnavailable;
-            entry.checks.tokenValid = health?.state === "reconnection_required" ? false : null;
+            entry.checks.tokenValid = waCanon;
             entry.checks.subscriptionOk = !!(userSession as any)?.metaWebhookSubscribed;
-            if (limited) {
-              entry.warnings.push('Meta WhatsApp messaging is limited');
-            } else if (health?.state === 'restricted' || health?.state === 'disabled') {
-              entry.issues.push('Meta WhatsApp messaging is restricted');
-            } else if (!waCanon) {
-              entry.issues.push('Meta WhatsApp setup requires attention');
-            }
-            entry.healthy = health?.state === "unavailable" || health?.temporarilyUnavailable ? null : metaFullyOk;
-            entry.healthState = entry.healthy == null || (metaFullyOk && limited) ? "degraded" : metaFullyOk ? "healthy" : "unhealthy";
+            entry.healthy = waCanon && !health?.enforcementActive;
+            entry.healthState = entry.healthy ? "healthy" : "unhealthy";
+            if (health?.enforcementActive) entry.issues.push("Meta confirmed an account-wide WhatsApp block");
 
           } else {
             // Twilio — validate credentials against Twilio API

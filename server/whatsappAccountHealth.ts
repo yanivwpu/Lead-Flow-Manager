@@ -3,7 +3,7 @@ import { and, eq, gt, isNotNull, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import { users, type User } from "@shared/schema";
 import {
-  blocksWhatsAppSending,
+  hasConfirmedWhatsAppBlock,
   parseWhatsAppHealthSignals,
   classifyWhatsAppGraphHealth,
   type WhatsAppHealthObservation,
@@ -35,9 +35,14 @@ function credentialKey(connection: Connection): string {
 }
 
 function matchingHealth(connection: Connection) {
-  return connection.metaAccountHealth?.connectionKey === connectionKey(connection)
+  return connection.metaAccountHealth?.modelVersion === 2 &&
+    connection.metaAccountHealth.connectionKey === connectionKey(connection)
     ? connection.metaAccountHealth
     : null;
+}
+
+export function whatsappHealthMonitoringEnabled() {
+  return process.env.WHATSAPP_HEALTH_MONITORING_ENABLED === "true";
 }
 
 export function publicWhatsAppHealth(connection: Connection) {
@@ -54,6 +59,11 @@ export function publicWhatsAppHealth(connection: Connection) {
     lastSuccessfulCheckAt: health?.lastSuccessfulCheckAt ?? null,
     lastAttemptAt: health?.lastAttemptAt ?? null,
     temporarilyUnavailable: unavailable,
+    confirmedAccountBlock: !credentialsChanged && hasConfirmedWhatsAppBlock(health),
+    enforcementActive: whatsappHealthMonitoringEnabled() &&
+      process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED === "true" &&
+      !credentialsChanged && hasConfirmedWhatsAppBlock(health),
+    graphEntities: health?.graphEntities ?? [],
   };
 }
 
@@ -82,17 +92,21 @@ async function recordHealth(
       (!fromGraph && prior.observedAt === observedAt && prior.state === observation.state))) return;
     const unavailable = observation.state === "unavailable";
     if (unavailable && prior?.lastAttemptAt && prior.lastAttemptAt > observedAt) return;
-    const keepPrior = prior && (unavailable ||
-      (prior.state === "disabled" && observation.state === "restricted") ||
-      (blocksWhatsAppSending(prior.state, prior.reason) &&
-        (observation.state === "verification_pending" || observation.reason === "LIMITED")));
-    const confirmed = keepPrior ? { state: prior.state, reason: prior.reason } : observation;
+    const priorBlock = prior?.credentialKey === credentialKey(current) && hasConfirmedWhatsAppBlock(prior);
+    const keepPrior = prior && (unavailable || (priorBlock && observation.state !== "operational" &&
+      !hasConfirmedWhatsAppBlock(observation)));
+    const confirmed = keepPrior ? prior : observation;
+    const confirmedBlock = keepPrior ? !!priorBlock : hasConfirmedWhatsAppBlock(observation);
     const sameState = prior && prior.state === confirmed.state &&
-      blocksWhatsAppSending(prior.state, prior.reason) === blocksWhatsAppSending(confirmed.state, confirmed.reason);
+      hasConfirmedWhatsAppBlock(prior) === confirmedBlock;
     const changedAt = sameState ? prior.changedAt : observedAt;
     await tx.update(users).set({
       metaAccountHealth: {
-        ...confirmed,
+        state: confirmed.state,
+        reason: confirmed.reason,
+        signedAccountBlock: confirmedBlock,
+        graphEntities: observation.graphEntities ?? (fromGraph && !unavailable ? [] : prior?.graphEntities),
+        modelVersion: 2,
         connectionKey: connectionKey(current),
         credentialKey: unavailable && prior ? prior.credentialKey : credentialKey(current),
         observedAt: unavailable && prior ? prior.observedAt : observedAt,
@@ -105,17 +119,13 @@ async function recordHealth(
       },
     }).where(where);
     if (unavailable || confirmed.reason === "APP_BLOCKED") return;
-    const priorBlock = prior && prior.reason !== "APP_BLOCKED" && blocksWhatsAppSending(prior.state, prior.reason);
-    const customerBlock = blocksWhatsAppSending(confirmed.state, confirmed.reason);
     const deliveryEnabled = process.env.WHATSAPP_HEALTH_EMAILS_ENABLED === "true";
-    const kind = customerBlock ? confirmed.state :
+    const kind = confirmedBlock ? confirmed.state :
       deliveryEnabled && confirmed.state === "operational" && priorBlock ? "restored" : null;
-    // Preserve confirmed restrictions while delivery is paused. The transition
-    // key also lets a later scan recover a missing outbox row without duplicates.
     if (kind && process.env.NODE_ENV === "production") {
       await tx.execute(sql`
-        INSERT INTO whatsapp_health_notifications (user_id, changed_at, kind)
-        VALUES (${connection.id}, ${changedAt}, ${kind}) ON CONFLICT DO NOTHING
+        INSERT INTO whatsapp_health_notifications (user_id, changed_at, kind, verified_evidence)
+        VALUES (${connection.id}, ${changedAt}, ${kind}, TRUE) ON CONFLICT DO NOTHING
       `);
     }
   });
@@ -159,7 +169,7 @@ export async function refreshWhatsAppHealth(userId: string, minIntervalMs = 30_0
   if (!connection) return null;
   const health = matchingHealth(connection);
   const lastAttempt = health?.lastAttemptCredentialKey === credentialKey(connection) ? health.lastAttemptAt : null;
-  if (connection.metaConnected && (!lastAttempt || Date.now() - Date.parse(lastAttempt) >= minIntervalMs)) {
+  if (whatsappHealthMonitoringEnabled() && connection.metaConnected && (!lastAttempt || Date.now() - Date.parse(lastAttempt) >= minIntervalMs)) {
     await probe(connection);
     const refreshed = await loadConnection(userId);
     return refreshed ? publicWhatsAppHealth(refreshed) : null;
@@ -168,6 +178,7 @@ export async function refreshWhatsAppHealth(userId: string, minIntervalMs = 30_0
 }
 
 export async function runWhatsAppAccountHealthCheck() {
+  if (!whatsappHealthMonitoringEnabled()) return;
   let afterId = "";
   for (;;) {
     const batch = await db.select(connectionFields).from(users).where(and(
@@ -183,6 +194,7 @@ export async function runWhatsAppAccountHealthCheck() {
 }
 
 export async function processWhatsAppHealthWebhook(body: unknown) {
+  if (!whatsappHealthMonitoringEnabled()) return;
   for (const signal of parseWhatsAppHealthSignals(body, process.env.META_APP_ID?.trim())) {
     const rows = await db.select(connectionFields).from(users)
       .where(and(eq(users.metaBusinessAccountId, signal.wabaId), eq(users.metaConnected, true),
@@ -207,6 +219,7 @@ export async function processWhatsAppHealthWebhook(body: unknown) {
 }
 
 export async function recordWhatsAppSendError(userId: string, phoneId: string, token: string, code: unknown) {
+  if (!whatsappHealthMonitoringEnabled()) return;
   if (code !== 190 && code !== 131031) return;
   const connection = await loadConnection(userId);
   if (!connection?.metaAccessToken || connection.metaPhoneNumberId !== phoneId) return;
@@ -218,6 +231,7 @@ export async function recordWhatsAppSendError(userId: string, phoneId: string, t
 }
 
 export async function processWhatsAppFailedDelivery(wabaId: unknown, phoneId: string, code: unknown) {
+  if (!whatsappHealthMonitoringEnabled()) return;
   if (typeof wabaId !== "string" || code !== 131031) return;
   const connections = await db.select(connectionFields).from(users).where(and(
     eq(users.metaBusinessAccountId, wabaId), eq(users.metaPhoneNumberId, phoneId),

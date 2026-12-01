@@ -1,4 +1,3 @@
-import { blocksWhatsAppSending } from "@shared/whatsappAccountHealth";
 import { publicWhatsAppHealth, recordWhatsAppSendError } from "./whatsappAccountHealth";
 import { assertInboxFence } from "./inboxDispatchFence";
 import { beforeInboxProviderDispatch } from "./inboxSendCoordination";
@@ -78,7 +77,7 @@ async function getAllowedWhatsAppSendCredentials(userId: string) {
   const connection = await storage.getUserForSession(userId);
   if (!connection?.metaConnected) return { accessToken: null, phoneNumberId: null };
   const health = publicWhatsAppHealth(connection);
-  if (blocksWhatsAppSending(health.state, health.reason)) {
+  if (health.enforcementActive) {
     throw Object.assign(new Error("WhatsApp messaging is unavailable for this account."), {
       code: "whatsapp_account_health_blocked",
       httpStatus: 409,

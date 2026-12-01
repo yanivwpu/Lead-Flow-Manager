@@ -1,4 +1,3 @@
-import { blocksWhatsAppSending } from "@shared/whatsappAccountHealth";
 import { publicWhatsAppHealth } from "./whatsappAccountHealth";
 import { runTrackedWork, runtimeDrain } from './runtimeDrain';
 import type { User } from "@shared/schema";
@@ -238,7 +237,7 @@ export async function getWhatsAppAvailability(userId: string): Promise<Availabil
 
   if (activeProvider === "meta") {
     const health = publicWhatsAppHealth(user);
-    if (blocksWhatsAppSending(health.state, health.reason)) {
+    if (health.enforcementActive) {
       return {
         available: false,
         provider: "meta",

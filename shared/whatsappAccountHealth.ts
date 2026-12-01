@@ -10,9 +10,12 @@ export type WhatsAppHealthState =
 export type WhatsAppHealthObservation = {
   state: WhatsAppHealthState;
   reason: string | null;
+  signedAccountBlock?: boolean;
+  graphEntities?: ReturnType<typeof summarizeWhatsAppGraphEntities>;
 };
 
 export type WhatsAppHealthRecord = WhatsAppHealthObservation & {
+  modelVersion: 2;
   connectionKey: string;
   credentialKey: string;
   observedAt: string;
@@ -23,9 +26,8 @@ export type WhatsAppHealthRecord = WhatsAppHealthObservation & {
   temporarilyUnavailable: boolean;
 };
 
-export function blocksWhatsAppSending(state: WhatsAppHealthState, reason?: string | null): boolean {
-  return state === "disabled" || (state === "restricted" && reason !== "LIMITED") ||
-    state === "reconnection_required";
+export function hasConfirmedWhatsAppBlock(observation: WhatsAppHealthObservation | null): boolean {
+  return observation?.state === "disabled" && observation.signedAccountBlock === true;
 }
 
 type GraphHealthEntity = {
@@ -34,6 +36,19 @@ type GraphHealthEntity = {
   can_send_message?: string;
   errors?: Array<{ error_code?: number }>;
 };
+
+export function summarizeWhatsAppGraphEntities(entities?: GraphHealthEntity[]) {
+  if (!Array.isArray(entities)) return [];
+  return entities.filter((entity) => entity && ["WABA", "PHONE_NUMBER", "BUSINESS", "APP"].includes(entity.entity_type ?? ""))
+    .slice(0, 12)
+    .map((entity) => ({
+      type: entity.entity_type,
+      canSend: ["AVAILABLE", "LIMITED", "BLOCKED"].includes(entity.can_send_message ?? "") ? entity.can_send_message : null,
+      codes: Array.isArray(entity.errors)
+        ? entity.errors.slice(0, 12).map((error) => error?.error_code).filter(Number.isSafeInteger)
+        : [],
+    }));
+}
 
 export function classifyWhatsAppGraphHealth(
   result: {
@@ -54,22 +69,29 @@ export function classifyWhatsAppGraphHealth(
       return { state: "unavailable", reason: null };
     }
     const status = result.health_status.can_send_message;
+    const graphEntities = summarizeWhatsAppGraphEntities(entities);
     if (status === "BLOCKED") {
       const blocked = entities.filter((entity) => entity?.can_send_message === "BLOCKED");
       if (entities.length && !blocked.length) return { state: "unavailable", reason: null };
       const merchantBlock = blocked.find((entity) => entity.entity_type !== "APP");
       const code = merchantBlock?.errors?.[0]?.error_code;
+      if (blocked.length && blocked.every((entity) => entity.entity_type === "BUSINESS" &&
+        Array.isArray(entity.errors) && entity.errors.length > 0 &&
+        entity.errors.every((error) => error?.error_code === 141010))) {
+        return { state: "verification_pending", reason: "141010", graphEntities };
+      }
       return {
         state: "restricted",
+        graphEntities,
         reason: Number.isSafeInteger(code) ? `BLOCKED (${code})` :
           blocked.length && !merchantBlock ? "APP_BLOCKED" : "BLOCKED",
       };
     }
-    if (status === "AVAILABLE") return { state: "operational", reason: null };
+    if (status === "AVAILABLE") return { state: "operational", reason: null, graphEntities };
     if (result.code_verification_status === "NOT_VERIFIED") {
-      return { state: "verification_pending", reason: "NOT_VERIFIED" };
+      return { state: "verification_pending", reason: "NOT_VERIFIED", graphEntities };
     }
-    if (status === "LIMITED") return { state: "restricted", reason: status };
+    if (status === "LIMITED") return { state: "restricted", reason: status, graphEntities };
   }
   return { state: "unavailable", reason: null };
 }
@@ -110,7 +132,7 @@ export function parseWhatsAppHealthSignals(body: unknown, appId?: string) {
       const ban = value.ban_info?.waba_ban_state;
       let observation: WhatsAppHealthObservation | undefined;
       if ((event === "DISABLED_UPDATE" && ban === "DISABLE") || event === "ACCOUNT_DELETED") {
-        observation = { state: "disabled", reason: ban === "DISABLE" ? "DISABLE" : "ACCOUNT_DELETED" };
+        observation = { state: "disabled", signedAccountBlock: true, reason: ban === "DISABLE" ? "DISABLE" : "ACCOUNT_DELETED" };
       } else if (event === "PARTNER_REMOVED" || appUninstalled) {
         observation = { state: "reconnection_required", reason: event };
       } else if (event === "ACCOUNT_RESTRICTION" && Array.isArray(value.restriction_info)) {

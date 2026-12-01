@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  blocksWhatsAppSending,
+  hasConfirmedWhatsAppBlock,
   classifyWhatsAppGraphHealth,
   parseWhatsAppHealthSignals,
 } from "../shared/whatsappAccountHealth";
@@ -15,10 +15,17 @@ test("Meta operational health requires explicit send availability", () => {
   assert.equal(classifyWhatsAppGraphHealth({ error: { code: 190 } }, false).state, "reconnection_required");
   assert.equal(classifyWhatsAppGraphHealth({ error: { code: 131031 } }, false).state, "restricted");
   assert.equal(classifyWhatsAppGraphHealth({ error: { code: 4 } }, false).state, "unavailable");
-  assert.equal(blocksWhatsAppSending("operational"), false);
-  assert.equal(blocksWhatsAppSending("unavailable"), false);
-  assert.equal(blocksWhatsAppSending("disabled"), true);
-  assert.equal(blocksWhatsAppSending("restricted", "LIMITED"), false);
+  for (const [type, code, state] of [
+    ["WABA", 141006, "restricted"], ["BUSINESS", 141010, "verification_pending"],
+  ] as const) {
+    const finding = classifyWhatsAppGraphHealth({ health_status: { can_send_message: "BLOCKED", entities: [
+      { entity_type: type, id: "private-id", can_send_message: "BLOCKED", errors: [{ error_code: code }] },
+    ] } }, true);
+    assert.equal(finding.state, state);
+    assert.equal(hasConfirmedWhatsAppBlock(finding), false);
+    assert.deepEqual(finding.graphEntities, [{ type, canSend: "BLOCKED", codes: [code] }]);
+  }
+  assert.equal(hasConfirmedWhatsAppBlock({ state: "disabled", reason: "DISABLE" }), false);
   assert.equal(classifyWhatsAppGraphHealth({
     health_status: { can_send_message: "AVAILABLE", entities: [
       { id: "another-waba", entity_type: "WABA" }, { id: "phone", entity_type: "PHONE_NUMBER" },
@@ -43,6 +50,7 @@ test("signed webhook signal parser respects enforcement and partner asset identi
       ] },
     ],
   }, "600");
+  assert.equal(hasConfirmedWhatsAppBlock(signals[0].observation ?? null), true);
   assert.deepEqual(signals.map(({ wabaId, observation }) => [wabaId, observation?.state]), [
     ["100", "disabled"], ["100", undefined], ["200", "reconnection_required"],
   ]);

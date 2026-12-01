@@ -4,7 +4,7 @@ import { renderWhatsAppHealthEmail } from "@shared/whatsappHealthEmail";
 import { sendEmailDetailed, WHACHATCRM_SUPPORT_EMAIL, type EmailDispatchResult } from "./email";
 import { withShopifyMailPrivacyFence } from "./shopifyContactService";
 import { isShopifySyntheticMerchantEmail, sanitizeShopifyOwnerEmail } from "@shared/shopifyBilling";
-import { publicWhatsAppHealth, readWhatsAppHealth } from "./whatsappAccountHealth";
+import { publicWhatsAppHealth, readWhatsAppHealth, whatsappHealthMonitoringEnabled } from "./whatsappAccountHealth";
 
 type Notification = {
   id: string;
@@ -19,12 +19,12 @@ type Notification = {
 };
 
 export async function runWhatsAppHealthNotifications() {
-  if (process.env.NODE_ENV !== "production" || process.env.WHATSAPP_HEALTH_EMAILS_ENABLED !== "true") return;
+  if (!whatsappHealthMonitoringEnabled() || process.env.NODE_ENV !== "production" || process.env.WHATSAPP_HEALTH_EMAILS_ENABLED !== "true") return;
   for (let index = 0; index < 10; index++) {
     const claimed = await db.execute<Notification>(sql`
       WITH candidate AS (
         SELECT id FROM whatsapp_health_notifications
-        WHERE status = 'pending' AND next_attempt_at <= now()
+        WHERE status = 'pending' AND verified_evidence IS TRUE AND next_attempt_at <= now()
         ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
       ), claimed AS (
         UPDATE whatsapp_health_notifications n
@@ -58,13 +58,13 @@ export async function runWhatsAppHealthNotifications() {
         const health = publicWhatsAppHealth(current);
         const recipient = sanitizeShopifyOwnerEmail(current.shopifyOwnerEmail);
         if (!recipient || health.state !== expectedState ||
-          health.changedAt !== changedAt || health.reason === "APP_BLOCKED") return false;
+          health.changedAt !== changedAt || (notification.kind !== "restored" && !health.confirmedAccountBlock)) return false;
         delivery = await send(recipient, current.language);
         return delivery.ok;
       });
     } else if (notification.current && !isShopifySyntheticMerchantEmail(notification.email)) {
       const health = await readWhatsAppHealth(notification.user_id);
-      if (health?.state === expectedState && health.changedAt === changedAt && health.reason !== "APP_BLOCKED") {
+      if (health?.state === expectedState && health.changedAt === changedAt && (notification.kind === "restored" || health.confirmedAccountBlock)) {
         delivery = await send(notification.email, notification.language);
       }
     }

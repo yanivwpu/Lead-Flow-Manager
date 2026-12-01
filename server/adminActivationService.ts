@@ -762,6 +762,7 @@ async function loadActivationAccounts(
 
   const notificationRows = await db.execute<{ user_id: string; status: string }>(sql`
     SELECT DISTINCT ON (user_id) user_id, status FROM whatsapp_health_notifications
+    WHERE verified_evidence IS TRUE
     ORDER BY user_id, changed_at DESC, created_at DESC
   `);
   const notificationByUser = new Map(notificationRows.rows.map((row) => [row.user_id, row.status]));

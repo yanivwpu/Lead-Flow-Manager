@@ -10,7 +10,9 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   process.env = {
     ...originalEnvironment,
     NODE_ENV: "production",
-    WHATSAPP_HEALTH_EMAILS_ENABLED: "true",
+    WHATSAPP_HEALTH_MONITORING_ENABLED: "true",
+    WHATSAPP_HEALTH_ENFORCEMENT_ENABLED: "false",
+    WHATSAPP_HEALTH_EMAILS_ENABLED: "false",
     RESEND_API_KEY: "mock-resend-key",
   };
   t.after(() => { process.env = originalEnvironment; });
@@ -32,7 +34,8 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
           can_send_message: status,
           entities: [
             { id: phoneId, entity_type: "PHONE_NUMBER", can_send_message: "AVAILABLE" },
-            { id: phoneId === `7${suffix}` ? eventsWaba : otherWaba, entity_type: "WABA", can_send_message: status },
+            { id: phoneId === `7${suffix}` ? eventsWaba : otherWaba, entity_type: "WABA", can_send_message: status,
+              errors: status === "BLOCKED" ? [{ error_code: 141006 }] : undefined },
           ],
         },
       });
@@ -91,39 +94,37 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   assert.equal((await refreshWhatsAppHealth(other.id, 0))?.state, "operational");
   const healthySend = await sendMetaWhatsAppMessage(other.id, "15550123456", "fixture");
   assert.equal(healthySend.messageId, "mock-message");
-  // With transactional mail disabled, startup discovery still persists a
-  // pre-existing Graph restriction that has no matching webhook history.
-  process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "false";
+  // Reproduce the production payment observation and a preserved legacy notice.
   graphStatus = "BLOCKED";
   await runWhatsAppAccountHealthCheck();
-  assert.equal((await readWhatsAppHealth(workspace.id))?.state, "restricted");
-  assert.equal((await getWhatsAppAvailability(workspace.id)).available, false);
+  const finding = await readWhatsAppHealth(workspace.id);
+  assert.equal(finding?.reason, "BLOCKED (141006)");
+  assert.equal(finding?.enforcementActive, false);
+  assert.equal((await getWhatsAppAvailability(workspace.id)).reason, undefined);
   assert.ok((await channelService.getEnabledChannels(workspace.id)).includes("telegram"));
-  await runWhatsAppAccountHealthCheck();
+  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "true";
+  assert.equal((await readWhatsAppHealth(workspace.id))?.enforcementActive, false);
+  await sendMetaWhatsAppMessage(workspace.id, "15550123456", "observation permits existing sends");
+  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "false";
+  const startupMail = await db.execute(sql`
+    SELECT status FROM whatsapp_health_notifications WHERE user_id = ${workspace.id}
+  `);
+  assert.deepEqual(startupMail.rows, []);
+  await db.execute(sql`INSERT INTO whatsapp_health_notifications (user_id, changed_at, kind)
+    VALUES (${workspace.id}, ${finding?.changedAt}, 'restricted')`);
+  process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "true";
   await runWhatsAppHealthNotifications();
   assert.equal(emails.length, 0);
-  const startupMail = await db.execute(sql`
-    SELECT status, attempts FROM whatsapp_health_notifications WHERE user_id = ${workspace.id}
-  `);
-  assert.deepEqual(startupMail.rows, [{ status: "pending", attempts: 0 }]);
-  // Provider idempotency counts from the first attempt, even when rollout
-  // verification and the delivery pause last longer than a day.
-  await db.execute(sql`UPDATE whatsapp_health_notifications
-    SET created_at = now() - interval '2 days' WHERE user_id = ${workspace.id}`);
-  process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "true";
-  await Promise.all([runWhatsAppHealthNotifications(), runWhatsAppHealthNotifications()]);
-  await runWhatsAppAccountHealthCheck();
-  await runWhatsAppHealthNotifications();
-  assert.equal(emails.length, 1);
-  assert.equal(emails[0].body.from, "WhachatCRM Support <support@whachatcrm.com>");
-  assert.equal(emails[0].body.reply_to, "support@whachatcrm.com");
-
-  process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "false";
-  graphStatus = "AVAILABLE";
-  await runWhatsAppAccountHealthCheck();
-  assert.equal((await readWhatsAppHealth(workspace.id))?.state, "operational");
-  process.env.WHATSAPP_HEALTH_EMAILS_ENABLED = "true";
-  emails.length = 0;
+  const oldNotice = await db.execute(sql`SELECT attempts FROM whatsapp_health_notifications
+    WHERE user_id = ${workspace.id} AND verified_evidence IS FALSE`);
+  assert.deepEqual(oldNotice.rows, [{ attempts: 0 }]);
+  messageSendPhoneIds.pop();
+  // Old rollout health records have no model or trusted evidence marker.
+  await db.execute(sql`UPDATE users SET meta_account_health = meta_account_health - 'modelVersion'
+    WHERE id = ${workspace.id}`);
+  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "true";
+  assert.equal((await readWhatsAppHealth(workspace.id))?.enforcementActive, false);
+  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "false";
   // Webhook timestamps are second-granularity and must follow the startup probe.
   await new Promise((resolve) => setTimeout(resolve, 1_000));
   const disable = webhook(eventsWaba, "DISABLE");
@@ -132,6 +133,9 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   const blocked = await refreshWhatsAppHealth(workspace.id, 0);
   assert.equal(blocked?.state, "disabled");
   assert.equal(blocked?.temporarilyUnavailable, true);
+  assert.equal((await readWhatsAppHealth(workspace.id))?.enforcementActive, false);
+  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "true";
+  assert.equal((await readWhatsAppHealth(workspace.id))?.enforcementActive, true);
   assert.equal((await getWhatsAppAvailability(workspace.id)).available, false);
   await assert.rejects(sendMetaWhatsAppMessage(workspace.id, "15550123456", "fixture"), {
     code: "whatsapp_account_health_blocked",

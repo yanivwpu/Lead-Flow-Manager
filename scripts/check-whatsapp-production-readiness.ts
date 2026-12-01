@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { classifyWhatsAppGraphHealth } from "../shared/whatsappAccountHealth";
+import { classifyWhatsAppGraphHealth, summarizeWhatsAppGraphEntities } from "../shared/whatsappAccountHealth";
 import { getMetaGraphApiBase } from "../server/metaGraphVersion";
 
 async function readProvider(url: URL, token: string) {
@@ -98,10 +98,13 @@ async function main() {
     return;
   }
 
-  const [registration, wabaHealth, phoneHealth] = await Promise.all([
+  const [registration, wabaHealth, phoneHealth, credential] = await Promise.all([
     graph(`${expectedWaba}/subscribed_apps`, token),
     graph(`${expectedWaba}?fields=id,health_status`, token),
     graph(`${expectedPhone}?fields=id,health_status,code_verification_status`, token),
+    appId && /^\d+$/.test(appId) && appSecret
+      ? graph(`debug_token?${new URLSearchParams({ input_token: token })}`, `${appId}|${appSecret}`)
+      : null,
   ]);
   const registered = !!appId && Array.isArray(registration.body?.data) &&
     registration.body.data.some((entry: any) =>
@@ -113,12 +116,20 @@ async function main() {
       { wabaId: expectedWaba, phoneId: expectedPhone });
 
   console.log(JSON.stringify({
+    credentialDebugHttp: credential?.status ?? null,
+    credentialValid: typeof credential?.body?.data?.is_valid === "boolean" ? credential.body.data.is_valid : null,
+    credentialMatchesProductionApp: credential?.body?.data?.app_id ? credential.body.data.app_id === appId : null,
+    credentialWhatsAppScopes: Array.isArray(credential?.body?.data?.scopes)
+      ? credential.body.data.scopes.filter((scope: string) =>
+        scope === "whatsapp_business_management" || scope === "whatsapp_business_messaging")
+      : null,
     wabaSubscribedAppsHttp: registration.status,
     wabaSubscribedAppsCode: registration.providerCode,
     productionAppRegistered: appId && registration.ok && Array.isArray(registration.body?.data)
       ? containsRegistration(registered, registration.body) : null,
     wabaHealthHttp: wabaHealth.status,
     wabaHealthCode: wabaHealth.providerCode,
+    wabaEntities: summarizeWhatsAppGraphEntities(wabaHealth.body?.health_status?.entities),
     wabaHealthStatus: wabaHealth.ok && ["AVAILABLE", "LIMITED", "BLOCKED"].includes(wabaStatus) ? wabaStatus : null,
     phoneHealthHttp: phoneHealth.status,
     phoneHealthCode: phoneHealth.providerCode,

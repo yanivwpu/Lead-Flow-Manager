@@ -1,5 +1,6 @@
 {
   "whatsappAccountHealth": {
+    "providerObservation": "Provider observation · {{status}}",
     "adminStatus": "WhatsApp · {{status}}",
     "adminProvider": "Provider status · {{reason}}",
     "adminLastCheck": "Last check · {{time}}",
