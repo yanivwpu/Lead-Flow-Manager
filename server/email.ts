@@ -1,3 +1,4 @@
+import { verificationLanguageQuery } from "@shared/languageDetection";
 import { renderLocalizedPartnerWelcome } from "./partnerWelcomeEmailCopy";
 import { getShopifyOnboardingTranslation } from "./shopifyOnboardingEmailCopy";
 import { renderLocalizedSubscriptionConfirmation } from "./subscriptionEmailCopy";
@@ -718,7 +719,7 @@ export async function sendEmailVerificationEmail(
   rawToken: string,
   recipientLanguage?: unknown,
 ): Promise<boolean> {
-  const verifyUrl = `${APP_URL}/verify-email?token=${encodeURIComponent(rawToken)}`;
+  const verifyUrl = `${APP_URL.replace(/\/+$/, "")}/verify-email?token=${encodeURIComponent(rawToken)}${verificationLanguageQuery(recipientLanguage)}`;
   return sendEmail({ to: email, ...renderVerificationEmail(name, verifyUrl, recipientLanguage) });
 }
 
@@ -728,7 +729,7 @@ export function renderEmailVerificationReminderHtml(
   options?: { appUrl?: string; recipientLanguage?: unknown },
 ): string {
   const appUrl = (options?.appUrl || APP_URL).replace(/\/+$/, "");
-  const verifyUrl = `${appUrl}/verify-email?token=${encodeURIComponent(rawToken)}`;
+  const verifyUrl = `${appUrl}/verify-email?token=${encodeURIComponent(rawToken)}${verificationLanguageQuery(options?.recipientLanguage)}`;
   return renderVerificationEmail(name, verifyUrl, options?.recipientLanguage, true).html;
 }
 
@@ -738,7 +739,7 @@ export async function sendEmailVerificationReminderEmail(
   rawToken: string,
   recipientLanguage?: unknown,
 ): Promise<boolean> {
-  const verifyUrl = `${APP_URL.replace(/\/+$/, "")}/verify-email?token=${encodeURIComponent(rawToken)}`;
+  const verifyUrl = `${APP_URL.replace(/\/+$/, "")}/verify-email?token=${encodeURIComponent(rawToken)}${verificationLanguageQuery(recipientLanguage)}`;
   return sendEmail({ to: email, ...renderVerificationEmail(name, verifyUrl, recipientLanguage, true) });
 }
 

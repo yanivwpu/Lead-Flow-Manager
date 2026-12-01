@@ -1,5 +1,5 @@
 import { consumeInvitationReturn } from "@/lib/teamInvitationReturn";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useTranslation } from "react-i18next";
 import { Loader2, CheckCircle2, AlertCircle } from "lucide-react";
@@ -20,6 +20,8 @@ import type { EmailVerificationLinkFollowUp } from "@shared/emailVerificationTab
 
 export function VerifyEmailPage() {
   const { t } = useTranslation();
+  const translation = useRef(t);
+  translation.current = t;
   const { refreshSession } = useAuth();
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [message, setMessage] = useState(t("auth.verifyingMessage"));
@@ -31,7 +33,7 @@ export function VerifyEmailPage() {
     const token = params.get("token") || "";
     if (!token) {
       setStatus("error");
-      setMessage(t("auth.verifyMissingToken"));
+      setMessage(translation.current("auth.verifyMissingToken"));
       return;
     }
 
@@ -48,7 +50,7 @@ export function VerifyEmailPage() {
         if (cancelled) return;
         if (!res.ok) {
           setStatus("error");
-          setMessage(data.error || t("auth.verifyInvalidLink"));
+          setMessage(data.error || translation.current("auth.verifyInvalidLink"));
           return;
         }
         await refreshSession();
@@ -75,10 +77,10 @@ export function VerifyEmailPage() {
         setStatus("success");
         setMessage(
           nextFollowUp === "close-hint"
-            ? t("auth.verifyCloseThisTab")
+            ? translation.current("auth.verifyCloseThisTab")
             : data.trialStarted
-              ? t("auth.verifyTrialStarted")
-              : t("auth.verifyContinue"),
+              ? translation.current("auth.verifyTrialStarted")
+              : translation.current("auth.verifyContinue"),
         );
         if (nextFollowUp === "close-hint" && shouldAutoCloseVerificationTab(Boolean(window.opener))) {
           tryCloseScriptOpenedTab(window);
@@ -86,7 +88,7 @@ export function VerifyEmailPage() {
       } catch {
         if (!cancelled) {
           setStatus("error");
-          setMessage(t("auth.verifyNetworkError"));
+          setMessage(translation.current("auth.verifyNetworkError"));
         }
       }
     })();
@@ -94,7 +96,7 @@ export function VerifyEmailPage() {
     return () => {
       cancelled = true;
     };
-  }, [refreshSession, t]);
+  }, [refreshSession]);
 
   const handleContinue = () => {
     navigateAfterAuth(continueHref);

@@ -1,3 +1,4 @@
+import { rememberBrowserLanguagePreference } from "./customerLanguage";
 /**
  * Authenticated language preference restoration + persistence.
  * Public Phase 2 URL locales remain authoritative on scoped marketing routes.
@@ -170,6 +171,7 @@ export function finishExplicitLanguageSelection(
   if (applied) {
     explicitSessionLanguage = lang;
     if (source === "login") loginSelection = lang;
+    rememberBrowserLanguagePreference(lang);
     if (source === "browser") {
       markTrustedLanguageSource(lang);
       try {
@@ -257,6 +259,7 @@ export async function persistAuthenticatedLanguage(
 
 /** Resolve language to store on signup from current UI / URL context. */
 export function resolveSignupLanguagePreference(): UserLanguage {
+  if (loginSelection) return loginSelection;
   if (typeof window !== "undefined") {
     const parsed = parseLocalizedPath(window.location.pathname || "/");
     if (parsed.isLocalePrefixed && parsed.isSupported) {

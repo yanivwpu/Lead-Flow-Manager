@@ -53,7 +53,7 @@ export const changeLanguage = async (
     if (request !== languageRequest || !canApply()) return false;
     await i18n.changeLanguage(lng);
   } catch (error) {
-    console.warn(`[i18n] Failed to load locale "${lng}"`, error);
+    console.warn('[i18n] Failed to load locale "%s"', lng, error);
     if (request === languageRequest && canApply()) {
       window.dispatchEvent(new CustomEvent('whachatcrm:locale-load-failed', { detail: lng }));
     }
