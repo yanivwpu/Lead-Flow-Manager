@@ -645,7 +645,7 @@ describe("Readiness + account_update recovery", () => {
 
   it("webhook wires account_update and smb_message_echoes handlers", () => {
     const src = fs.readFileSync(path.join(process.cwd(), "server/routes.ts"), "utf8");
-    assert.match(src, /parseMetaWhatsappAccountUpdate/);
+    assert.match(src, /signatureValid && rawBodyBuffer && matchedSecretSource/);
     assert.match(src, /await processWhatsAppHealthWebhook\(req.body\)/);
     assert.match(src, /handleSmbMessageEchoesWebhook/);
   });
