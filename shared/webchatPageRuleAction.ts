@@ -147,11 +147,12 @@ export function resolveTrustedPageRuleInboundAction(input: {
   settings: Record<string, unknown> | null | undefined;
   parentUrl?: string | null;
   locale?: string | null;
+  widgetId?: string | null;
   message: string;
   actionIndex?: number | null;
 }): TrustedPageRuleAction | null {
   if (input.originAuthorized !== true) return null;
-  const matched = matchWidgetPageRule(input.settings, input.parentUrl || "", input.locale);
+  const matched = matchWidgetPageRule(input.settings, input.parentUrl || "", input.locale, input.widgetId);
   const validated = validatePageRuleInboundAction({
     matched,
     message: input.message,

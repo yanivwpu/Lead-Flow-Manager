@@ -21,6 +21,18 @@ export const MARKETING_WEBSITE_CHAT_ALLOWED_ORIGINS = normalizeAllowedOriginsLis
   { nodeEnv: "production" },
 );
 
+export const MARKETING_WIDGET_AUTH_PATHS = ["/auth", "/check-email", "/verify-email"] as const;
+
+export function parseMarketingWidgetParentUrl(widgetId: string | null | undefined, href: string | null | undefined): URL | null {
+  if (widgetId !== MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID || !href) return null;
+  try {
+    const url = new URL(href);
+    return MARKETING_WEBSITE_CHAT_ALLOWED_ORIGINS.includes(url.origin) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 export const MARKETING_WEBSITE_CHAT_SUPPRESS_CLASS = "wcs-marketing-chat-suppressed";
 
 export const MARKETING_WEBSITE_CHAT_WIDGET_SNIPPET = buildWebchatScriptSnippet({

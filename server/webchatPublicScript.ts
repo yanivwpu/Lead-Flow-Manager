@@ -1,4 +1,9 @@
-import { MARKETING_WEBSITE_CHAT_HOSTS, MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID } from "@shared/marketingWebsiteChatWidget";
+import {
+  MARKETING_WIDGET_AUTH_PATHS,
+  MARKETING_WEBSITE_CHAT_ALLOWED_ORIGINS,
+  MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID,
+} from "@shared/marketingWebsiteChatWidget";
+import { PHASE2_LOCALIZED_PATHS } from "@shared/localeRoutes";
 import { widgetChromeCopyForLocale } from "@shared/webchatWidgetLocale";
 
 /**
@@ -88,15 +93,11 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
     var LOGO_URL = cfg.logoUrl;
     var ICON_SVG = cfg.iconSvg;
     var CLOSE_SVG = cfg.closeIconSvg;
-    var LOCALE = cfg.locale || resolveParentLocale() || '';
-    var hostname = window.location.hostname;
-    var marketingLauncher = WIDGET_ID === ${JSON.stringify(MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID)}
-      && ${JSON.stringify(MARKETING_WEBSITE_CHAT_HOSTS)}.indexOf(hostname) !== -1;
+    var LOCALE = marketingLauncher ? resolveParentLocale() : cfg.locale || resolveParentLocale() || '';
     var marketingCopy = ${JSON.stringify(marketingLauncherCopy)};
     var renderedLauncherLocale;
     function marketingLauncherLocale() {
-      var prefix = window.location.pathname.split('/')[1];
-      return prefix === 'he' || prefix === 'es' ? prefix : 'en';
+      return LOCALE === 'he' || LOCALE === 'es' ? LOCALE : 'en';
     }
     var DIR = (LOCALE === 'he' || LOCALE === 'ar') ? 'rtl' : 'ltr';
 
@@ -234,9 +235,20 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
     }
 
     function activeRule() {
-      var rules = PAGE_RULES || [];
       var href = '';
       try { href = window.location.href || ''; } catch (e) {}
+      var matched = ruleForHref(href);
+      if (!matched && marketingLauncher &&
+        ${JSON.stringify(MARKETING_WIDGET_AUTH_PATHS)}.indexOf(cleanParentPath()) !== -1) {
+        var root = window.location.origin + '/';
+        var localizedHome = LOCALE === 'he' || LOCALE === 'es' ? ruleForHref(root + LOCALE + '/') : null;
+        return localizedHome || ruleForHref(root);
+      }
+      return matched;
+    }
+
+    function ruleForHref(href) {
+      var rules = PAGE_RULES || [];
       var best = null;
       var bestRank = -1;
       for (var i = 0; i < rules.length; i++) {
@@ -939,6 +951,12 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
     function boot() {
       if (!document.body) return;
       try { hookHistory(); } catch (hookErr) {}
+      if (marketingLauncher && typeof MutationObserver !== 'undefined') {
+        new MutationObserver(onParentNavigate).observe(document.documentElement, {
+          attributes: true, attributeFilter: ['lang']
+        });
+        onParentNavigate();
+      }
       scheduleReveal();
     }
 
@@ -992,8 +1010,26 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
     };
   }
 
+  function cleanParentPath() {
+    var path = window.location.pathname || '/';
+    return path.replace(/\\/$/, '') || '/';
+  }
+
+  function marketingParentLocale() {
+    var path = cleanParentPath();
+    var prefix = path.split('/')[1];
+    var prefixed = prefix === 'he' || prefix === 'es';
+    var englishPath = prefixed ? (path.slice(3) || '/') : path;
+    if (${JSON.stringify(PHASE2_LOCALIZED_PATHS)}.indexOf(englishPath) !== -1) {
+      return prefixed ? prefix : 'en';
+    }
+    var effective = String(document.documentElement.lang || '').trim().toLowerCase().split('-')[0];
+    return effective === 'he' || effective === 'es' ? effective : 'en';
+  }
+
   var lastPrefixedLocale = '';
   function resolveParentLocale() {
+    if (marketingLauncher) return marketingParentLocale();
     var path = '';
     try { path = window.location && window.location.pathname ? String(window.location.pathname) : ''; } catch (e3) {}
     var fromPath = path.match(/\\/(es|he)(?:\\/|$)/i);
@@ -1024,6 +1060,8 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
 
   var install = parseInstall();
   if (!install) return;
+  var marketingLauncher = install.widgetId === ${JSON.stringify(MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID)}
+    && ${JSON.stringify(MARKETING_WEBSITE_CHAT_ALLOWED_ORIGINS)}.indexOf(window.location.origin) !== -1;
 
   var href = '';
   try { href = window.location.href || ''; } catch (e) {}
