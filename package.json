@@ -16,7 +16,7 @@
     "diagnose:messages": "tsx scripts/diagnose-conversation-messages.ts",
     "wa:template-media-matrix": "tsx scripts/wa-template-media-matrix.ts",
     "backfill:ghl-installs": "tsx scripts/backfill-ghl-marketplace-installs.ts",
-    "build:staging": "npm run build && tsx script/generate-staging-schema.ts",
+    "build:staging": "npm run build && tsx script/generate-staging-schema.ts && esbuild scripts/initialize-rge-qa.ts --bundle --platform=node --packages=external --format=cjs --outfile=dist/initialize-rge-qa.cjs",
     "db:bootstrap:staging": "node scripts/bootstrap-staging-db.mjs",
     "smoke:shopify-privacy:staging": "tsx scripts/smoke-shopify-privacy-email.ts"
   },

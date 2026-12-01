@@ -625,7 +625,7 @@ export function registerTemplateRoutes(app: Express) {
   });
 }
 
-async function installTemplateForUser(userId: string) {
+export async function installTemplateForUser(userId: string) {
   const TEMPLATE_ID_CONST = "realtor-growth-engine";
   let install = await storage.getTemplateInstall(userId, TEMPLATE_ID_CONST);
 
