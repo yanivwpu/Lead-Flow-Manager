@@ -484,6 +484,9 @@ app.use((req, res, next) => {
   // land before workers or HTTP traffic SELECT contacts columns from shared/schema.
   const { applyStartupSchemaPatches } = await import("./startupSchemaPatches");
   const schemaPatches = await applyStartupSchemaPatches();
+  if (!schemaPatches.whatsappAccountHealthPatchOk) {
+    throw new Error("[StartupSchema] WhatsApp account health schema is unavailable");
+  }
   await (await import("./inboxCollaborationSchema")).ensureInboxCollaborationSchema();
   await (await import("./agentNetworkRoutes")).ensureAgentNetworkSchema();
   (await import("./inboxRealtimeBus")).startInboxRealtimeBus();

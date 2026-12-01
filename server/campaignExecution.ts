@@ -361,6 +361,16 @@ export async function processCampaignEnrollmentStep(enrollmentId: string): Promi
     return;
   }
 
+  if (campaign.channel === "whatsapp") {
+    const availability = await getWhatsAppAvailability(enrollment.userId);
+    if (availability.reason === "whatsapp_account_health_blocked") {
+      // Keep the current step and configuration. An operator can rearm it after
+      // reviewing whether the original content is still relevant.
+      await storage.updateCampaignEnrollment(enrollment.id, { nextRunAt: null });
+      return;
+    }
+  }
+
   const contact = await storage.getContact(enrollment.contactId);
   if (!contact || contact.userId !== enrollment.userId) {
     await storage.updateCampaignEnrollment(enrollment.id, { status: "failed", nextRunAt: null });
