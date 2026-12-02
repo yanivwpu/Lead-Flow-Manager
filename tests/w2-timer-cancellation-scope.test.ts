@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { scheduleW2FollowUpTimers } from "../server/automationTimerHandlers";
+import { processAutomationTimerJob, scheduleW2FollowUpTimers } from "../server/automationTimerHandlers";
+import { subscriptionService } from "../server/subscriptionService";
 import { storage } from "../server/storage";
 
 type FakeTimerJob = {
@@ -52,6 +53,23 @@ const cancellationCalls: Array<{ userId: string; contactId: string; kinds: strin
   return cancelled;
 };
 
+let settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: true };
+const originalLimits = subscriptionService.getUserLimits;
+const originalReads = {
+  markAutomationTimerJobSkipped: storage.markAutomationTimerJobSkipped,
+  getAiSettings: storage.getAiSettings,
+  getContact: storage.getContact,
+  getConversation: storage.getConversation,
+  getActivityEvents: storage.getActivityEvents,
+};
+(storage as any).getAiSettings = async () => settings;
+(storage as any).getContact = async (id: string) => ({ id, userId: "user_scope", phone: "+15550000101" });
+(storage as any).getConversation = async (id: string) => ({
+  id, contactId: id, userId: "user_scope", channel: "whatsapp",
+  windowExpiresAt: new Date(Date.now() + 60_000),
+});
+(storage as any).getActivityEvents = async () => [];
+
 try {
   const userId = "user_scope";
   const contactA = "contact_a";
@@ -60,7 +78,9 @@ try {
   await scheduleW2FollowUpTimers({
     userId,
     contactId: contactA,
-    qualificationText: "Question for A",
+    conversationId: contactA,
+    inboundMessageId: "message-a",
+    qualificationText: null,
     routingText: "Routing for A",
     snapshotInboundAt: new Date("2026-05-16T12:00:00Z"),
   });
@@ -68,21 +88,25 @@ try {
   await scheduleW2FollowUpTimers({
     userId,
     contactId: contactB,
-    qualificationText: "Question for B",
+    conversationId: contactB,
+    inboundMessageId: "message-b",
+    qualificationText: null,
     routingText: "Routing for B",
     snapshotInboundAt: new Date("2026-05-16T12:01:00Z"),
   });
 
   assert.equal(
     jobs.filter((job) => job.contactId === contactA && job.status === "pending").length,
-    2,
+    1,
     "Scheduling W2 timers for contact B must not cancel contact A timers"
   );
 
   await scheduleW2FollowUpTimers({
     userId,
     contactId: contactA,
-    qualificationText: "Replacement question for A",
+    conversationId: contactA,
+    inboundMessageId: "message-a-new",
+    qualificationText: null,
     routingText: "Replacement routing for A",
     snapshotInboundAt: new Date("2026-05-16T12:02:00Z"),
   });
@@ -99,22 +123,53 @@ try {
 
   assert.equal(
     jobs.filter((job) => job.contactId === contactA && job.status === "pending").length,
-    2,
+    1,
     "Rescheduling contact A should leave only the replacement A timers pending"
   );
   assert.equal(
     jobs.filter((job) => job.contactId === contactA && job.status === "cancelled").length,
-    2,
+    1,
     "Rescheduling contact A should cancel the previous A timers"
   );
   assert.equal(
     jobs.filter((job) => job.contactId === contactB && job.status === "pending").length,
-    2,
+    1,
     "Rescheduling contact A must not cancel contact B timers"
   );
 
+  for (const aiMode of ["manual", "suggest_only"]) {
+    settings = { aiMode, rgeWhatsAppAutoEnabled: true };
+    assert.equal(await scheduleW2FollowUpTimers({
+      userId, contactId: contactA, conversationId: contactA, inboundMessageId: "blocked",
+      qualificationText: null, routingText: "Must not queue", snapshotInboundAt: null,
+    }), false, aiMode);
+  }
+  settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: false };
+  assert.equal(await scheduleW2FollowUpTimers({
+    userId, contactId: contactA, conversationId: contactA, inboundMessageId: "blocked",
+    qualificationText: null, routingText: "Must not queue", snapshotInboundAt: null,
+  }), false, "Full Auto without the RGE opt-in cannot queue");
+  assert.equal(jobs.length, 3);
+
+  (subscriptionService as any).getUserLimits = async () => ({plan: "pro", workflowsEnabled: true});
+  const skipped: string[] = [];
+  (storage as any).markAutomationTimerJobSkipped = async (_id: string, reason: string) => { skipped.push(reason); };
+  for (const aiMode of ["suggest_only", "manual"]) {
+    settings = { aiMode, rgeWhatsAppAutoEnabled: false };
+    await processAutomationTimerJob(jobs[0] as any);
+    await processAutomationTimerJob({ ...jobs[0], kind: "w2_qualification", payload: {
+      ...jobs[0].payload, conversationId: undefined,
+    } } as any);
+  }
+  assert.deepEqual(skipped, Array(4).fill("w2_send_not_authorized"), "both kinds recheck the current mode");
+  settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: true };
+  await processAutomationTimerJob({ ...jobs[0], payload: { ...jobs[0].payload, conversationId: undefined } } as any);
+  assert.equal(skipped.at(-1), "conversation_unavailable", "old jobs cannot gain permission after Full Auto is enabled");
+
   console.log("PASS W2 timer cancellation is scoped by userId, contactId, and workflow kind.");
 } finally {
+  Object.assign(storage, originalReads);
+  subscriptionService.getUserLimits = originalLimits;
   (storage as any).createAutomationTimerJob = originalCreateAutomationTimerJob;
   (storage as any).cancelPendingAutomationTimerJobsForUserContactKinds =
     originalCancelPendingAutomationTimerJobsForUserContactKinds;

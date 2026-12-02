@@ -58,9 +58,8 @@ export async function reserveWhatsAppWorkflowReply(userId: string, messageId: st
   const predicate = and(eq(automationTimerJobs.userId, userId), eq(automationTimerJobs.dedupKey, key(userId, messageId)));
   const [reserved] = await db.update(automationTimerJobs)
     .set({ payload: sql`${automationTimerJobs.payload} || '{"owner":"workflow"}'::jsonb` })
-    .where(and(predicate, eq(automationTimerJobs.status, "pending")))
+    .where(and(predicate, eq(automationTimerJobs.status, "pending"),
+      sql`${automationTimerJobs.payload}->>'owner' IS NULL`))
     .returning({ id: automationTimerJobs.id });
-  if (reserved) return true;
-  const [existing] = await db.select({ id: automationTimerJobs.id }).from(automationTimerJobs).where(predicate);
-  return !existing; // Workspaces with no staged AI job retain their existing W2 behavior.
+  return Boolean(reserved); // A W2 timer needs a verified inbound turn that can be reserved.
 }

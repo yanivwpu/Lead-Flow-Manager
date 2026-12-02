@@ -1,5 +1,5 @@
 import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
-import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
+import { canPreferUnattendedRgeWhatsApp, canSendLegacyW2WhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
 import { fairHousingConcern, housingLanguage, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
@@ -2493,34 +2493,38 @@ export async function registerRoutes(
               }
 
               if (channel === "whatsapp" && fairHousingConcern(inboundBody)) return;
+              const canSendW2 = channel === "whatsapp" && !hasTwilioMedia && !inboxChatbotWillFire &&
+                !preferUnattended && await canSendLegacyW2WhatsApp(userId, inboundBody, isNewChat && inboxIsNewConv, inboxConversation.id).catch(() => false);
               const w2 = await runW2QualificationEngine(userId, updatedChat, inboundBody, inboxContact, {
                 conversationId: inboxConversation.id,
                 messageId: inboxMessage.id,
                 chatbotOwnsReply: inboxChatbotWillFire,
-                suppressQualificationQuestion: preferUnattended,
+                suppressQualificationQuestion: !canSendW2,
               });
               if (w2.signalsDetected.length > 0) {
                 console.log(`[W2] Signals detected for chat ${updatedChat.id}: ${w2.signalsDetected.join(", ")} score+=${w2.scoreAdjustment}`);
               }
+              if (!canSendW2) return;
               // Service Routing Engine
               try {
                 const routing = await runServiceRoutingEngine(userId, updatedChat, parsed.body, inboxContact);
                 const routingMsg = routing.offerMessage || routing.routingMessage;
-                w2OwnsWhatsAppTurn = Boolean(w2.qualificationQuestion || routingMsg);
-                if (!inboxChatbotWillFire && inboxContact?.id && updatedChat.whatsappPhone &&
-                    (channel !== "whatsapp" || !w2OwnsWhatsAppTurn ||
-                      await reserveWhatsAppWorkflowReply(userId, inboxMessage.id))) {
+                if ((w2.qualificationQuestion || routingMsg) && inboxContact?.id && updatedChat.whatsappPhone &&
+                    await reserveWhatsAppWorkflowReply(userId, inboxMessage.id)) {
                   const snap = inboxContact.lastIncomingAt ?? null;
                   const { scheduleW2FollowUpTimers } = await import("./automationTimerHandlers");
-                  await scheduleW2FollowUpTimers({
+                  w2OwnsWhatsAppTurn = await scheduleW2FollowUpTimers({
                     userId,
                     contactId: inboxContact.id,
-                    qualificationText: w2.qualificationQuestion || null,
+                    conversationId: inboxConversation.id,
+                    inboundMessageId: inboxMessage.id,
+                    first: isNewChat && inboxIsNewConv,
+                    qualificationText: routingMsg ? null : w2.qualificationQuestion,
                     routingText: routingMsg || null,
                     twilioDigits: updatedChat.whatsappPhone.replace(/\D/g, ""),
                     metaFrom: undefined,
                     snapshotInboundAt: snap,
-                  }).catch((e) => console.error("[W2] schedule timers:", e));
+                  }).catch((e) => { console.error("[W2] schedule timers:", e); return false; });
                 }
                 // Phase D: apply service-routing tags via dual-write (contact-first)
                 if (routing.tagsToApply.length > 0) {
@@ -3480,32 +3484,38 @@ export async function registerRoutes(
                     if (fairHousingConcern(incomingMessage.text!)) return;
                     const freshChat = await storage.getChat(chat.id);
                     if (!freshChat) return;
+                    const canSendW2 = Boolean(signatureValid && metaInboxConversationId && metaInboxMessageId &&
+                      !chatbotHandlesReplyMeta && !preferUnattended &&
+                      await canSendLegacyW2WhatsApp(user.id, incomingMessage.text!, messages.length === 1 && !!persisted?.isNewConversation, metaInboxConversationId).catch(() => false));
                     const w2 = await runW2QualificationEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact, {
                       conversationId: metaInboxConversationId,
                       messageId: metaInboxMessageId,
                       chatbotOwnsReply: chatbotHandlesReplyMeta,
-                      suppressQualificationQuestion: preferUnattended,
+                      suppressQualificationQuestion: !canSendW2,
                     });
                     if (w2.signalsDetected.length > 0) {
                       devLog(`[W2] Signals detected for chat ${chat.id}: ${w2.signalsDetected.join(", ")} score+=${w2.scoreAdjustment}`);
                     }
+                    if (!canSendW2) return;
                     try {
                       const routing = await runServiceRoutingEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact ?? undefined);
                       const routingMsg = routing.offerMessage || routing.routingMessage;
-                      w2OwnsWhatsAppTurn = Boolean(w2.qualificationQuestion || routingMsg);
-                      if (!chatbotHandlesReplyMeta && metaInboxContact?.id && incomingMessage.from &&
-                          (!w2OwnsWhatsAppTurn || await reserveWhatsAppWorkflowReply(user.id, metaInboxMessageId))) {
+                      if ((w2.qualificationQuestion || routingMsg) && metaInboxContact?.id && incomingMessage.from &&
+                          await reserveWhatsAppWorkflowReply(user.id, metaInboxMessageId)) {
                         const snap = metaInboxContact.lastIncomingAt ?? null;
                         const { scheduleW2FollowUpTimers } = await import("./automationTimerHandlers");
-                        await scheduleW2FollowUpTimers({
+                        w2OwnsWhatsAppTurn = await scheduleW2FollowUpTimers({
                           userId: user.id,
                           contactId: metaInboxContact.id,
-                          qualificationText: w2.qualificationQuestion || null,
+                          conversationId: metaInboxConversationId,
+                          inboundMessageId: metaInboxMessageId,
+                          first: messages.length === 1 && !!persisted?.isNewConversation,
+                          qualificationText: routingMsg ? null : w2.qualificationQuestion,
                           routingText: routingMsg || null,
                           twilioDigits: undefined,
                           metaFrom: incomingMessage.from,
                           snapshotInboundAt: snap,
-                        }).catch((e) => console.error("[W2] schedule timers (Meta):", e));
+                        }).catch((e) => { console.error("[W2] schedule timers (Meta):", e); return false; });
                       }
                       if (routing.tagsToApply.length > 0) {
                         const newTag = routing.tagsToApply[0];

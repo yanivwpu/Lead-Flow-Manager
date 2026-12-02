@@ -147,7 +147,7 @@ async function main() {
         routingText: null,
         snapshotInboundAt: first.contact!.lastIncomingAt,
       });
-      assert.equal(w2TimerCreated, true, "normalized inbound contact state should allow W2 follow-up scheduling");
+      assert.equal(w2TimerCreated, false, "normalized inbound state alone does not authorize W2 follow-up scheduling");
     } finally {
       (storage as any).createAutomationTimerJob = originalCreateAutomationTimerJob;
     }

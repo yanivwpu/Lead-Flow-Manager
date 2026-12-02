@@ -68,6 +68,18 @@ export async function canPreferUnattendedRgeWhatsApp(userId: string, text: strin
     (!first || !(await hasCustomRgeIntro(userId)));
 }
 
+/** Built-in W2 timers are not a separately authorized workflow. */
+export async function canSendLegacyW2WhatsApp(userId: string, text: string, first: boolean, conversationId: string) {
+  if (!(await wantsUnattendedRgeWhatsApp(userId))) return false;
+  const kind = classifyRgeWhatsAppTurn(text).kind;
+  if (kind !== "buyer" && kind !== "seller" && kind !== "rental") return false;
+  const user = await storage.getUserForSession(userId);
+  if (!user || user.autoReplyEnabled || (user.businessHoursEnabled && user.awayMessageEnabled) ||
+      deriveWhatsappConnectedReason(user) === "none") return false;
+  return !(await rgeWhatsAppWorkflowOwnsReply(userId, first, text)) &&
+    !(await canPreferUnattendedRgeWhatsApp(userId, text, first, conversationId));
+}
+
 async function hasCustomRgeIntro(userId: string) {
   const firstChatWorkflows = await storage.getActiveWorkflowsByTrigger(userId, "new_chat");
   return firstChatWorkflows.some((workflow) => {
@@ -187,8 +199,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     const [w2] = await db.select({ id: automationTimerJobs.id }).from(automationTimerJobs)
       .where(and(eq(automationTimerJobs.userId, job.userId), inArray(automationTimerJobs.kind, ["w2_qualification", "w2_routing"]),
         inArray(automationTimerJobs.status, ["pending", "running", "completed"]),
-        sql`${automationTimerJobs.payload}->>'contactId' = ${turn.contactId}`,
-        sql`${automationTimerJobs.snapshotLastInboundAt} >= ${state.inbound.createdAt?.toISOString() || new Date(turn.receivedAtMs).toISOString()}::timestamp - interval '2 seconds'`)).limit(1);
+        sql`${automationTimerJobs.payload}->>'inboundMessageId' = ${turn.messageId}`)).limit(1);
     if (w2) return skip("workflow_owns_reply");
   }
   const inboundText = state.inbound.content || "";
