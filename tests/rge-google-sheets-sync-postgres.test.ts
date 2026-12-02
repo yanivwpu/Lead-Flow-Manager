@@ -116,7 +116,7 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
   assert.deepEqual((await loadSheetsListingsForAgentMatching(owner)).map(row => row.id).sort(), initial.map(row => row.id).sort());
   assert.deepEqual(await loadSheetsListingsForAgentMatching(other), []);
 
-  const { findMatchingListingsForContact } = await import("../server/inventory/inventoryMatchingService");
+  const { findMatchingListingsForContact, findMatchingListingsForContactActionContext } = await import("../server/inventory/inventoryMatchingService");
   const contactId = randomUUID();
   const preference = { source: "explicit", confidence: 1, updatedAt: new Date().toISOString() };
   const buyer = { id: contactId, userId: owner, buyerPreferenceProfile: {
@@ -133,6 +133,12 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
   assert.equal(matches.matches[0].shareUrl, undefined);
   assert.equal((await findMatchingListingsForContact(contactId, other, { agentInbox: { includeMls: false } })).httpStatus, 403);
   assert.equal((await findMatchingListingsForContact(contactId, owner)).matchCount, 0);
+  assert.equal((await findMatchingListingsForContactActionContext(contactId, owner)).actionContext.matches.length, 0);
+  const recommendations = await findMatchingListingsForContactActionContext(contactId, owner, { includeSheets: true });
+  assert.deepEqual(recommendations.actionContext.matches, matches.matches);
+  const foreign = await findMatchingListingsForContactActionContext(contactId, other, { includeSheets: true });
+  assert.equal(foreign.httpStatus, 403);
+  assert.deepEqual(foreign.actionContext.matches, []);
 
   rows[1][3] = "invalid amount";
   await run();

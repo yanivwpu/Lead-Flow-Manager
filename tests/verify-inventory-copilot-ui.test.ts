@@ -40,14 +40,15 @@ function main() {
   );
   assert.ok(
     inbox.includes("!inventorySourcesError") &&
-      inbox.includes("!inventoryConnected && <CopilotInventoryEmptyState"),
-    "connect card gated on success + disconnected",
+      inbox.includes("!inventoryConnected && !inventoryStatus?.sheetsMatchingActive && <CopilotInventoryEmptyState"),
+    "connect card shown when neither MLS nor Sheets is active",
   );
   assert.ok(
-    inbox.includes("MatchingListingsPanel") &&
+    inbox.includes("(inventoryStatus?.sheetsMatchingActive ||") &&
+      inbox.includes("MatchingListingsPanel") &&
       inbox.includes("!inventorySourcesError") &&
       inbox.includes("inventoryConnected || inventorySourcesLoading"),
-    "matching panel when connected or loading, not on error",
+    "matching panel available for active Sheets or usable MLS status",
   );
   assert.ok(
     empty.includes('inboxText("inboxUi.connectInventoryToEnableMatchingListingsAndPrice")') &&

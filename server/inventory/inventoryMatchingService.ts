@@ -190,6 +190,7 @@ export async function findMatchingListingsForContact(
     shuffleSeed?: number;
     includeDiagnostics?: boolean;
     agentInbox?: { includeMls: boolean };
+    includeSheets?: boolean;
   },
 ): Promise<InventoryMatchesResponse & { httpStatus?: number; buyerMatchingTraceId?: string }> {
   const buyerMatchingTraceId =
@@ -236,7 +237,8 @@ export async function findMatchingListingsForContact(
   const criteria = extractBuyerMatchCriteria(profile);
   const activeFilterSummary = describeActiveSearchFilters(profile, criteria);
 
-  const sheetsRows = options?.agentInbox ? await loadSheetsListingsForAgentMatching(userId) : [];
+  const sheetsRows = options?.agentInbox || options?.includeSheets
+    ? await loadSheetsListingsForAgentMatching(userId) : [];
   const inventoryCount = (includeMls ? await countActiveListingsForUser(userId) : 0) + sheetsRows.length;
   if (!criteria.hasAnyCriteria) {
     return {
@@ -505,12 +507,13 @@ export async function getInventoryMatchSummaryForContact(
   });
 }
 
-/** Phase 4+ hook: same ranking pipeline for automations / AI recommendations. */
+/** Shared recommendation candidates. Sheets matches require a separate outbound delivery policy. */
 export async function findMatchingListingsForContactActionContext(
   contactId: string,
   userId: string,
+  options?: { includeSheets?: boolean },
 ) {
-  const result = await findMatchingListingsForContact(contactId, userId);
+  const result = await findMatchingListingsForContact(contactId, userId, options);
   return {
     ...result,
     actionContext: {
