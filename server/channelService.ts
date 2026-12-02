@@ -1,6 +1,6 @@
 import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
-import { coordinatedSend, insideCoordinatedSend, beforeInboxProviderDispatch } from "./inboxSendCoordination";
+import { coordinatedSend, insideCoordinatedSend, beforeInboxProviderDispatch, InboxCoordinationError } from "./inboxSendCoordination";
 import {canonicalMatchedShopifyPhone} from "@shared/shopifyContactPrivacy";
 import { runTrackedWork } from "./runtimeDrain";
 import { withInboundEvent, telegramInboundExternalId } from "./inboundDedup";
@@ -785,15 +785,33 @@ class ChannelService {
     let sendResult: Awaited<ReturnType<ChannelService["dispatchMessage"]>>;
     try {
       sendResult = await this.dispatchMessage(userId, targetChannel, {
-      contactId,
-      conversationId: conversation.id,
-      content,
-      contentType,
-      mediaUrl,
-      mediaFilename,
+        contactId,
+        conversationId: conversation.id,
+        content,
+        contentType,
+        mediaUrl,
+        mediaFilename,
+        pendingOutboundMessageId: message.id,
       });
-    } catch(error) {
-      await storage.updateMessage(message.id,{status:"failed",errorMessage:"Send stopped before completion"});
+    } catch (error) {
+      const errorCode = error instanceof InboxCoordinationError ? error.code : "dispatch_failed";
+      if (targetChannel === "whatsapp") {
+        // Persist only internal codes. Provider bodies, message text and credentials never belong in this log.
+        const frames = error instanceof Error ? (error.stack || "").split("\n").flatMap(line => {
+          const frame = /^    at .*[/\\]([\w.-]+\.(?:ts|js|cjs|mjs):[0-9]+:[0-9]+)\)?$/.exec(line)?.[1];
+          return frame ? [frame] : [];
+        }).slice(0, 8) : [];
+        console.warn("[WhatsApp dispatch] stopped", {
+          messageId: message.id, conversationId: conversation.id, userId,
+          inboundMessageId: generationMeta?.source === "rge_whatsapp_ai_reply" ? generationMeta.inboundMessageId : undefined,
+          errorCode, frames,
+        });
+      }
+      await storage.updateMessage(message.id, {
+        status: "failed",
+        errorMessage: "Send stopped before completion",
+        ...(targetChannel === "whatsapp" ? { errorCode } : {}),
+      });
       throw error;
     }
 
@@ -1008,6 +1026,7 @@ class ChannelService {
       contentType?: string;
       mediaUrl?: string;
       mediaFilename?: string;
+      pendingOutboundMessageId?: string;
     }
   ): Promise<{ success: boolean; externalMessageId?: string; error?: string }> {
     const freshContact = await storage.getContact(params.contactId);
@@ -1017,8 +1036,9 @@ class ChannelService {
     if (contactHasDoNotContact(freshContact).blocked || await isContactDurablySuppressed(freshContact, channel)) return { success: false, error: "Recipient opted out" };
     const adapter = this.adapters.get(channel);
     if (adapter) {
-      await beforeInboxProviderDispatch();
-      return adapter.send(params);
+      const { pendingOutboundMessageId, ...outbound } = params;
+      await beforeInboxProviderDispatch(pendingOutboundMessageId);
+      return adapter.send(outbound);
     }
 
     return {

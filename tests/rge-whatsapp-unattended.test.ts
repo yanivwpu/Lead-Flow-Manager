@@ -234,6 +234,77 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   assert.equal(sendCount, 4, "uncertain delivery never repeats the provider call");
 });
 
+test("the provider fence ignores only the current RGE attempt's own pending row", async (t) => {
+  const now = new Date();
+  const inbound = {
+    id: "inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
+    content: miamiBuyer, direction: "inbound", contentType: "text", createdAt: now,
+  };
+  const contact = { id: "contact", userId: "owner", phone: "+15550000001" };
+  const conversation = {
+    id: "conversation", userId: "owner", contactId: "contact", channel: "whatsapp",
+    windowExpiresAt: new Date(now.getTime() + 3600_000),
+  };
+  const pending = {
+    ...inbound, id: "outbound", direction: "outbound", status: "pending", generatedBy: "ai_brain",
+    generationMeta: { source: "rge_whatsapp_ai_reply", inboundMessageId: "inbound" },
+  };
+  let rows: object[] = [inbound];
+  let outcome = "";
+  let providerCalls = 0;
+  let beforeDispatch: ((pendingOutboundMessageId?: string) => Promise<void>) | undefined;
+  t.mock.method(storage, "getContact", async () => contact);
+  t.mock.method(storage, "getConversation", async () => conversation);
+  t.mock.method(storage, "getConversationByContactAndChannel", async () => conversation);
+  t.mock.method(storage, "getAiSettings", async () => ({ aiMode: "full_auto", rgeWhatsAppAutoEnabled: true }));
+  t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
+  t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true, metaPhoneNumberId: "test-phone-id" }));
+  t.mock.method(storage, "getMessages", async () => rows);
+  t.mock.method(storage, "getActivityEvents", async () => []);
+  t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
+  t.mock.method(storage, "getAiBusinessKnowledge", async () => undefined);
+  t.mock.method(storage, "incrementAiUsage", async () => undefined);
+  t.mock.method(storage, "markAutomationTimerJobSkipped", async (_id, reason) => { outcome = reason; });
+  t.mock.method(storage, "markAutomationTimerJobCompleted", async () => { outcome = "completed"; });
+  t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
+  t.mock.method(aiProvider, "complete", async () => '{"action":"timing","confidence":0.96}');
+  const job = {
+    id: "job", userId: "owner", kind: "rge_whatsapp_ai_reply",
+    payload: { contactId: contact.id, conversationId: conversation.id, messageId: inbound.id,
+      provider: "meta", sender: "15550000001", destination: "test-phone-id", receivedAtMs: now.getTime(), owner: null },
+  } as AutomationTimerJob;
+  let variant: "legacy" | "newer_inbound" | "other_outbound" | "current_attempt" = "legacy";
+  const dependencies = {
+    readReplyState: async () => ({ revision: "0/-", uncertain: false, latestReply: null }),
+    rateLimit: async () => ({ allowed: true, count: 1 }),
+    humanTyping: async () => false,
+    coordinate: async (params, work) => { beforeDispatch = params.beforeDispatch; return work(); },
+    guardSend: async (_params, work) => ({ ok: true, result: await work({ ok: true }) }),
+    send: async () => {
+      rows = [inbound, pending];
+      if (variant === "newer_inbound") rows.push({ ...inbound, id: "newer" });
+      if (variant === "other_outbound") rows.push({ ...pending, id: "another-attempt" });
+      await beforeDispatch?.(variant === "legacy" ? undefined : pending.id);
+      providerCalls++;
+      rows = [inbound, { ...pending, status: "sent" }];
+      return { success: true, conversationId: conversation.id, messageId: pending.id };
+    },
+  } as NonNullable<Parameters<typeof processRgeWhatsAppReply>[1]>;
+  for (const blocked of ["legacy", "newer_inbound", "other_outbound"] as const) {
+    variant = blocked;
+    rows = [inbound];
+    await processRgeWhatsAppReply(job, dependencies);
+    assert.equal(outcome, "turn_superseded", blocked);
+    assert.equal(providerCalls, 0);
+  }
+  variant = "current_attempt";
+  rows = [inbound];
+  await processRgeWhatsAppReply(job, dependencies);
+  assert.equal(outcome, "completed");
+  await processRgeWhatsAppReply(job, dependencies);
+  assert.equal(providerCalls, 1);
+});
+
 test("durable WhatsApp enqueue stores one job per inbound and stays off until explicitly enabled", async (t) => {
   const pg = new PGlite();
   t.after(() => pg.close());
