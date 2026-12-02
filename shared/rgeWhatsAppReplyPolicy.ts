@@ -67,7 +67,7 @@ export function isContextualHousingCandidate(raw: string) {
   const text = customerAuthoredText(raw).trim().toLowerCase();
   if (excludedHousingText(text) || fairHousingConcern(text) || SENSITIVE.test(text) || DECLINED.test(text)) return false;
   // Require an outward-facing housing search before consulting the model.
-  return /\b(?:looking for|searching for|busco|buscamos) (?:[\p{L}0-9-]{1,24} ){0,5}(?:houses?|homes?|apartments?|condos?|townhouses?|casas?|apartamentos?|pisos?)(?=$|[,.!?]| (?:in|near|with|under|for sale|for rent|en|de|con) )|מחפש(?:ת|ים|ות)? (?:דירה|בית)(?=$|[,.!?]| [בעם])/u.test(text);
+  return /\b(?:looking for|searching for|busco|buscamos) (?:[\p{L}0-9-]{1,24} ){0,5}(?:houses?|homes?|apartments?|condos?|townhouses?|casas?|apartamentos?|pisos?)(?=$|[,.!?]| (?:in|near|with|under|for sale|for rent|en|de|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)|מחפש(?:ת|ים|ות)? (?:דירה|בית)(?=$|[,.!?]| [בעם])/u.test(normalizeHousingBedroomCounts(text));
 }
 
 export function classifyRgeWhatsAppTurn(raw: string) {

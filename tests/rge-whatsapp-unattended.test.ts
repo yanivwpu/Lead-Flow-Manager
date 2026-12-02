@@ -93,6 +93,33 @@ test("current-turn real estate intent, neutrality and accessibility in three lan
 const pompanoInquiry = "I’m looking for a single-family home in Pompano Beach three bedroom two bath up to 2000 ft.² and up to $650,000. Can you show me some?";
 const pompanoFollowUp = "In Pompano Beach?";
 
+const condoInquiry = "I’m looking for condo three bedroom two bath 1500 ft.² in Fort Lauderdale up to $2000. Do you have any?";
+
+test("property-first searches can clarify rent versus buy without guessing from budget", () => {
+  const inbound = { id: "condo-inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
+    direction: "inbound", contentType: "text", content: condoInquiry, createdAt: new Date(1000) } as Message;
+  assert.equal(contextualHousingEvidence(inbound.content!), true);
+  const search = resolveHousingConversation([inbound], 0, "housing_search");
+  assert.deepEqual(search.context?.criteria, { geography: "Fort Lauderdale", size: "3", budget: "$2000" });
+  assert.deepEqual(availableHousingQuestions(search.context!), ["transaction"]);
+  const draft = renderHousingPlan(search.context!, search.captured!, "transaction");
+  assert.match(draft, /Fort Lauderdale.*Are you looking to rent or buy/);
+  assert.doesNotMatch(draft, /I have listings|available for rent/i);
+
+  const prior = { ...inbound, direction: "outbound", status: "delivered", generatedBy: "ai_brain",
+    createdAt: new Date(2000), generationMeta: { source: "rge_whatsapp_ai_reply",
+      housingContext: { ...search.context, ask: "transaction" } } } as Message;
+  const answer = { ...inbound, content: "Rent.", createdAt: new Date(3000) };
+  const rental = resolveHousingConversation([inbound, prior, answer], 0);
+  assert.equal(rental.classification.kind, "rental");
+  assert.deepEqual(rental.context?.criteria, search.context?.criteria);
+  assert.deepEqual(availableHousingQuestions(rental.context!), ["timing"]);
+  assert.equal(resolveHousingConversation([answer], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, { ...answer, conversationId: "other" }], 0).classification.kind, "unverified_intent");
+  assert.equal(contextualHousingEvidence("I'm looking for a condo sitter for my three bedroom condo"), false);
+  assert.equal(contextualHousingEvidence("I'm looking for a rental car with three seats in Fort Lauderdale under $2000"), false);
+});
+
 test("Pompano Beach remains grounded in the inquiry and its short follow-up", () => {
   const inbound = { id: "pompano-inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
     direction: "inbound", contentType: "text", content: pompanoInquiry, createdAt: new Date(1000) } as Message;
@@ -170,8 +197,12 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     generations++;
     assert.equal(capability, "automation");
     assert.equal(options?.jsonMode, true);
-    assert.match(messages[0].content, /Do not draft text/);
     assert.equal(JSON.parse(messages[1].content).inquiry, message.content);
+    if (messages[0].content.startsWith("Classify")) {
+      assert.equal(message.content, condoInquiry);
+      return '{"intent":"housing_search","confidence":0.97}';
+    }
+    assert.match(messages[0].content, /Do not draft text/);
     if (takeOverDuringGeneration) contact.automationsPaused = true;
     return modelOutput;
   });
@@ -293,6 +324,14 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   assert.match(lastSentText, /When are you hoping to move/);
   await attempt(pompanoFollowUp, "already_replied");
   assert.equal(sendCount, 5, "the short follow-up reaches the provider once");
+  preceding.length = 0;
+  latestReply = null;
+  modelOutput = '{"action":"transaction","confidence":0.96}';
+  await attempt(condoInquiry);
+  assert.match(lastSentText, /Fort Lauderdale.*Are you looking to rent or buy/);
+  await attempt(condoInquiry, "already_replied");
+  assert.equal(sendCount, 6, "the exact condo inquiry sends one clarification");
+
 
 });
 

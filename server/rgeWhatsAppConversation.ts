@@ -4,10 +4,10 @@ import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2Qualificatio
 import { RGE_WHATSAPP_REPLY_JOB } from "./rgeWhatsAppOutbox";
 
 const fields = ["geography", "budget", "size", "timing"] as const;
-type Field = typeof fields[number];
-type Kind = "buyer" | "seller" | "rental" | "accessibility";
+type Field = typeof fields[number] | "transaction";
+type Kind = ContextualHousingKind | "accessibility";
 type Locale = "en" | "es" | "he";
-type Criteria = Partial<Record<Field, string>> & { pool?: "required" | "excluded" };
+type Criteria = Partial<Record<typeof fields[number], string>> & { pool?: "required" | "excluded" };
 type Context = { kind: Kind; locale: Locale; criteria: Criteria; ask: Field | null; epoch: number };
 
 const placeLabel = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu;
@@ -65,7 +65,7 @@ function priorContext(message: Message | undefined, inbound: Message, epoch: num
   const meta = message.generationMeta as { source?: string; housingContext?: Context } | null;
   const context = meta?.housingContext;
   if (meta?.source === RGE_WHATSAPP_REPLY_JOB && context?.epoch === epoch &&
-      ["buyer", "seller", "rental", "accessibility"].includes(context.kind) &&
+      ["buyer", "seller", "rental", "housing_search", "accessibility"].includes(context.kind) &&
       ["en", "es", "he"].includes(context.locale)) return context;
 }
 
@@ -75,7 +75,7 @@ function inboundCriteria(text: string, locale: Locale): Criteria {
   const normalized = normalizeHousingBedroomCounts(text);
   const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalized)?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
-  const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|for|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)/u.exec(normalized)?.[1];
+  const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool| [1-9][0-9]?[-‐‑ ]+bedrooms?(?: (?:[1-9][0-9]?|one|two|three|four|five) baths?)?(?: [0-9]{3,5} (?:sq[ .]?ft\.?|ft\.?[²2]|square feet))?)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|up to|for|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)/u.exec(normalized)?.[1];
   const hebrewPlace = /(?:דירה|בית)(?: חד[-־ ]משפחתי)? ב([א-ת]{2,24}(?:[-־ ][א-ת]{2,24}){0,2}?)(?=$|[,;.!?]| (?:עם|בתקציב|עד) )/u.exec(text)?.[1];
   const place = latinPlace ?? hebrewPlace;
   const geography = place && criteriaIn("Location: " + place).geography;
@@ -131,7 +131,7 @@ function recentHousingContext(rows: Message[], inbound: Message, epoch: number) 
   }
 }
 
-export type ContextualHousingKind = "buyer" | "seller" | "rental";
+export type ContextualHousingKind = "buyer" | "seller" | "rental" | "housing_search";
 
 export function contextualHousingEvidence(text: string) {
   if (!isContextualHousingCandidate(text)) return false;
@@ -149,6 +149,16 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
   if (classification.kind === "human_review" || classification.kind === "fair_housing") return { classification };
   const geographic = geographicAnswer(text.trim(), previous?.ask, previous?.criteria.geography);
   if (previous && (fairHousingConcern(text) || (geographic && isProtectedGeographicCriterion(geographic)))) return { classification: { kind: "fair_housing", locale: previous.locale } as const };
+  if (classification.kind === "unverified_intent" && previous?.kind === "housing_search") {
+    const answer = text.trim().toLowerCase().replace(/[.!?]$/u, "");
+    const rental = /^(?:rent|to rent|renting|alquilar|alquiler|לשכור|שכירות)$/u.test(answer);
+    const buyer = /^(?:buy|to buy|buying|comprar|compra|לקנות|רכישה)$/u.test(answer);
+    if (rental || buyer) {
+      const kind = rental ? "rental" : "buyer";
+      const context = { ...previous, kind, ask: null } as const;
+      return { classification: { kind, locale: context.locale }, context, captured: {} };
+    }
+  }
   if (classification.kind === "unverified_intent") {
     const answer = criteriaIn(text, previous?.ask, previous?.locale, previous?.criteria.geography);
     if (!previous || !Object.keys(answer).length) return { classification, verifiedContext: previous };
@@ -164,21 +174,22 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
 }
 
 const prompts = {
-  en: { geography: "Which area should the Realtor focus on?", budget: "What budget range works for you?",
+  en: { transaction: "Are you looking to rent or buy?", geography: "Which area should the Realtor focus on?", budget: "What budget range works for you?",
     size: "How many bedrooms are you looking for?", timing: "When are you hoping to move?", sellerTiming: "When are you hoping to sell?",
     captured: "Thanks, I have those details.", complete: "The Realtor can review these details and confirm next steps.",
     labels: { geography: "area", budget: "budget", size: "bedrooms", timing: "timing" } },
-  es: { geography: "¿En qué zona quieres que se enfoque el agente?", budget: "¿Qué rango de presupuesto te conviene?",
+  es: { transaction: "¿Buscas alquilar o comprar?", geography: "¿En qué zona quieres que se enfoque el agente?", budget: "¿Qué rango de presupuesto te conviene?",
     size: "¿Cuántos dormitorios buscas?", timing: "¿Cuándo esperas mudarte?", sellerTiming: "¿Cuándo esperas vender?",
     captured: "Gracias, ya tengo esos datos.", complete: "El agente puede revisar estos datos y confirmar los próximos pasos.",
     labels: { geography: "zona", budget: "presupuesto", size: "dormitorios", timing: "fecha" } },
-  he: { geography: "באיזה אזור כדאי למתווך להתמקד?", budget: "איזה טווח תקציב מתאים לך?",
+  he: { transaction: "האם ברצונך לשכור או לקנות?", geography: "באיזה אזור כדאי למתווך להתמקד?", budget: "איזה טווח תקציב מתאים לך?",
     size: "כמה חדרי שינה דרושים לך?", timing: "מתי מתאים לך לעבור?", sellerTiming: "מתי מתאים לך למכור?",
     captured: "תודה, הפרטים נקלטו.", complete: "המתווך יכול לבדוק את הפרטים ולאשר את הצעדים הבאים.",
     labels: { geography: "אזור", budget: "תקציב", size: "חדרי שינה", timing: "מועד" } },
 } as const;
 
 export function availableHousingQuestions(context: Context): Field[] {
+  if (context.kind === "housing_search") return ["transaction"];
   const applicable = context.kind === "seller" ? ["geography", "timing"] : fields;
   return fields.filter((field) => applicable.includes(field) && !context.criteria[field]);
 }
