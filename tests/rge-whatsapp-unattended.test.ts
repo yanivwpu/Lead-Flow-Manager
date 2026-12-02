@@ -95,6 +95,39 @@ const pompanoFollowUp = "In Pompano Beach?";
 
 const condoInquiry = "I’m looking for condo three bedroom two bath 1500 ft.² in Fort Lauderdale up to $2000. Do you have any?";
 
+const condoPurchase = "Im looking for small condo in Pompano Beach 2/2 around 1500 square feet up to $250,000. So you have any?";
+
+test("uses the full Pompano Beach 2/2 purchase request across confirmations", () => {
+  const message = (content: string, time: number) => ({ content, createdAt: new Date(time),
+    direction: "inbound", contentType: "text", userId: "owner", contactId: "contact", conversationId: "pompano" }) as Message;
+  const inbound = message(condoPurchase, 1000);
+  const expected = { geography: "Pompano Beach", size: "2", bathrooms: "2", squareFeet: "1500",
+    propertyType: "condo", budget: "$250,000" };
+  const rows = [inbound];
+  let state = resolveHousingConversation(rows, 0);
+  for (const [index, followUp] of ["Buy", "In Pompano Beach?"].entries()) {
+    assert.equal(state.classification.kind, "buyer");
+    assert.deepEqual(state.context?.criteria, expected);
+    assert.deepEqual(availableHousingQuestions(state.context!), ["timing"]);
+    const text = renderHousingPlan(state.context!, state.captured!, "timing");
+    assert.match(text, /2-bedroom, 2-bath condo around 1,500 sq ft in Pompano Beach within a \$250,000 budget/);
+    assert.doesNotMatch(text, /rent or buy|which area|how many bedrooms|listing available/i);
+    rows.push({ ...message(text, 2000 + 2000 * index), direction: "outbound", generatedBy: "ai_brain",
+      status: "delivered", generationMeta: { source: "rge_whatsapp_ai_reply",
+        housingContext: { ...state.context, ask: "timing" } } } as Message);
+    rows.push(message(followUp, 3000 + 2000 * index));
+    state = resolveHousingConversation(rows, 0);
+  }
+  assert.equal(state.classification.kind, "buyer");
+  assert.deepEqual(state.context?.criteria, expected);
+  assert.deepEqual(availableHousingQuestions(state.context!), ["timing"]);
+  assert.equal(resolveHousingConversation([message("In Pompano Beach?", 6000)], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([message(condoPurchase.replace("$250,000", "$250k"), 1000)], 0).classification.kind, "buyer");
+  assert.equal(resolveHousingConversation([message(condoPurchase.replace("$250,000", "$250,000 per year"), 1000)], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([message(condoPurchase.replace("looking for", "looking to rent a"), 1000)], 0).classification.kind, "rental");
+  assert.equal(resolveHousingConversation([message("The condo insurance invoice is $250,000 and due on 2/2.", 1000)], 0).classification.kind, "unverified_intent");
+});
+
 test("property-first searches can clarify rent versus buy without guessing from budget", () => {
   const inbound = { id: "condo-inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
     direction: "inbound", contentType: "text", content: condoInquiry, createdAt: new Date(1000) } as Message;
@@ -331,6 +364,13 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   assert.match(lastSentText, /Fort Lauderdale.*Are you looking to rent or buy/);
   await attempt(condoInquiry, "already_replied");
   assert.equal(sendCount, 6, "the exact condo inquiry sends one clarification");
+  latestReply = null;
+  modelOutput = '{"action":"timing","confidence":0.96}';
+  await attempt(condoPurchase);
+  assert.match(lastSentText, /2-bedroom, 2-bath condo around 1,500 sq ft in Pompano Beach/);
+  await attempt(condoPurchase, "already_replied");
+  assert.equal(sendCount, 7, "the purchase request sends exactly one grounded reply");
+
 
 
 });
