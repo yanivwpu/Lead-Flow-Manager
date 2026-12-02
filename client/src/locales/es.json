@@ -1,6 +1,6 @@
 {
   "whatsappAccountHealth": {
-    "providerObservation": "Observación del proveedor · {{status}}",
+    "providerObservation": "Resultado del proveedor sin verificar · {{status}}",
     "adminStatus": "WhatsApp · {{status}}",
     "adminProvider": "Estado del proveedor · {{reason}}",
     "adminLastCheck": "Última comprobación · {{time}}",

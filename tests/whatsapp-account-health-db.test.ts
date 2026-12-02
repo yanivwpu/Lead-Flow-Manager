@@ -11,7 +11,6 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
     ...originalEnvironment,
     NODE_ENV: "production",
     WHATSAPP_HEALTH_MONITORING_ENABLED: "true",
-    WHATSAPP_HEALTH_ENFORCEMENT_ENABLED: "false",
     WHATSAPP_HEALTH_EMAILS_ENABLED: "false",
     RESEND_API_KEY: "mock-resend-key",
   };
@@ -99,13 +98,11 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   await runWhatsAppAccountHealthCheck();
   const finding = await readWhatsAppHealth(workspace.id);
   assert.equal(finding?.reason, "BLOCKED (141006)");
-  assert.equal(finding?.enforcementActive, false);
+  assert.equal(finding?.confirmedAccountBlock, false);
   assert.equal((await getWhatsAppAvailability(workspace.id)).reason, undefined);
   assert.ok((await channelService.getEnabledChannels(workspace.id)).includes("telegram"));
-  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "true";
-  assert.equal((await readWhatsAppHealth(workspace.id))?.enforcementActive, false);
+  assert.equal((await readWhatsAppHealth(workspace.id))?.confirmedAccountBlock, false);
   await sendMetaWhatsAppMessage(workspace.id, "15550123456", "observation permits existing sends");
-  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "false";
   const startupMail = await db.execute(sql`
     SELECT status FROM whatsapp_health_notifications WHERE user_id = ${workspace.id}
   `);
@@ -122,9 +119,7 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   // Old rollout health records have no model or trusted evidence marker.
   await db.execute(sql`UPDATE users SET meta_account_health = meta_account_health - 'modelVersion'
     WHERE id = ${workspace.id}`);
-  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "true";
-  assert.equal((await readWhatsAppHealth(workspace.id))?.enforcementActive, false);
-  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "false";
+  assert.equal((await readWhatsAppHealth(workspace.id))?.confirmedAccountBlock, false);
   // Webhook timestamps are second-granularity and must follow the startup probe.
   await new Promise((resolve) => setTimeout(resolve, 1_000));
   const disable = webhook(eventsWaba, "DISABLE");
@@ -133,14 +128,9 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   const blocked = await refreshWhatsAppHealth(workspace.id, 0);
   assert.equal(blocked?.state, "disabled");
   assert.equal(blocked?.temporarilyUnavailable, true);
-  assert.equal((await readWhatsAppHealth(workspace.id))?.enforcementActive, false);
-  process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED = "true";
-  assert.equal((await readWhatsAppHealth(workspace.id))?.enforcementActive, true);
-  assert.equal((await getWhatsAppAvailability(workspace.id)).available, false);
-  await assert.rejects(sendMetaWhatsAppMessage(workspace.id, "15550123456", "fixture"), {
-    code: "whatsapp_account_health_blocked",
-  });
-  assert.deepEqual(messageSendPhoneIds, [`8${suffix}`]);
+  assert.equal(blocked?.confirmedAccountBlock, true);
+  assert.equal((await getWhatsAppAvailability(workspace.id)).reason, undefined);
+  await sendMetaWhatsAppMessage(workspace.id, "15550123456", "signed observation also permits sends");
   const [snapshot] = await db.select({ shop: users.shopifyShop, authorized: users.metaConnected, shopToken: users.shopifyAccessToken })
     .from(users).where(inArray(users.id, [workspace.id]));
   assert.deepEqual(snapshot, { shop: `health-${suffix}.myshopify.com`, authorized: true, shopToken: "mock-shopify-token" });
@@ -159,8 +149,7 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   await processWhatsAppHealthWebhook(webhook(eventsWaba, "REINSTATE"));
   assert.equal((await refreshWhatsAppHealth(workspace.id, 0))?.state, "operational");
   await sendMetaWhatsAppMessage(workspace.id, "15550123456", "after validated restoration");
-  assert.deepEqual(messageSendPhoneIds, [`8${suffix}`, `7${suffix}`]);
+  assert.deepEqual(messageSendPhoneIds, [`8${suffix}`, `7${suffix}`, `7${suffix}`]);
   await runWhatsAppHealthNotifications();
-  assert.equal(emails.length, 2);
-  assert.notEqual(emails[0].key, emails[1].key);
+  assert.equal(emails.length, 1);
 });

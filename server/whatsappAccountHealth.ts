@@ -42,7 +42,7 @@ function matchingHealth(connection: Connection) {
 }
 
 export function whatsappHealthMonitoringEnabled() {
-  return process.env.WHATSAPP_HEALTH_MONITORING_ENABLED === "true";
+  return process.env.WHATSAPP_HEALTH_MONITORING_ENABLED !== "false";
 }
 
 export function publicWhatsAppHealth(connection: Connection) {
@@ -60,9 +60,6 @@ export function publicWhatsAppHealth(connection: Connection) {
     lastAttemptAt: health?.lastAttemptAt ?? null,
     temporarilyUnavailable: unavailable,
     confirmedAccountBlock: !credentialsChanged && hasConfirmedWhatsAppBlock(health),
-    enforcementActive: whatsappHealthMonitoringEnabled() &&
-      process.env.WHATSAPP_HEALTH_ENFORCEMENT_ENABLED === "true" &&
-      !credentialsChanged && hasConfirmedWhatsAppBlock(health),
     graphEntities: health?.graphEntities ?? [],
   };
 }
@@ -118,14 +115,10 @@ async function recordHealth(
         temporarilyUnavailable: unavailable,
       },
     }).where(where);
-    if (unavailable || confirmed.reason === "APP_BLOCKED") return;
-    const deliveryEnabled = process.env.WHATSAPP_HEALTH_EMAILS_ENABLED === "true";
-    const kind = confirmedBlock ? confirmed.state :
-      deliveryEnabled && confirmed.state === "operational" && priorBlock ? "restored" : null;
-    if (kind && process.env.NODE_ENV === "production") {
+    if (!unavailable && confirmedBlock && process.env.NODE_ENV === "production") {
       await tx.execute(sql`
         INSERT INTO whatsapp_health_notifications (user_id, changed_at, kind, verified_evidence)
-        VALUES (${connection.id}, ${changedAt}, ${kind}, TRUE) ON CONFLICT DO NOTHING
+        VALUES (${connection.id}, ${changedAt}, 'disabled', TRUE) ON CONFLICT DO NOTHING
       `);
     }
   });

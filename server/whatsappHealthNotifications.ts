@@ -8,7 +8,6 @@ import { publicWhatsAppHealth, readWhatsAppHealth, whatsappHealthMonitoringEnabl
 
 type Notification = {
   id: string;
-  kind: string;
   attempts: number;
   email: string;
   user_id: string;
@@ -24,7 +23,7 @@ export async function runWhatsAppHealthNotifications() {
     const claimed = await db.execute<Notification>(sql`
       WITH candidate AS (
         SELECT id FROM whatsapp_health_notifications
-        WHERE status = 'pending' AND verified_evidence IS TRUE AND next_attempt_at <= now()
+        WHERE status = 'pending' AND kind = 'disabled' AND verified_evidence IS TRUE AND next_attempt_at <= now()
         ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
       ), claimed AS (
         UPDATE whatsapp_health_notifications n
@@ -33,17 +32,17 @@ export async function runWhatsAppHealthNotifications() {
         FROM candidate WHERE n.id = candidate.id
         RETURNING n.*
       )
-      SELECT n.id, n.kind, n.attempts, n.user_id, n.changed_at, u.email, u.language, u.shopify_shop,
+      SELECT n.id, n.attempts, n.user_id, n.changed_at, u.email, u.language, u.shopify_shop,
         (u.meta_connected IS TRUE AND u.deletion_requested_at IS NULL AND n.first_attempt_at > now() - interval '23 hours'
           AND (u.meta_account_health->>'changedAt')::timestamptz = n.changed_at
-          AND u.meta_account_health->>'state' = CASE WHEN n.kind = 'restored' THEN 'operational' ELSE n.kind END
+          AND u.meta_account_health->>'state' = 'disabled'
         ) IS TRUE AS current
       FROM claimed n JOIN users u ON u.id = n.user_id
     `);
     const notification = claimed.rows[0];
     if (!notification) return;
     const send = (to: string, language: string | null) => sendEmailDetailed({
-      ...renderWhatsAppHealthEmail(language, notification.kind),
+      ...renderWhatsAppHealthEmail(language, "disabled"),
       to,
       from: `WhachatCRM Support <${WHACHATCRM_SUPPORT_EMAIL}>`,
       replyTo: WHACHATCRM_SUPPORT_EMAIL,
@@ -51,20 +50,19 @@ export async function runWhatsAppHealthNotifications() {
       privacyContext: "shopify",
     });
     let delivery: EmailDispatchResult | null = null;
-    const expectedState = notification.kind === "restored" ? "operational" : notification.kind;
     const changedAt = new Date(notification.changed_at).toISOString();
     if (notification.current && isShopifySyntheticMerchantEmail(notification.email) && notification.shopify_shop) {
       await withShopifyMailPrivacyFence(notification.user_id, notification.shopify_shop, async (current) => {
         const health = publicWhatsAppHealth(current);
         const recipient = sanitizeShopifyOwnerEmail(current.shopifyOwnerEmail);
-        if (!recipient || health.state !== expectedState ||
-          health.changedAt !== changedAt || (notification.kind !== "restored" && !health.confirmedAccountBlock)) return false;
+        if (!recipient || health.state !== "disabled" ||
+          health.changedAt !== changedAt || !health.confirmedAccountBlock) return false;
         delivery = await send(recipient, current.language);
         return delivery.ok;
       });
     } else if (notification.current && !isShopifySyntheticMerchantEmail(notification.email)) {
       const health = await readWhatsAppHealth(notification.user_id);
-      if (health?.state === expectedState && health.changedAt === changedAt && (notification.kind === "restored" || health.confirmedAccountBlock)) {
+      if (health?.state === "disabled" && health.changedAt === changedAt && health.confirmedAccountBlock) {
         delivery = await send(notification.email, notification.language);
       }
     }

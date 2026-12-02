@@ -86,6 +86,7 @@ type ActivationAccount = {
     lastAttemptAt: string | null;
     temporarilyUnavailable: boolean;
     notificationStatus: string | null;
+    confirmedAccountBlock: boolean;
     graphEntities?: { type?: string; canSend?: string | null; codes: (number | undefined)[] }[];
   };
   facebookConnected: boolean;
@@ -693,7 +694,9 @@ export function AdminActivationTab({ enabled }: { enabled: boolean }) {
                       <ChannelBadges row={row} />
                       {row.whatsappHealth && (
                         <div className="mt-1 text-[10px] text-gray-600">
-                          <div>{t("whatsappAccountHealth.adminStatus", { status: row.whatsappHealth.state.replaceAll("_", " ") })}</div>
+                          <div>{row.whatsappHealth.confirmedAccountBlock
+                            ? t("whatsappAccountHealth.disabled")
+                            : t("whatsappAccountHealth.providerObservation", { status: row.whatsappHealth.state.replaceAll("_", " ") })}</div>
                           {row.shopifyStore && <div>{row.shopifyStore}</div>}
                           {row.whatsappHealth.reason && <div>{t("whatsappAccountHealth.adminProvider", { reason: row.whatsappHealth.reason })}</div>}
                           {row.whatsappHealth.graphEntities?.map((entity, index) => (

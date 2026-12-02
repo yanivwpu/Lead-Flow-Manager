@@ -1,4 +1,4 @@
-import { processWhatsAppFailedDelivery, processWhatsAppHealthWebhook, publicWhatsAppHealth, refreshWhatsAppHealth } from "./whatsappAccountHealth";
+import { processWhatsAppFailedDelivery, processWhatsAppHealthWebhook, refreshWhatsAppHealth } from "./whatsappAccountHealth";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { replyState } from "./inboxSendCoordination";
@@ -6565,12 +6565,10 @@ export async function registerRoutes(
           const provider: string = (userSession as any)?.whatsappProvider ?? 'twilio';
 
           if (provider === 'meta') {
-            const health = userSession ? publicWhatsAppHealth(userSession) : null;
             entry.checks.tokenValid = waCanon;
             entry.checks.subscriptionOk = !!(userSession as any)?.metaWebhookSubscribed;
-            entry.healthy = waCanon && !health?.enforcementActive;
+            entry.healthy = waCanon;
             entry.healthState = entry.healthy ? "healthy" : "unhealthy";
-            if (health?.enforcementActive) entry.issues.push("Meta confirmed an account-wide WhatsApp block");
 
           } else {
             // Twilio — validate credentials against Twilio API

@@ -1,6 +1,6 @@
 {
   "whatsappAccountHealth": {
-    "providerObservation": "ממצא של הספק · {{status}}",
+    "providerObservation": "ממצא ספק שטרם אומת · {{status}}",
     "adminStatus": "WhatsApp · {{status}}",
     "adminProvider": "סטטוס הספק · {{reason}}",
     "adminLastCheck": "בדיקה אחרונה · {{time}}",

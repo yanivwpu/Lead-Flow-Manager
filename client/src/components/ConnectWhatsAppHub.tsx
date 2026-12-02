@@ -192,7 +192,7 @@ interface WhatsappStatusResponse {
   };
   phoneGraphSnapshot?: Record<string, unknown> | null;
   meta: {
-    accountHealth?: { state: WhatsAppHealthState; reason: string | null; temporarilyUnavailable: boolean; enforcementActive: boolean };
+    accountHealth?: { state: WhatsAppHealthState; reason: string | null; temporarilyUnavailable: boolean; confirmedAccountBlock: boolean };
     connected: boolean;
     fullyReady?: boolean;
     phoneNumberId: string | null;
@@ -390,7 +390,7 @@ export function ConnectWhatsAppHub({
   const meta = status?.meta;
   const accountHealth = meta?.accountHealth;
   const healthState = accountHealth?.state;
-  const accountRestricted = accountHealth?.enforcementActive === true;
+  const confirmedAccountBlock = accountHealth?.confirmedAccountBlock === true;
   const platformBlocked = accountHealth?.reason === "APP_BLOCKED";
   const displayHealth = platformBlocked ? "unavailable" :
     accountHealth?.reason === "LIMITED" ? "limited" : healthState;
@@ -412,7 +412,6 @@ export function ConnectWhatsAppHub({
   const metaFullyReady =
     status?.activeProvider === "meta" &&
     !phoneRegistrationRequired &&
-    !accountRestricted &&
     (status.fullyReady === true || meta?.fullyReady === true);
   const metaPartialSetup =
     status?.activeProvider === "meta" &&
@@ -924,15 +923,14 @@ export function ConnectWhatsAppHub({
 
   return (
     <div className="space-y-4 mt-2">
-      {accountHealth && (status?.activeProvider === "meta" || accountRestricted) && (
-        <div className={cn("rounded-lg border px-3 py-2 text-sm", accountRestricted && "border-amber-200 bg-amber-50 text-amber-900")}>
-          <p className="font-medium">{accountRestricted ? healthLabel : t("whatsappAccountHealth.providerObservation", { status: healthLabel })}</p>
-          {accountRestricted && !platformBlocked && <p>{t("whatsappAccountHealth.warning")}</p>}
+      {accountHealth && (status?.activeProvider === "meta" || confirmedAccountBlock) && (
+        <div className={cn("rounded-lg border px-3 py-2 text-sm", confirmedAccountBlock && "border-amber-200 bg-amber-50 text-amber-900")}>
+          <p className="font-medium">{confirmedAccountBlock ? healthLabel : t("whatsappAccountHealth.providerObservation", { status: healthLabel })}</p>
           {accountHealth.temporarilyUnavailable && healthState !== "unavailable" && (
             <p>{t("whatsappAccountHealth.unavailable")}</p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            {accountRestricted && !platformBlocked && (
+            {confirmedAccountBlock && (
               <a className="underline" href="https://business.facebook.com/business-support-home/" target="_blank" rel="noreferrer">
                 {t("whatsappAccountHealth.viewMeta")}
               </a>
@@ -994,7 +992,7 @@ export function ConnectWhatsAppHub({
         </div>
       ) : metaManageView ? (
         <div className="space-y-3">
-          {!accountRestricted && (postConnectHealthOpen || metaPartialSetup || phoneRegistrationRequired) && (
+          {(postConnectHealthOpen || metaPartialSetup || phoneRegistrationRequired) && (
             <WhatsAppConnectionHealthChecklist
               readiness={readiness}
               fullyReady={metaFullyReady}
@@ -1003,7 +1001,7 @@ export function ConnectWhatsAppHub({
             />
           )}
 
-          {!accountRestricted && phoneRegistrationRequired && (
+          {phoneRegistrationRequired && (
             <WhatsAppPhoneRegistrationPinForm
               onSuccess={async () => {
                 await refreshConnectionHealth(true);
@@ -1041,9 +1039,7 @@ export function ConnectWhatsAppHub({
                       : "text-amber-900",
                 )}
               >
-                {accountRestricted
-                  ? healthLabel
-                  : phoneRegistrationRequired
+                {phoneRegistrationRequired
                   ? t("whatsappPhoneRegistration.statusRequired")
                   : metaTestConnected
                     ? META_TEST_NUMBER_HELP
@@ -1070,7 +1066,7 @@ export function ConnectWhatsAppHub({
                   {t("whatsappSettings.productionNumber")}
                 </p>
               )}
-              {!accountRestricted && !metaFullyReady && meta?.lastErrorMessage && (
+              {!metaFullyReady && meta?.lastErrorMessage && (
                 <p className="text-xs text-amber-900/90 mt-2">
                   {sanitizeWhatsappClientErrorMessage(meta.lastErrorMessage)}
                 </p>
@@ -1139,7 +1135,7 @@ export function ConnectWhatsAppHub({
                 </div>
               )}
 
-              {!accountRestricted && setupIncomplete && (
+              {setupIncomplete && (
                 <p className="text-xs text-amber-900 mt-2 border border-amber-200 rounded-md px-2 py-1.5 bg-amber-50/90">
                   {incompleteMessage}
                 </p>
