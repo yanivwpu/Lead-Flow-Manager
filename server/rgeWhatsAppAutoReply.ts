@@ -152,11 +152,11 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   };
   const target = { workspaceId: job.userId, contactId: turn.contactId, conversationId: turn.conversationId, channel: "whatsapp" };
   if (turn.owner && !turn.awaitingArbitration) return skip(`${turn.owner}_owns_reply`);
-  const load = async () => {
-    const [contact, conversation, settings, user, install, access, rows, activity, canonical] = await Promise.all([
+  const load = async (pendingOutboundMessageId?: string) => {
+    const [contact, conversation, settings, user, install, access, recentMessages, activity, canonical] = await Promise.all([
       storage.getContact(turn.contactId), storage.getConversation(turn.conversationId), storage.getAiSettings(job.userId),
       storage.getUserForSession(job.userId), storage.getTemplateInstall(job.userId, RGE_TEMPLATE_ID),
-      evaluateGrowthEngineAccess(job.userId, { readOnly: true }), storage.getMessages(turn.conversationId, 12),
+      evaluateGrowthEngineAccess(job.userId, { readOnly: true }), storage.getMessages(turn.conversationId, pendingOutboundMessageId ? 13 : 12),
       storage.getActivityEvents(turn.contactId, 20), storage.getConversationByContactAndChannel(turn.contactId, "whatsapp"),
     ]);
     if (!contact || !conversation || contact.userId !== job.userId || conversation.userId !== job.userId ||
@@ -182,6 +182,15 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         !conversation.windowExpiresAt || !(conversation.windowExpiresAt.getTime() > Date.now() + 120_000)) {
       return { reason: "whatsapp_window_closed" } as const;
     }
+    // The send service persists this attempt's pending row before invoking the provider fence.
+    // Exclude only that exact row and keep checking for any other newer inbound or outbound turn.
+    const rows = recentMessages.filter((message) => {
+      if (!pendingOutboundMessageId || message.id !== pendingOutboundMessageId) return true;
+      const meta = message.generationMeta as { source?: string; inboundMessageId?: string } | null;
+      return !(message.direction === "outbound" && message.status === "pending" && message.generatedBy === "ai_brain" &&
+        message.userId === job.userId && message.contactId === turn.contactId && message.conversationId === turn.conversationId &&
+        meta?.source === KIND && meta.inboundMessageId === turn.messageId);
+    }).slice(-12);
     const delivered = rows.find((message) => {
       const meta = message.generationMeta as { source?: string; inboundMessageId?: string; policy?: string } | null;
       return message.direction === "outbound" && message.generatedBy === "ai_brain" &&
@@ -283,8 +292,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (!gate.allowed) return hold("confidence_or_grounding", gate.reason);
   }
 
-  const validateBeforeSend = async () => {
-    const live = await load();
+  const validateBeforeSend = async (pendingOutboundMessageId?: string) => {
+    const live = await load(pendingOutboundMessageId);
     if (!live.inbound || live.inbound.content !== inboundText) throw new InboxCoordinationError(live.reason || "turn_superseded");
     const latest = resolveHousingConversation(live.rows, live.control.generationEpoch);
     if (fairHousingConcern(draft)) throw new InboxCoordinationError("draft_fair_housing");
