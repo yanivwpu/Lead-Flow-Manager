@@ -13,7 +13,7 @@ import { inboxContentReadLimiter } from "./inboxContentRateLimit";
 import { registerTeamInvitationRoutes, teamInvitationLimiter, requireTeamInvitationActor, issueTeamInvitation, deliverTeamInvitation, invitationFailure } from "./teamInvitations";
 import { registerInboxWorkspaceRoutes } from "./routes/inboxWorkspace";
 import { requireInboxWorkspace, inboxWorkspaceId } from "./inboxWorkspaceAccess";
-import { revokePresenceMembership } from "./presence";
+import { notifyUser, revokePresenceMembership } from "./presence";
 import { createSecondCartReview } from "./aiTestChat/secondCartReview";
 import { registerMarketingComplianceRoutes } from "./marketingCompliance/routes";
 import { aiService } from "./aiService";
@@ -3560,8 +3560,7 @@ export async function registerRoutes(
         }
       }
 
-      if (statusUpdate) {
-        devLog("Meta status update:", statusUpdate);
+      if (signatureValid && rawBodyBuffer && statusUpdate) {
         const incomingRaw = String(statusUpdate.status || "").toLowerCase();
         const allowed = new Set(["sent", "delivered", "read", "failed"]);
         const incoming = allowed.has(incomingRaw)
@@ -3571,11 +3570,8 @@ export async function registerRoutes(
           `[Meta WA Status] ${JSON.stringify({
             messageId: statusUpdate.messageId,
             status: statusUpdate.status,
-            recipientId: statusUpdate.recipientId,
-            phoneNumberId: statusUpdate.phoneNumberId,
             errorCode: statusUpdate.errorCode,
-            errorTitle: statusUpdate.errorTitle,
-            errorDetail: statusUpdate.errorDetail,
+            errorSubcode: statusUpdate.errorSubcode,
           })}`
         );
         if (incoming) {
@@ -3588,7 +3584,12 @@ export async function registerRoutes(
                 );
                 return;
               }
-              const row = await storage.getMessageByExternalId(statusUpdate.messageId);
+              const [match] = await db.select({ row: messagesTable }).from(messagesTable)
+                .innerJoin(conversations, and(eq(conversations.id, messagesTable.conversationId),
+                  eq(conversations.userId, owner.id), eq(conversations.channel, "whatsapp")))
+                .where(and(eq(messagesTable.userId, owner.id), eq(messagesTable.externalMessageId, statusUpdate.messageId),
+                  eq(messagesTable.direction, "outbound"))).limit(1);
+              const row = match?.row;
               if (!row || row.userId !== owner.id) {
                 console.warn(
                   `[Meta WA Status] No local message for wamid=${statusUpdate.messageId} (user=${owner.id})`
@@ -3599,7 +3600,11 @@ export async function registerRoutes(
               const ts = Number.isFinite(tsSec) ? new Date(tsSec * 1000) : new Date();
               const cur = (row.status || "pending").toLowerCase();
 
+              const notifyStatus = () => notifyUser(owner.id, {
+                type: "reply_state_changed", conversationId: row.conversationId, contactId: row.contactId, messageId: row.id,
+              });
               if (incoming === "failed") {
+                if (cur === "delivered" || cur === "read") return;
                 const errLine = formatMetaTemplateDeliveryFailureLine({
                   errorTitle: statusUpdate.errorTitle,
                   errorDetail: statusUpdate.errorDetail,
@@ -3615,8 +3620,9 @@ export async function registerRoutes(
                 await storage.updateMessage(row.id, {
                   status: "failed",
                   errorMessage: errLine,
-                  errorCode: statusUpdate.errorCode != null ? String(statusUpdate.errorCode) : undefined,
+                  errorCode: [statusUpdate.errorCode, statusUpdate.errorSubcode].filter(v => v !== undefined).join(":") || undefined,
                 });
+                notifyStatus();
 
                 const contentType = String(row.contentType || "").toLowerCase();
                 const isOutboundTemplate =
@@ -3672,7 +3678,7 @@ export async function registerRoutes(
                   patch.deliveredAt = ts;
                 }
               } else if (incoming === "sent") {
-                if (cur !== "delivered" && cur !== "read") {
+                if (cur !== "failed" && cur !== "delivered" && cur !== "read") {
                   patch.status = "sent";
                   if (!row.sentAt) patch.sentAt = ts;
                 }
@@ -3680,6 +3686,7 @@ export async function registerRoutes(
 
               if (Object.keys(patch).length > 0) {
                 await storage.updateMessage(row.id, patch as Partial<Message>);
+                notifyStatus();
               }
             } catch (e) {
               console.error("[Meta WA Status] persist error", e);

@@ -4435,6 +4435,7 @@
       "confidence_or_grounding": "La última respuesta requiere verificación",
       "generation_unavailable": "No se pudo generar la última respuesta automática.",
       "reply_policy_hold": "Se retuvo el último borrador según las reglas de respuesta",
+      "provider_auth_rejected": "Meta rechazó las credenciales o los permisos de WhatsApp",
       "action_invalid_output": "La IA devolvió una acción de respuesta no válida",
       "action_not_available": "La IA seleccionó una pregunta que no corresponde",
       "action_low_confidence": "La IA no tenía suficiente certeza sobre qué preguntar",

@@ -7,7 +7,7 @@ const fields = ["geography", "budget", "size", "timing"] as const;
 type Field = typeof fields[number];
 type Kind = "buyer" | "seller" | "rental" | "accessibility";
 type Locale = "en" | "es" | "he";
-type Criteria = Partial<Record<Field, string>>;
+type Criteria = Partial<Record<Field, string>> & { pool?: "required" | "excluded" };
 type Context = { kind: Kind; locale: Locale; criteria: Criteria; ask: Field | null; epoch: number };
 
 const placeLabel = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu;
@@ -68,15 +68,18 @@ function inboundCriteria(text: string, locale: Locale): Criteria {
   const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text)) || numericBudget(bareBudgetCue.exec(text)?.[1]);
   const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalizeHousingBedroomCounts(text))?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
-  const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|for|con) )/u.exec(text)?.[1];
+  const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|for|con) )/u.exec(text)?.[1];
   const hebrewPlace = /(?:דירה|בית)(?: חד[-־ ]משפחתי)? ב([א-ת]{2,24}(?:[-־ ][א-ת]{2,24}){0,2}?)(?=$|[,;.!?]| (?:עם|בתקציב|עד) )/u.exec(text)?.[1];
   const place = latinPlace ?? hebrewPlace;
   const geography = place && criteriaIn("Location: " + place).geography;
+  const pool = /\b(?:without (?:a )?pool|no pool)\b/iu.test(text) ? "excluded" :
+    /\bwith (?:a )?pool\b(?! table)/iu.test(text) ? "required" : undefined;
   return {
     ...criteriaIn(text, null, locale),
     ...(amount ? { budget: amount } : {}),
     ...(bedrooms ? { size: bedrooms } : {}),
     ...(geography ? { geography } : {}),
+    ...(pool ? { pool } : {}),
   };
 }
 
@@ -176,6 +179,12 @@ export function availableHousingQuestions(context: Context): Field[] {
 /** Render facts from validated inbound values. The model selects the next action. */
 export function renderHousingPlan(context: Context, captured: Criteria, ask: Field | null) {
   const language = prompts[context.locale];
+  if (context.kind === "buyer" && context.locale === "en" && captured.geography && captured.size && captured.pool) {
+    const pool = captured.pool === "required" ? "with a pool" : "without a pool";
+    const budget = captured.budget ? `, with a budget of ${captured.budget}` : "";
+    return `I'll focus on ${captured.size}-bedroom homes ${pool} in ${captured.geography}${budget}. ` +
+      (ask ? language[ask] : language.complete);
+  }
   const values = fields.filter((field) => captured[field]).map((field) => `${language.labels[field]}: ${captured[field]}`);
   const acknowledgment = values.length ? `${language.captured} ${values.join(", ")}. ` : "";
   return acknowledgment + (ask ? context.kind === "seller" && ask === "timing" ? language.sellerTiming : language[ask] : language.complete);

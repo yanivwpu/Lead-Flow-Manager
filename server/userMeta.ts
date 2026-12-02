@@ -475,6 +475,25 @@ export async function switchProvider(userId: string, provider: "twilio" | "meta"
   return { success: true };
 }
 
+export class MetaWhatsAppTextSendError extends Error {
+  readonly code: number | undefined;
+  readonly subcode: number | undefined;
+  readonly type: string | undefined;
+
+  constructor(readonly status: number, details: { code?: unknown; error_subcode?: unknown; type?: unknown } = {}) {
+    const code = typeof details.code === "number" && Number.isSafeInteger(details.code) ? details.code : undefined;
+    const subcode = typeof details.error_subcode === "number" && Number.isSafeInteger(details.error_subcode) ? details.error_subcode : undefined;
+    super(code === 190 && subcode === 463 ? "Meta WhatsApp access token expired" :
+      code === 190 ? "Meta rejected the WhatsApp access token" :
+      code === 131047 ? "WhatsApp customer service window expired (131047)" :
+      code === 131005 || code === 10 || code === 200 ? "Meta denied the WhatsApp messaging permission" :
+      `Meta WhatsApp rejected the send (HTTP ${status}${code === undefined ? "" : `, code ${code}`})`);
+    this.code = code;
+    this.subcode = subcode;
+    this.type = details.type === "OAuthException" || details.type === "GraphMethodException" ? details.type : undefined;
+  }
+}
+
 export async function sendMetaWhatsAppMessage(
   userId: string,
   toPhone: string,
@@ -512,8 +531,12 @@ export async function sendMetaWhatsAppMessage(
   ));
 
   if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error?.message || "Failed to send message via Meta WhatsApp API");
+    const body = await response.json().catch(() => null);
+    const failure = new MetaWhatsAppTextSendError(response.status, body?.error);
+    console.warn("[Meta WhatsApp text] provider rejected send", {
+      userId, httpStatus: failure.status, code: failure.code, subcode: failure.subcode, type: failure.type,
+    });
+    throw failure;
   }
 
   const result = await readProviderDeliveryJson(response);
@@ -1114,6 +1137,7 @@ export function parseMetaStatusWebhook(body: any): {
   timestamp: string;
   recipientId: string;
   errorCode?: number;
+  errorSubcode?: number;
   errorTitle?: string;
   /** Meta `errors[0].message` when present */
   errorDetail?: string;
@@ -1128,7 +1152,7 @@ export function parseMetaStatusWebhook(body: any): {
     }
 
     const status = value.statuses[0];
-    const err0 = status.errors?.[0] as { code?: number; title?: string; message?: string } | undefined;
+    const err0 = status.errors?.[0] as { code?: number; error_subcode?: number; title?: string; message?: string } | undefined;
 
     return {
       phoneNumberId: value.metadata.phone_number_id,
@@ -1136,7 +1160,8 @@ export function parseMetaStatusWebhook(body: any): {
       status: status.status,
       timestamp: status.timestamp,
       recipientId: status.recipient_id,
-      errorCode: err0?.code,
+      errorCode: typeof err0?.code === "number" && Number.isSafeInteger(err0.code) ? err0.code : undefined,
+      errorSubcode: typeof err0?.error_subcode === "number" && Number.isSafeInteger(err0.error_subcode) ? err0.error_subcode : undefined,
       errorTitle: err0?.title,
       errorDetail: typeof err0?.message === "string" && err0.message.trim() ? err0.message.trim() : undefined,
     };

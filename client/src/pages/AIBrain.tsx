@@ -322,6 +322,7 @@ function AIBrainContent() {
     confidence_or_grounding: t("brain3d.whatsappHold.confidence_or_grounding"),
     generation_unavailable: t("brain3d.whatsappHold.generation_unavailable"),
     reply_policy_hold: t("brain3d.whatsappHold.reply_policy_hold"),
+    provider_auth_rejected: t("brain3d.whatsappHold.provider_auth_rejected"),
     action_invalid_output: t("brain3d.whatsappHold.action_invalid_output"),
     action_not_available: t("brain3d.whatsappHold.action_not_available"),
     action_low_confidence: t("brain3d.whatsappHold.action_low_confidence"),

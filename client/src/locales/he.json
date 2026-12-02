@@ -4435,6 +4435,7 @@
       "confidence_or_grounding": "התשובה האחרונה דרשה אימות",
       "generation_unavailable": "לא ניתן היה ליצור את התשובה האוטומטית האחרונה.",
       "reply_policy_hold": "הטיוטה האחרונה ממתינה לבדיקה לפי כללי המענה",
+      "provider_auth_rejected": "Meta דחתה את פרטי ההתחברות או ההרשאות של WhatsApp",
       "action_invalid_output": "הבינה המלאכותית החזירה פעולת מענה לא תקינה",
       "action_not_available": "הבינה המלאכותית בחרה שאלה שאינה מתאימה",
       "action_low_confidence": "הבינה המלאכותית לא הייתה בטוחה איזו שאלה לשאול",

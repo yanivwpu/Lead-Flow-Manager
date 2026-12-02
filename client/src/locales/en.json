@@ -4417,6 +4417,7 @@
       "confidence_or_grounding": "The last reply needed verification",
       "generation_unavailable": "The last automatic reply could not be generated.",
       "reply_policy_hold": "The last draft was held by reply policy",
+      "provider_auth_rejected": "Meta rejected WhatsApp credentials or permissions",
       "action_invalid_output": "The AI returned an invalid reply action",
       "action_not_available": "The AI selected a question that does not apply",
       "action_low_confidence": "The AI was unsure which question to ask",
