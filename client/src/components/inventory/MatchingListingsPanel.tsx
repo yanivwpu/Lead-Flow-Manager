@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import type { InventoryMatchResult } from "@shared/inventory/inventoryMatchTypes";
 import type { BuyerPreferenceProfile } from "@shared/buyerPreferenceSchema";
-import { fetchInventoryStatus } from "@/lib/inventoryApi";
+import { fetchInboxInventoryStatus } from "@/lib/inventoryApi";
 import { InventoryHealthDiagnosticsPanel } from "@/components/inventory/InventoryHealthDiagnosticsPanel";
 import { InventoryMatchRecommendationCard } from "@/components/inventory/InventoryMatchRecommendationCard";
 import type { CopilotComposerInsert } from "@/lib/copilotComposerInsert";
@@ -75,8 +75,8 @@ export function MatchingListingsPanel({
   );
 
   const { data: inventoryStatus } = useQuery({
-    queryKey: ["/api/inventory/status"],
-    queryFn: fetchInventoryStatus,
+    queryKey: ["/api/inventory/status/inbox"],
+    queryFn: fetchInboxInventoryStatus,
     staleTime: 60_000,
   });
 
@@ -92,6 +92,7 @@ export function MatchingListingsPanel({
     initialPageParam: 0,
     getNextPageParam: (_latest, pages) => nextMatchPageOffset(pages),
     enabled,
+    refetchInterval: inventoryStatus?.sheetsMatchingActive ? 60_000 : false,
     staleTime: INVENTORY_MATCHES_STALE_MS,
     // Do not reuse results from a different contact while switching Inbox threads.
     placeholderData: (previousData, previousQuery) =>
@@ -140,7 +141,7 @@ export function MatchingListingsPanel({
       layer: "ui",
       inventoryFilters: showHealthDiagnostics ? firstPage?.diagnostics?.activeFilterSummary ?? null : null,
       matchCount: firstPage?.matchCount ?? matches.length,
-      returnedListings: summarizeListingsForTrace(matches),
+      returnedListings: summarizeListingsForTrace(matches.filter(match => !match.listing.sheets)),
       displayedCardCount: matches.length,
     });
   }, [contactId, data, firstPage, matches, isFetched, isError, isPlaceholderData, showHealthDiagnostics]);
@@ -174,7 +175,8 @@ export function MatchingListingsPanel({
     matches.length === 0 &&
     (firstPage.reason === "no_matches" ||
       firstPage.reason === "no_buyer_preferences" ||
-      firstPage.reason === "no_active_inventory");
+      firstPage.reason === "no_active_inventory" ||
+      (inventoryStatus.sheetsMatchingActive && firstPage.reason === "no_shareable_inventory"));
 
   const showBlockingFetchError =
     isError && !hasCachedMatches && !isLoading;

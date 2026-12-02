@@ -1,4 +1,6 @@
 import { registerGoogleSheetsInventoryRoutes } from "./googleSheetsInventory";
+import { inboxWorkspaceId, requireInboxWorkspace } from "../inboxWorkspaceAccess";
+import { getActiveSheetsMatchingSource } from "../inventory/googleSheetsSync";
 import { getAgentPageSettingsRow } from "../agentPage/agentPageDb";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
@@ -59,16 +61,20 @@ const listingPublicationBodySchema = z.object({
 
 export function registerInventoryRoutes(app: Express): void {
   registerGoogleSheetsInventoryRoutes(app);
-  app.get("/api/inventory/status", async (req, res) => {
+  const inventoryStatus = async (req: Request, res: Response) => {
     try {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
       const featureEnabled = isInventoryConnectorEnabled();
-      const rgeInstalled = await isRgeInstalledForUser(req.user.id);
+      const workspace = inboxWorkspaceId(req);
+      const rgeInstalled = await isRgeInstalledForUser(workspace);
       const canUse = featureEnabled && rgeInstalled;
       res.json({
         featureEnabled,
         rgeInstalled,
         canUse,
+        ...(req.inboxWorkspace && {
+          sheetsMatchingActive: canUse && !!await getActiveSheetsMatchingSource(workspace),
+        }),
         reason: !featureEnabled
           ? "feature_disabled"
           : !rgeInstalled
@@ -79,7 +85,9 @@ export function registerInventoryRoutes(app: Express): void {
       console.error("[inventory] status", error);
       res.status(500).json({ error: "Failed to read inventory status" });
     }
-  });
+  };
+  app.get("/api/inventory/status", inventoryStatus);
+  app.get("/api/inventory/status/inbox", requireInboxWorkspace, inventoryStatus);
 
   app.get("/api/inventory/sources", async (req, res) => {
     try {

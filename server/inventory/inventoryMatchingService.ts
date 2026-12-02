@@ -22,6 +22,9 @@ import {
   buildMatchFunnelSummary,
   countExclusionReasons,
   countQualifyingInventoryMatches,
+  scoreListingAgainstCriteria,
+  resolveListingPropertyType,
+  passesMatchingPoolHardGates,
   auditBuySearchMatchFunnel,
   summarizeExclusionCounts,
   type MatchListingInput,
@@ -34,6 +37,10 @@ import { normalizeListingCompliance } from "@shared/inventory/inventoryListingCo
 import { canDirectShareListing, isCopilotAgentShareListing } from "@shared/inventory/publicListingPublication";
 import { getAppOrigin } from "../urlOrigins";
 import { listSavedListingIdsForContact } from "./inventorySavedMatchDb";
+import { loadSheetsListingsForAgentMatching } from "./googleSheetsSync";
+import { listingIsRentalOrLease } from "@shared/inventory/listingTransactionIntent";
+import { addressIndicatesUnitNumber } from "@shared/inventory/reso/resoListingClassification";
+import { sheetsMatchPriceSchema } from "@shared/inventory/sheetsMatchPrice";
 
 function parseNumericField(raw: string | number | null | undefined): number | null {
   if (raw == null || raw === "") return null;
@@ -84,7 +91,18 @@ function parseListingDetails(raw: unknown): MatchListingInput["listingDetails"] 
 }
 
 export function inventoryListingToMatchInput(row: InventoryListing): MatchListingInput {
+  const details = row.listingDetails as { sheets?: { originalPrice?: unknown; neighborhood?: unknown; title?: unknown } } | null;
+  const sheets = details?.sheets;
+  const price = row.provider === "google_sheets" ? sheetsMatchPriceSchema.safeParse(sheets?.originalPrice) : undefined;
   return {
+    ...(price && {
+      sheets: {
+        price: price.success ? price.data : null,
+        neighborhood: typeof sheets?.neighborhood === "string" ? sheets.neighborhood : undefined,
+        title: typeof sheets?.title === "string" ? sheets.title : undefined,
+      },
+    }),
+    country: row.country,
     id: row.id,
     providerListingId: row.providerListingId,
     status: row.status,
@@ -112,7 +130,18 @@ export function inventoryListingToMatchInput(row: InventoryListing): MatchListin
   };
 }
 
-function toPublicMatch(
+function listingAddressKey(listing: MatchListingInput): string | null {
+  const parts = [listing.country, listing.zip, listing.city, listing.addressLine1];
+  if (parts.some(part => !part?.trim())) return null;
+  if (resolveListingPropertyType(listing) !== "house" &&
+    !addressIndicatesUnitNumber(listing.addressLine1, listing.addressLine2)) return null;
+  return JSON.stringify([
+    ...[...parts, listing.addressLine2].map(part => part?.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ") ?? ""),
+    listingIsRentalOrLease(listing) ? "rent" : "sale",
+  ]);
+}
+
+function toMatchResult(
   scored: Awaited<ReturnType<typeof rankInventoryMatchesPage>>[number],
 ): InventoryMatchResult {
   const listing = scored.listing;
@@ -133,6 +162,15 @@ function toPublicMatch(
       addressLine1: listing.addressLine1,
       priceCents: listing.priceCents,
       currency: listing.currency,
+      ...(listing.sheets && {
+        sheets: {
+          price: listing.sheets.price,
+          title: listing.sheets.title,
+          transaction: listing.listingDetails?.listingTransactionType,
+          country: listing.country ?? null,
+          postalCode: listing.zip,
+        },
+      }),
       beds: listing.beds,
       baths: listing.baths,
       propertyType: listing.propertyType,
@@ -151,6 +189,7 @@ export async function findMatchingListingsForContact(
     limit?: number;
     shuffleSeed?: number;
     includeDiagnostics?: boolean;
+    agentInbox?: { includeMls: boolean };
   },
 ): Promise<InventoryMatchesResponse & { httpStatus?: number; buyerMatchingTraceId?: string }> {
   const buyerMatchingTraceId =
@@ -189,15 +228,17 @@ export async function findMatchingListingsForContact(
   if (!(await isInventoryContactEligible(contact, readBuyerPreferenceProfile(contact)))) {
     return { eligible: false, reason: "contact_intent_ineligible", matchCount: 0, matches: [] };
   }
-  const savedListingIds = await listSavedListingIdsForContact(userId, contactId);
+  const includeMls = options?.agentInbox?.includeMls ?? true;
+  const savedListingIds = includeMls ? await listSavedListingIdsForContact(userId, contactId) : [];
   const profile =
     (await loadPersistedBuyerPreferenceProfile(contactId)) ??
     readBuyerPreferenceProfile(contact);
   const criteria = extractBuyerMatchCriteria(profile);
   const activeFilterSummary = describeActiveSearchFilters(profile, criteria);
 
+  const sheetsRows = options?.agentInbox ? await loadSheetsListingsForAgentMatching(userId) : [];
+  const inventoryCount = (includeMls ? await countActiveListingsForUser(userId) : 0) + sheetsRows.length;
   if (!criteria.hasAnyCriteria) {
-    const inventoryCount = await countActiveListingsForUser(userId);
     return {
       eligible: true,
       reason: "no_buyer_preferences",
@@ -216,8 +257,9 @@ export async function findMatchingListingsForContact(
     };
   }
 
-  const inventoryCount = await countActiveListingsForUser(userId);
-  const agentShareCounts = await getAgentShareExclusionCountsForUser(userId);
+  const agentShareCounts = includeMls ? await getAgentShareExclusionCountsForUser(userId) : {
+    agentShareEligible: 0, excludedInactive: 0, excludedMissingInternetDisplay: 0, excludedMissingAttribution: 0,
+  };
   const agentShareExclusions = {
     inactive: agentShareCounts.excludedInactive,
     missingInternetDisplay: agentShareCounts.excludedMissingInternetDisplay,
@@ -225,7 +267,7 @@ export async function findMatchingListingsForContact(
   };
   const agentShareEligibleCount = agentShareCounts.agentShareEligible;
 
-  if (agentShareEligibleCount === 0) {
+  if (agentShareEligibleCount === 0 && sheetsRows.length === 0) {
     const profileSnapshot = buildPersistedProfileSnapshotForDiagnostics(profile, criteria);
     return {
       eligible: true,
@@ -248,11 +290,14 @@ export async function findMatchingListingsForContact(
     };
   }
 
-  let matchingLimit = 1000;
-  let poolFetch;
+  let matchingLimit = 0;
+  let poolFetch = { listings: [] as InventoryListing[], dbCandidatesAfterHardFilters: 0, cappedAfterHardFilters: false };
   try {
-    matchingLimit = await resolveMatchingListingLimitForUser(userId);
-    poolFetch = await fetchMatchingPoolListings(userId, { limit: matchingLimit, criteria });
+    if (agentShareEligibleCount > 0) {
+      matchingLimit = await resolveMatchingListingLimitForUser(userId);
+      poolFetch = await fetchMatchingPoolListings(userId, { limit: matchingLimit, criteria });
+    }
+    matchingLimit += sheetsRows.length;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[inventory-matches] fetchActiveListingsForMatching failed", {
@@ -281,17 +326,24 @@ export async function findMatchingListingsForContact(
   }
 
   const rows = poolFetch.listings;
-  const dbCandidatesAfterHardFilters = poolFetch.dbCandidatesAfterHardFilters;
   const cappedAfterHardFilters = poolFetch.cappedAfterHardFilters;
 
-  const inputs = rows
+  const sheetsBudgetCurrency = criteria.sheetsBudget?.currency;
+  const restrictMlsCurrency = sheetsRows.length > 0 &&
+    (criteria.priceMin != null || criteria.priceMax != null) && sheetsBudgetCurrency !== "USD";
+  const mlsInputs = rows
     .filter((row) =>
+      (!restrictMlsCurrency || (!!sheetsBudgetCurrency && row.currency === sheetsBudgetCurrency)) &&
       isCopilotAgentShareListing({
         status: row.status,
         listingCompliance: normalizeListingCompliance(row.listingCompliance),
       }),
     )
     .map(inventoryListingToMatchInput);
+  const sheetsInputs = sheetsRows.map(inventoryListingToMatchInput);
+  const inputs = [...mlsInputs, ...sheetsInputs];
+  const dbCandidatesAfterHardFilters = poolFetch.dbCandidatesAfterHardFilters +
+    sheetsInputs.filter(listing => passesMatchingPoolHardGates(listing, criteria)).length;
   const directShareByListingId = new Map(
     rows.map((row) => [
       row.id,
@@ -301,10 +353,16 @@ export async function findMatchingListingsForContact(
       }),
     ]),
   );
-  const totalMatchCount = countQualifyingInventoryMatches(inputs, criteria);
+  // Prefer a qualifying MLS record when both feeds identify the same complete address and transaction.
+  const mlsAddresses = new Set(sheetsRows.length > 0 ? mlsInputs.flatMap(listing => {
+    const key = listingAddressKey(listing);
+    return key && scoreListingAgainstCriteria(listing, criteria) ? [key] : [];
+  }) : []);
+  const matchingInputs = inputs.filter(listing => !listing.sheets || !mlsAddresses.has(listingAddressKey(listing) ?? ""));
+  const totalMatchCount = countQualifyingInventoryMatches(matchingInputs, criteria);
   const pageLimit = Math.max(1, Math.min(options?.limit ?? 10, 50));
   const pageOffset = Math.max(0, options?.offset ?? 0);
-  const ranked = rankInventoryMatchesPage(inputs, criteria, {
+  const ranked = rankInventoryMatchesPage(matchingInputs, criteria, {
     offset: pageOffset,
     limit: pageLimit,
     shuffleSeed: options?.shuffleSeed,
@@ -313,7 +371,8 @@ export async function findMatchingListingsForContact(
   const matches = (
     await Promise.all(
       ranked.map(async (scored) => {
-        const base = toPublicMatch(scored);
+        const base = toMatchResult(scored);
+        if (scored.listing.sheets) return { ...base, directShareAllowed: false };
         try {
           const share = await createDirectShareLinkForUserListing(
             userId,
@@ -335,7 +394,7 @@ export async function findMatchingListingsForContact(
       }),
     )
   ).filter((m): m is NonNullable<typeof m> => m != null);
-  const funnel = auditBuySearchMatchFunnel(inputs, criteria, { rankLimit: pageLimit, sampleLimit: 20 });
+  const funnel = auditBuySearchMatchFunnel(matchingInputs, criteria, { rankLimit: pageLimit, sampleLimit: 20 });
   const profileSnapshot = buildPersistedProfileSnapshotForDiagnostics(profile, criteria);
 
   const exclusionCounts = inputs.length > 0 ? countExclusionReasons(inputs, criteria) : new Map();
@@ -374,7 +433,7 @@ export async function findMatchingListingsForContact(
     userId,
     source: "findMatchingListingsForContact",
     profile,
-    matches: summarizeListingsForTrace(matches),
+    matches: summarizeListingsForTrace(matches.filter(match => !match.listing.sheets)),
     matchCount: totalMatchCount,
     activeFilterSummary,
   });

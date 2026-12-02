@@ -324,7 +324,7 @@ export function registerContactRoutes(app: Express): void {
   });
 
   // RGE inventory matching (Phase 2 — internal preview only, no outbound messaging)
-  app.get("/api/contacts/:id/inventory-matches", async (req, res) => {
+  app.get("/api/contacts/:id/inventory-matches", requireInboxWorkspace, async (req, res) => {
     try {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
       const { findMatchingListingsForContact } = await import("../inventory/inventoryMatchingService");
@@ -338,7 +338,9 @@ export function registerContactRoutes(app: Express): void {
           ? parseInt(String(shuffleRaw), 10)
           : undefined;
       const includeDiagnostics = req.query.includeDiagnostics === "1";
-      const result = await findMatchingListingsForContact(req.params.id, req.user.id, {
+      const workspace = inboxWorkspaceId(req);
+      const result = await findMatchingListingsForContact(req.params.id, workspace, {
+        agentInbox: { includeMls: workspace === req.user.id },
         traceId,
         offset,
         limit,

@@ -171,7 +171,7 @@ test("pilot allowlist requires exact workspace IDs and fails closed on malformed
   }
 });
 
-test("workspace management requires pilot access, manager permissions and existing RGE eligibility", async t => {
+test("workspace management requires manager permissions and RGE eligibility, and honors a configured allowlist", async t => {
   process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
   const original = process.env[pilotEnvKey];
   delete process.env[pilotEnvKey];
@@ -186,7 +186,8 @@ test("workspace management requires pilot access, manager permissions and existi
     assert.equal(options.readOnly, true);
     return { ok: workspace === pilotOwner || workspace === pilotTrial };
   };
-  assert.equal(await canManageSheets(pilotOwner, true, installed, entitlement), false);
+  assert.equal(await canManageSheets(pilotOwner, true, installed, entitlement), true);
+  workspaces.length = 0;
   process.env[pilotEnvKey] = [pilotOwner, pilotTrial, pilotExpired, pilotNotInstalled].join(",");
   assert.equal(await canManageSheets(pilotOwner, false, installed, entitlement), false);
   assert.equal(await canManageSheets(outsidePilot, true, installed, entitlement), false);
@@ -319,4 +320,53 @@ test("workspace preview reads only the owner source and never writes inventory",
   assert.doesNotMatch(JSON.stringify(result), /test-refresh|google-mock-access|server-only-secret/);
   assert.deepEqual(queried, [["team-b", "google_sheets"], ["team-a", "google_sheets"]]);
   assert.ok(writes.every(method => method.mock.callCount() === 0));
+});
+
+test("Sheets matching uses explicit transaction, localized property type and comparable rental budgets", async () => {
+  const { extractBuyerMatchCriteria, scoreListingAgainstCriteria } = await import("../shared/inventory/inventoryMatchScoring");
+  const preference = { source: "explicit" as const, confidence: 1, updatedAt: new Date().toISOString() };
+  const criteria = extractBuyerMatchCriteria({
+    schemaVersion: 1, profileStatus: "ready",
+    targetAreas: { ...preference, value: ["Tel Aviv", "México", "חיפה"] },
+    propertyTypes: { ...preference, value: ["condo"] },
+    transactionIntent: { ...preference, value: "rent" },
+    priceMax: { ...preference, value: 2600, evidence: "2,600 ILS al mes" },
+  });
+  const rental = {
+    id: "rental", providerListingId: "local-1", status: "active",
+    sheets: { price: { amount: "600", currency: "ILS", rentalPeriod: "week" as const } },
+    priceCents: null, addressLine1: "הרצל 1", addressLine2: null, city: "חיפה", state: null, zip: "00001",
+    country: "IL", beds: 2, baths: 1, propertyType: "דירה", listingUrl: null,
+    description: null, photos: [], features: [],
+    listingDetails: { listingTransactionType: "rent" as const },
+  };
+  assert.ok(scoreListingAgainstCriteria(rental, criteria)?.reasons.includes("Within budget"));
+  assert.ok(scoreListingAgainstCriteria({ ...rental, city: "Me\u0301xico", propertyType: "departamento" }, criteria));
+  assert.equal(scoreListingAgainstCriteria({ ...rental, city: null, addressLine1: null }, criteria), null);
+  assert.equal(scoreListingAgainstCriteria({ ...rental, listingDetails: { listingTransactionType: "sale" } }, criteria), null);
+  assert.equal(scoreListingAgainstCriteria({ ...rental, sheets: { price: null } }, criteria), null);
+  for (const price of [
+    { ...rental.sheets.price, currency: "EUR" },
+    { ...rental.sheets.price, amount: "600.01" },
+  ]) {
+    assert.equal(scoreListingAgainstCriteria({ ...rental, sheets: { price } }, criteria), null);
+  }
+});
+
+test("buyer preference persistence preserves explicitly stated international budget units", async () => {
+  const { mergeBuyerPreferenceProfile } = await import("../shared/buyerPreferenceMerge");
+  const { resolveMatchingBudgetBounds } = await import("../shared/buyerPreferenceBudget");
+  const { emptyBuyerPreferenceProfile } = await import("../shared/buyerPreferenceSchema");
+  const preference = { source: "explicit" as const, confidence: 1, updatedAt: new Date().toISOString() };
+  const rental = mergeBuyerPreferenceProfile(emptyBuyerPreferenceProfile(), {
+    transactionIntent: { ...preference, value: "rent", evidence: "looking to rent" },
+    priceMax: { ...preference, value: 250000, evidence: "up to 250,000 JPY per month" },
+  });
+  assert.equal(resolveMatchingBudgetBounds(rental).priceMax, 250000);
+
+  const sale = mergeBuyerPreferenceProfile(rental, {
+    transactionIntent: { ...preference, value: "buy", evidence: "want to buy land" },
+    priceMax: { ...preference, value: 1500, evidence: "up to €1,500" },
+  });
+  assert.equal(resolveMatchingBudgetBounds(sale).priceMax, 1500);
 });

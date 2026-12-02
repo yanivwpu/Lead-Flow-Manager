@@ -1,3 +1,4 @@
+import { sheetsBudgetTerms } from "./inventory/sheetsMatchPrice";
 import type { BuyerPreferenceProfile, PreferenceField } from "./buyerPreferenceSchema";
 import { normalizeBuyerPreferenceProfile } from "./buyerPreferenceSchema";
 import { formatGeoConstraintLabel } from "./inventory/buyerGeoConstraints";
@@ -262,18 +263,21 @@ export function buildBuyerPreferenceChips(
   if (profile.priceMin || profile.priceMax) {
     const { priceMin: minN, priceMax: maxN } = resolveMatchingBudgetBounds(profile);
     const isRent = profile.transactionIntent?.value === "rent";
-    const rentSuffix = isRent ? "/mo" : "";
+    const { currency, period } = sheetsBudgetTerms([profile.priceMin?.evidence, profile.priceMax?.evidence]);
+    const rentSuffix = isRent && period ? { day: "/day", week: "/wk", month: "/mo", year: "/yr" }[period] : "";
+    const formatMoney = (amount: number) => currency === "USD" ? formatMoneyShort(amount) :
+      [amount.toLocaleString("en-US"), currency].filter(Boolean).join(" ");
     const hasMax = maxN != null && maxN > 0;
     const hasMin = minN != null && minN > 0;
 
     if (hasMax || hasMin) {
       let text: string;
       if (hasMax && hasMin) {
-        text = `${formatMoneyShort(minN!)}–${formatMoneyShort(maxN!)}${rentSuffix}`;
+        text = `${formatMoney(minN!)}–${formatMoney(maxN!)}${rentSuffix}`;
       } else if (hasMax) {
-        text = `Up to ${formatMoneyShort(maxN!)}${rentSuffix}`;
+        text = `Up to ${formatMoney(maxN!)}${rentSuffix}`;
       } else {
-        text = `From ${formatMoneyShort(minN!)}${rentSuffix}`;
+        text = `From ${formatMoney(minN!)}${rentSuffix}`;
       }
       const src =
         profile.priceMax?.source === "explicit" || profile.priceMin?.source === "explicit"

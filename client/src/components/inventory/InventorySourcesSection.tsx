@@ -274,6 +274,7 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
   function updateSheetsConnection(next: SheetsConnection) {
     queryClient.setQueryData<SheetsConnection | null>(sheetsKey, current =>
       current?.workspaceId === next.workspaceId ? next : current);
+    void queryClient.invalidateQueries({ queryKey: ["/api/inventory/status/inbox"] });
   }
 
   const syncSheets = useMutation({
