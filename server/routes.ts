@@ -1,3 +1,4 @@
+import { processWhatsAppFailedDelivery, processWhatsAppHealthWebhook, refreshWhatsAppHealth } from "./whatsappAccountHealth";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { replyState } from "./inboxSendCoordination";
@@ -2923,6 +2924,17 @@ export async function registerRoutes(
       const incomingMessage = parseMetaIncomingWebhook(req.body);
       const statusUpdate = parseMetaStatusWebhook(req.body);
       let smbEchoHandled = false;
+
+      if (signatureValid && rawBodyBuffer && matchedSecretSource === "META_APP_SECRET") {
+        try {
+          await processWhatsAppHealthWebhook(req.body);
+          if (statusUpdate?.status === "failed" && webhookObjectType === "whatsapp_business_account") {
+            await processWhatsAppFailedDelivery(req.body.entry?.[0]?.id, statusUpdate.phoneNumberId, statusUpdate.errorCode);
+          }
+        } catch {
+          console.warn("[WhatsApp Health] Account update processing failed");
+        }
+      }
 
       try {
         const { parseMetaWhatsappAccountUpdate } = await import(
@@ -6553,12 +6565,10 @@ export async function registerRoutes(
           const provider: string = (userSession as any)?.whatsappProvider ?? 'twilio';
 
           if (provider === 'meta') {
-            const metaFullyOk = waCanon;
-            entry.checks.tokenValid = metaFullyOk;
+            entry.checks.tokenValid = waCanon;
             entry.checks.subscriptionOk = !!(userSession as any)?.metaWebhookSubscribed;
-            if (!metaFullyOk) entry.issues.push('Meta WhatsApp is not fully connected — check Settings');
-            entry.healthy = metaFullyOk ? true : false;
-            entry.healthState = metaFullyOk ? "healthy" : "unhealthy";
+            entry.healthy = waCanon;
+            entry.healthState = entry.healthy ? "healthy" : "unhealthy";
 
           } else {
             // Twilio — validate credentials against Twilio API
@@ -10431,6 +10441,16 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error importing GHL installs CSV:", error);
       res.status(500).json({ error: "Failed to import CRM installs" });
+    }
+  });
+
+  app.post("/api/admin/activation/accounts/:id/whatsapp-health", requireAdmin, async (req, res) => {
+    try {
+      const health = await refreshWhatsAppHealth(req.params.id);
+      if (!health) return res.status(404).json({ error: "Account not found" });
+      res.json(health);
+    } catch {
+      res.status(503).json({ error: "WhatsApp status temporarily unavailable" });
     }
   });
 

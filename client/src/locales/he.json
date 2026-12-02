@@ -1,4 +1,27 @@
 {
+  "whatsappAccountHealth": {
+    "providerObservation": "ממצא ספק שטרם אומת · {{status}}",
+    "adminStatus": "WhatsApp · {{status}}",
+    "adminProvider": "סטטוס הספק · {{reason}}",
+    "adminLastCheck": "בדיקה אחרונה · {{time}}",
+    "adminLatestUnavailable": "הבדיקה האחרונה אינה זמינה",
+    "adminEmail": "דוא״ל תמיכה · {{status}}",
+    "adminRetry": "ניסיון חוזר לרענון WhatsApp",
+    "adminRefresh": "רענון סטטוס WhatsApp",
+    "limited": "שליחת הודעות ב-WhatsApp מוגבלת",
+    "reconnect": "חיבור מחדש של WhatsApp",
+    "operational": "מחובר ופעיל",
+    "verification_pending": "ממתין לאימות",
+    "restricted": "חשבון WhatsApp מוגבל",
+    "disabled": "חשבון WhatsApp מושבת",
+    "reconnection_required": "נדרש חיבור מחדש",
+    "disconnected": "חשבון WhatsApp מנותק",
+    "unavailable": "סטטוס WhatsApp אינו זמין כרגע",
+    "warning": "Meta הגבילה את חשבון WhatsApp Business שלך. שליחת הודעות ב-WhatsApp אינה זמינה כעת. שאר החיבורים שלך ממשיכים לפעול.",
+    "viewMeta": "הצגת סטטוס החשבון ב-Meta",
+    "refresh": "רענון סטטוס",
+    "support": "פנייה לתמיכה"
+  },
   "marketingLandingCta": {
     "connect": "חברו את WhatsApp בתוך דקות",
     "copilot": "נסו את AI Copilot בחינם",
