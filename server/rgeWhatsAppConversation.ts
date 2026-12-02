@@ -23,16 +23,22 @@ function numericBudget(value?: string) {
   return token && bareBudget.test(token) ? token : undefined;
 }
 
-function geographicAnswer(text: string, expected?: Field | null) {
-  return placeLabel.exec(text)?.[1] ||
-    /^(?:actually, )?(?:change|switch) (?:the |my )?(?:location|area) to (.+?)[.!]?$/iu.exec(text)?.[1] || (expected === "geography" && placeName.test(text) ? text : undefined);
+function geographicAnswer(text: string, expected?: Field | null, knownGeography?: string) {
+  const explicit = placeLabel.exec(text)?.[1] ||
+    /^(?:actually, )?(?:change|switch) (?:the |my )?(?:location|area) to (.{1,55}?)[.!?]?$/iu.exec(text)?.[1];
+  if (explicit) return explicit.replace(/[.!?]$/u, "");
+  const named = /^(?:[Ii]n|[Ee]n) (.{1,55}?)[.!?]?$/u.exec(text)?.[1];
+  if (named && placeName.test(named) &&
+      (expected === "geography" || named.toLowerCase() === knownGeography?.toLowerCase())) return named;
+  const bare = text.replace(/[.!?]$/u, "");
+  return expected === "geography" && placeName.test(bare) ? bare : undefined;
 }
 
 function isProtectedGeographicCriterion(place: string) {
   return fairHousingConcern("Only " + place) || /\b(?:adults? only|child.free|sin niñ[oa]s?)\b|למבוגרים בלבד/iu.test(place);
 }
 
-function criteriaIn(text: string, expected?: Field | null, locale?: Locale): Criteria {
+function criteriaIn(text: string, expected?: Field | null, locale?: Locale, knownGeography?: string): Criteria {
   const raw = text.trim().normalize("NFKC");
   if (!raw || raw.length > 180 || fairHousingConcern(raw)) return {};
   const budget = raw.replace(standaloneBudgetPrefix, "");
@@ -44,7 +50,7 @@ function criteriaIn(text: string, expected?: Field | null, locale?: Locale): Cri
   if (size) return { size };
   const timing = /^(?:(?:move.in|moving|available|mudanza|entrada|כניסה|מעבר)[ :]{1,4})?((?:in |en |בעוד )?[1-9][0-9]?[ ]*(?:days?|weeks?|months?|d[ií]as?|semanas?|mes(?:es)?|ימים|שבועות|חודשים)|(?:next|this) (?:month|week)|(?:este|el pr[oó]ximo) mes|חודש הבא|החודש|\d{4}-\d{2}-\d{2}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ ]+[0-3]?\d)[.!]?$/iu.exec(raw)?.[1];
   if (timing) return { timing };
-  const geography = geographicAnswer(raw, expected);
+  const geography = geographicAnswer(raw, expected, knownGeography);
   if (geography && !isProtectedGeographicCriterion(geography) && /^\p{L}{2,24}(?:[ '-]\p{L}{1,24}){0,3}$/u.test(geography) &&
       !/\b(?:call|text|meet|dinner|birthday|thanks|hello|happy|friday|weekend|good|are|you|my|kids|school|family|people|llama|hola|gracias|familia|gente|white|black|christian|muslim|jewish)\b|תתקשר|תשלח|תודה|שלום|משפחה|ילדים|יהודי|מוסלמי|ערבי/iu.test(geography)) return { geography };
   return {};
@@ -66,9 +72,10 @@ function priorContext(message: Message | undefined, inbound: Message, epoch: num
 function inboundCriteria(text: string, locale: Locale): Criteria {
   if (fairHousingConcern(text)) return {};
   const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text)) || numericBudget(bareBudgetCue.exec(text)?.[1]);
-  const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalizeHousingBedroomCounts(text))?.[1];
+  const normalized = normalizeHousingBedroomCounts(text);
+  const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalized)?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
-  const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|for|con) )/u.exec(text)?.[1];
+  const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|for|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)/u.exec(normalized)?.[1];
   const hebrewPlace = /(?:דירה|בית)(?: חד[-־ ]משפחתי)? ב([א-ת]{2,24}(?:[-־ ][א-ת]{2,24}){0,2}?)(?=$|[,;.!?]| (?:עם|בתקציב|עד) )/u.exec(text)?.[1];
   const place = latinPlace ?? hebrewPlace;
   const geography = place && criteriaIn("Location: " + place).geography;
@@ -116,7 +123,7 @@ function recentHousingContext(rows: Message[], inbound: Message, epoch: number) 
     }
     let captured: Criteria = {};
     for (const fragment of fragments) {
-      const answer = criteriaIn(fragment.content || "", anchor.ask, anchor.locale);
+      const answer = criteriaIn(fragment.content || "", anchor.ask, anchor.locale, anchor.criteria.geography);
       if (!Object.keys(answer).length) return;
       captured = { ...captured, ...answer };
     }
@@ -140,10 +147,10 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
   const prior = inbound ? recentHousingContext(rows, inbound, epoch) : undefined;
   const previous = prior?.context;
   if (classification.kind === "human_review" || classification.kind === "fair_housing") return { classification };
-  const geographic = geographicAnswer(text.trim(), previous?.ask);
+  const geographic = geographicAnswer(text.trim(), previous?.ask, previous?.criteria.geography);
   if (previous && (fairHousingConcern(text) || (geographic && isProtectedGeographicCriterion(geographic)))) return { classification: { kind: "fair_housing", locale: previous.locale } as const };
   if (classification.kind === "unverified_intent") {
-    const answer = criteriaIn(text, previous?.ask, previous?.locale);
+    const answer = criteriaIn(text, previous?.ask, previous?.locale, previous?.criteria.geography);
     if (!previous || !Object.keys(answer).length) return { classification, verifiedContext: previous };
     const context = { ...previous, criteria: { ...previous.criteria, ...answer } };
     return { classification: { kind: context.kind, locale: context.locale }, context, captured: { ...prior?.captured, ...answer } };
