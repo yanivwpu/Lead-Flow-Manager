@@ -1,7 +1,11 @@
+import { withAutomationSendGuard } from "../server/automationSendGuard";
+import { channelService } from "../server/channelService";
+import { coordinatedSend, replyState } from "../server/inboxSendCoordination";
+import { inboxSendRuntime } from "../server/inboxDispatchFence";
 import { aiProvider } from "../server/aiProvider";
 import { sql } from "drizzle-orm";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
-import { availableHousingQuestions, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation } from "../server/rgeWhatsAppConversation";
+import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation } from "../server/rgeWhatsAppConversation";
 import type { Message } from "../shared/schema";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,6 +18,7 @@ import { storage } from "../server/storage";
 import { subscriptionService } from "../server/subscriptionService";
 import type { AutomationTimerJob } from "../shared/schema";
 
+const fortLauderdaleBuyer = "I'm looking for three bedroom house in Fort Lauderdale with a pool. My budget is around 850,000.";
 const miamiBuyer = "I'm still looking for a 3-bedroom single-family house in Miami, with a maximum budget of $600,000. I'm just starting my search.";
 const miamiShortBuyer = "I'm looking for a 3-bedroom house in Miami";
 
@@ -234,22 +239,55 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   assert.equal(sendCount, 4, "uncertain delivery never repeats the provider call");
 });
 
+test("Fort Lauderdale search supersedes prior buyer criteria without trusting a failed reply", () => {
+  const now = Date.now();
+  const inbound = (content: string, offset = 0) => ({
+    userId: "owner", contactId: "contact", conversationId: "conversation", direction: "inbound",
+    contentType: "text", content, createdAt: new Date(now + offset),
+  }) as Message;
+  const prior = inbound(miamiBuyer, -60_000);
+  const failed = {
+    ...prior, direction: "outbound", generatedBy: "ai_brain", status: "failed",
+    generationMeta: { source: "rge_whatsapp_ai_reply" },
+  } as Message;
+  assert.equal(contextualHousingEvidence(fortLauderdaleBuyer), true);
+  assert.equal(classifyRgeWhatsAppTurn(fortLauderdaleBuyer).kind, "unverified_intent");
+  for (const rows of [[inbound(fortLauderdaleBuyer)], [prior, failed, inbound(fortLauderdaleBuyer)]]) {
+    const resolved = resolveHousingConversation(rows, 0, "buyer");
+    assert.equal(resolved.classification.kind, "buyer");
+    assert.deepEqual(resolved.context?.criteria, { geography: "Fort Lauderdale", budget: "850,000", size: "3" });
+  }
+  assert.equal(resolveHousingConversation([prior, failed, inbound("My budget is around 850,000.")], 0).context?.criteria.budget, "850,000");
+  assert.equal(resolveHousingConversation([prior, failed, inbound("Change my location to Fort Lauderdale.")], 0).context?.criteria.geography, "Fort Lauderdale");
+  for (const text of ["My budget is around 850,000.", "Change my location to Fort Lauderdale.", "three bedrooms"]) {
+    assert.equal(resolveHousingConversation([failed, inbound(text)], 0).classification.kind, "unverified_intent");
+  }
+  for (const text of ["Let's meet for dinner. My budget is around 850,000.", "I'm looking for a house sitter in Fort Lauderdale."]) {
+    assert.equal(resolveHousingConversation([prior, failed, inbound(text)], 0).classification.kind, "unverified_intent");
+  }
+});
+
 test("the provider fence ignores only the current RGE attempt's own pending row", async (t) => {
   const now = new Date();
   const inbound = {
     id: "inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
-    content: miamiBuyer, direction: "inbound", contentType: "text", createdAt: now,
+    content: fortLauderdaleBuyer, direction: "inbound", contentType: "text", createdAt: now,
   };
   const contact = { id: "contact", userId: "owner", phone: "+15550000001" };
   const conversation = {
-    id: "conversation", userId: "owner", contactId: "contact", channel: "whatsapp",
-    windowExpiresAt: new Date(now.getTime() + 3600_000),
+    id: "conversation", userId: "owner", contactId: "contact", channel: "whatsapp", status: "open", windowActive: true,
+    windowExpiresAt: new Date(now.getTime() + 24 * 3600_000),
   };
   const pending = {
     ...inbound, id: "outbound", direction: "outbound", status: "pending", generatedBy: "ai_brain",
     generationMeta: { source: "rge_whatsapp_ai_reply", inboundMessageId: "inbound" },
   };
-  let rows: object[] = [inbound];
+  const prior = { ...inbound, id: "prior", content: miamiBuyer, createdAt: new Date(now.getTime() - 60_000) };
+  const failed = { ...pending, id: "failed", status: "failed", generationMeta: {
+    source: "rge_whatsapp_ai_reply", inboundMessageId: prior.id,
+  }};
+  const history = [prior, failed, inbound];
+  let rows: object[] = [...history];
   let outcome = "";
   let providerCalls = 0;
   let beforeDispatch: ((pendingOutboundMessageId?: string) => Promise<void>) | undefined;
@@ -267,42 +305,121 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "markAutomationTimerJobSkipped", async (_id, reason) => { outcome = reason; });
   t.mock.method(storage, "markAutomationTimerJobCompleted", async () => { outcome = "completed"; });
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
-  t.mock.method(aiProvider, "complete", async () => '{"action":"timing","confidence":0.96}');
+  t.mock.method(aiProvider, "complete", async (_capability, messages) => {
+    const context = JSON.parse(messages[1].content);
+    if (messages[0].content.startsWith("Classify")) {
+      assert.equal(context.inquiry, fortLauderdaleBuyer);
+      assert.equal(context.verifiedHousingContext.criteria.geography, "Miami");
+      return '{"intent":"buyer","confidence":0.96}';
+    }
+    assert.deepEqual(context.criteria, { geography: "Fort Lauderdale", budget: "850,000", size: "3" });
+    return '{"action":"timing","confidence":0.96}';
+  });
   const job = {
     id: "job", userId: "owner", kind: "rge_whatsapp_ai_reply",
     payload: { contactId: contact.id, conversationId: conversation.id, messageId: inbound.id,
       provider: "meta", sender: "15550000001", destination: "test-phone-id", receivedAtMs: now.getTime(), owner: null },
   } as AutomationTimerJob;
-  let variant: "legacy" | "newer_inbound" | "other_outbound" | "current_attempt" = "legacy";
+  let variant: "legacy" | "newer_inbound" | "other_outbound" = "legacy";
   const dependencies = {
     readReplyState: async () => ({ revision: "0/-", uncertain: false, latestReply: null }),
     rateLimit: async () => ({ allowed: true, count: 1 }),
     humanTyping: async () => false,
     coordinate: async (params, work) => { beforeDispatch = params.beforeDispatch; return work(); },
     guardSend: async (_params, work) => ({ ok: true, result: await work({ ok: true }) }),
-    send: async () => {
-      rows = [inbound, pending];
+    send: async (params) => {
+      assert.match(params.content, /area: Fort Lauderdale, budget: 850,000, bedrooms: 3/);
+      rows = [...history, pending];
       if (variant === "newer_inbound") rows.push({ ...inbound, id: "newer" });
       if (variant === "other_outbound") rows.push({ ...pending, id: "another-attempt" });
       await beforeDispatch?.(variant === "legacy" ? undefined : pending.id);
       providerCalls++;
-      rows = [inbound, { ...pending, status: "sent" }];
+      rows = [...history, { ...pending, status: "sent" }];
       return { success: true, conversationId: conversation.id, messageId: pending.id };
     },
   } as NonNullable<Parameters<typeof processRgeWhatsAppReply>[1]>;
   for (const blocked of ["legacy", "newer_inbound", "other_outbound"] as const) {
     variant = blocked;
-    rows = [inbound];
+    rows = [...history];
     await processRgeWhatsAppReply(job, dependencies);
     assert.equal(outcome, "turn_superseded", blocked);
     assert.equal(providerCalls, 0);
   }
-  variant = "current_attempt";
-  rows = [inbound];
-  await processRgeWhatsAppReply(job, dependencies);
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const fixtureDb = drizzle(pg);
+  await pg.exec(`
+    CREATE TABLE ai_settings (user_id text, ai_mode text, rge_whatsapp_auto_enabled boolean);
+    INSERT INTO ai_settings VALUES ('owner', 'full_auto', true);
+    CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text,
+      contact_id text, direction text, status text, conversation_id text);
+    CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean);
+    INSERT INTO contacts VALUES ('contact', 'owner', false);
+    CREATE TABLE conversations (id text PRIMARY KEY, user_id text, contact_id text, channel text,
+      channel_account_id text, external_thread_id text, status text, unread_count int, window_active boolean,
+      window_expires_at timestamp, last_message_at timestamp, last_message_preview text, last_message_direction text,
+      dismissed_reply_message_at timestamp, subject text, re_engagement jsonb, ai_control jsonb, shopping_state jsonb,
+      created_at timestamp, updated_at timestamp);
+    INSERT INTO conversations(id, user_id, contact_id, channel) VALUES ('conversation','owner','contact','whatsapp');
+    CREATE TABLE marketing_suppressions (workspace_user_id text, email_normalized text, scope text, reason text);
+    CREATE TABLE inbox_send_attempts (id text PRIMARY KEY, sequence bigserial, workspace_id text, contact_id text,
+      conversation_id text, actor_id text, scope text, fingerprint text, state text DEFAULT 'reserved',
+      result jsonb, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+    CREATE TABLE automation_timer_jobs (
+      id text PRIMARY KEY DEFAULT gen_random_uuid(), user_id text, kind text, run_at timestamp,
+      status text DEFAULT 'pending', dedup_key text UNIQUE, payload jsonb, max_fail_retries int,
+      snapshot_last_inbound_at timestamp, stuck_recoveries int, fail_count int,
+      locked_at timestamp, last_error text, created_at timestamp DEFAULT now()
+    );
+  `);
+  for (const method of ["select", "update", "insert", "execute", "transaction"] as const) {
+    t.mock.method(db, method, fixtureDb[method].bind(fixtureDb));
+  }
+  t.mock.method(inboxSendRuntime, "withFence", async (_key, work) => work());
+  t.mock.method(storage, "getActiveWorkflowsByTrigger", async () => []);
+  t.mock.method(storage, "createActivityEvent", async () => undefined);
+  t.mock.method(storage, "createMessage", async (message) => {
+    const record = { ...message, id: pending.id, createdAt: new Date() };
+    rows.push(record);
+    return record;
+  });
+  t.mock.method(storage, "updateMessage", async (id, patch) => {
+    rows = rows.map(row => (row as Message).id === id ? { ...row, ...patch } : row);
+  });
+  t.mock.method(storage, "updateConversation", async () => conversation);
+  Object.assign(contact, { whatsappId: "15550000001" });
+  const service = new (channelService.constructor as new () => typeof channelService)();
+  t.mock.method(service, "getEnabledChannels", async () => ["whatsapp"]);
+  service.registerAdapter("whatsapp", {
+    isAvailable: async () => true,
+    send: async (params) => {
+      assert.match(params.content, /area: Fort Lauderdale, budget: 850,000, bedrooms: 3/);
+      providerCalls++;
+      return { success: true, externalMessageId: "synthetic-meta-delivery" };
+    },
+  });
+  const receipt = { provider: "meta", sender: "15550000001", destination: "test-phone-id", receivedAtMs: now.getTime() } as const;
+  rows = [...history];
+  await fixtureDb.transaction(async (tx) => {
+    await tx.execute(sql`INSERT INTO messages VALUES ('inbound', ${now.toISOString()}::timestamp, NULL,
+      'owner', 'contact', 'inbound', 'received', 'conversation')`);
+    await stageWhatsAppReply(tx, inbound as Message, receipt, false);
+  });
+  const turn = job.payload as Parameters<typeof enqueueRgeWhatsAppReply>[1];
+  await enqueueRgeWhatsAppReply("owner", turn, false, inbound.content);
+  const queued = (await pg.query<AutomationTimerJob>("SELECT * FROM automation_timer_jobs")).rows[0];
+  assert.equal(queued.status, "pending");
+  t.mock.method(storage, "tryAcquireAutomationSendDedup", async () => true);
+  t.mock.method(storage, "completeAutomationSendDedup", async () => undefined);
+  const integrated = { ...dependencies, coordinate: coordinatedSend, readReplyState: replyState,
+    guardSend: withAutomationSendGuard, send: service.sendMessage.bind(service) };
+  await processRgeWhatsAppReply({ ...job, id: queued.id, payload: queued.payload }, integrated);
   assert.equal(outcome, "completed");
-  await processRgeWhatsAppReply(job, dependencies);
+  await processRgeWhatsAppReply({ ...job, id: queued.id, payload: queued.payload }, integrated);
   assert.equal(providerCalls, 1);
+  assert.equal(rows.filter(row => (row as Message).id === pending.id).length, 1);
+  assert.equal((rows.at(-1) as Message).status, "sent");
+
 });
 
 test("durable WhatsApp enqueue stores one job per inbound and stays off until explicitly enabled", async (t) => {

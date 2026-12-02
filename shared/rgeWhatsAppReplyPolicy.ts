@@ -6,6 +6,17 @@ const PROPERTY = /\b(?:apartment|condo|house|home|neighbou?rhoods?|property|town
 const REQUEST = /\b(?:looking (?:to|for)|(?:i am|i.m|we are) selling|want to (?:buy|rent|sell)|need (?:an?|to)|interested in|(?:buy|rent|sell) (?:my|an?|the)|available for (?:rent|sale)|(?:can|could) (?:i|we|you)|busco|buscamos|quiero|necesito|me interesa|quisiera|en (?:venta|alquiler))\b|מחפש|מחפשת|מעוניי[ןנ]|רוצ[היםות]|לקנות|למכור|לשכור|האם/u;
 const TRANSACTION = /\b(?:buy|rent|rental|selling|sell|sale|lease|purchase|comprar|vender|comprar[íi]a|alquilar|rentar|alquiler|arrendar|venta)\b|לקנות|לרכוש|לקנייה|למכור|למכירה|לשכור|להשכרה|שכירות/u;
 // Implicit purchase intent requires a direct housing search and an objective criterion.
+const bedroomWords: Readonly<Record<string, number>> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  un: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+  אחד: 1, אחת: 1, שני: 2, שתי: 2, שלוש: 3, שלושה: 3, ארבע: 4, ארבעה: 4, חמש: 5, חמישה: 5,
+};
+export function normalizeHousingBedroomCounts(text: string) {
+  return text.replace(
+    /(?<![\p{L}\p{N}])([\p{L}]{2,8})(?=[-‐‑ ](?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים|חדרי שינה)(?![\p{L}\p{N}]))/giu,
+    (word) => Object.hasOwn(bedroomWords, word.toLowerCase()) ? String(bedroomWords[word.toLowerCase()]) : word,
+  );
+}
 const IMPLICIT_BUYER_SEARCH = [
   /\b(?:looking|searching) for (?:an? )?[1-9][0-9]?[-‐‑ ]bedrooms? (?:(?:single|multi)[-‐‑ ]family )?(?:house|home|apartment|condo|townhouse)(?![-‐‑\p{L}\p{N}])/u,
   /\b(?:busco|buscamos) (?:un[ao]? )?(?:casa|apartamento|piso|vivienda)(?: unifamiliar)? (?:(?:en [^.!?\r\n]{1,55} )?con|de) [1-9][0-9]? (?:habitaciones?|dormitorios?)\b/u,
@@ -47,11 +58,22 @@ export function fairHousingConcern(raw: string): boolean {
     (protectedTerm && (labelledLocation || EXCLUSION.test(exclusionText) || GROUP_LOCATION.test(text) || SCREENING.test(text)));
 }
 
+function excludedHousingText(text: string) {
+  return !text || text.length > 2000 || hasVehicleContext(text) || looksLikeSystemNotificationContent(text) ||
+      /\b(?:birthday party|come (?:over|to my house)|pick up the kids|family dinner|fiesta de cumplea[nñ]os|cena familiar)\b|יום הולדת|ארוחת משפחה/u.test(text);
+}
+
+export function isContextualHousingCandidate(raw: string) {
+  const text = customerAuthoredText(raw).trim().toLowerCase();
+  if (excludedHousingText(text) || fairHousingConcern(text) || SENSITIVE.test(text) || DECLINED.test(text)) return false;
+  // Require an outward-facing housing search before consulting the model.
+  return /\b(?:looking for|searching for|busco|buscamos) (?:[\p{L}0-9-]{1,24} ){0,5}(?:houses?|homes?|apartments?|condos?|townhouses?|casas?|apartamentos?|pisos?)(?=$|[,.!?]| (?:in|near|with|under|for sale|for rent|en|de|con) )|מחפש(?:ת|ים|ות)? (?:דירה|בית)(?=$|[,.!?]| [בעם])/u.test(text);
+}
+
 export function classifyRgeWhatsAppTurn(raw: string) {
   const text = customerAuthoredText(raw).trim().toLowerCase();
   const locale = housingLanguage(text);
-  if (!text || text.length > 2000 || hasVehicleContext(text) || looksLikeSystemNotificationContent(text) ||
-      /\b(?:birthday party|come (?:over|to my house)|pick up the kids|family dinner|fiesta de cumplea[nñ]os|cena familiar)\b|יום הולדת|ארוחת משפחה/u.test(text)) {
+  if (excludedHousingText(text)) {
     return { locale, kind: "unverified_intent" } as const;
   }
   if (SENSITIVE.test(text) || DECLINED.test(text) || /^(?:stop|baja|הסר)[.! ]*$/u.test(text)) return { locale, kind: "human_review" } as const;
