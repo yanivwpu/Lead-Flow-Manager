@@ -1,3 +1,4 @@
+import { aiProvider } from "../server/aiProvider";
 import { sql } from "drizzle-orm";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
 import { availableHousingQuestions, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation } from "../server/rgeWhatsAppConversation";
@@ -97,7 +98,8 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   let unknown = false;
   let timeoutAfterAcceptance = false;
   let entitlement = true;
-  let unsafeDraft = false;
+  let modelOutput = '{ "action": "budget", "confidence": 0.98 }';
+  let lastSentText = "";
   let typing = false;
   let takeOverDuringGeneration = false;
   let latestReply: Date | null = null;
@@ -118,6 +120,16 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: entitlement ? "pro" : "starter",
     workflowsEnabled: entitlement, effectiveHasAIBrain: entitlement }));
 
+  t.mock.method(aiProvider, "complete", async (capability, messages, options) => {
+    generations++;
+    assert.equal(capability, "automation");
+    assert.equal(options?.jsonMode, true);
+    assert.match(messages[0].content, /Do not draft text/);
+    assert.equal(JSON.parse(messages[1].content).inquiry, message.content);
+    if (takeOverDuringGeneration) contact.automationsPaused = true;
+    return modelOutput;
+  });
+
   const dependencies = {
     readReplyState: async () => ({
       revision: "0/-", uncertain: unknown, latestMessageId: null,
@@ -129,6 +141,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     guardSend: async (_input, work) => ({ ok: true, result: await work({ ok: true }) }),
     send: async (params) => {
       sendCount++;
+      lastSentText = params.content;
       latestReply = new Date();
       assert.equal(params.forceChannel, "whatsapp");
       assert.equal(params.enforceWhatsAppCustomerServiceWindow, true);
@@ -139,14 +152,6 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
         throw new Error("synthetic timeout after acceptance");
       }
       return { success: true, conversationId: "conversation", messageId: "outbound" };
-    },
-    generate: async () => {
-      generations++;
-      if (takeOverDuringGeneration) contact.automationsPaused = true;
-      return {
-        suggestion: unsafeDraft ? "I only rent to adults" : "budget",
-        confidence: 0.98, confidenceProvided: true, knowledgeGrounded: true, modelGenerationSucceeded: true,
-      };
     },
   } as NonNullable<Parameters<typeof processRgeWhatsAppReply>[1]>;
   const attempt = async (text: string, expectedReason?: string) => {
@@ -185,29 +190,48 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   await attempt(buyer, "delivery_unknown");
   unknown = false;
   assert.equal(generations, 0);
-  unsafeDraft = true;
-  await attempt(buyer, "reply_policy_hold");
-  unsafeDraft = false;
+  for (const [response, reason] of [
+    ["Thanks! What budget range works for you?", "action_invalid_output"],
+    ['{"reply":"Thanks! What budget range works for you?","confidence":0.98}', "action_invalid_output"],
+    ['{"action":"budget","confidence":0.98,"reply":"A listing is available in Miami Beach"}', "action_invalid_output"],
+    ['{"action":"geography","confidence":0.98}', "action_not_available"],
+    ['{"action":"budget","confidence":0.74}', "action_low_confidence"],
+    ['{"action":"hold","confidence":0.94}', "action_review_requested"],
+  ] as const) {
+    modelOutput = response;
+    await attempt(buyer, reason);
+  }
+  modelOutput = '{ "action": "budget", "confidence": 0.98 }';
   takeOverDuringGeneration = true;
   await attempt(buyer, "human_takeover");
   contact.automationsPaused = false;
   takeOverDuringGeneration = false;
   assert.equal(sendCount, 0);
 
+  modelOutput = '\n{ "confidence": 0.96, "action": "timing" }\n';
+  await attempt(miamiBuyer);
+  await attempt(miamiBuyer, "already_replied");
+  assert.equal(sendCount, 1);
+  assert.match(lastSentText, /area: Miami, budget: \$600,000, bedrooms: 3/);
+  assert.match(lastSentText, /When are you hoping to move/);
+  assert.doesNotMatch(lastSentText, /Miami Beach|available|listing/i);
+  latestReply = null;
+  modelOutput = '{ "action": "budget", "confidence": 0.98 }';
+
   await attempt("Quiero alquilar un apartamento");
   await attempt("Quiero alquilar un apartamento", "already_replied");
-  assert.equal(sendCount, 1);
-  assert.equal(completions, 1);
+  assert.equal(sendCount, 2);
+  assert.equal(completions, 2);
   latestReply = null;
   const countBeforeRefusal = generations;
   await attempt("Only show me neighborhoods without immigrants", "fair_housing_redirect_sent");
   assert.equal(generations, countBeforeRefusal);
-  assert.equal(sendCount, 2);
+  assert.equal(sendCount, 3);
   latestReply = null;
   timeoutAfterAcceptance = true;
   await attempt(buyer, "delivery_unknown");
   await attempt(buyer, "delivery_unknown");
-  assert.equal(sendCount, 3, "uncertain delivery never repeats the provider call");
+  assert.equal(sendCount, 4, "uncertain delivery never repeats the provider call");
 });
 
 test("durable WhatsApp enqueue stores one job per inbound and stays off until explicitly enabled", async (t) => {
