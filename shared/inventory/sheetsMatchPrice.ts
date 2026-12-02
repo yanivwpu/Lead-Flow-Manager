@@ -47,8 +47,8 @@ export function sheetsBudgetTerms(evidence: (string | undefined)[]) {
   };
 }
 
-export function usesNonDefaultBudgetUnits(evidence: string | undefined): boolean {
-  if (!evidence) return false;
+export function usesNonDefaultBudgetUnits(evidence: unknown): boolean {
+  if (typeof evidence !== "string" || !evidence) return false;
   const terms = sheetsBudgetTerms([evidence]);
   return terms.currency !== "USD" || terms.period !== "month";
 }
