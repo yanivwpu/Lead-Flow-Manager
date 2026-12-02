@@ -1,3 +1,4 @@
+import { groundedBuyerSuggestion } from "./rgeWhatsAppConversation";
 import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
 import { canPreferUnattendedRgeWhatsApp, canSendLegacyW2WhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
 import { fairHousingConcern, housingLanguage, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
@@ -11582,6 +11583,7 @@ export async function registerRoutes(
       let conversationAiControlForGate: unknown = null;
       let autoSendContext: {sendAttemptId:string;replyRevision:string;aiEpoch:number}|undefined;
       let contactWebchatIdForGate = "";
+      let groundedWhatsAppDraft: string | null = null;
       const resolvedConversationId =
         typeof chatId === "string" && chatId.trim() ? chatId.trim() : null;
 
@@ -11605,6 +11607,10 @@ export async function registerRoutes(
                 suggestion: fairHousingReplies[housingLanguage(latest.content)],
                 autoSendAllowed: false, autoSendReason: "fair_housing_request_not_applied",
               });
+            }
+            if (requestedMode !== "auto" && autoDispatch !== true && latest?.contentType === "text" &&
+                latest.content && (!latest.generatedBy || latest.generatedBy === "human")) {
+              groundedWhatsAppDraft = groundedBuyerSuggestion(latest.content);
             }
           }
         }
@@ -11683,6 +11689,16 @@ export async function registerRoutes(
       
       if (!conversationHistory || !Array.isArray(conversationHistory)) {
         return res.status(400).json({ error: "Conversation history required" });
+      }
+      if (groundedWhatsAppDraft) {
+        return res.json({
+          suggestion: groundedWhatsAppDraft,
+          autoSendAllowed: false,
+          status: fairUse.status,
+          shouldDowngradeToSuggestOnly: fairUse.shouldDowngradeToSuggestOnly,
+          contactId: resolvedContactId,
+          conversationId: resolvedConversationId,
+        });
       }
 
       const messagingChannel =
