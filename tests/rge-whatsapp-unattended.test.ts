@@ -90,6 +90,39 @@ test("current-turn real estate intent, neutrality and accessibility in three lan
 
 });
 
+const pompanoInquiry = "I’m looking for a single-family home in Pompano Beach three bedroom two bath up to 2000 ft.² and up to $650,000. Can you show me some?";
+const pompanoFollowUp = "In Pompano Beach?";
+
+test("Pompano Beach remains grounded in the inquiry and its short follow-up", () => {
+  const inbound = { id: "pompano-inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
+    direction: "inbound", contentType: "text", content: pompanoInquiry, createdAt: new Date(1000) } as Message;
+  assert.equal(contextualHousingEvidence(inbound.content!), true);
+  const first = resolveHousingConversation([inbound], 0, "buyer");
+  assert.deepEqual(first.context?.criteria, { geography: "Pompano Beach", size: "3", budget: "$650,000" });
+  assert.deepEqual(availableHousingQuestions(first.context!), ["timing"]);
+
+  const prior = { ...inbound, id: "pompano-outbound", direction: "outbound", status: "delivered",
+    generatedBy: "ai_brain", createdAt: new Date(2000), generationMeta: {
+      source: "rge_whatsapp_ai_reply", housingContext: { ...first.context, ask: "geography" },
+    } } as Message;
+  const followUp = { ...inbound, id: "pompano-follow-up", content: pompanoFollowUp, createdAt: new Date(3000) };
+  for (const ask of ["geography", "timing"]) {
+    const question = { ...prior, generationMeta: {
+      source: "rge_whatsapp_ai_reply", housingContext: { ...first.context, ask },
+    } } as Message;
+    const resolved = resolveHousingConversation([inbound, question, followUp], 0);
+    assert.equal(resolved.classification.kind, "buyer");
+    assert.deepEqual(resolved.context?.criteria, first.context?.criteria);
+    assert.equal(resolved.captured?.geography, "Pompano Beach");
+    assert.doesNotMatch(renderHousingPlan(resolved.context!, resolved.captured!, "timing"), /Which area|listing available/);
+  }
+  assert.equal(resolveHousingConversation([followUp], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, { ...followUp, conversationId: "other" }], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, followUp], 1).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, { ...followUp, content: "In my kitchen?" }], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, { ...followUp, content: "In a neighborhood without immigrants?" }], 0).classification.kind, "fair_housing");
+});
+
 test("server job sends once through a synthetic provider and holds unsafe, stale or claimed turns", async (t) => {
   const createdAt = new Date();
   const job = {
@@ -98,7 +131,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
       provider: "meta", destination: "synthetic-meta", receivedAtMs: createdAt.getTime(), sender: "15550000001", owner: null },
   } as AutomationTimerJob;
   const payload = job.payload as Record<string, unknown>;
-  const message = { id: "inbound", content: "", direction: "inbound", contentType: "text", userId: "owner", createdAt };
+  const message = { id: "inbound", contactId: "contact", conversationId: "conversation", content: "", direction: "inbound", contentType: "text", userId: "owner", createdAt };
   const contact = { userId: "owner", id: "contact", phone: "+15550000001", automationsPaused: false, tag: "" };
   const conv = { id: "conversation", userId: "owner", contactId: contact.id, channel: "whatsapp",
     windowExpiresAt: new Date(Date.now() + 3600_000), aiControl: {} };
@@ -121,7 +154,8 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   t.mock.method(storage, "getAiSettings", async () => settings);
   t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
   t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true, metaPhoneNumberId: "synthetic-meta" }));
-  t.mock.method(storage, "getMessages", async () => [message]);
+  const preceding: Message[] = [];
+  t.mock.method(storage, "getMessages", async () => [...preceding, message]);
   t.mock.method(storage, "getActivityEvents", async () => []);
   t.mock.method(storage, "createActivityEvent", async () => undefined);
   t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
@@ -154,7 +188,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     send: async (params) => {
       sendCount++;
       lastSentText = params.content;
-      latestReply = new Date();
+      latestReply = new Date(Math.max(Date.now(), message.createdAt.getTime()));
       assert.equal(params.forceChannel, "whatsapp");
       assert.equal(params.enforceWhatsAppCustomerServiceWindow, true);
       assert.equal(params.suppressFallback, true);
@@ -244,6 +278,22 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   await attempt(buyer, "delivery_unknown");
   await attempt(buyer, "delivery_unknown");
   assert.equal(sendCount, 4, "uncertain delivery never repeats the provider call");
+  unknown = false;
+  timeoutAfterAcceptance = false;
+  message.createdAt = new Date(Date.now() + 1000);
+  latestReply = new Date(message.createdAt.getTime() - 500);
+  preceding.push({ ...message, id: "pompano-ack", createdAt: latestReply, direction: "outbound",
+    content: "Which area should the Realtor focus on?", status: "delivered", generatedBy: "ai_brain",
+    generationMeta: { source: "rge_whatsapp_ai_reply", housingContext: {
+      kind: "buyer", locale: "en", ask: "geography", epoch: 0, criteria: { size: "3", budget: "$650,000" },
+    } } } as Message);
+  modelOutput = '{"action":"timing","confidence":0.96}';
+  await attempt(pompanoFollowUp);
+  assert.match(lastSentText, /area: Pompano Beach/);
+  assert.match(lastSentText, /When are you hoping to move/);
+  await attempt(pompanoFollowUp, "already_replied");
+  assert.equal(sendCount, 5, "the short follow-up reaches the provider once");
+
 });
 
 test("Fort Lauderdale search supersedes prior buyer criteria without trusting a failed reply", () => {
