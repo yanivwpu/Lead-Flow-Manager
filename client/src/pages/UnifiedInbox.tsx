@@ -536,7 +536,7 @@ export function UnifiedInbox() {
   ackIfVisibleRef.current = ackIfVisible;
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !sessionAligned) return;
 
     let ws: WebSocket | null = null;
     let heartbeat: ReturnType<typeof setInterval>;
@@ -567,7 +567,7 @@ export function UnifiedInbox() {
             setTeammateActivity(Array.isArray(msg.viewers)?msg.viewers.filter((v:any)=>v.userId!==user.id):[]);
             activityTimers.current=[setTimeout(()=>setTeammateActivity(current=>current.map(v=>({...v,isTyping:false}))),6500),setTimeout(()=>setTeammateActivity([]),46000)];
           }
-          if(msg.type==="inbox_resync"){
+          if (msg.type === "inbox_resync" || msg.type === "auth_success") {
             queryClient.invalidateQueries({queryKey:["/api/inbox"]});queryClient.invalidateQueries({queryKey:["/api/conversations"]});queryClient.invalidateQueries({queryKey:["/api/contacts"]});
           }
           if(["note_changed","ai_control_changed","reply_state_changed"].includes(msg.type)){
@@ -575,9 +575,7 @@ export function UnifiedInbox() {
             if(typeof msg.conversationId==="string")queryClient.invalidateQueries({queryKey:["/api/conversations",msg.conversationId]});
             queryClient.invalidateQueries({queryKey:["/api/inbox"]});
           }
-          if (msg.type === "auth_success") {
-            /* no-op */
-          } else if (msg.type === "contact_updated") {
+          if (msg.type === "contact_updated") {
             // Refresh the Inbox after shared contact changes, including stage moves.
             queryClient.refetchQueries({ queryKey: ["/api/inbox"], type: "active" });
             if (typeof msg.contactId === "string" && msg.contactId) {
@@ -691,7 +689,7 @@ export function UnifiedInbox() {
       clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [user, queryClient, toast]);
+  }, [user, sessionAligned, queryClient, toast]);
 
   const { data: subscription } = useSubscription();
 

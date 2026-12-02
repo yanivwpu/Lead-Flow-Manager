@@ -352,7 +352,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         enforceWhatsAppCustomerServiceWindow: true, content: draft, generatedBy: "ai_brain",
         generationMeta: { inboundMessageId: turn.messageId, source: KIND, policy: classification.kind, housingContext: nextContext, listingIds: [] },
       }));
-      return guarded.ok ? { ...guarded.result, reason: "provider_hold" } : { success: false, reason: guarded.reason };
+      return guarded.ok ? { ...guarded.result, reason: guarded.result.providerRejected ? "provider_auth_rejected" : "provider_hold" } : { success: false, reason: guarded.reason };
     });
     if (!result.success) return skip(result.reason || "provider_hold");
     if (classification.kind === "fair_housing") {

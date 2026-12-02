@@ -149,7 +149,7 @@ export async function beforeInboxProviderDispatch(pendingOutboundMessageId?: str
   ctx.dispatched = true;
 }
 export async function coordinatedSend<
-  T extends { success?: boolean; conversationId?: string; messageId?: string },
+  T extends { success?: boolean; conversationId?: string; messageId?: string; providerRejected?: boolean },
 >(
   input: SendTarget & {
     actorId?: string;
@@ -333,7 +333,7 @@ export async function coordinatedSend<
         const result = await sending.run(ctx, work);
         const state = result.success
           ? "sent"
-          : ctx.dispatched
+          : ctx.dispatched && !(input.channel === "whatsapp" && result.providerRejected)
             ? "unknown"
             : "failed";
         await db
@@ -349,11 +349,13 @@ export async function coordinatedSend<
           throw new InboxCoordinationError("delivery_unknown", 409, {
             attemptId,
           });
-        notifyUser(input.workspaceId, {
-          type: "reply_state_changed",
-          conversationId: result.conversationId || input.conversationId,
-          contactId: input.contactId,
-        });
+        if (input.channel !== "whatsapp") {
+          notifyUser(input.workspaceId, {
+            type: "reply_state_changed",
+            conversationId: result.conversationId || input.conversationId,
+            contactId: input.contactId,
+          });
+        }
         return result;
       } catch (error) {
         await db
@@ -376,6 +378,10 @@ export async function coordinatedSend<
             attemptId,
           });
         throw error;
+      } finally {
+        if (input.channel === "whatsapp") notifyUser(input.workspaceId, {
+          type: "reply_state_changed", conversationId: input.conversationId, contactId: input.contactId,
+        });
       }
     })
     .catch(async (error) => {

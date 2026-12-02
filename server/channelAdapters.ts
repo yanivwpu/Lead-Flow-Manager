@@ -1,3 +1,4 @@
+import { MetaWhatsAppTextSendError } from "./userMeta";
 import { withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
 import type { Contact } from "@shared/schema";
 import { storage } from "./storage";
@@ -188,7 +189,7 @@ class WhatsAppAdapter implements ChannelAdapter {
     contentType?: string;
     mediaUrl?: string;
     mediaFilename?: string;
-  }): Promise<{ success: boolean; externalMessageId?: string; error?: string }> {
+  }): Promise<{ success: boolean; externalMessageId?: string; error?: string; errorCode?: string; providerRejected?: boolean }> {
     try {
       const conversation = await storage.getConversation(params.conversationId);
       if (!conversation) {
@@ -266,6 +267,13 @@ class WhatsAppAdapter implements ChannelAdapter {
       console.log(`[WhatsAppAdapter] Text sent OK — provider=${result.provider} to=${phone} messageId=${result.messageId}`);
       return { success: true, externalMessageId: result.messageId };
     } catch (error: any) {
+      if (error instanceof MetaWhatsAppTextSendError) {
+        return {
+          success: false, error: error.message,
+          errorCode: [error.code, error.subcode].filter(v => v !== undefined).join(":") || undefined,
+          providerRejected: error.status >= 400 && error.status < 500 && [190, 10, 200, 131005].includes(error.code ?? 0),
+        };
+      }
       console.error(`[WhatsAppAdapter] Unexpected error — conversationId=${params.conversationId} error="${error.message}"`);
       return { success: false, error: error.message || "Failed to send WhatsApp message" };
     }

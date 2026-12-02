@@ -1,6 +1,12 @@
+import { MetaWhatsAppTextSendError, parseMetaStatusWebhook } from "../server/userMeta";
+import { onInboxEvent } from "../server/inboxRealtimeBus";
+import { notifyUser, presenceOriginAllowed, setupPresenceServer } from "../server/presence";
+import { createServer, type IncomingMessage } from "node:http";
+import { once } from "node:events";
+import { WebSocket } from "ws";
 import { withAutomationSendGuard } from "../server/automationSendGuard";
 import { channelService } from "../server/channelService";
-import { coordinatedSend, replyState } from "../server/inboxSendCoordination";
+import { beforeInboxProviderDispatch, coordinatedSend, replyState } from "../server/inboxSendCoordination";
 import { inboxSendRuntime } from "../server/inboxDispatchFence";
 import { aiProvider } from "../server/aiProvider";
 import { sql } from "drizzle-orm";
@@ -19,6 +25,7 @@ import { subscriptionService } from "../server/subscriptionService";
 import type { AutomationTimerJob } from "../shared/schema";
 
 const fortLauderdaleBuyer = "I'm looking for three bedroom house in Fort Lauderdale with a pool. My budget is around 850,000.";
+const revisedFortLauderdaleBuyer = "Actually, I've changed my mind. I'm looking for a three bedroom house with a pool in Fort Lauderdale. My maximum budget it's $850,000. Can you help me?";
 const miamiBuyer = "I'm still looking for a 3-bedroom single-family house in Miami, with a maximum budget of $600,000. I'm just starting my search.";
 const miamiShortBuyer = "I'm looking for a 3-bedroom house in Miami";
 
@@ -255,8 +262,11 @@ test("Fort Lauderdale search supersedes prior buyer criteria without trusting a 
   for (const rows of [[inbound(fortLauderdaleBuyer)], [prior, failed, inbound(fortLauderdaleBuyer)]]) {
     const resolved = resolveHousingConversation(rows, 0, "buyer");
     assert.equal(resolved.classification.kind, "buyer");
-    assert.deepEqual(resolved.context?.criteria, { geography: "Fort Lauderdale", budget: "850,000", size: "3" });
+    assert.deepEqual(resolved.context?.criteria, { geography: "Fort Lauderdale", budget: "850,000", size: "3", pool: "required" });
   }
+  const revised = resolveHousingConversation([prior, failed, inbound(revisedFortLauderdaleBuyer)], 0, "buyer");
+  assert.deepEqual(revised.context?.criteria, { geography: "Fort Lauderdale", budget: "$850,000", size: "3", pool: "required" });
+  assert.deepEqual(availableHousingQuestions(revised.context!), ["timing"]);
   assert.equal(resolveHousingConversation([prior, failed, inbound("My budget is around 850,000.")], 0).context?.criteria.budget, "850,000");
   assert.equal(resolveHousingConversation([prior, failed, inbound("Change my location to Fort Lauderdale.")], 0).context?.criteria.geography, "Fort Lauderdale");
   for (const text of ["My budget is around 850,000.", "Change my location to Fort Lauderdale.", "three bedrooms"]) {
@@ -271,7 +281,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const now = new Date();
   const inbound = {
     id: "inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
-    content: fortLauderdaleBuyer, direction: "inbound", contentType: "text", createdAt: now,
+    content: revisedFortLauderdaleBuyer, direction: "inbound", contentType: "text", createdAt: now,
   };
   const contact = { id: "contact", userId: "owner", phone: "+15550000001" };
   const conversation = {
@@ -308,11 +318,11 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(aiProvider, "complete", async (_capability, messages) => {
     const context = JSON.parse(messages[1].content);
     if (messages[0].content.startsWith("Classify")) {
-      assert.equal(context.inquiry, fortLauderdaleBuyer);
+      assert.equal(context.inquiry, revisedFortLauderdaleBuyer);
       assert.equal(context.verifiedHousingContext.criteria.geography, "Miami");
       return '{"intent":"buyer","confidence":0.96}';
     }
-    assert.deepEqual(context.criteria, { geography: "Fort Lauderdale", budget: "850,000", size: "3" });
+    assert.deepEqual(context.criteria, { geography: "Fort Lauderdale", budget: "$850,000", size: "3", pool: "required" });
     return '{"action":"timing","confidence":0.96}';
   });
   const job = {
@@ -328,7 +338,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     coordinate: async (params, work) => { beforeDispatch = params.beforeDispatch; return work(); },
     guardSend: async (_params, work) => ({ ok: true, result: await work({ ok: true }) }),
     send: async (params) => {
-      assert.match(params.content, /area: Fort Lauderdale, budget: 850,000, bedrooms: 3/);
+      assert.match(params.content, /3-bedroom homes with a pool in Fort Lauderdale, with a budget of \$850,000/);
       rows = [...history, pending];
       if (variant === "newer_inbound") rows.push({ ...inbound, id: "newer" });
       if (variant === "other_outbound") rows.push({ ...pending, id: "another-attempt" });
@@ -393,7 +403,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   service.registerAdapter("whatsapp", {
     isAvailable: async () => true,
     send: async (params) => {
-      assert.match(params.content, /area: Fort Lauderdale, budget: 850,000, bedrooms: 3/);
+      assert.match(params.content, /3-bedroom homes with a pool in Fort Lauderdale, with a budget of \$850,000/);
       providerCalls++;
       return { success: true, externalMessageId: "synthetic-meta-delivery" };
     },
@@ -411,14 +421,32 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.equal(queued.status, "pending");
   t.mock.method(storage, "tryAcquireAutomationSendDedup", async () => true);
   t.mock.method(storage, "completeAutomationSendDedup", async () => undefined);
+  const events: unknown[] = [];
+  const unsubscribe = onInboxEvent((workspace, event) => {
+    if (workspace === "owner" && event.type === "reply_state_changed") events.push(event);
+  });
+  t.after(unsubscribe);
   const integrated = { ...dependencies, coordinate: coordinatedSend, readReplyState: replyState,
     guardSend: withAutomationSendGuard, send: service.sendMessage.bind(service) };
   await processRgeWhatsAppReply({ ...job, id: queued.id, payload: queued.payload }, integrated);
   assert.equal(outcome, "completed");
+  assert.deepEqual(events, [{ type: "reply_state_changed", conversationId: "conversation", contactId: "contact" }]);
   await processRgeWhatsAppReply({ ...job, id: queued.id, payload: queued.payload }, integrated);
   assert.equal(providerCalls, 1);
   assert.equal(rows.filter(row => (row as Message).id === pending.id).length, 1);
   assert.equal((rows.at(-1) as Message).status, "sent");
+  const rejected = await coordinatedSend({
+    ...{ workspaceId: "owner", contactId: "contact", conversationId: "conversation", channel: "whatsapp" },
+    attemptId: "definite-auth-rejection", payload: { content: "Synthetic authentication failure" },
+  }, async () => {
+    await beforeInboxProviderDispatch();
+    return { success: false, providerRejected: true, errorCode: "190:463" };
+  });
+  assert.equal(rejected.errorCode, "190:463");
+  const state = (await pg.query<{ state: string }>("SELECT state FROM inbox_send_attempts WHERE id = 'definite-auth-rejection'")).rows[0];
+  assert.equal(state.state, "failed");
+  assert.equal(events.length, 2, "both successful and rejected WhatsApp attempts notify the Inbox");
+
 
 });
 
@@ -516,4 +544,66 @@ test("objective follow-ups inherit only a recent accepted reply on the same hous
   const burst = resolveHousingConversation([inbound("I want to buy a condo"), inbound("$500,000"), inbound("3 bedrooms")], 8);
   assert.deepEqual(burst.context?.criteria, { budget: "$500,000", size: "3" });
   assert.equal(resolveHousingConversation([inbound("I want to buy a condo"), inbound("See you at dinner"), inbound("3 bedrooms")], 8).classification.kind, "unverified_intent");
+});
+
+test("Meta text failures retain safe provider codes and the QA origin remains exact", () => {
+  const failure = new MetaWhatsAppTextSendError(401, { code: 190, error_subcode: 463, type: "OAuthException" });
+  assert.equal(failure.message, "Meta WhatsApp access token expired");
+  assert.deepEqual([failure.status, failure.code, failure.subcode, failure.type], [401, 190, 463, "OAuthException"]);
+  const callback = parseMetaStatusWebhook({ entry: [{ changes: [{ value: {
+    metadata: { phone_number_id: "test" },
+    statuses: [{ id: "test", status: "failed", errors: [{ code: 190, error_subcode: 463 }] }],
+  } }] }] });
+  assert.equal(callback?.errorCode, 190);
+  assert.equal(callback?.errorSubcode, 463);
+  const before = { NODE_ENV: process.env.NODE_ENV, APP_URL: process.env.APP_URL };
+  try {
+    process.env.NODE_ENV = "production";
+    delete process.env.APP_URL;
+    const request = { headers: { origin: "https://whachatcrm-qa.up.railway.app" } } as IncomingMessage;
+    assert.equal(presenceOriginAllowed(request), false);
+    process.env.APP_URL = request.headers.origin;
+    assert.equal(presenceOriginAllowed(request), true);
+    assert.equal(presenceOriginAllowed({ headers: { origin: "https://other.up.railway.app" } } as IncomingMessage), false);
+  } finally {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("QA workspace socket receives inbound and outbound status invalidations", { timeout: 8000 }, async (t) => {
+  const server = createServer();
+  const previousOrigin = process.env.APP_URL;
+  const origin = "https://whachatcrm-qa.up.railway.app";
+  process.env.APP_URL = origin;
+  const wss = setupPresenceServer(server, async () => ({
+    actorUserId: "owner", workspaceUserId: "owner", role: "owner", userName: "QA",
+  }));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address() as { port: number };
+  const ws = new WebSocket(`ws://127.0.0.1:${address.port}/ws/presence`, { origin });
+  t.after(async () => {
+    if (previousOrigin === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = previousOrigin;
+    ws.terminate();
+    await Promise.all([new Promise<void>(resolve => wss.close(() => resolve())),
+      new Promise<void>(resolve => server.close(() => resolve()))]);
+  });
+  await once(ws, "open");
+  const received = once(ws, "message");
+  ws.send(JSON.stringify({ type: "auth", userId: "owner" }));
+  assert.equal(JSON.parse(String((await received)[0])).type, "auth_success");
+
+  for (const [type, messageId] of [
+    ["new_message", "inbound"], ["reply_state_changed", "ai-outbound"], ["reply_state_changed", "delivery-status"],
+  ]) {
+    const next = once(ws, "message");
+    const event = { type, messageId, conversationId: "conversation", contactId: "contact" };
+    notifyUser("another-workspace", { ...event, messageId: "foreign" });
+    notifyUser("owner", event);
+    assert.deepEqual(JSON.parse(String((await next)[0])), event);
+  }
 });

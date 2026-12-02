@@ -281,6 +281,7 @@ export interface SendMessageResult {
   externalMessageId?: string;
   error?: string;
   errorCode?: string;
+  providerRejected?: boolean;
   fallbackUsed?: boolean;
 }
 
@@ -296,7 +297,7 @@ export interface ChannelAdapter {
     emailRich?: import("@shared/emailChannel").EmailRichSendPayload;
     sentByUserId?: string;
     userId?: string;
-  }): Promise<{ success: boolean; externalMessageId?: string; error?: string; messageId?: string; conversationId?: string }>;
+  }): Promise<{ success: boolean; externalMessageId?: string; error?: string; errorCode?: string; providerRejected?: boolean; messageId?: string; conversationId?: string }>;
   
   isAvailable(userId: string): Promise<boolean>;
 }
@@ -904,7 +905,7 @@ class ChannelService {
       await storage.updateMessage(message.id, {
         status: "failed",
         errorMessage: displayErr,
-        ...(windowClass ? { errorCode: "meta_reply_window" as const } : {}),
+        ...(windowClass ? { errorCode: "meta_reply_window" as const } : sendResult.errorCode ? { errorCode: sendResult.errorCode } : {}),
         ...(webchatCode ? { errorCode: webchatCode } : {}),
       });
       console.warn(
@@ -915,7 +916,8 @@ class ChannelService {
         messageId: message.id,
         channel: targetChannel,
         error: displayErr,
-        errorCode: webchatCode,
+        errorCode: webchatCode || sendResult.errorCode,
+        ...(sendResult.providerRejected ? { providerRejected: true } : {}),
       };
     }
 
@@ -1028,7 +1030,7 @@ class ChannelService {
       mediaFilename?: string;
       pendingOutboundMessageId?: string;
     }
-  ): Promise<{ success: boolean; externalMessageId?: string; error?: string }> {
+  ): Promise<{ success: boolean; externalMessageId?: string; error?: string; errorCode?: string; providerRejected?: boolean }> {
     const freshContact = await storage.getContact(params.contactId);
     if (!freshContact || freshContact.userId !== userId) return { success: false, error: "Contact not found" };
     const { contactHasDoNotContact } = await import("./automationSendGuard");
