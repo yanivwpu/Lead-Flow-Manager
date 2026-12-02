@@ -12,6 +12,93 @@ import { inboxContentReadLimiter } from "../inboxContentRateLimit";
 import { replyState } from "../inboxSendCoordination";
 // Temporary QA-only reply snapshot. Remove after diagnosis.
 const qaOwner = "2f863f66-7e8f-4bff-80f9-87905ddd97ac";
+const qaIncidentInbound = "2d4399f8-88a1-45cc-950b-2d4c131b38b7";
+const qaIncidentOutbound = "7fad6302-dd31-4edc-8083-a1fadc7e2a6b";
+const qaIncidentAttempt = `rge_whatsapp_ai_reply:${qaOwner}:${qaIncidentInbound}`;
+const qaReviewPath = "/qa/rge-delivery-review";
+const qaOrigin = "https://whachatcrm-qa.up.railway.app";
+
+function canReviewQaIncident(req: import("express").Request) {
+  return req.user?.id === qaOwner && inboxWorkspaceId(req) === qaOwner &&
+    !req.user.deletionRequestedAt && isEmailVerified(req.user);
+}
+
+const qaIncident = sql`
+  SELECT a.id, a.state, o.id AS outbound_id, o.status AS outbound_status,
+         NULLIF(o.external_message_id, '') IS NOT NULL AS provider_id_saved,
+         CASE WHEN o.error_code ~ '^[0-9]{1,9}(:[0-9]{1,9})?$' THEN o.error_code END AS error_code,
+         COALESCE(o.status = 'failed' AND NULLIF(o.external_message_id, '') IS NULL
+           AND a.result->>'providerRejected' = 'true'
+           AND o.error_code ~ '^(190|10|200|131005)(:[0-9]{1,9})?$', false) AS definite_rejection
+  FROM inbox_send_attempts a
+  JOIN messages i ON i.id = ${qaIncidentInbound} AND i.user_id = a.workspace_id
+    AND i.conversation_id = a.conversation_id AND i.contact_id = a.contact_id AND i.direction = 'inbound'
+  JOIN conversations c ON c.id = i.conversation_id AND c.user_id = i.user_id
+    AND c.contact_id = i.contact_id AND c.channel = 'whatsapp'
+  JOIN messages o ON o.id = ${qaIncidentOutbound} AND o.user_id = i.user_id AND o.contact_id = i.contact_id
+    AND o.conversation_id = i.conversation_id AND o.direction = 'outbound' AND o.generated_by = 'ai_brain'
+    AND o.generation_meta->>'source' = 'rge_whatsapp_ai_reply' AND o.generation_meta->>'inboundMessageId' = i.id
+  WHERE a.id = ${qaIncidentAttempt} AND a.sequence = 2 AND a.workspace_id = ${qaOwner}
+    AND a.scope = 'contact:' || a.contact_id || ':whatsapp'
+`;
+
+function registerQaIncidentReview(app: Express) {
+  app.get(qaReviewPath, inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!canReviewQaIncident(req)) return res.status(404).json({ error: "Not found" });
+    try {
+      const { rows: [row] } = await db.execute(qaIncident);
+      if (!row || row.state !== "unknown" || row.outbound_status !== "failed") {
+        return res.status(409).json({ error: "The exact QA attempt is unavailable, already closed, or no longer failed." });
+      }
+      const code = typeof row.error_code === "string" && /^[0-9]{1,9}(:[0-9]{1,9})?$/.test(row.error_code) ? row.error_code : "unavailable";
+      const evidence = row.definite_rejection === true ? "A definite authentication rejection was recorded."
+        : row.provider_id_saved === true ? "A Meta message ID was recorded. This does not establish non-acceptance."
+        : "No Meta message ID or definite authentication rejection was recorded. Provider acceptance remains unverified.";
+      return res.type("html").send(`<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Review RGE QA delivery</title><main>
+<h1>Review the earlier QA send</h1>
+<p>Attempt 2 is unknown and outbound 7fad6302-dd31-4edc-8083-a1fadc7e2a6b is failed.</p>
+<p>${evidence} Stored error code ${code}.</p>
+<form method="post" action="${qaReviewPath}">
+<label><input type="checkbox" name="reviewed" value="close-without-replay" required>
+I reviewed the saved evidence and approve closing this exact attempt without replay.</label>
+<button type="submit">Close attempt without replay</button>
+</form></main></html>`);
+    } catch {
+      return res.status(500).json({ error: "QA review unavailable" });
+    }
+  });
+  app.post(qaReviewPath, inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!canReviewQaIncident(req)) return res.status(404).json({ error: "Not found" });
+    if (req.get("Origin") !== qaOrigin || req.body?.reviewed !== "close-without-replay") {
+      return res.status(403).json({ error: "Explicit same-origin review required" });
+    }
+    try {
+      const changed = await db.execute(sql`
+        WITH incident AS (${qaIncident} FOR UPDATE OF a, o)
+        UPDATE inbox_send_attempts a
+        SET state = 'failed', updated_at = now(),
+            result = COALESCE(a.result, '{}'::jsonb) || jsonb_build_object(
+              'success', false, 'qaReviewedResolution', jsonb_build_object(
+                'by', ${qaOwner}::text, 'at', now(), 'priorState', a.state, 'priorUpdatedAt', a.updated_at,
+                'mode', CASE WHEN incident.definite_rejection THEN 'definite_rejection' ELSE 'reviewed_no_replay' END,
+                'outboundId', incident.outbound_id, 'providerIdSaved', incident.provider_id_saved,
+                'providerErrorCode', incident.error_code, 'priorResult', a.result
+              )
+            )
+        FROM incident WHERE a.id = incident.id AND a.state = 'unknown' AND incident.outbound_status = 'failed'
+        RETURNING a.id
+      `);
+      if (!changed.rows.length) return res.status(409).json({ error: "The exact QA attempt is unavailable or no longer qualifies." });
+      return res.redirect(303, "/api/qa/rge-inbound-diagnostic");
+    } catch {
+      return res.status(500).json({ error: "QA review could not be completed" });
+    }
+  });
+}
+
 const qaReasons = new Set([
   "delivery_unknown", "turn_superseded", "send_in_progress", "already_replied", "paused", "entitlement",
   "provider_unavailable", "provider_hold", "provider_auth_rejected", "workflow_owns_reply", "chatbot_owns_reply",
@@ -33,10 +120,10 @@ function isDedicatedQa() {
 
 export function registerInboxSendStateRoutes(app: Express) {
   if (isDedicatedQa()) {
+    registerQaIncidentReview(app);
     app.get("/api/qa/rge-inbound-diagnostic", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
-      if (req.user?.id !== qaOwner || inboxWorkspaceId(req) !== qaOwner ||
-          req.user.deletionRequestedAt || !isEmailVerified(req.user)) {
+      if (!canReviewQaIncident(req)) {
         return res.status(404).json({ error: "Not found" });
       }
       try {
@@ -56,6 +143,7 @@ export function registerInboxSendStateRoutes(app: Express) {
                  j.id AS job_id, j.status AS job_status, j.run_at, j.locked_at, j.fail_count, j.last_error,
                  j.payload->>'owner' AS reply_owner, j.payload->>'awaitingArbitration' AS awaiting_arbitration,
                  current_attempt.state AS current_attempt_state,
+                 current_attempt.result->'qaReviewedResolution'->>'mode' AS qa_reviewed_resolution,
                  outbound.id AS outbound_id, outbound.status AS outbound_status,
                  CASE WHEN outbound.error_code ~ '^[0-9]{1,9}(:[0-9]{1,9})?$'
                       THEN outbound.error_code END AS provider_error_code,
