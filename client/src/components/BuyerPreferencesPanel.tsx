@@ -82,12 +82,17 @@ function buyerChipDisplay(chip: BuyerPreferenceChip, t: TFunction, language: str
     ).join("–");
     value = chip.id === "beds" ? t("rgeMatching.beds", { number }) : t("rgeMatching.baths", { number });
   } else if (chip.id === "budget") {
-    const price = value.replace(/^(Up to |From )|\/mo$/g, "").replace(/\$([\d.]+)([kM])?/g, (_, amount, scale) =>
+    const price = value.replace(/^(Up to |From )|\/(?:day|wk|mo|yr)$/g, "").replace(/\$([\d.]+)([kM])?/g, (_, amount, scale) =>
       formatRegionalNumber(Number(amount) * (scale === "M" ? 1_000_000 : scale === "k" ? 1_000 : 1), language, {
         style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1,
       }),
     );
-    const withPeriod = value.endsWith("/mo") ? t("rgeMatching.priceMonthly", { price }) : price;
+    const period = value.match(/\/(day|wk|mo|yr)$/)?.[1];
+    const periodLabel = period && {
+      day: "rgeMatching.priceDaily", wk: "rgeMatching.priceWeekly",
+      mo: "rgeMatching.priceMonthly", yr: "rgeMatching.priceYearly",
+    }[period as "day" | "wk" | "mo" | "yr"];
+    const withPeriod = periodLabel ? t(periodLabel, { price }) : price;
     value = value.startsWith("Up to ") ? t("rgeMatching.upTo", { price: withPeriod })
       : value.startsWith("From ") ? t("rgeMatching.from", { price: withPeriod }) : withPeriod;
   } else if (chip.id === "timeline") {

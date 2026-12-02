@@ -1,3 +1,4 @@
+import { sheetsBudgetTerms, sheetsPriceInBudgetUnits, type SheetsMatchPrice } from "./sheetsMatchPrice";
 import type { BuyerGeoConstraint, BuyerPreferenceProfile } from "../buyerPreferenceSchema";
 import { isAreaSpecificSoftArea } from "../buyerPreferenceFieldClassification";
 import type { InventoryListingDetails } from "./inventoryListingSchema";
@@ -41,6 +42,7 @@ export type BuyerMatchCriteria = {
   areas: string[];
   priceMin: number | null;
   priceMax: number | null;
+  sheetsBudget?: ReturnType<typeof sheetsBudgetTerms>;
   bedsMin: number | null;
   bedsMax: number | null;
   bathsMin: number | null;
@@ -71,6 +73,8 @@ export type BuyerMatchCriteria = {
 
 export type MatchListingInput = {
   id: string;
+  sheets?: { price: SheetsMatchPrice | null; neighborhood?: string; title?: string };
+  country?: string | null;
   providerListingId: string;
   status: string;
   priceCents: number | null;
@@ -164,8 +168,19 @@ export function normalizeListingPropertyType(
   return mapped ?? (combined ? normalizeText(combined).replace(/-/g, "_") : null);
 }
 
+const sheetsPropertyTypes = new Map([
+  ["apartamento", "condo"], ["departamento", "condo"], ["piso", "condo"], ["דירה", "condo"],
+  ["casa", "house"], ["casa unifamiliar", "house"], ["בית", "house"], ["בית פרטי", "house"],
+  ["casa adosada", "townhouse"], ["terreno", "land"], ["מגרש", "land"],
+  ["multifamiliar", "multi_family"],
+]);
+
 /** Property type for matching — RESO fields first; description never upgrades attached/unit rows to house. */
 export function resolveListingPropertyType(listing: MatchListingInput): string | null {
+  if (listing.sheets && listing.propertyType) {
+    const mapped = sheetsPropertyTypes.get(normalizeText(listing.propertyType));
+    if (mapped) return mapped;
+  }
   const hint = [listing.description, ...(listing.features ?? [])].filter(Boolean).join(" ");
   return normalizeListingPropertyType(
     listing.propertyType,
@@ -280,6 +295,7 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     areas,
     priceMin,
     priceMax,
+    sheetsBudget: sheetsBudgetTerms([profile.priceMin?.evidence, profile.priceMax?.evidence]),
     bedsMin,
     bedsMax,
     bathsMin,
@@ -310,12 +326,14 @@ function listingHaystack(listing: MatchListingInput): string {
     listing.addressLine1,
     listing.addressLine2,
     listing.zip,
+    listing.sheets && listing.country,
+    listing.sheets?.neighborhood,
     listing.description,
     listing.propertyType,
     listing.propertySubtype,
     ...listingFeatureTerms(listing),
   ];
-  return normalizeText(parts.filter(Boolean).join(" "));
+  return normalizeText(parts.filter(Boolean).join(" ")).normalize("NFC");
 }
 
 /** Deal-breaker scan — omit MLS feature tokens (noisy after RESO sync). */
@@ -359,8 +377,23 @@ export function passesMatchingPoolHardGates(
   return passesHardGates(listing, criteria);
 }
 
+function priceForMatching(listing: MatchListingInput, criteria: BuyerMatchCriteria): number | null {
+  if (!listing.sheets) return listing.priceCents == null ? null : listing.priceCents / 100;
+  const isRental = listing.listingDetails?.listingTransactionType === "rent";
+  return sheetsPriceInBudgetUnits(listing.sheets.price, isRental, criteria.sheetsBudget);
+}
+
+function sheetsTransactionExclusion(listing: MatchListingInput, criteria: BuyerMatchCriteria): string | null {
+  const transaction = listing.listingDetails?.listingTransactionType;
+  if (criteria.transactionIntent === "buy" && transaction !== "sale") return "rental/lease listing";
+  if (criteria.transactionIntent === "rent" && transaction !== "rent") return "not a rental/lease listing";
+  return null;
+}
+
 function passesHardGates(listing: MatchListingInput, criteria: BuyerMatchCriteria): boolean {
-  if (criteria.transactionIntent === "buy") {
+  if (listing.sheets) {
+    if (sheetsTransactionExclusion(listing, criteria)) return false;
+  } else if (criteria.transactionIntent === "buy") {
     if (listingIsRentalOrLease(listing)) return false;
     if (
       listingIsLikelyMonthlyRentPrice(listing.priceCents, {
@@ -401,15 +434,10 @@ function passesHardGates(listing: MatchListingInput, criteria: BuyerMatchCriteri
     if (geo.hardExclude) return false;
   }
 
-  if (criteria.priceMax != null && listing.priceCents != null) {
-    const price = listing.priceCents / 100;
-    if (price > criteria.priceMax) return false;
-  }
-
-  if (criteria.priceMin != null && listing.priceCents != null) {
-    const price = listing.priceCents / 100;
-    if (price < criteria.priceMin) return false;
-  }
+  const price = priceForMatching(listing, criteria);
+  if (listing.sheets && price == null && (criteria.priceMin != null || criteria.priceMax != null)) return false;
+  if (price != null && criteria.priceMax != null && price > criteria.priceMax) return false;
+  if (price != null && criteria.priceMin != null && price < criteria.priceMin) return false;
 
   if (criteria.bedsMin != null && listing.beds != null && listing.beds < criteria.bedsMin) {
     return false;
@@ -437,15 +465,15 @@ function areaMatchScore(
 ): { points: number; max: number; reasons: string[] } {
   if (areas.length === 0) return { points: 0, max: 0, reasons: [] };
   const hay = listingHaystack(listing);
-  const cityNorm = normalizeText(listing.city ?? "");
+  const cityNorm = normalizeText(listing.city ?? "").normalize("NFC");
 
   for (const area of areas) {
-    const a = normalizeText(area);
+    const a = normalizeText(area).normalize("NFC");
     if (!a) continue;
     if (cityNorm === a) {
       return { points: 30, max: 30, reasons: ["Matches preferred area"] };
     }
-    if (cityNorm.includes(a) || a.includes(cityNorm)) {
+    if ((!listing.sheets || cityNorm) && (cityNorm.includes(a) || a.includes(cityNorm))) {
       return { points: 24, max: 30, reasons: ["Near preferred area"] };
     }
     if (hay.includes(a)) {
@@ -690,7 +718,9 @@ export function scoreListingAgainstCriteria(
 
   const area = areaMatchScore(listing, criteria.areas);
   const softGeo = softGeoPreferenceScore(listing, criteria.softGeoPreferences);
-  const price = priceMatchScore(listing.priceCents, criteria.priceMin, criteria.priceMax);
+  const comparablePrice = listing.sheets ? priceForMatching(listing, criteria) : null;
+  const cents = listing.sheets ? (comparablePrice == null ? null : comparablePrice * 100) : listing.priceCents;
+  const price = priceMatchScore(cents, criteria.priceMin, criteria.priceMax);
   const pType = propertyTypeScore(listing, criteria.propertyTypes);
   const bedsBaths = bedsBathsScore(listing, criteria.bedsMin, criteria.bedsMax, criteria.bathsMin);
   const sqft = sqftScore(listing, criteria.sqftMin, criteria.sqftMax);
@@ -876,7 +906,10 @@ export function getListingExclusionReason(
   const breaker = hitsDealBreaker(listing, criteria.dealBreakers);
   if (breaker) return `deal-breaker: ${breaker}`;
 
-  if (criteria.transactionIntent === "buy") {
+  if (listing.sheets) {
+    const exclusion = sheetsTransactionExclusion(listing, criteria);
+    if (exclusion) return exclusion;
+  } else if (criteria.transactionIntent === "buy") {
     if (listingIsRentalOrLease(listing)) return "rental/lease listing";
     if (
       listingIsLikelyMonthlyRentPrice(listing.priceCents, {
@@ -917,17 +950,14 @@ export function getListingExclusionReason(
     if (geo.hardExclude) return "outside geo constraint";
   }
 
-  if (criteria.priceMax != null && listing.priceCents != null) {
-    const price = listing.priceCents / 100;
-    if (price > criteria.priceMax) {
-      return criteria.transactionIntent === "rent" ? "over rent budget" : "over budget";
-    }
+  const price = priceForMatching(listing, criteria);
+  if (listing.sheets && price == null && (criteria.priceMin != null || criteria.priceMax != null)) {
+    return "price, currency or rental period cannot be compared to budget";
   }
-
-  if (criteria.priceMin != null && listing.priceCents != null) {
-    const price = listing.priceCents / 100;
-    if (price < criteria.priceMin) return "under budget floor";
+  if (price != null && criteria.priceMax != null && price > criteria.priceMax) {
+    return criteria.transactionIntent === "rent" ? "over rent budget" : "over budget";
   }
+  if (price != null && criteria.priceMin != null && price < criteria.priceMin) return "under budget floor";
 
   if (criteria.bedsMax != null && listing.beds != null && listing.beds > criteria.bedsMax) {
     return "over bedroom max";
@@ -1361,7 +1391,7 @@ export function auditBuySearchMatchFunnel(
 
   for (const listing of listings) {
     if (listing.city == null || listing.city.trim() === "") dq.nullCity += 1;
-    if (listing.priceCents == null) dq.nullPrice += 1;
+    if (listing.sheets ? !listing.sheets.price : listing.priceCents == null) dq.nullPrice += 1;
     if (listing.beds == null) dq.nullBeds += 1;
     if (!listing.propertyType && !listing.propertySubtype) dq.nullPropertyType += 1;
     if (listing.listingDetails?.pool == null && !listingHasPoolSignal(listing)) dq.nullPoolField += 1;
@@ -1369,7 +1399,7 @@ export function auditBuySearchMatchFunnel(
     if (!isMatchableInventoryStatus(listing.status as InventoryListingStatus)) continue;
     nStatus += 1;
 
-    const passesTxn =
+    const passesTxn = listing.sheets ? !sheetsTransactionExclusion(listing, criteria) :
       criteria.transactionIntent === "rent"
         ? isRentListingForCriteria(listing)
         : criteria.transactionIntent === "buy"
@@ -1384,7 +1414,8 @@ export function auditBuySearchMatchFunnel(
     if (!passesPropertyTypeGate(listing, criteria.propertyTypes)) continue;
     nType += 1;
 
-    if (priceMax != null && listing.priceCents != null && listing.priceCents / 100 > priceMax) continue;
+    const comparablePrice = priceForMatching(listing, criteria);
+    if (priceMax != null && (comparablePrice == null ? listing.sheets : comparablePrice > priceMax)) continue;
     nPrice += 1;
 
     if (bedsMin != null && listing.beds != null && listing.beds < bedsMin) continue;
@@ -1447,7 +1478,7 @@ export function auditBuySearchMatchFunnel(
     { label: `area: ${areaLabel}`, count: nArea },
     { label: `property type: ${typeLabel}`, count: nType },
     ...(priceMax != null
-      ? [{ label: `price <= $${priceMax.toLocaleString()}`, count: nPrice }]
+      ? [{ label: `price <= ${listings.some(listing => listing.sheets) ? "" : "$"}${priceMax.toLocaleString()}`, count: nPrice }]
       : [{ label: "price cap (none)", count: nPrice }]),
     ...(bedsMin != null || bedsMax != null
       ? [{ label: bedsFunnelLabel, count: nBeds }]

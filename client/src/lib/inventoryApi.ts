@@ -20,6 +20,7 @@ export type InventoryConnectorStatus = {
   featureEnabled: boolean;
   rgeInstalled: boolean;
   canUse: boolean;
+  sheetsMatchingActive?: boolean;
   reason: "feature_disabled" | "rge_not_installed" | "ok";
 };
 
@@ -55,8 +56,16 @@ export type PublicInventorySource = {
   updatedAt: string | null;
 };
 
-export async function fetchInventoryStatus(): Promise<InventoryConnectorStatus> {
-  const res = await fetch("/api/inventory/status", { credentials: "include", cache: "no-store" });
+export function fetchInboxInventoryStatus(): Promise<InventoryConnectorStatus> {
+  return fetchInventoryStatusAt("/api/inventory/status/inbox");
+}
+
+export function fetchInventoryStatus(): Promise<InventoryConnectorStatus> {
+  return fetchInventoryStatusAt("/api/inventory/status");
+}
+
+async function fetchInventoryStatusAt(path: string): Promise<InventoryConnectorStatus> {
+  const res = await fetch(path, { credentials: "include", cache: "no-store" });
   if (res.status === 401) throw new Error("401: Unauthorized");
   if (!res.ok) {
     return {

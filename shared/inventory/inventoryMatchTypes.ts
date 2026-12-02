@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sheetsMatchPriceSchema } from "./sheetsMatchPrice";
 
 export const inventoryMatchListingSummarySchema = z.object({
   id: z.string(),
@@ -7,6 +8,13 @@ export const inventoryMatchListingSummarySchema = z.object({
   city: z.string().nullable(),
   state: z.string().nullable(),
   addressLine1: z.string().nullable(),
+  sheets: z.object({
+    price: sheetsMatchPriceSchema.nullable(),
+    title: z.string().optional(),
+    transaction: z.enum(["rent", "sale"]).optional(),
+    country: z.string().nullable(),
+    postalCode: z.string().nullable(),
+  }).optional(),
   priceCents: z.number().nullable(),
   currency: z.string().nullable().optional(),
   beds: z.number().nullable(),
@@ -24,7 +32,7 @@ export const inventoryMatchResultSchema = z.object({
   score: z.number().min(0).max(100),
   reasons: z.array(z.string()),
   listing: inventoryMatchListingSummarySchema,
-  /** Verified direct-share URL — present on every Copilot match. */
+  /** Verified direct-share URL — present on shareable MLS matches. */
   shareUrl: z.string().url().optional(),
   directShareAllowed: z.boolean().optional(),
 });

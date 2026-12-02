@@ -30,8 +30,8 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
     await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
     await pool.end();
   });
-  await fixture.query("create table users(id varchar primary key, deletion_requested_at timestamp); create table integrations(id varchar primary key)");
-  for (const migration of ["0031_inventory_sources", "0032_inventory_listings", "0038_inventory_listing_flyer_fields",
+  await fixture.query("create table users(id varchar primary key, deletion_requested_at timestamp); create table integrations(id varchar primary key); create table contacts(id varchar primary key)");
+  for (const migration of ["0031_inventory_sources", "0032_inventory_listings", "0033_contact_inventory_saved_matches", "0038_inventory_listing_flyer_fields",
     "0041_inventory_listing_public_slug", "0045_inventory_listing_compliance"]) {
     await fixture.query(readFileSync(new URL("../migrations/" + migration + ".sql", import.meta.url), "utf8"));
   }
@@ -44,7 +44,7 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
   const { subscriptionService } = await import("../server/subscriptionService");
   const { encryptSourceCredentials, getInventorySourceByProvider, getInventoryListing, getPublicShareListing, fetchMatchingPoolListings } =
     await import("../server/inventory/inventoryDb");
-  const { changeSheetsSync, claimSheetsSource, runSheetsInventoryTick, sheetsSyncView } = await import("../server/inventory/googleSheetsSync");
+  const { changeSheetsSync, claimSheetsSource, runSheetsInventoryTick, sheetsSyncView, loadSheetsListingsForAgentMatching } = await import("../server/inventory/googleSheetsSync");
   t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true }));
   const header = ["Property ID", "Sale / Rent", "Status", "Price", "Currency", "Rental Period", "Property Size", "Size Unit"];
@@ -90,6 +90,7 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
   const stored = async () => (await fixture.query("select * from inventory_listings where user_id=$1 order by provider_listing_id", [owner])).rows;
   const view = async () => sheetsSyncView(await getInventorySourceByProvider(owner, "google_sheets"));
   const run = async () => { await changeSheetsSync(owner, "sync"); await runSheetsInventoryTick(); };
+  assert.deepEqual(await loadSheetsListingsForAgentMatching(owner), []);
   await assert.rejects(changeSheetsSync(other, "sync"), /accessRequired/);
   await runSheetsInventoryTick();
   assert.equal(google.mock.callCount(), 0, "Phase 2 source and non-allowlisted queued source stay untouched");
@@ -112,6 +113,38 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
   ]);
   assert.equal(await getPublicShareListing(initial[0].id), undefined);
   assert.equal((await fetchMatchingPoolListings(owner)).listings.length, 0);
+  assert.deepEqual((await loadSheetsListingsForAgentMatching(owner)).map(row => row.id).sort(), initial.map(row => row.id).sort());
+  assert.deepEqual(await loadSheetsListingsForAgentMatching(other), []);
+
+  const { findMatchingListingsForContact, findMatchingListingsForContactActionContext } = await import("../server/inventory/inventoryMatchingService");
+  const contactId = randomUUID();
+  const preference = { source: "explicit", confidence: 1, updatedAt: new Date().toISOString() };
+  const buyer = { id: contactId, userId: owner, buyerPreferenceProfile: {
+    schemaVersion: 1, profileStatus: "ready", agentConfirmedAt: preference.updatedAt,
+    transactionIntent: { ...preference, value: "rent" },
+    priceMax: { ...preference, value: 5500, evidence: "up to ₪5,500 per month" },
+  } };
+  t.mock.method(storage, "getContact", async (id: string) => id === contactId ? buyer : undefined);
+  const matches = await findMatchingListingsForContact(contactId, owner, { agentInbox: { includeMls: true } });
+  assert.equal(matches.matchCount, 1);
+  assert.equal(matches.matches[0].listingId, initial[0].id);
+  assert.deepEqual(matches.matches[0].listing.sheets?.price, { amount: "5234.50", currency: "ILS", rentalPeriod: "month" });
+  assert.equal(matches.matches[0].directShareAllowed, false);
+  assert.equal(matches.matches[0].shareUrl, undefined);
+  assert.equal((await findMatchingListingsForContact(contactId, other, { agentInbox: { includeMls: false } })).httpStatus, 403);
+  assert.equal((await findMatchingListingsForContact(contactId, owner)).matchCount, 0);
+  assert.equal((await findMatchingListingsForContactActionContext(contactId, owner)).actionContext.matches.length, 0);
+  const recommendations = await findMatchingListingsForContactActionContext(contactId, owner, { includeSheets: true });
+  assert.deepEqual(recommendations.actionContext.matches, matches.matches);
+  const foreign = await findMatchingListingsForContactActionContext(contactId, other, { includeSheets: true });
+  assert.equal(foreign.httpStatus, 403);
+  assert.deepEqual(foreign.actionContext.matches, []);
+
+  rows[1][3] = "invalid amount";
+  await run();
+  assert.equal((await stored())[1].status, "active", "invalid historical record is retained");
+  assert.deepEqual((await loadSheetsListingsForAgentMatching(owner)).map(row => row.id), [initial[0].id]);
+  rows[1][3] = "200000";
 
   rows = [rows[1], [...rows[0]]];
   rows[1][2] = "Rented";
@@ -128,6 +161,7 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
   assert.equal(current[0].status, "off_market", "invalid known IDs retain their previous status");
   assert.equal(current[1].status, "inactive", "deleted rows are inactivated");
   assert.equal((await view()).invalid, 1);
+  assert.deepEqual(await loadSheetsListingsForAgentMatching(owner), []);
   const lastSuccess = (await view()).lastSuccessfulAt;
   rows = [];
   for (const error of ["temporary", "partial", "limited"]) {
@@ -163,6 +197,7 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
     await entered;
     assert.equal(await claimSheetsSource([owner]), undefined, "independent database claimant cannot overlap");
     await changeSheetsSync(owner, "pause");
+    assert.deepEqual(await loadSheetsListingsForAgentMatching(owner), []);
     await changeSheetsSync(owner, "resume");
     assert.equal(await claimSheetsSource([owner]), undefined, "pause/resume leaves the in-flight reservation in place");
   } finally {
@@ -174,7 +209,9 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
   await runSheetsInventoryTick();
   assert.equal((await stored())[0].status, "active");
   const source = (await getInventorySourceByProvider(owner, "google_sheets"))!;
-  assert.equal(sheetsSyncView(source, Date.parse((await view()).lastSuccessfulAt!) + 3_600_000).freshness, "unconfirmed");
+  const staleAt = Date.parse((await view()).lastSuccessfulAt!) + 3_600_000;
+  assert.equal(sheetsSyncView(source, staleAt).freshness, "unconfirmed");
+  assert.deepEqual(await loadSheetsListingsForAgentMatching(owner, new Date(staleAt)), []);
   fail = "revoked";
   await run();
   assert.equal((await view()).error, "reconnect");
@@ -209,6 +246,7 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
   await disconnectJob;
   assert.equal((await stored())[0].status, "active", "a disconnected job cannot overwrite retained history");
   assert.deepEqual((await getInventorySourceByProvider(owner, "google_sheets"))?.credentialsEnc, {});
+  assert.deepEqual(await loadSheetsListingsForAgentMatching(owner), []);
 
   assert.equal((await fixture.query("select count(*)::int as count from inventory_listings where user_id=$1", [other])).rows[0].count, 0);
 });

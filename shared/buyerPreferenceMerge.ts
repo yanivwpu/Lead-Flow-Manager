@@ -1,3 +1,4 @@
+import { usesNonDefaultBudgetUnits } from "./inventory/sheetsMatchPrice";
 import type {
   BuyerGeoConstraint,
   BuyerPreferenceExtractionPatch,
@@ -160,10 +161,10 @@ function isMonthlyRentBudgetAmount(n: number): boolean {
 
 /** Clear monthly rent caps when buyer pivots to a for-sale search. */
 function clearMonthlyRentBudgetFields(profile: BuyerPreferenceProfile): void {
-  if (typeof profile.priceMin?.value === "number" && isMonthlyRentBudgetAmount(profile.priceMin.value)) {
+  if (typeof profile.priceMin?.value === "number" && !usesNonDefaultBudgetUnits(profile.priceMin.evidence) && isMonthlyRentBudgetAmount(profile.priceMin.value)) {
     delete profile.priceMin;
   }
-  if (typeof profile.priceMax?.value === "number" && isMonthlyRentBudgetAmount(profile.priceMax.value)) {
+  if (typeof profile.priceMax?.value === "number" && !usesNonDefaultBudgetUnits(profile.priceMax.evidence) && isMonthlyRentBudgetAmount(profile.priceMax.value)) {
     delete profile.priceMax;
   }
 }
@@ -199,6 +200,7 @@ export function stripConflictingSalePreferences(
 ): void {
   if (
     typeof profile.priceMin?.value === "number" &&
+    !usesNonDefaultBudgetUnits(profile.priceMin.evidence) &&
     isSaleScaleBudgetAmount(profile.priceMin.value) &&
     !isPlausibleRentBudgetAmount(profile.priceMin.value)
   ) {
@@ -206,6 +208,7 @@ export function stripConflictingSalePreferences(
   }
   if (
     typeof profile.priceMax?.value === "number" &&
+    !usesNonDefaultBudgetUnits(profile.priceMax.evidence) &&
     isSaleScaleBudgetAmount(profile.priceMax.value) &&
     !isPlausibleRentBudgetAmount(profile.priceMax.value)
   ) {
@@ -245,10 +248,10 @@ export function stripConflictingSalePreferences(
 
 function normalizeRentBudgetFields(profile: BuyerPreferenceProfile): void {
   if (profile.transactionIntent?.value !== "rent") return;
-  if (typeof profile.priceMax?.value === "number" && profile.priceMax.value > 50_000) {
+  if (typeof profile.priceMax?.value === "number" && !usesNonDefaultBudgetUnits(profile.priceMax.evidence) && profile.priceMax.value > 50_000) {
     delete profile.priceMax;
   }
-  if (typeof profile.priceMin?.value === "number" && profile.priceMin.value > 50_000) {
+  if (typeof profile.priceMin?.value === "number" && !usesNonDefaultBudgetUnits(profile.priceMin.evidence) && profile.priceMin.value > 50_000) {
     delete profile.priceMin;
   }
 }
@@ -279,7 +282,9 @@ function mergePriceRange(
   patch: BuyerPreferenceExtractionPatch,
 ): void {
   const mode = budgetPlausibilityMode(profile, patch);
-  const plausible = (n: number) => isPlausibleBudgetAmount(n, mode);
+  const useStatedUnits = usesNonDefaultBudgetUnits(patch.priceMin?.evidence) ||
+    usesNonDefaultBudgetUnits(patch.priceMax?.evidence);
+  const plausible = (n: number) => useStatedUnits ? Number.isFinite(n) && n > 0 : isPlausibleBudgetAmount(n, mode);
   const incomingMin = patch.priceMin;
   const incomingMax = patch.priceMax;
   const rangeReplace =
@@ -558,6 +563,10 @@ export function mergeBuyerPreferenceProfile(
 
   if (switchingToBuy) {
     stripConflictingRentPreferences(profile);
+  }
+  if (switchingToBuy || (switchingToRent && current.transactionIntent?.value === "buy")) {
+    if (usesNonDefaultBudgetUnits(profile.priceMin?.evidence)) delete profile.priceMin;
+    if (usesNonDefaultBudgetUnits(profile.priceMax?.evidence)) delete profile.priceMax;
   }
 
   if (mergeOptions?.clearUnmentionedHardGates) {

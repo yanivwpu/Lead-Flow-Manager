@@ -5,7 +5,7 @@ import en from "../client/src/locales/en.json";
 import he from "../client/src/locales/he.json";
 import es from "../client/src/locales/es.json";
 
-test("buyer setup, shortlist and MLS status retain canonical behavior across dashboard languages", { timeout: 120_000 }, async (t) => {
+test("buyer setup, private Sheets matches, shortlist and MLS status work across dashboard languages", { timeout: 120_000 }, async (t) => {
   if (process.env.AGENT_PAGE_BROWSER_TEST !== "1") return t.skip("Chromium runs in RGE CI");
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE_PATH, headless: true });
@@ -30,6 +30,10 @@ test("buyer setup, shortlist and MLS status retain canonical behavior across das
         listing: { id: "sample-property", providerListingId: "MLS-471", status: "Active",
           city: "Tel Aviv", state: null, addressLine1: "12 רחוב Herzl", priceCents: 55000000,
           beds: 3, baths: 2.5, propertyType: "house", listingUrl: null, thumbnailUrl: null } };
+      const sheetsMatch = { ...match, listingId: "private-property", providerListingId: "sheets-471", directShareAllowed: false,
+        listing: { ...match.listing, id: "private-property", providerListingId: "sheets-471", priceCents: null,
+          sheets: { title: "Private fixture", transaction: "rent", country: "IL", postalCode: "00001",
+            price: { amount: "350", currency: "ILS", rentalPeriod: "week" } } } };
       const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async () => ({ eligible: false }) } } });
       window.changeLocale = async (lang) => {
         await i18n.changeLanguage(lang);
@@ -42,7 +46,10 @@ test("buyer setup, shortlist and MLS status retain canonical behavior across das
           <QueryClientProvider client={client}>
             <BuyerPreferencesPanel contactId="fixture" manualSetupOnly />
             {window.fixtureConnected
-              ? <InventoryMatchRecommendationCard contactId="fixture" match={match} saved={false} onSavedChange={() => {}} />
+              ? <>
+                <InventoryMatchRecommendationCard contactId="fixture" match={match} saved={false} onSavedChange={() => {}} />
+                <InventoryMatchRecommendationCard contactId="fixture" match={sheetsMatch} saved={false} onSavedChange={() => {}} />
+              </>
               : <CopilotInventoryEmptyState />}
             <InventorySourcesSection variant="compact" />
             <SavedInventoryMatches contactId="fixture" onSavedChange={() => {}} />
@@ -69,6 +76,7 @@ test("buyer setup, shortlist and MLS status retain canonical behavior across das
     t.after(() => page.close());
     page.setDefaultTimeout(5000);
     const payloads: unknown[] = [];
+    const privateRequests: string[] = [];
     let connected = false;
     const source = {
       id: "source-1", provider: "mls_grid", displayName: "Fixture MLS",
@@ -80,6 +88,7 @@ test("buyer setup, shortlist and MLS status retain canonical behavior across das
       if (route.request().isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' });
       if (["PATCH", "POST"].includes(route.request().method())) payloads.push(route.request().postDataJSON());
       const { pathname } = new URL(route.request().url());
+      if (pathname.includes("private-property")) privateRequests.push(pathname);
       if (pathname === "/api/inventory/status") {
         return route.fulfill({ json: { canUse: true, featureEnabled: true, rgeInstalled: true, reason: "ok" } });
       }
@@ -128,5 +137,17 @@ test("buyer setup, shortlist and MLS status retain canonical behavior across das
       page.getByTestId("button-save-match-sample-property").click(),
     ]);
     assert.deepEqual(payloads[1], { listingId: "sample-property", score: 91, reasons: ["Within budget"] });
+
+    const sheetsCard = page.getByTestId("inventory-match-private-property");
+    await sheetsCard.getByText("Private fixture", { exact: true }).waitFor();
+    await sheetsCard.getByText(/Google Sheets/).waitFor();
+    assert.equal(await sheetsCard.getByTestId("button-save-match-private-property").count(), 0);
+    await sheetsCard.getByTestId("button-view-listing-private-property").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText(/(?:₪|ILS).*350|350.*(?:₪|ILS)/).waitFor();
+    await dialog.getByText(next === "he" ? /לשבוע/ : /a la semana/).waitFor();
+    assert.equal(await dialog.getByTestId("button-share-listing").count(), 0);
+    assert.equal(await dialog.getByTestId("listing-ai-recommendation").count(), 0);
+    assert.deepEqual(privateRequests, []);
   }
 });

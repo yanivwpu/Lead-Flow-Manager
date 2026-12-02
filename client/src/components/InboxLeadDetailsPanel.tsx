@@ -141,7 +141,7 @@ import {
   snapshotProfileTraceFields,
 } from "@/lib/buyerMatchingTraceClient";
 import { resolveClientBuyerMatchingTraceId } from "@/lib/buyerMatchingTraceStore";
-import { fetchInventoryStatus, fetchInventorySourcesBundle, isWorkspaceInventoryConnected } from "@/lib/inventoryApi";
+import { fetchInboxInventoryStatus, fetchInventorySourcesBundle, isWorkspaceInventoryConnected } from "@/lib/inventoryApi";
 import { inventorySourcesQueryKey, normalizeInventorySourcesQueryData } from "@/lib/inventorySourceFormState";
 import { CopilotInventoryEmptyState } from "@/components/inventory/CopilotInventoryEmptyState";
 import { CopilotInventorySourcesUnavailable } from "@/components/inventory/CopilotInventorySourcesUnavailable";
@@ -1622,8 +1622,8 @@ export function InboxLeadDetailsPanel({
   );
 
   const { data: inventoryStatus } = useQuery({
-    queryKey: ["/api/inventory/status"],
-    queryFn: fetchInventoryStatus,
+    queryKey: ["/api/inventory/status/inbox"],
+    queryFn: fetchInboxInventoryStatus,
     staleTime: 60_000,
   });
 
@@ -2928,7 +2928,7 @@ export function InboxLeadDetailsPanel({
                     </div>
                   )}
 
-                  {showCopilotInventoryPanels && inventorySourcesError && (
+                  {showCopilotInventoryPanels && !inventoryStatus?.sheetsMatchingActive && inventorySourcesError && (
                     <CopilotInventorySourcesUnavailable
                       compact
                       onRetry={() => void refetchInventorySources()}
@@ -2939,11 +2939,11 @@ export function InboxLeadDetailsPanel({
                     !inventorySourcesError &&
                     inventorySourcesFetched &&
                     !inventorySourcesLoading &&
-                    !inventoryConnected && <CopilotInventoryEmptyState compact />}
+                    !inventoryConnected && !inventoryStatus?.sheetsMatchingActive && <CopilotInventoryEmptyState compact />}
 
                   {showCopilotInventoryPanels &&
-                    !inventorySourcesError &&
-                    (inventoryConnected || inventorySourcesLoading || !inventorySourcesFetched) && (
+                    (inventoryStatus?.sheetsMatchingActive ||
+                      (!inventorySourcesError && (inventoryConnected || inventorySourcesLoading || !inventorySourcesFetched))) && (
                     <MatchingListingsPanel
                       contactId={contact.id}
                       contactFirstName={contact.name?.trim().split(/\s+/)[0]}
