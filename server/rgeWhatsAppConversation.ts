@@ -1,3 +1,5 @@
+import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
+import { heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
 import { classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts } from "@shared/rgeWhatsAppReplyPolicy";
 import type { Message } from "@shared/schema";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
@@ -7,7 +9,7 @@ const fields = ["geography", "budget", "size", "timing"] as const;
 type Field = typeof fields[number] | "transaction";
 type Kind = ContextualHousingKind | "accessibility";
 type Locale = "en" | "es" | "he";
-type Criteria = Partial<Record<typeof fields[number], string>> & { pool?: "required" | "excluded" };
+type Criteria = Partial<Record<typeof fields[number], string>> & { pool?: "required" | "excluded"; bathrooms?: string; squareFeet?: string; propertyType?: string };
 type Context = { kind: Kind; locale: Locale; criteria: Criteria; ask: Field | null; epoch: number };
 
 const placeLabel = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu;
@@ -69,22 +71,40 @@ function priorContext(message: Message | undefined, inbound: Message, epoch: num
       ["en", "es", "he"].includes(context.locale)) return context;
 }
 
-function inboundCriteria(text: string, locale: Locale): Criteria {
-  if (fairHousingConcern(text)) return {};
+function inboundCriteria(raw: string, locale: Locale): Criteria {
+  const text = customerAuthoredText(raw);
+  if (!text || fairHousingConcern(text)) return {};
+  const propertyFacts = heuristicPatchFromInboundText(text);
+  const rooms = matchPropertyBedBath(text);
+  const shortBeds = rooms && Number(rooms[1]) >= 1 && Number(rooms[1]) <= 20 ? String(Number(rooms[1])) : undefined;
+  const bathrooms = shortBeds && rooms && Number(rooms[2]) >= 1 && Number(rooms[2]) <= 20 ? String(Number(rooms[2])) : undefined;
+  const propertyType = bathrooms && propertyFacts.propertyTypes?.value.length === 1
+    ? propertyFacts.propertyTypes.value[0] : undefined;
+  const squareFeet = bathrooms
+    ? /\b(?:around|about|approximately) ([1-9][0-9]{2,4}|[1-9][0-9]?,[0-9]{3}) (?:sq\.? ?ft\b|ft\.?[²2]|square feet\b)/iu.exec(text)?.[1]
+    : undefined;
   const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text)) || numericBudget(bareBudgetCue.exec(text)?.[1]);
   const normalized = normalizeHousingBedroomCounts(text);
   const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalized)?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
   const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool| [1-9][0-9]?[-‐‑ ]+bedrooms?(?: (?:[1-9][0-9]?|one|two|three|four|five) baths?)?(?: [0-9]{3,5} (?:sq[ .]?ft\.?|ft\.?[²2]|square feet))?)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|up to|for|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)/u.exec(normalized)?.[1];
   const hebrewPlace = /(?:דירה|בית)(?: חד[-־ ]משפחתי)? ב([א-ת]{2,24}(?:[-־ ][א-ת]{2,24}){0,2}?)(?=$|[,;.!?]| (?:עם|בתקציב|עד) )/u.exec(text)?.[1];
-  const place = latinPlace ?? hebrewPlace;
+  const locationStarts = [...text.toLowerCase().matchAll(/\b(?:in|en) +/gu)];
+  const explicitAreas = (propertyFacts.targetAreas?.value ?? []).filter(area => locationStarts.some(match => {
+    const tail = text.slice(match.index + match[0].length).toLowerCase();
+    return tail.startsWith(area.toLowerCase()) && !/^[\p{L}\p{N}-]/u.test(tail.slice(area.length));
+  }));
+  const place = latinPlace ?? hebrewPlace ?? (explicitAreas.length === 1 ? explicitAreas[0] : undefined);
   const geography = place && criteriaIn("Location: " + place).geography;
   const pool = /\b(?:without (?:a )?pool|no pool)\b/iu.test(text) ? "excluded" :
     /\bwith (?:a )?pool\b(?! table)/iu.test(text) ? "required" : undefined;
   return {
     ...criteriaIn(text, null, locale),
     ...(amount ? { budget: amount } : {}),
-    ...(bedrooms ? { size: bedrooms } : {}),
+    ...(bedrooms || shortBeds ? { size: bedrooms || shortBeds } : {}),
+    ...(bathrooms ? { bathrooms } : {}),
+    ...(squareFeet ? { squareFeet } : {}),
+    ...(propertyType ? { propertyType } : {}),
     ...(geography ? { geography } : {}),
     ...(pool ? { pool } : {}),
   };
@@ -138,25 +158,39 @@ export function contextualHousingEvidence(text: string) {
   return Object.keys(inboundCriteria(text, classifyRgeWhatsAppTurn(text).locale)).length > 0;
 }
 
+function isPurchaseBudget(text: string, budget?: string) {
+  // Only use a six-figure dollar budget to resolve an already verified housing search. Rental terms win.
+  if (!budget || /\b(?:rent(?:al|ing)?|lease|monthly|annually|yearly|weekly|per\s+(?:month|week|year)|a\s+(?:month|week|year)|p\.?m\.?)\b|\/\s*(?:mo(?:nth)?|wk|yr)\b/iu.test(text)) return false;
+  const amount = /^\$\s*([0-9]{1,9}(?:\.[0-9]{1,2})?)(?:\s*(k|million))?$/iu.exec(budget.replace(/,/g, ""));
+  if (!amount) return false;
+  const unit = amount[2]?.toLowerCase();
+  return Number(amount[1]) * (unit === "k" ? 1000 : unit === "million" ? 1_000_000 : 1) >= 100_000;
+}
+
 export function resolveHousingConversation(rows: Message[], epoch: number, contextualKind?: ContextualHousingKind) {
   const inbound = rows.at(-1);
   const text = inbound?.content || "";
   const direct = classifyRgeWhatsAppTurn(text);
-  const classification = direct.kind === "unverified_intent" && contextualKind && contextualHousingEvidence(text)
-    ? { ...direct, kind: contextualKind } : direct;
+  const contextualCriteria = direct.kind === "unverified_intent" && isContextualHousingCandidate(text)
+    ? inboundCriteria(text, direct.locale) : undefined;
+  const contextualIntent = direct.locale === "en" && contextualCriteria && isPurchaseBudget(customerAuthoredText(text), contextualCriteria.budget)
+    ? "buyer" : contextualKind;
+  const classification = contextualIntent && contextualCriteria && Object.keys(contextualCriteria).length
+    ? { ...direct, kind: contextualIntent } : direct;
   const prior = inbound ? recentHousingContext(rows, inbound, epoch) : undefined;
   const previous = prior?.context;
   if (classification.kind === "human_review" || classification.kind === "fair_housing") return { classification };
   const geographic = geographicAnswer(text.trim(), previous?.ask, previous?.criteria.geography);
   if (previous && (fairHousingConcern(text) || (geographic && isProtectedGeographicCriterion(geographic)))) return { classification: { kind: "fair_housing", locale: previous.locale } as const };
-  if (classification.kind === "unverified_intent" && previous?.kind === "housing_search") {
+  if (classification.kind === "unverified_intent" && previous &&
+      ["housing_search", "buyer", "rental"].includes(previous.kind)) {
     const answer = text.trim().toLowerCase().replace(/[.!?]$/u, "");
     const rental = /^(?:rent|to rent|renting|alquilar|alquiler|לשכור|שכירות)$/u.test(answer);
     const buyer = /^(?:buy|to buy|buying|comprar|compra|לקנות|רכישה)$/u.test(answer);
-    if (rental || buyer) {
+    if ((rental && previous.kind !== "buyer") || (buyer && previous.kind !== "rental")) {
       const kind = rental ? "rental" : "buyer";
       const context = { ...previous, kind, ask: null } as const;
-      return { classification: { kind, locale: context.locale }, context, captured: {} };
+      return { classification: { kind, locale: context.locale }, context, captured: context.criteria };
     }
   }
   if (classification.kind === "unverified_intent") {
@@ -165,7 +199,7 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
     const context = { ...previous, criteria: { ...previous.criteria, ...answer } };
     return { classification: { kind: context.kind, locale: context.locale }, context, captured: { ...prior?.captured, ...answer } };
   }
-  const captured = inboundCriteria(text, classification.locale);
+  const captured = contextualCriteria ?? inboundCriteria(text, classification.locale);
   const sameTopic = previous?.kind === classification.kind ? previous : undefined;
   const context: Context = {
     ...classification, epoch, ask: null, criteria: { ...sameTopic?.criteria, ...captured },
@@ -197,6 +231,14 @@ export function availableHousingQuestions(context: Context): Field[] {
 /** Render facts from validated inbound values. The model selects the next action. */
 export function renderHousingPlan(context: Context, captured: Criteria, ask: Field | null) {
   const language = prompts[context.locale];
+  if (context.kind === "buyer" && context.locale === "en" && context.criteria.bathrooms &&
+      context.criteria.size && context.criteria.geography) {
+    const { geography, size, bathrooms, squareFeet, budget, propertyType } = context.criteria;
+    const type = propertyType === "condo" ? "condo" : propertyType === "townhouse" ? "townhouse" : "property";
+    const area = squareFeet ? ` around ${Number(squareFeet.replace(/,/g, "")).toLocaleString("en-US")} sq ft` : "";
+    return `Got it. You're looking to buy a ${size}-bedroom, ${bathrooms}-bath ${type}${area} in ${geography}` +
+      (budget ? ` within a ${budget} budget. ` : ". ") + (ask ? language[ask] : language.complete);
+  }
   if (context.kind === "buyer" && context.locale === "en" && captured.geography && captured.size && captured.pool) {
     const pool = captured.pool === "required" ? "with a pool" : "without a pool";
     const budget = captured.budget ? `, with a budget of ${captured.budget}` : "";
