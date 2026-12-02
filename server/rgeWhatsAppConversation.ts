@@ -1,4 +1,4 @@
-import { classifyRgeWhatsAppTurn, fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
+import { classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts } from "@shared/rgeWhatsAppReplyPolicy";
 import type { Message } from "@shared/schema";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
 import { RGE_WHATSAPP_REPLY_JOB } from "./rgeWhatsAppOutbox";
@@ -13,8 +13,19 @@ type Context = { kind: Kind; locale: Locale; criteria: Criteria; ask: Field | nu
 const placeLabel = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu;
 const placeName = /^(?:[\p{Lu}][\p{L}'-]{1,22})(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3}$/u;
 
+const budgetPrefix = /(?:\b(?:budget|presupuesto)\b|תקציב)(?: {1,4}(?:is|of|es(?: de)?|de|של))?[ :]{0,4}(?:(?:around|about|approximately|aproximadamente|unos|כ-?) {1,4})?/iu;
+const bareBudgetCue = new RegExp(budgetPrefix.source + String.raw`([0-9][0-9.,]{0,15})(?![\p{L}\p{N}.,-]| {1,4}(?:bedrooms?|rooms?|sq|habitaciones?|dormitorios?|חדרים)\b)`, "iu");
+const standaloneBudgetPrefix = new RegExp(String.raw`^(?:actually, )?(?:my |mi )?` + budgetPrefix.source, "iu");
+const bareBudget = /^(?:[0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2}|[0-9]{1,3}(?:\.[0-9]{3}){1,2})$/u;
+
+function numericBudget(value?: string) {
+  const token = value?.replace(/[.]$/, "");
+  return token && bareBudget.test(token) ? token : undefined;
+}
+
 function geographicAnswer(text: string, expected?: Field | null) {
-  return placeLabel.exec(text)?.[1] || (expected === "geography" && placeName.test(text) ? text : undefined);
+  return placeLabel.exec(text)?.[1] ||
+    /^(?:actually, )?(?:change|switch) (?:the |my )?(?:location|area) to (.+?)[.!]?$/iu.exec(text)?.[1] || (expected === "geography" && placeName.test(text) ? text : undefined);
 }
 
 function isProtectedGeographicCriterion(place: string) {
@@ -24,11 +35,12 @@ function isProtectedGeographicCriterion(place: string) {
 function criteriaIn(text: string, expected?: Field | null, locale?: Locale): Criteria {
   const raw = text.trim().normalize("NFKC");
   if (!raw || raw.length > 180 || fairHousingConcern(raw)) return {};
-  const budget = raw.replace(/^(?:budget|presupuesto|תקציב)[ :]{1,4}/iu, "");
+  const budget = raw.replace(standaloneBudgetPrefix, "");
   const amount = findW2BudgetAmount(budget, getW2QualificationLanguage(raw) ?? getW2QualificationLanguage(locale === "he" ? "תקציב" : locale === "es" ? "presupuesto" : ""));
   if (amount && [amount, amount + ".", amount + ","].includes(budget)) return { budget: amount };
-  if (expected === "budget" && /^\d{3,9}$/u.test(budget)) return { budget };
-  const size = /^([1-9][0-9]?)[ ]*(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדר(?:ים|י שינה)?)[.!]?$/iu.exec(raw)?.[1];
+  const bare = (budget !== raw || expected === "budget") ? numericBudget(budget) : undefined;
+  if (bare) return { budget: bare };
+  const size = /^([1-9][0-9]?)[ ]*(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדר(?:ים|י שינה)?)[.!]?$/iu.exec(normalizeHousingBedroomCounts(raw))?.[1];
   if (size) return { size };
   const timing = /^(?:(?:move.in|moving|available|mudanza|entrada|כניסה|מעבר)[ :]{1,4})?((?:in |en |בעוד )?[1-9][0-9]?[ ]*(?:days?|weeks?|months?|d[ií]as?|semanas?|mes(?:es)?|ימים|שבועות|חודשים)|(?:next|this) (?:month|week)|(?:este|el pr[oó]ximo) mes|חודש הבא|החודש|\d{4}-\d{2}-\d{2}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ ]+[0-3]?\d)[.!]?$/iu.exec(raw)?.[1];
   if (timing) return { timing };
@@ -53,8 +65,8 @@ function priorContext(message: Message | undefined, inbound: Message, epoch: num
 
 function inboundCriteria(text: string, locale: Locale): Criteria {
   if (fairHousingConcern(text)) return {};
-  const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text));
-  const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(text)?.[1];
+  const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text)) || numericBudget(bareBudgetCue.exec(text)?.[1]);
+  const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalizeHousingBedroomCounts(text))?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
   const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|for|con) )/u.exec(text)?.[1];
   const hebrewPlace = /(?:דירה|בית)(?: חד[-־ ]משפחתי)? ב([א-ת]{2,24}(?:[-־ ][א-ת]{2,24}){0,2}?)(?=$|[,;.!?]| (?:עם|בתקציב|עד) )/u.exec(text)?.[1];
@@ -78,6 +90,10 @@ function recentHousingContext(rows: Message[], inbound: Message, epoch: number) 
         candidate.contactId !== inbound.contactId || !candidate.createdAt || !inbound.createdAt) return;
     let anchor: Context | undefined;
     if (candidate.direction === "outbound") {
+      const meta = candidate.generationMeta as { source?: string } | null;
+      // Failed RGE attempts do not establish context or break a recent verified thread.
+      if (candidate.status === "failed" && candidate.generatedBy === "ai_brain" &&
+          meta?.source === RGE_WHATSAPP_REPLY_JOB) continue;
       anchor = priorContext(candidate, inbound, epoch);
       if (!anchor) return;
     } else {
@@ -105,10 +121,19 @@ function recentHousingContext(rows: Message[], inbound: Message, epoch: number) 
   }
 }
 
-export function resolveHousingConversation(rows: Message[], epoch: number) {
+export type ContextualHousingKind = "buyer" | "seller" | "rental";
+
+export function contextualHousingEvidence(text: string) {
+  if (!isContextualHousingCandidate(text)) return false;
+  return Object.keys(inboundCriteria(text, classifyRgeWhatsAppTurn(text).locale)).length > 0;
+}
+
+export function resolveHousingConversation(rows: Message[], epoch: number, contextualKind?: ContextualHousingKind) {
   const inbound = rows.at(-1);
   const text = inbound?.content || "";
-  const classification = classifyRgeWhatsAppTurn(text);
+  const direct = classifyRgeWhatsAppTurn(text);
+  const classification = direct.kind === "unverified_intent" && contextualKind && contextualHousingEvidence(text)
+    ? { ...direct, kind: contextualKind } : direct;
   const prior = inbound ? recentHousingContext(rows, inbound, epoch) : undefined;
   const previous = prior?.context;
   if (classification.kind === "human_review" || classification.kind === "fair_housing") return { classification };
@@ -116,7 +141,7 @@ export function resolveHousingConversation(rows: Message[], epoch: number) {
   if (previous && (fairHousingConcern(text) || (geographic && isProtectedGeographicCriterion(geographic)))) return { classification: { kind: "fair_housing", locale: previous.locale } as const };
   if (classification.kind === "unverified_intent") {
     const answer = criteriaIn(text, previous?.ask, previous?.locale);
-    if (!previous || !Object.keys(answer).length) return { classification };
+    if (!previous || !Object.keys(answer).length) return { classification, verifiedContext: previous };
     const context = { ...previous, criteria: { ...previous.criteria, ...answer } };
     return { classification: { kind: context.kind, locale: context.locale }, context, captured: { ...prior?.captured, ...answer } };
   }
