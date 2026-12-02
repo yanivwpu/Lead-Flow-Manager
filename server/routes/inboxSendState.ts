@@ -10,9 +10,8 @@ import {
 } from "../inboxWorkspaceAccess";
 import { inboxContentReadLimiter } from "../inboxContentRateLimit";
 import { replyState } from "../inboxSendCoordination";
-// Temporary QA-only snapshot for the Dec 2 11:27 AM test. Remove after diagnosis.
+// Temporary QA-only reply snapshot. Remove after diagnosis.
 const qaOwner = "2f863f66-7e8f-4bff-80f9-87905ddd97ac";
-const qaInboundDigest = "8518b9be197feb9ba6f61794392156719e780714de7dbe2ac8ce91986da022fd";
 const qaReasons = new Set([
   "delivery_unknown", "turn_superseded", "send_in_progress", "already_replied", "paused", "entitlement",
   "provider_unavailable", "provider_hold", "provider_auth_rejected", "workflow_owns_reply", "chatbot_owns_reply",
@@ -41,34 +40,59 @@ export function registerInboxSendStateRoutes(app: Express) {
         return res.status(404).json({ error: "Not found" });
       }
       try {
-        const result = await db.execute(sql`
+        const result = await db.execute<{
+          last_error: string | null;
+          job_status: string | null;
+          outbound_status: string | null;
+        }>(sql`
           WITH inbound AS (
             SELECT m.id, m.created_at, m.user_id, m.contact_id, m.conversation_id
             FROM messages m JOIN conversations c ON c.id = m.conversation_id
               AND c.user_id = m.user_id AND c.contact_id = m.contact_id AND c.channel = 'whatsapp'
             WHERE m.user_id = ${qaOwner} AND m.direction = 'inbound'
-              AND m.created_at BETWEEN timestamp '2026-12-02 16:22:00' AND timestamp '2026-12-02 16:35:00'
-              AND encode(sha256(convert_to(m.content, 'UTF8')), 'hex') = ${qaInboundDigest}
-            ORDER BY m.created_at DESC, m.id DESC LIMIT 5
+            ORDER BY m.created_at DESC NULLS LAST, m.id DESC LIMIT 10
           )
           SELECT m.id AS inbound_id, m.created_at AS inbound_at, m.conversation_id,
                  j.id AS job_id, j.status AS job_status, j.run_at, j.locked_at, j.fail_count, j.last_error,
                  j.payload->>'owner' AS reply_owner, j.payload->>'awaitingArbitration' AS awaiting_arbitration,
+                 current_attempt.state AS current_attempt_state,
+                 outbound.id AS outbound_id, outbound.status AS outbound_status,
+                 CASE WHEN outbound.error_code ~ '^[0-9]{1,9}(:[0-9]{1,9})?$'
+                      THEN outbound.error_code END AS provider_error_code,
+                 EXISTS (
+                   SELECT 1 FROM inbox_send_attempts older
+                   WHERE older.workspace_id = m.user_id AND older.scope = 'contact:' || m.contact_id || ':whatsapp'
+                     AND older.created_at < m.created_at AT TIME ZONE 'UTC' AND older.state = 'unknown'
+                 ) AS earlier_unknown_now,
                  COALESCE((
                    SELECT jsonb_agg(to_jsonb(a) ORDER BY a.sequence DESC) FROM (
                      SELECT id, state, created_at, updated_at, sequence
                      FROM inbox_send_attempts
                      WHERE workspace_id = m.user_id AND scope = 'contact:' || m.contact_id || ':whatsapp'
+                       AND created_at < m.created_at AT TIME ZONE 'UTC'
                      ORDER BY sequence DESC LIMIT 12
                    ) a
                  ), '[]'::jsonb) AS attempts
           FROM inbound m LEFT JOIN automation_timer_jobs j ON j.user_id = m.user_id
             AND j.dedup_key = 'rge_whatsapp_ai_reply:' || m.user_id || ':' || m.id
-          ORDER BY m.created_at DESC, m.id DESC
+          LEFT JOIN inbox_send_attempts current_attempt ON current_attempt.workspace_id = m.user_id
+            AND current_attempt.id = 'rge_whatsapp_ai_reply:' || m.user_id || ':' || m.id
+          LEFT JOIN LATERAL (
+            SELECT o.id, o.status, o.error_code FROM messages o
+            WHERE o.user_id = m.user_id AND o.conversation_id = m.conversation_id AND o.contact_id = m.contact_id
+              AND o.direction = 'outbound' AND o.generated_by = 'ai_brain'
+              AND o.generation_meta->>'source' = 'rge_whatsapp_ai_reply'
+              AND o.generation_meta->>'inboundMessageId' = m.id
+            ORDER BY o.created_at DESC NULLS LAST, o.id DESC LIMIT 1
+          ) outbound ON true
+          ORDER BY m.created_at DESC NULLS LAST, m.id DESC
         `);
-        return res.json({ matches: result.rows.map(({ last_error, ...row }) => ({
+        const matches = result.rows.map(({ last_error, ...row }) => ({
           ...row, reason: typeof last_error === "string" ? (qaReasons.has(last_error) ? last_error : "unrecognized_reason") : null,
-        })) });
+        }));
+        const latestFailed = matches.find(row => row.job_status === "failed" || row.outbound_status === "failed");
+        const latestHeld = matches.find(row => row.job_status === "skipped");
+        return res.json({ latestFailed: latestFailed ?? null, latestHeld: latestHeld ?? null, matches });
       } catch {
         return res.status(500).json({ error: "QA diagnostic unavailable" });
       }
