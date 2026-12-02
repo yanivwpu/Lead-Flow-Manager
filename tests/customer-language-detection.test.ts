@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { languageForCountry, resolveCustomerLanguage, verificationLanguageQuery } from "../shared/languageDetection";
 import { getTrustedLanguageCountry } from "../server/languageCountry";
-import { languageCookieDomain } from "../client/src/lib/customerLanguage";
+import { languageCookieDomain, resolveAuthFlowLanguage } from "../client/src/lib/customerLanguage";
 
 test("explicit URL, saved choice and browser languages precede country", () => {
   assert.equal(resolveCustomerLanguage({ explicit: "he", saved: "es", browser: ["en-US"], country: "MX" }), "he");
@@ -45,4 +45,32 @@ test("verification email locale hints are validated and contain no account data"
   assert.equal(verificationLanguageQuery("he-IL"), "&lang=he");
   assert.equal(verificationLanguageQuery("es"), "&lang=es");
   assert.equal(verificationLanguageQuery("es&redirect=ar"), "");
+});
+
+test("auth flows honor a manual choice before account and navigation hints", async (t) => {
+  let cookie = "whachatcrm_ui_language=en; whachatcrm_auth_ui_language=es";
+  const fetchCountry = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("auth with a saved preference should skip country detection");
+  });
+  const globals = {
+    document: { get cookie() { return cookie; }, referrer: "https://www.whachatcrm.com/he/" },
+    window: { location: { origin: "https://app.whachatcrm.com", search: "?redirect=%2Fes%2F&lang=es" } },
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+
+  assert.equal(await resolveAuthFlowLanguage("/auth", "he", "es"), "en");
+  assert.equal(await resolveAuthFlowLanguage("/verify-email", null, null), "en");
+
+  cookie = "whachatcrm_auth_ui_language=es";
+  assert.equal(await resolveAuthFlowLanguage("/auth", "he", "es"), "es");
+  assert.equal(await resolveAuthFlowLanguage("/check-email", null, null), "es");
+  assert.equal(await resolveAuthFlowLanguage("/auth", null, null), "es");
+  assert.equal(fetchCountry.mock.callCount(), 0);
 });

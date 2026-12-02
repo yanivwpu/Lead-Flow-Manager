@@ -143,6 +143,7 @@ export async function resolveAuthFlowLanguage(
   const saved = readBrowserLanguagePreference();
   const flow = normalizeUserLanguage(read(AUTH_FLOW)) ??
     (authFlowInTab && authFlowInTab.expires > Date.now() ? authFlowInTab.language : null);
-  return account ?? verification ?? fromPublic ?? redirectLanguage ?? (pathname === "/auth" ? referrerLocale() : null)
-    ?? flow ?? saved ?? await detectCustomerLanguage();
+  // Cross-host manual choices win over account defaults and navigation hints.
+  return saved ?? account ?? verification ?? fromPublic ?? redirectLanguage
+    ?? (pathname === "/auth" ? referrerLocale() : null) ?? flow ?? await detectCustomerLanguage();
 }
