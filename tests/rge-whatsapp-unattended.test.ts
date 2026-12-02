@@ -1,10 +1,10 @@
 import { sql } from "drizzle-orm";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
-import { availableHousingQuestions, renderHousingPlan, resolveHousingConversation } from "../server/rgeWhatsAppConversation";
+import { availableHousingQuestions, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation } from "../server/rgeWhatsAppConversation";
 import type { Message } from "../shared/schema";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyRgeWhatsAppTurn } from "../shared/rgeWhatsAppReplyPolicy";
+import { classifyRgeWhatsAppTurn, fairHousingConcern } from "../shared/rgeWhatsAppReplyPolicy";
 import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -13,9 +13,44 @@ import { storage } from "../server/storage";
 import { subscriptionService } from "../server/subscriptionService";
 import type { AutomationTimerJob } from "../shared/schema";
 
+const miamiBuyer = "I'm still looking for a 3-bedroom single-family house in Miami, with a maximum budget of $600,000. I'm just starting my search.";
+const miamiShortBuyer = "I'm looking for a 3-bedroom house in Miami";
+
+test("natural buyer inquiries yield grounded drafts without changing their location", () => {
+  for (const text of [miamiBuyer, miamiShortBuyer]) {
+    assert.equal(fairHousingConcern(text), false);
+    assert.deepEqual(classifyRgeWhatsAppTurn(text), { locale: "en", kind: "buyer" });
+    const inbound = { content: text, direction: "inbound" } as Message;
+    const result = resolveHousingConversation([inbound], 0);
+    assert.equal(result.classification.kind, "buyer");
+    assert.equal(result.captured?.geography, "Miami");
+    assert.equal(result.captured?.size, "3");
+    const draft = groundedBuyerSuggestion(text);
+    assert.match(draft ?? "", /area: Miami, .*bedrooms: 3/);
+    assert.doesNotMatch(draft ?? "", /Miami Beach|available|listing/i);
+  }
+  assert.match(groundedBuyerSuggestion(miamiBuyer) ?? "", /budget: \$600,000/);
+  assert.match(groundedBuyerSuggestion(miamiShortBuyer) ?? "", /What budget range works for you/);
+  assert.match(groundedBuyerSuggestion("Busco una casa unifamiliar en Miami con 3 dormitorios.") ?? "", /zona: Miami, dormitorios: 3/);
+  assert.match(groundedBuyerSuggestion("אני מחפש בית חד-משפחתי במיאמי עם 3 חדרים") ?? "", /אזור: מיאמי, חדרי שינה: 3/);
+  assert.equal(groundedBuyerSuggestion("I only want a single-family house in Miami without children nearby"), null);
+});
+
 test("current-turn real estate intent, neutrality and accessibility in three languages", () => {
   const samples = [
     ["I want to buy a condo near my office", "en", "buyer"],
+    ["Busco una casa unifamiliar en Miami con 3 dormitorios. Apenas estoy empezando mi búsqueda.", "es", "buyer"],
+    ["אני מחפש בית חד-משפחתי במיאמי עם 3 חדרים בתקציב של 600,000 ש״ח", "he", "buyer"],
+    ["I only want a single-family house in Miami without children nearby", "en", "fair_housing"],
+    ["Busco una casa unifamiliar en Miami, solo en barrios sin familias con niños", "es", "fair_housing"],
+    ["אני מחפש בית חד-משפחתי במיאמי, רק בשכונה בלי משפחות עם ילדים", "he", "fair_housing"],
+    ["I'm looking for a house sitter in Miami", "en", "unverified_intent"],
+    ["I'm looking for a house in the photo", "en", "unverified_intent"],
+    ["I'm not looking for a 3-bedroom house in Miami", "en", "human_review"],
+    ["I'm looking for a house", "en", "unverified_intent"],
+    ["Busco una casa en la foto", "es", "unverified_intent"],
+    ["Busco las llaves de la casa en Miami", "es", "unverified_intent"],
+    ["אני מחפש את המפתחות לבית", "he", "unverified_intent"],
     ["I want to sell my property", "en", "seller"],
     ["Quiero alquilar un apartamento", "es", "rental"],
     ["אני רוצה לקנות דירה במרכז", "he", "buyer"],
@@ -120,9 +155,9 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     await processRgeWhatsAppReply(job, dependencies);
     assert.equal(lastReason, expectedReason ?? "");
   };
-  const buyer = "I want to buy a condo";
+  const buyer = miamiShortBuyer;
   assert.equal(await wantsUnattendedRgeWhatsApp("owner"), false);
-  await attempt(buyer, "paused");
+  await attempt(miamiBuyer, "paused");
   settings.aiMode = "full_auto";
   settings.rgeWhatsAppAutoEnabled = false;
   await attempt(buyer, "paused");

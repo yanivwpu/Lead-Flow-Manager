@@ -54,8 +54,18 @@ function priorContext(message: Message | undefined, inbound: Message, epoch: num
 function inboundCriteria(text: string, locale: Locale): Criteria {
   if (fairHousingConcern(text)) return {};
   const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text));
-  const bedrooms = /\b([1-9][0-9]?)[ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(text)?.[1];
-  return { ...criteriaIn(text, null, locale), ...(amount ? { budget: amount } : {}), ...(bedrooms ? { size: bedrooms } : {}) };
+  const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(text)?.[1];
+  // Only echo a literal place following a housing term, with a clear end to the name.
+  const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|for|con) )/u.exec(text)?.[1];
+  const hebrewPlace = /(?:דירה|בית)(?: חד[-־ ]משפחתי)? ב([א-ת]{2,24}(?:[-־ ][א-ת]{2,24}){0,2}?)(?=$|[,;.!?]| (?:עם|בתקציב|עד) )/u.exec(text)?.[1];
+  const place = latinPlace ?? hebrewPlace;
+  const geography = place && criteriaIn("Location: " + place).geography;
+  return {
+    ...criteriaIn(text, null, locale),
+    ...(amount ? { budget: amount } : {}),
+    ...(bedrooms ? { size: bedrooms } : {}),
+    ...(geography ? { geography } : {}),
+  };
 }
 
 /** Only a contiguous, short burst may span the gap before the next accepted reply. */
@@ -144,4 +154,14 @@ export function renderHousingPlan(context: Context, captured: Criteria, ask: Fie
   const values = fields.filter((field) => captured[field]).map((field) => `${language.labels[field]}: ${captured[field]}`);
   const acknowledgment = values.length ? `${language.captured} ${values.join(", ")}. ` : "";
   return acknowledgment + (ask ? context.kind === "seller" && ask === "timing" ? language.sellerTiming : language[ask] : language.complete);
+}
+
+/** A draft for a buyer inquiry with explicit facts; it never claims inventory or sends. */
+export function groundedBuyerSuggestion(text: string) {
+  const classification = classifyRgeWhatsAppTurn(text);
+  if (classification.kind !== "buyer") return null;
+  const criteria = inboundCriteria(text, classification.locale);
+  if (!criteria.geography) return null;
+  const context: Context = { ...classification, criteria, epoch: 0, ask: null };
+  return renderHousingPlan(context, criteria, availableHousingQuestions(context)[0] ?? null);
 }
