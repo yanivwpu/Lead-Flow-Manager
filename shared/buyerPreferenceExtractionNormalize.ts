@@ -4,7 +4,7 @@ export function budgetIsConditional(text: string): boolean {
 }
 
 import { normalizeHousingBedroomCounts } from "./rgeWhatsAppReplyPolicy";
-import { sheetsBudgetTerms, statedBudgetAmounts, usesNonDefaultBudgetUnits } from "./inventory/sheetsMatchPrice";
+import { findExplicitBudgetAmount, sheetsBudgetTerms, statedBudgetAmounts, usesNonDefaultBudgetUnits } from "./inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "./buyerPreferenceEvidence";
 /**
  * Normalize raw LLM / legacy JSON into BuyerPreferenceExtractionPatch.
@@ -817,8 +817,8 @@ export function heuristicPatchFromTranscript(
         ...inf(0.9, budgetEvidence(/\bunder\b/i.test(lower) ? "under budget in message" : "up to budget in message")),
       };
     } else if (explicitBudgetTerms.currency || budgetM) {
-      const markedAmount = text.match(/(?:[$€£₪]|\b(?:USD|EUR|ILS|GBP|CAD|AUD)\b)\s*\d[\d.,]*|\d[\d.,]*\s*(?:[€£₪]|euros?\b|USD\b|EUR\b|ILS\b|GBP\b|CAD\b|AUD\b|שקל(?:ים)?)/iu);
-      const amount = markedAmount && explicitBudgetTerms.currency ? statedBudgetAmounts(markedAmount[0])[0]
+      const markedAmount = findExplicitBudgetAmount(text);
+      const amount = markedAmount && explicitBudgetTerms.currency ? statedBudgetAmounts(markedAmount)[0]
         : budgetM && parseBudgetAmount(budgetM[1], budgetM[2]);
       if (typeof amount === "number") {
         patch.priceMax = {

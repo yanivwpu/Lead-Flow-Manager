@@ -1198,6 +1198,36 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.ok(buildBuyerPreferenceSearchChips(reset).some(chip => chip.value === "Apartment"));
   assert.equal(extractBuyerMatchCriteria(reset).sqftMax, null);
 
+  const increase = "I can go up to €1,100 per month if it has a pool.";
+  continuationFixtures.set(increase, continued({
+    budget: "€1,100", budgetCondition: "if it has a pool",
+    pool: { evidence: increase, preference: "required" },
+  }));
+  const conditional = await ingest(increase);
+  assert.equal(conditional?.conditionalBudget, "€1,100");
+  assert.equal(conditional?.pool, undefined);
+  const move = "Actually, please focus on Barcelona instead.";
+  continuationFixtures.set(move, continued({ geography: "Barcelona" }));
+  assert.equal((await ingest(move))?.geography, "Barcelona");
+  const locationReply = (rows.at(-1) as Message).content ?? "";
+  assert.match(locationReply, /Barcelona/i);
+  assert.doesNotMatch(locationReply, /Madrid|900|1,100|pool/i);
+
+  const updated = normalizeBuyerPreferenceProfile(await readProfile());
+  assert.deepEqual(updated.targetAreas?.value, ["Barcelona"]);
+  assert.equal(updated.bedsMin?.value, 2);
+  assert.equal(updated.priceMax?.value, 900);
+  assert.equal(updated.budgetCurrency?.value, "EUR");
+  assert.equal(updated.budgetPeriod?.value, "month");
+  assert.deepEqual(updated.conditionalBudgets?.value, [{
+    maximum: 1100, currency: "EUR", period: "month", condition: "if it has a pool",
+  }]);
+  assert.equal(updated.pool, undefined);
+  const matching = extractBuyerMatchCriteria(updated);
+  assert.equal(matching.hardRequirePool, false);
+  assert.equal(matching.priceMax, 900);
+
+
   await applyManualBuyerPreferencePatch("owner", "contact", {
     bedsMin: { ...field(2, "manual correction"), source: "explicit" },
   });

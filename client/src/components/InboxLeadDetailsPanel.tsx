@@ -998,7 +998,7 @@ export function InboxLeadDetailsPanel({
       ]);
     },
     onError: (_, { action }) => toast({
-      title: inboxText(action === "resume" ? "inboxUi.couldNotResumeAi" : "inboxUi.tryAgainInAMoment"),
+      title: action === "resume" ? inboxText("inboxUi.couldNotResumeAi") : inboxText("inboxUi.tryAgainInAMoment"),
       description: inboxText("inboxUi.tryAgainInAMoment"),
       variant: "destructive",
     }),
@@ -2270,88 +2270,75 @@ export function InboxLeadDetailsPanel({
           copilotExpanded && !panelClassName && "h-[min(60%,560px)]",
         )}
       >
-      {/* ══ COPILOT FIXED HEADER ════════════════════════════════════════ */}
       <div
         className={cn(
-          "z-10 shrink-0 rounded-t-xl transition-colors duration-200",
+          "z-10 shrink-0 cursor-pointer border-b transition-colors",
           copilotExpanded
-            ? "bg-gray-50/90 border-b border-gray-200"
-            : "bg-gray-50/70 border-b border-gray-200",
+            ? "border-brand-green bg-brand-green text-white"
+            : "border-gray-200 bg-gray-50 text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100",
         )}
+        onClick={() => onCopilotExpandedChange(!copilotExpanded)}
       >
-        {/* Full-width clickable header row */}
-        <div
-          onClick={() => onCopilotExpandedChange(!copilotExpanded)}
-          className={cn(
-            "px-3 pt-2.5 pb-1.5 flex items-start justify-between cursor-pointer transition-colors select-none gap-2",
-            copilotExpanded ? "hover:bg-gray-100/70" : "hover:bg-gray-100/60",
-          )}
-          data-testid="button-copilot-collapse"
-        >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <Sparkles
-                className={cn(
-                  "w-3.5 h-3.5 shrink-0 transition-colors duration-200",
-                  copilotExpanded ? "text-gray-700" : "text-gray-600",
-                )}
-              />
-              <span className="text-sm font-bold tracking-tight text-gray-900">Copilot</span>
-            </div>
-            {hasAIBrain && (
-              <p className="text-[9px] text-gray-500 font-medium mt-1 ml-[22px] leading-tight">
-                {headerShowsSnoozed ? inboxText("inboxUi.aiPausedForThisConversation") : "AI Brain"}
-              </p>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0 pt-0.5">
-            {copilotEntitlementLoading ? (
-              <span
-                className="h-4 w-12 rounded-full bg-gray-100 animate-pulse"
-                data-testid="copilot-entitlement-loading-pill"
-              />
-            ) : canSeeCopilot ? (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleCopilotSnooze();
-                }}
-                className={cn(
-                  "text-[10px] font-medium px-1.5 py-0.5 rounded-full border transition-colors leading-none",
-                  headerShowsSnoozed
-                    ? "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                    : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50",
-                )}
-                disabled={!primaryConversation || aiControlMutation.isPending}
-                data-testid="button-ai-toggle"
-              >
-                {headerShowsSnoozed ? inboxText("inboxUi.snoozed") : inboxText("inboxUi.active")}
-              </button>
-            ) : (
-              <span className="text-[10px] text-gray-300 font-medium">{copilotUpgradeTo}+</span>
-            )}
-
-            <div className="flex items-center gap-0.5 text-gray-500">
-              <ChevronDown
-                className={cn("w-[18px] h-[18px] transition-transform duration-200", copilotExpanded && "rotate-180")}
-              />
-              <span className="text-[10px] font-medium">{copilotExpanded ? inboxText("inboxUi.collapse") : inboxText("inboxUi.expand")}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Collapsed — one-line summary, compact height */}
-        {!copilotExpanded && canSeeCopilot && (
-          <div
-            onClick={() => onCopilotExpandedChange(true)}
-            className="px-3 py-1.5 flex items-center justify-between gap-2 cursor-pointer border-t border-gray-200"
+        <div className="flex items-start gap-2 px-3 pt-2.5 pb-2">
+          <button
+            type="button"
+            aria-expanded={copilotExpanded}
+            className="flex min-w-0 flex-1 items-start justify-between gap-2 rounded-sm text-start focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+            data-testid="button-copilot-collapse"
           >
-            <p className="text-[11px] font-medium text-gray-800 leading-tight truncate min-w-0">
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5">
+                <Sparkles className="size-3.5 shrink-0" aria-hidden />
+                <span className="text-sm font-bold tracking-tight">Copilot</span>
+              </span>
+              {hasAIBrain && (
+                <span className={cn("ms-[20px] mt-0.5 block text-[10px] leading-tight",
+                  !copilotExpanded && "text-gray-600 dark:text-gray-300")}>
+                  {headerShowsSnoozed ? inboxText("inboxUi.aiPausedForThisConversation") : "AI Brain"}
+                </span>
+              )}
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-[10px] font-medium">
+              <ChevronDown className={cn("size-4 transition-transform", copilotExpanded && "rotate-180")} aria-hidden />
+              {copilotExpanded ? inboxText("inboxUi.collapse") : inboxText("inboxUi.expand")}
+            </span>
+          </button>
+
+          {copilotEntitlementLoading ? (
+            <span
+              className={cn("mt-0.5 h-4 w-12 rounded-full animate-pulse",
+                copilotExpanded ? "bg-white/20" : "bg-gray-200 dark:bg-gray-700")}
+              data-testid="copilot-entitlement-loading-pill"
+            />
+          ) : canSeeCopilot ? (
+            <button
+              type="button"
+              onClick={event => {
+                event.stopPropagation();
+                toggleCopilotSnooze();
+              }}
+              className={cn(
+                "mt-0.5 shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current",
+                copilotExpanded
+                  ? "border-white/70 text-white hover:bg-white/15"
+                  : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700",
+              )}
+              disabled={!primaryConversation || aiControlMutation.isPending}
+              data-testid="button-ai-toggle"
+            >
+              {headerShowsSnoozed ? inboxText("inboxUi.snoozed") : inboxText("inboxUi.active")}
+            </button>
+          ) : (
+            <span className="text-[10px] font-medium">{copilotUpgradeTo}+</span>
+          )}
+        </div>
+        {!copilotExpanded && canSeeCopilot && (
+          <div className="flex items-center justify-between gap-2 border-t border-gray-200 px-3 py-1.5 dark:border-gray-700">
+            <p className="min-w-0 truncate text-[11px] font-medium leading-tight">
               {copilotCollapsedSummary}
             </p>
             {activeSuggestionCount > 0 && (
-              <span className="text-[9px] text-gray-600 font-semibold shrink-0">
+              <span className="shrink-0 text-[10px] font-medium">
                 {inboxText("inboxUi.suggestionCount", { count: activeSuggestionCount })}
               </span>
             )}
@@ -2789,20 +2776,27 @@ export function InboxLeadDetailsPanel({
                       {(handoffActive || callbackRequested) && (
                         <div className="flex items-start justify-between gap-2 text-xs">
                           <div className="min-w-0">
-                            <p className="font-medium">{inboxText(callbackRequested ? "inboxUi.callbackRequested" : "inboxUi.followUpNeeded")}</p>
+                            <p className="font-medium">{callbackRequested ? inboxText("inboxUi.callbackRequested") : inboxText("inboxUi.followUpNeeded")}</p>
                             {callbackTime && <p className="text-gray-600 break-words" dir="auto">
                               {inboxText("inboxUi.realtorPreferredTime", { timing: callbackTime })}
                             </p>}
                           </div>
                         </div>
                       )}
-                      {nextBestActions.filter(row => ["qualify", "campaign", "info"].includes(row.id)).slice(0, 2).map(row =>
-                        row.informational ? <p className="text-xs text-gray-600" key={row.id}>{row.label}</p> :
-                          <button type="button" key={row.id} onClick={row.onClick}
-                            className="text-start text-xs font-medium text-gray-700 underline underline-offset-2">
-                            {row.label}
-                          </button>
-                      )}
+                      <ul className="divide-y divide-gray-100 dark:divide-gray-700">
+                        {nextBestActions.filter(row => ["qualify", "campaign", "info"].includes(row.id)).slice(0, 2).map(row => (
+                          <li key={`${row.id}-${row.label}`}>
+                            {row.informational ? (
+                              <p className="py-1.5 text-xs text-gray-600 dark:text-gray-300">{row.label}</p>
+                            ) : (
+                              <button type="button" onClick={row.onClick}
+                                className="block w-full rounded-sm px-1 py-1.5 text-start text-xs font-medium text-gray-700 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-800">
+                                {row.label}
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
                     </div>
                   )}
 

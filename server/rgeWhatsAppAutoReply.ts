@@ -22,7 +22,7 @@ import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
-import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind } from "./rgeWhatsAppConversation";
+import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
@@ -415,8 +415,20 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     continuation = interpreted;
     if (!continuingContext) return hold("draft_ungrounded", "continuation_evidence_invalid");
   }
+  let interpretedFollowUp: CriteriaFollowUp | undefined;
+  if (continuation && continuingContext && anchor) {
+    const fields = ["geography", "budget", "size", "timing"] as const;
+    for (const field of fields) {
+      if (!continuation.updates[field] || (continuation.updates.budgetCondition && field !== "geography")) continue;
+      const value = continuingContext.criteria[field];
+      if (value && value.toLowerCase() !== anchor.context.criteria[field]?.toLowerCase()) {
+        interpretedFollowUp = { field, value, alreadyKnown: false };
+        break;
+      }
+    }
+  }
   const { classification, context, followUp } = continuingContext
-    ? { classification: { kind: continuingContext.kind, locale: continuingContext.locale }, context: continuingContext, followUp: undefined }
+    ? { classification: { kind: continuingContext.kind, locale: continuingContext.locale }, context: continuingContext, followUp: interpretedFollowUp }
     : contextualKind ? resolveHousingConversation(state.rows, state.control.generationEpoch, contextualKind) : resolved;
 
   const safeRedirect = classification.kind === "fair_housing";

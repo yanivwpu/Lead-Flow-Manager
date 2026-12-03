@@ -131,10 +131,15 @@ function ContactDetailsContent({ id }: { id: string | undefined }) {
     }
   };
   const saveErrorStatus = save.error && "status" in save.error ? save.error.status : undefined;
+  const preferenceActorLabels = {
+    realtor: t("propertyMemory.actor.realtor"),
+    ai: t("propertyMemory.actor.ai"),
+    customer: t("propertyMemory.actor.customer"),
+  };
   const history = [
     ...activity.map(event => ({
       id: event.id, title: activityLabel(event.eventType), at: event.createdAt,
-      detail: event.preferenceActor ? t(`propertyMemory.actor.${event.preferenceActor}`) : "",
+      detail: event.preferenceActor ? preferenceActorLabels[event.preferenceActor] : "",
       evidenceHref: event.conversationId
         ? contactConversationHref(contact.id, conversations.filter(conversation => conversation.id === event.conversationId))
         : undefined,

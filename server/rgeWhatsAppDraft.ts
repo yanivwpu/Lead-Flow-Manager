@@ -84,6 +84,10 @@ function parseCompletion<T>(output: string | { content: string }, schema: z.ZodT
 
 async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey, confirmSavedCriteria }: DraftInput) {
   const facts = literalFacts(context);
+  if (followUp && !followUp.alreadyKnown && !conditionalBudgetChanged) {
+    delete facts.conditionalbudget;
+    delete facts.budgetcondition;
+  }
   const mentionsBudget = facts.budget && inquiry.toLowerCase().includes(facts.budget.toLowerCase());
   const budgetTerms = mentionsBudget ? sheetsBudgetTerms([inquiry], true) : undefined;
   const missingBudgetUnits = budgetTerms && (context.kind === "buyer" || context.kind === "rental")
@@ -115,7 +119,7 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       "For the rest of the real estate journey, engage with the actual question. Explain general steps without promising an appointment, claiming market figures, offering personalized financing or legal advice, or inventing document requirements. Acknowledge frustration and answer or offer a safe next step. A courteous closing does not need another qualification question.",
       "Treat every customer fairly. Avoid protected-class criteria, steering, and discriminatory filtering of people or properties. Return hold when the request is unsafe, unrelated, ambiguous, or needs human judgment.",
       "Use exact fact tokens {{geography}}, {{budget}}, {{bedrooms}}, {{bathrooms}}, {{timing}}, {{area}}, {{conditionalbudget}}, and {{budgetcondition}} for those values. Use conditionalbudget and budgetcondition together and preserve the condition. Only use a token if that verified criterion has a value. Leave ungrounded numbers and locations out. Avoid links and contact details.",
-      "If conditionalBudgetChanged is true, acknowledge the conditional budget update with both tokens.",
+      "Use conditional budget tokens only when the customer just supplied or explicitly asked about that conditional budget. If conditionalBudgetChanged is true, acknowledge it with both tokens.",
       "If followUpFactToken is supplied, directly acknowledge that one criterion with its token. In a request to confirm one detail, answer it briefly. If allowedQuestionTopics is empty, write a statement with no question and set question to null.",
       "If missingBudgetUnits lists anything and the customer is establishing a budget, ask them to clarify those units in one question and set question to budget. Preserve the amount as provided. Never interpret an unqualified dollar sign as USD or assume a rent amount is monthly.",
       "When confirmSavedCriteria is true and the search is relevant, briefly ask whether a saved criterion still applies. Use its fact token. For this confirmation set question to null, since it is not a request to repeat a qualification answer.",
@@ -215,7 +219,9 @@ export async function draftRgeWhatsAppReply(input: DraftInput): Promise<DraftRes
       es: "Es una buena pregunta. Tu agente inmobiliario puede orientarte sobre lo que aplica a tu situación.",
       he: "זו שאלה טובה. המתווך יכול להסביר מה רלוונטי למצב שלך.",
     }[input.context.locale] }
-    : housingFallback(input.context, input.followUp, input.questions, input.inquiry,
+    : housingFallback(input.conditionalBudgetChanged ? input.context : {
+      ...input.context, criteria: { ...input.context.criteria, conditionalBudget: undefined, budgetCondition: undefined },
+    }, input.followUp, input.questions, input.inquiry,
       input.history.filter(turn => turn.role === "assistant").at(-1)?.content, input.availabilityRequest);
   // The fallback is server-authored using verified criteria only. It goes through the same send gates.
   if (fairHousingConcern(fallback.draft) || unsupportedLink.test(fallback.draft)) return { reason: result.reason };

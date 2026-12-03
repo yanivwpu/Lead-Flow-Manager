@@ -67,6 +67,11 @@ export function sheetsPriceInBudgetUnits(
   return amount * periodsPerYear[price.rentalPeriod] / periodsPerYear[budgetPeriod];
 }
 
+/** Copy a bounded currency-and-amount token from customer evidence. */
+export function findExplicitBudgetAmount(text: string): string | undefined {
+  return text.match(/(?:[$€£₪]|\b(?:USD|EUR|ILS|GBP|CAD|AUD)\b)[ \t]{0,8}[0-9][0-9.,]{0,23}(?![0-9.,])(?:[ \t]{0,4}(?:k|m|mil|million)\b)?|(?<![0-9.,])[0-9][0-9.,]{0,23}[ \t]{0,8}(?:[€£₪]|euros?\b|\b(?:USD|EUR|ILS|GBP|CAD|AUD)\b|שקל(?:ים)?)/iu)?.[0].replace(/[.,]$/u, "");
+}
+
 /** Amounts in literal customer evidence, including international grouping and decimals. */
 export function statedBudgetAmounts(evidence: string): number[] {
   return [...evidence.matchAll(/\d+(?:(?:[.,]|[\u00a0\u202f])\d+)*(?:\s*(k\b|m\b|million\b|mill[oó]n(?:es)?\b|mil\b|אלף|מיליון))?/giu)]
