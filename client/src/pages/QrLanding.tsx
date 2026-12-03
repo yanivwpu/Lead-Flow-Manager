@@ -47,11 +47,11 @@ export function QrLanding() {
         </div>
 
         <h1 className="text-3xl md:text-5xl font-display font-bold text-gray-900 mb-6">
-          Ready to see WhachatCRM in action?
+          {t("finalPublicUi.qrTitle")}
         </h1>
         
         <p className="text-xl text-gray-600 mb-10 max-w-2xl mx-auto">
-          Thanks for scanning! Schedule your personalized demo below to discover how we can transform your WhatsApp customer management.
+          {t("finalPublicUi.qrIntro")}
         </p>
 
         <div className="flex justify-center mb-16">
@@ -60,33 +60,33 @@ export function QrLanding() {
             className="h-16 px-10 text-lg bg-brand-green hover:bg-emerald-700 text-white font-bold rounded-full shadow-xl hover:shadow-2xl transition-all flex items-center gap-3"
           >
             <Calendar className="h-6 w-6" />
-            Schedule My Demo Now
+            {t("finalPublicUi.qrSchedule")}
           </Button>
         </div>
 
-        <div className="grid md:grid-cols-3 gap-8 text-left">
+        <div className="grid md:grid-cols-3 gap-8 text-start">
           <div className="p-6 bg-gray-50 rounded-2xl border border-gray-100">
             <div className="h-10 w-10 bg-emerald-100 rounded-lg flex items-center justify-center mb-4">
               <Zap className="h-5 w-5 text-emerald-600" />
             </div>
-            <h3 className="font-bold text-gray-900 mb-2">15-Minute Intro</h3>
-            <p className="text-sm text-gray-600">Quick, high-impact tour of our most powerful features.</p>
+            <h3 className="font-bold text-gray-900 mb-2">{t("finalPublicUi.qrIntroTitle")}</h3>
+            <p className="text-sm text-gray-600">{t("finalPublicUi.qrIntroBody")}</p>
           </div>
           
           <div className="p-6 bg-gray-50 rounded-2xl border border-gray-100">
             <div className="h-10 w-10 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
               <MessageSquare className="h-5 w-5 text-blue-600" />
             </div>
-            <h3 className="font-bold text-gray-900 mb-2">Custom Strategy</h3>
-            <p className="text-sm text-gray-600">We'll show you exactly how to apply CRM to your business.</p>
+            <h3 className="font-bold text-gray-900 mb-2">{t("finalPublicUi.qrStrategy")}</h3>
+            <p className="text-sm text-gray-600">{t("finalPublicUi.qrStrategyBody")}</p>
           </div>
           
           <div className="p-6 bg-gray-50 rounded-2xl border border-gray-100">
             <div className="h-10 w-10 bg-purple-100 rounded-lg flex items-center justify-center mb-4">
               <Shield className="h-5 w-5 text-purple-600" />
             </div>
-            <h3 className="font-bold text-gray-900 mb-2">Live Q&A</h3>
-            <p className="text-sm text-gray-600">Get answers to your specific technical or billing questions.</p>
+            <h3 className="font-bold text-gray-900 mb-2">{t("finalPublicUi.qrQA")}</h3>
+            <p className="text-sm text-gray-600">{t("finalPublicUi.qrQABody")}</p>
           </div>
         </div>
       </main>

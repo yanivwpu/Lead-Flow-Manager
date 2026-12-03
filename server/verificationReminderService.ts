@@ -33,6 +33,7 @@ export type VerificationReminderJobResult = {
 };
 
 type ReminderCandidate = {
+  language: string | null;
   id: string;
   name: string | null;
   email: string | null;
@@ -49,6 +50,7 @@ function reminderSelect() {
   return {
     id: users.id,
     name: users.name,
+    language: users.language,
     email: users.email,
     createdAt: users.createdAt,
     emailVerifiedAt: users.emailVerifiedAt,
@@ -184,7 +186,7 @@ export async function sendVerificationReminderForUser(
       return { sent: false, reason: "missing_email" as const };
     }
 
-    const ok = await sendEmailVerificationReminderEmail(fresh.name || "there", fresh.email, issued.rawToken);
+    const ok = await sendEmailVerificationReminderEmail(fresh.name || "there", fresh.email, issued.rawToken, fresh.language);
     if (!ok) {
       await abandonIssuedVerificationToken(issued.tokenId);
       return { sent: false, reason: "send_failed" as const };

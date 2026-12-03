@@ -1,3 +1,5 @@
+import { getRemainingMarketingCopy } from "./remainingMarketingMeta";
+import { GHL_AGENCIES_LOCALES } from "./goHighLevelAgenciesLocales";
 /**
  * Spanish / Hebrew metadata overlays for Phase 2 scoped marketing routes.
  * English titles/descriptions remain in server/seo.ts PAGE_META (and homepage helpers).
@@ -44,6 +46,9 @@ export function getLocalizedPageMeta(
   locale: MarketingLocale,
 ): LocalizedPageMeta | null {
   if (locale === "en") return null;
+  const remaining = getRemainingMarketingCopy(englishPath, locale);
+  if (remaining) return remaining;
+  if (englishPath === "/go-high-level-agencies") return GHL_AGENCIES_LOCALES[locale].meta;
   if (englishPath === "/") return HOME_META[locale];
   if (englishPath === "/pricing") {
     const p = getLocalizedPricingPage(locale).seo;

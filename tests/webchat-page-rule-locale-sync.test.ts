@@ -30,9 +30,17 @@ import {
 import { decidePageRuleEngagement } from "@shared/webchatPageRuleEngagement";
 import { startPricingSavingsJourney } from "@shared/webchatActiveJourney";
 import { resolveTrustedPageRuleInboundAction } from "@shared/webchatPageRuleAction";
-import { PRICING_PAGE_RULE_ACTION, PRICING_PAGE_RULE_FIXTURE, PRICING_PAGE_RULE_TEASER } from "@shared/webchatPageRuleFixtures";
+import {
+  HOMEPAGE_PAGE_RULE_FIXTURE,
+  PRICING_PAGE_RULE_ACTION,
+  PRICING_PAGE_RULE_FIXTURE,
+  PRICING_PAGE_RULE_TEASER,
+} from "@shared/webchatPageRuleFixtures";
 import { visitorSafeWidgetPageRules } from "@shared/webchatWidgetLauncher";
 import { buildWebchatPublicScript } from "../server/webchatPublicScript";
+
+import { MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID } from "@shared/marketingWebsiteChatWidget";
+import { mergeConversationLanguage } from "@shared/conversationLanguage";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const PRIMARY = "https://www.whachatcrm.com/pricing";
@@ -249,4 +257,48 @@ test("visitor-safe rules ship locale maps; widget.js hooks history before iframe
   assert.match(frame, /parentPageLocale/);
   assert.match(frame, /nextWidgetHrefLocale/);
   assert.doesNotMatch(frame.slice(frame.indexOf("fetch(settingsUrl"), frame.indexOf("}, [userId, parentPageHref")), /setMessages\(/);
+});
+
+test("official widget follows the effective auth locale and canonical marketing URLs", () => {
+  const widgetId = MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID;
+  const href = "https://www.whachatcrm.com/auth?mode=login";
+  for (const locale of ["he", "es", "en"] as const) {
+    const previous = { lastPrefixedLocale: "he" };
+    assert.equal(nextWidgetHrefLocale(href, previous, { explicit: locale, widgetId }).locale, locale);
+    assert.equal(resolveWidgetDisplayLocale({ href, explicit: locale, widgetId }), locale);
+    assert.equal(resolveWidgetDisplayLocale({ href: PRIMARY, explicit: locale, widgetId }), "en");
+    assert.equal(resolveWidgetDisplayLocale({ href: HE, explicit: locale, widgetId }), "he");
+  }
+  assert.equal(nextWidgetHrefLocale(href, { lastPrefixedLocale: "he" }, { explicit: "he" }).locale, "en");
+  assert.equal(nextWidgetHrefLocale("https://example.test/auth", { lastPrefixedLocale: "he" }, {
+    explicit: "he", widgetId,
+  }).locale, "en");
+  assert.equal(mergeConversationLanguage("he", "I need some help with the CRM", "he"), "en");
+  assert.equal(mergeConversationLanguage("en", "אפשר עזרה עם המחירים?", "en"), "he");
+});
+
+test("official auth pages reuse saved homepage questions and validate their actions", () => {
+  const widgetId = MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID;
+  const href = "https://www.whachatcrm.com/auth";
+  const homepage = HOMEPAGE_PAGE_RULE_FIXTURE;
+  const settings = { pageRules: [homepage, PRICING_PAGE_RULE_FIXTURE] };
+  for (const locale of ["he", "es", "en"] as const) {
+    const { greeting, suggestedQuestions } = homepage.localized[locale];
+    const rule = matchWidgetPageRule(settings, href, locale, widgetId);
+    assert.equal(rule?.greeting, greeting);
+    assert.deepEqual(rule?.suggestedQuestions, [...suggestedQuestions]);
+    const action = resolveTrustedPageRuleInboundAction({
+      originAuthorized: true, widgetId, settings, parentUrl: href, locale,
+      message: suggestedQuestions[0], actionIndex: 0,
+    });
+    assert.equal(action?.kind, "features_pricing");
+    assert.equal(action?.parentUrl, href);
+  }
+  assert.equal(matchWidgetPageRule(settings, href, "he"), null);
+  assert.equal(matchWidgetPageRule(settings, "https://example.test/auth", "he", widgetId), null);
+  const localizedHome = { ...homepage, urlContains: "/he/", urlAliases: [], localized: undefined, greeting: "Localized rule" };
+  const separateHomepages = { pageRules: [{ ...homepage, urlAliases: [] }, localizedHome] };
+  assert.equal(matchWidgetPageRule(separateHomepages, href, "he", widgetId)?.greeting, "Localized rule");
+  const authRule = { ...homepage, urlContains: "/auth", urlAliases: [], localized: undefined, greeting: "Auth rule" };
+  assert.equal(matchWidgetPageRule({ pageRules: [homepage, authRule] }, href, "he", widgetId)?.greeting, "Auth rule");
 });

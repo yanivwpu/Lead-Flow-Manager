@@ -862,7 +862,7 @@ Return JSON only matching this shape (omit unknown fields):
 }
 Rules:
 - explicit = clearly stated; inferred = weak implication only (confidence <= 0.65).
-- Do not invent fields. evidence required when adding a field.
+- Do not invent fields. evidence required when adding a field. In price evidence, quote the original currency code or symbol and rental period when stated.
 - Extract only preferences stated by the customer for a property search.
 - Dates, invoices, vehicle payments and maintenance are not property criteria.
 - Never interpret a calendar date as bed/bath counts.

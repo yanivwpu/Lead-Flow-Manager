@@ -188,7 +188,7 @@ run("Spanish and Hebrew localize Product/Solution/Pricing hrefs", () => {
   const watiEs = es.columns.flatMap((c) => c.links).find((l) => l.id === "wati-alt");
   assert.equal(blogEs?.href, "/blog");
   assert.equal(helpHe?.href, "/help");
-  assert.equal(watiEs?.href, "/wati-alternative");
+  assert.equal(watiEs?.href, "/es/wati-alternative");
 });
 
 run("Spanish and Hebrew footer chrome is translated (no English generics)", () => {

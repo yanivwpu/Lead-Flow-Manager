@@ -30,6 +30,16 @@ export const PHASE2_LOCALIZED_PATHS = [
   "/solutions/local-service-businesses",
   "/solutions/marketing-agencies",
   "/solutions/med-spas",
+  "/go-high-level-agencies",
+  "/best-whatsapp-crm-2026",
+  "/wati-alternative",
+  "/zoko-alternative",
+  "/manychat-alternative",
+  "/pabbly-alternative",
+  "/interakt-alternative",
+  "/respond-io-alternative",
+  "/waba360-alternative",
+  "/partner-program",
 ] as const;
 
 export type Phase2LocalizedPath = (typeof PHASE2_LOCALIZED_PATHS)[number];

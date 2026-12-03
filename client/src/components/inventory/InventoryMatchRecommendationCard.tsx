@@ -102,7 +102,7 @@ export function InventoryMatchRecommendationCard({
             onClick: viewListing,
             testId: `button-view-listing-${match.listingId}`,
           },
-          {
+          ...(match.listing.sheets ? [] : [{
             id: "save",
             icon: saveMutation.isPending ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -114,7 +114,7 @@ export function InventoryMatchRecommendationCard({
             disabled: saveMutation.isPending,
             active: saved,
             testId: `button-save-match-${match.listingId}`,
-          },
+          }]),
         ]}
       />
 

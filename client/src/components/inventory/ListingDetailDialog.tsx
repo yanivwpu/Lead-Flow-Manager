@@ -120,6 +120,7 @@ export function ListingDetailDialog({
 }: ListingDetailDialogProps) {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
+  const sheets = fallback?.sheets;
   const draftKey = open && listingId ? `${contactId}:${listingId}:${matchReasons.join("|")}:${opportunityType ?? ""}` : "";
 
   const { data: listingData, isLoading: listingLoading } = useQuery({
@@ -128,7 +129,7 @@ export function ListingDetailDialog({
       const res = await apiRequest("GET", `/api/inventory/listings/${listingId}`);
       return res.json() as Promise<ListingDetail>;
     },
-    enabled: open && !!listingId,
+    enabled: open && !!listingId && !sheets,
     staleTime: 60_000,
   });
 
@@ -147,13 +148,13 @@ export function ListingDetailDialog({
         opportunityType,
         priceReductionLabel,
       }),
-    enabled: open && !!listingId && !!contactId && !!draftKey,
+    enabled: open && !!listingId && !!contactId && !!draftKey && !sheets,
     staleTime: 120_000,
     retry: 1,
   });
 
-  const listing = listingData?.listing;
-  const directShare = listingData?.directShare;
+  const listing = sheets ? undefined : listingData?.listing;
+  const directShare = sheets ? undefined : listingData?.directShare;
   const photo = listing?.photos?.[0]?.url ?? fallback?.thumbnailUrl ?? null;
   const city = listing?.city ?? fallback?.city;
   const state = listing?.state ?? fallback?.state;
@@ -321,7 +322,7 @@ export function ListingDetailDialog({
   }, [listingId, toast]);
 
   const attributes = formatInventoryBedsBaths(beds ?? null, baths ?? null, t, i18n.language);
-  const composerPreview = resolveComposerDraft();
+  const composerPreview = sheets ? null : resolveComposerDraft();
   const matchBullets = draftData?.matchBullets ?? matchReasons;
   const showDraftContent = !draftLoading && !!composerPreview?.text;
   const showDraftRetry = !draftLoading && draftError && !composerPreview?.text;
@@ -343,10 +344,10 @@ export function ListingDetailDialog({
           <div className="p-4 space-y-3">
             <DialogHeader className="space-y-1 text-start">
               <DialogTitle className="text-base">
-                {[city, state].filter(Boolean).join(", ") || t("rgeMatching.listing")}
+                {sheets?.title || [city, state, sheets?.country].filter(Boolean).join(", ") || t("rgeMatching.listing")}
               </DialogTitle>
               <DialogDescription className="text-sm font-medium text-gray-900">
-                {formatInventoryPrice(priceCents, toPriceListingSummary(listing ?? fallback) ?? undefined, undefined, { t, language: i18n.language })}
+                {formatInventoryPrice(priceCents, (sheets ? fallback : toPriceListingSummary(listing ?? fallback)) ?? undefined, undefined, { t, language: i18n.language })}
               </DialogDescription>
             </DialogHeader>
             {attributes && (
@@ -354,6 +355,9 @@ export function ListingDetailDialog({
             )}
             {(listing?.addressLine1 ?? fallback?.addressLine1) && (
               <p className="text-xs text-gray-500">{listing?.addressLine1 ?? fallback?.addressLine1}</p>
+            )}
+            {sheets && (
+              <p className="text-xs text-gray-500">{[sheets.postalCode, propertyType, t("rgeMatching.googleSheetsSource")].filter(Boolean).join(" · ")}</p>
             )}
             {listingLoading && !listing && (
               <p className="text-xs text-gray-400 flex items-center gap-1">
@@ -364,7 +368,7 @@ export function ListingDetailDialog({
               <p className="text-xs text-gray-600 line-clamp-4 leading-relaxed" dir="auto">{listing.description}</p>
             )}
 
-            {(showPreviewFlyer || shareButton.show) && (
+            {!sheets && (showPreviewFlyer || shareButton.show) && (
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 {showPreviewFlyer && (
                   <Button
@@ -395,7 +399,7 @@ export function ListingDetailDialog({
               </div>
             )}
 
-            {contactId && listingId && (
+            {!sheets && contactId && listingId && (
               <div
                 className="rounded-lg border border-violet-100 bg-violet-50/50 p-3 space-y-3"
                 data-testid="listing-ai-recommendation"

@@ -1,4 +1,4 @@
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { integrationDisplay } from "@/lib/integrationDisplay";
 import { useState, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
@@ -415,7 +415,7 @@ export function ChannelSettings() {
         if (metaReady) {
           toast({
             title: t("integrationSettings.whatsappConnected"),
-            description: "Meta Cloud API is active. You can send and receive from the inbox.",
+            description: t("finalChannelUi.metaActive"),
           });
           // GA4: whatsapp_connected — embedded signup redirect success
           if (user?.id) trackWhatsappConnected({ userId: user.id, embeddedSignup: true });
@@ -423,9 +423,9 @@ export function ChannelSettings() {
           setWhatsappShowPostConnectHealth(true);
           setConfigChannel("whatsapp");
           toast({
-            title: "WhatsApp setup incomplete",
+            title: t("finalChannelUi.waIncomplete"),
             description:
-              "Meta login finished, but messaging is not fully ready yet. Review the checklist in WhatsApp settings.",
+              t("finalChannelUi.waIncompleteHelp"),
             variant: "destructive",
           });
         }
@@ -446,9 +446,9 @@ export function ChannelSettings() {
       setConfigChannel("whatsapp");
       setWhatsappShowPostConnectHealth(false);
       toast({
-        title: "Choose your WhatsApp number",
+        title: t("finalChannelUi.waChoose"),
         description:
-          "Multiple numbers were found (or a test number requires confirmation). Select your production line to finish.",
+          t("finalChannelUi.waChooseHelp"),
       });
       params.delete("whatsapp_embedded");
       const q = params.toString();
@@ -1368,7 +1368,7 @@ export function ChannelSettings() {
               >
                 {resubscribeMutation.isPending
                   ? <><Loader2 className="h-4 w-4 animate-spin me-2" />{t("integrationSettings.checking")}</>
-                  : "Refresh Meta Connection"
+                  : t("finalChannelUi.metaRefresh")
                 }
               </Button>
               {resubscribeResult && (
@@ -1377,7 +1377,7 @@ export function ChannelSettings() {
                 </div>
               )}
               <p className="text-[11px] text-gray-400 text-center">
-                Use this if you connected your page but inbound messages aren't arriving.
+                {t("finalChannelUi.metaRefreshHelp")}
               </p>
             </div>
 
@@ -1392,15 +1392,15 @@ export function ChannelSettings() {
                 }}
                 data-testid="button-reconnect-meta"
               >
-                Reconnect with {manageFbIgChannel === 'facebook' ? 'Facebook' : 'Instagram'}
+                {t("finalChannelUi.reconnectWith", { provider: manageFbIgChannel === "facebook" ? "Facebook" : "Instagram" })}
               </Button>
               <p className="text-[11px] text-gray-400 text-center">
-                Use this to switch to a different {manageFbIgChannel === 'facebook' ? 'Page' : 'Instagram account'} or refresh your permissions.
+                {manageFbIgChannel === "facebook" ? t("finalChannelUi.reconnectPage") : t("finalChannelUi.reconnectInstagram")}
               </p>
             </div>
 
             <div className="pt-2 border-t space-y-2">
-              <p className="text-xs font-semibold text-red-600">Danger Zone</p>
+              <p className="text-xs font-semibold text-red-600">{t("finalChannelUi.danger")}</p>
               <Button
                 variant="outline"
                 size="sm"
@@ -1427,12 +1427,12 @@ export function ChannelSettings() {
                   ? <Loader2 className="h-4 w-4 animate-spin mr-1" />
                   : <Trash2 className="h-4 w-4 mr-1" />
                 }
-                Disconnect {manageFbIgChannel === 'facebook' ? 'Facebook Messenger' : 'Instagram'}
+                {t("finalChannelUi.disconnectProvider", { provider: manageFbIgChannel === "facebook" ? "Facebook Messenger" : "Instagram" })}
               </Button>
               {!manageIntegration && manageFbIgChannel === "instagram" && (
                 <p className="text-[11px] text-gray-500 text-center">
                   Disconnect is temporarily unavailable because the integration record is missing in <code className="text-[10px] bg-gray-100 px-1 rounded">/api/integrations</code>.
-                  Refresh the page and try again. If it persists, this workspace may be missing the stored Meta integration row.
+                  {t("finalChannelUi.metaMissingRow")}
                 </p>
               )}
             </div>
@@ -1496,7 +1496,7 @@ export function ChannelSettings() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <ChannelBrandIcon channel="telegram" />
-                  {activeResult ? 'Telegram Connected' : 'Connect Telegram'}
+                  {activeResult ? t("finalChannelUi.telegramConnected") : t("finalChannelUi.telegramConnect")}
                 </DialogTitle>
               </DialogHeader>
 
@@ -1528,13 +1528,13 @@ export function ChannelSettings() {
                         data-testid="input-telegram-webhook-url"
                       />
                       <p className="text-[11px] text-gray-500">
-                        Secret is stored on the server
+                        {t("finalChannelUi.telegramSecret")}
                         {telegramIngress.secretConfigured ? " and is set" : ""}. Reconnect the bot to rotate it. The secret is never shown.
                       </p>
                     </div>
                   ) : (
                     <p className="text-xs text-amber-800">
-                      Reconnect the bot after deployment to register the new webhook URL.
+                      {t("finalChannelUi.telegramReconnect")}
                     </p>
                   )}
                   <Button
@@ -1545,7 +1545,7 @@ export function ChannelSettings() {
                     }}
                     data-testid="button-reconnect-telegram"
                   >
-                    Connect a different bot
+                    {t("finalChannelUi.telegramDifferent")}
                   </Button>
                 </div>
               ) : (
@@ -1575,13 +1575,13 @@ export function ChannelSettings() {
                       <div>
                         <p className="text-sm font-medium text-gray-900 mb-1">{t("integrationSettings.telegramCreate")}</p>
                         <p className="text-sm text-gray-500">
-                          You'll need a Telegram bot to receive messages. Create one in under 2 minutes using Telegram's official tool.
+                          {t("finalChannelUi.telegramIntro")}
                         </p>
                       </div>
                       <ol className="space-y-2 text-sm text-gray-600">
-                        <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">1.</span> Open BotFather in Telegram</li>
-                        <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">2.</span> Send <code className="bg-gray-100 px-1 rounded text-xs">/newbot</code> and follow the prompts</li>
-                        <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">3.</span> Copy the bot token it gives you</li>
+                        <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">1.</span> {t("finalChannelUi.openBotFatherIn")}</li>
+                        <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">2.</span> <span><Trans i18nKey="finalChannelUi.telegramCommand" values={{ commandText: "/newbot" }} components={{ command: <code dir="ltr" className="bg-gray-100 px-1 rounded text-xs" /> }} /></span></li>
+                        <li className="flex gap-2"><span className="font-semibold text-gray-800 shrink-0">3.</span> {t("finalChannelUi.copyBotToken")}</li>
                       </ol>
                       <Button
                         className="w-full"
@@ -1589,7 +1589,7 @@ export function ChannelSettings() {
                         data-testid="button-open-botfather"
                         style={{ backgroundColor: CHANNEL_CONFIG.telegram.color }}
                       >
-                        Open BotFather
+                        {t("finalChannelUi.openBotFather")}
                       </Button>
                       <Button
                         variant="outline"
@@ -1597,7 +1597,7 @@ export function ChannelSettings() {
                         onClick={() => setTelegramStep(2)}
                         data-testid="button-telegram-step1-next"
                       >
-                        I already have a bot token →
+                        {t("finalChannelUi.hasBotToken")}
                       </Button>
                     </div>
                   )}
@@ -1608,13 +1608,14 @@ export function ChannelSettings() {
                       <div>
                         <p className="text-sm font-medium text-gray-900 mb-1">{t("integrationSettings.telegramToken")}</p>
                         <p className="text-sm text-gray-500 mb-3">
-                          Paste the token you received from BotFather. It looks like <span className="font-mono text-xs bg-gray-100 px-1 rounded">123456:ABC-DEF...</span>
+                          {t("finalChannelUi.telegramExample")}{" "}<span dir="ltr" className="font-mono text-xs bg-gray-100 px-1 rounded">123456:ABC-DEF...</span>
                         </p>
                         <Input
                           placeholder="123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
                           value={telegramToken}
                           onChange={(e) => { setTelegramToken(e.target.value); setTelegramError(null); }}
                           autoFocus
+                          dir="ltr"
                           data-testid="input-telegram-token"
                         />
                         {telegramError && (
@@ -1631,7 +1632,7 @@ export function ChannelSettings() {
                           onClick={() => { setTelegramStep(1); setTelegramError(null); }}
                           data-testid="button-telegram-step2-back"
                         >
-                          ← Back
+                          {t("finalChannelUi.telegramBack")}
                         </Button>
                         <Button
                           className="flex-1"
@@ -1639,7 +1640,7 @@ export function ChannelSettings() {
                           onClick={() => setTelegramStep(3)}
                           data-testid="button-telegram-step2-next"
                         >
-                          Next →
+                          {t("finalChannelUi.telegramNext")}
                         </Button>
                       </div>
                     </div>
@@ -1651,13 +1652,13 @@ export function ChannelSettings() {
                       <div>
                         <p className="text-sm font-medium text-gray-900 mb-1">{t("integrationSettings.telegramReady")}</p>
                         <p className="text-sm text-gray-500">
-                          We'll verify your bot token and set everything up automatically. No technical steps needed.
+                          {t("finalChannelUi.telegramVerify")}
                         </p>
                       </div>
                       <div className="bg-gray-50 rounded-lg p-3 text-xs text-gray-600 space-y-1">
-                        <p>✓ Validate your bot token</p>
-                        <p>✓ Configure message delivery automatically</p>
-                        <p>✓ Start receiving messages in your inbox</p>
+                        <p>✓ {t("finalChannelUi.telegramValidate")}</p>
+                        <p>✓ {t("finalChannelUi.telegramConfigure")}</p>
+                        <p>✓ {t("finalChannelUi.telegramReceive")}</p>
                       </div>
                       {telegramError && (
                         <p className="text-xs text-red-600 flex items-center gap-1">
@@ -1673,7 +1674,7 @@ export function ChannelSettings() {
                           disabled={connectTelegramMutation.isPending}
                           data-testid="button-telegram-step3-back"
                         >
-                          ← Back
+                          {t("finalChannelUi.telegramBack")}
                         </Button>
                         <Button
                           className="flex-1"
@@ -1683,7 +1684,7 @@ export function ChannelSettings() {
                           style={{ backgroundColor: CHANNEL_CONFIG.telegram.color }}
                         >
                           {connectTelegramMutation.isPending ? (
-                            <><Loader2 className="h-4 w-4 animate-spin me-2" /> Connecting…</>
+                            <><Loader2 className="h-4 w-4 animate-spin me-2" />{t("integrationSettings.connecting")}</>
                           ) : (
                             "Connect Bot"
                           )}
@@ -1704,7 +1705,7 @@ export function ChannelSettings() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Globe className="h-5 w-5" style={{ color: CHANNEL_CONFIG.webchat.color }} />
-              Website Chat Widget
+              {t("finalChannelUi.widgetTitle")}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 mt-4">
@@ -1740,7 +1741,7 @@ export function ChannelSettings() {
               </Button>
             </div>
             <p className="text-xs text-gray-500">
-              Manage domains, rotation, and page rules in Website Chat Widget. Do not post messages to a URL that contains your account id.
+              {t("finalChannelUi.widgetManage")}
             </p>
             <Button
               className="w-full"
@@ -1750,7 +1751,7 @@ export function ChannelSettings() {
               }}
               data-testid="button-enable-webchat"
             >
-              Open Website Chat Widget
+              {t("finalChannelUi.openWidget")}
             </Button>
           </div>
         </DialogContent>
@@ -1764,12 +1765,12 @@ export function ChannelSettings() {
 
         const TiktokWebhookRow = () => (
           <div className="space-y-1">
-            <p className="text-xs font-medium text-gray-700">Where TikTok sends your leads</p>
+            <p className="text-xs font-medium text-gray-700">{t("finalChannelUi.tiktokWhere")}</p>
             {tiktokLeadUrlLoading ? (
-              <p className="text-xs text-gray-500" data-testid="text-tiktok-webhook-loading">Loading webhook URL…</p>
+              <p className="text-xs text-gray-500" data-testid="text-tiktok-webhook-loading">{t("finalChannelUi.tiktokLoading")}</p>
             ) : tiktokLeadUrlError || !webhookUrl ? (
               <p className="text-xs text-red-600" data-testid="text-tiktok-webhook-error">
-                Could not load the TikTok webhook URL. Refresh and try again. Do not use a URL without a ttk_ identifier.
+                {t("finalChannelUi.tiktokUrlError")}
               </p>
             ) : (
             <div className="flex gap-2">
@@ -1823,7 +1824,7 @@ export function ChannelSettings() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <ChannelBrandIcon channel="tiktok" />
-                  TikTok Lead Capture
+                  {t("finalChannelUi.tiktokCapture")}
                 </DialogTitle>
               </DialogHeader>
 
@@ -1833,8 +1834,8 @@ export function ChannelSettings() {
                   <div className="flex items-center gap-3 p-3 rounded-lg bg-green-50 border border-green-200">
                     <CheckCircle2 className="h-5 w-5 text-green-600 shrink-0" />
                     <div>
-                      <p className="text-sm font-medium text-green-800">TikTok lead capture is active</p>
-                      <p className="text-xs text-green-700">New leads will appear in your inbox automatically</p>
+                      <p className="text-sm font-medium text-green-800">{t("finalChannelUi.tiktokActive")}</p>
+                      <p className="text-xs text-green-700">{t("finalChannelUi.tiktokLeadHelp")}</p>
                     </div>
                   </div>
                   <TiktokWebhookRow />
@@ -1848,7 +1849,7 @@ export function ChannelSettings() {
                       }}
                       data-testid="button-tiktok-reconfigure"
                     >
-                      Reconfigure
+                      {t("finalChannelUi.tiktokReconfigure")}
                     </button>
                   </div>
                 </div>
@@ -1857,7 +1858,7 @@ export function ChannelSettings() {
               ) : tiktokMode === 'select' ? (
                 <div className="space-y-3 mt-2">
                   <p className="text-sm text-gray-500">
-                    TikTok Lead Gen forms send new leads straight into your inbox. Choose how you'd like to connect:
+                    {t("finalChannelUi.tiktokChoose")}
                   </p>
                   <button
                     className="w-full text-left p-4 rounded-xl border-2 border-blue-200 bg-blue-50 hover:border-blue-400 hover:bg-blue-100 transition-colors group"
@@ -1868,10 +1869,10 @@ export function ChannelSettings() {
                       <Zap className="h-5 w-5 text-blue-600 mt-0.5 shrink-0" />
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-gray-900">Connect via Zapier</span>
-                          <span className="text-xs bg-blue-600 text-white px-1.5 py-0.5 rounded-full">Recommended</span>
+                          <span className="text-sm font-semibold text-gray-900">{t("finalChannelUi.zapier")}</span>
+                          <span className="text-xs bg-blue-600 text-white px-1.5 py-0.5 rounded-full">{t("finalChannelUi.recommended")}</span>
                         </div>
-                        <p className="text-xs text-gray-500 mt-0.5">No code needed — guided setup in minutes</p>
+                        <p className="text-xs text-gray-500 mt-0.5">{t("finalChannelUi.zapierHelp")}</p>
                       </div>
                     </div>
                   </button>
@@ -1883,8 +1884,8 @@ export function ChannelSettings() {
                     <div className="flex items-start gap-3">
                       <Globe className="h-5 w-5 text-gray-500 mt-0.5 shrink-0" />
                       <div>
-                        <span className="text-sm font-medium text-gray-900">Use a webhook directly</span>
-                        <p className="text-xs text-gray-500 mt-0.5">For developers — paste URL into any platform</p>
+                        <span className="text-sm font-medium text-gray-900">{t("finalChannelUi.directWebhook")}</span>
+                        <p className="text-xs text-gray-500 mt-0.5">{t("finalChannelUi.directWebhookHelp")}</p>
                       </div>
                     </div>
                   </button>
@@ -1901,7 +1902,7 @@ export function ChannelSettings() {
                   </button>
 
                   <div>
-                    <p className="text-sm font-medium text-gray-900 mb-3">Set up your Zap</p>
+                    <p className="text-sm font-medium text-gray-900 mb-3">{t("finalChannelUi.zapSetup")}</p>
                     <ol className="space-y-3">
                       {[
                         { n: 1, text: 'Open the Zap template below and click "Use this Zap"' },
@@ -1922,14 +1923,14 @@ export function ChannelSettings() {
                     data-testid="button-open-zap-template"
                   >
                     <ExternalLink className="h-4 w-4" />
-                    Open Zap Template
+                    {t("finalChannelUi.tiktokZap")}
                   </Button>
 
                   {/* Waiting indicator — activates automatically on first lead */}
                   <div className="flex items-center justify-between pt-2 border-t border-gray-100">
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
-                      <span className="text-xs text-gray-500">Waiting for first lead…</span>
+                      <span className="text-xs text-gray-500">{t("finalChannelUi.firstLead")}</span>
                     </div>
                     <TestLeadButton />
                   </div>
@@ -1953,7 +1954,7 @@ export function ChannelSettings() {
                     data-testid="button-tiktok-toggle-json"
                   >
                     {tiktokWebhookExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                    View JSON format
+                    {t("finalChannelUi.tiktokJson")}
                   </button>
                   {tiktokWebhookExpanded && (
                     <div className="bg-gray-900 text-gray-100 p-3 rounded-lg text-xs font-mono overflow-x-auto">
@@ -1970,7 +1971,7 @@ export function ChannelSettings() {
                   <div className="flex items-center justify-between pt-2 border-t border-gray-100">
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
-                      <span className="text-xs text-gray-500">Waiting for first lead…</span>
+                      <span className="text-xs text-gray-500">{t("finalChannelUi.firstLead")}</span>
                     </div>
                     <TestLeadButton />
                   </div>
@@ -1998,12 +1999,12 @@ export function ChannelSettings() {
               <div className="w-9 h-9 flex items-center justify-center rounded-lg bg-[#EA4335]">
                 <Mail className="w-4 h-4 text-white" />
               </div>
-              Email (Gmail)
+              {t("finalChannelUi.gmailTitle")}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-1">
             <p className="text-sm text-gray-600 leading-relaxed">
-              Connect one Gmail or Google Workspace mailbox. Recent threads sync into the Unified Inbox so you can reply from WhachatCRM.
+              {t("finalChannelUi.gmailHelp")}
             </p>
             {emailStatus?.mailbox ? (
               <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-1.5">
@@ -2044,7 +2045,7 @@ export function ChannelSettings() {
               </div>
             ) : (
               <p className="text-xs text-gray-500">
-                One Gmail mailbox per workspace. Scopes: gmail.readonly + gmail.send. Push sync when Pub/Sub is configured.
+                {t("finalChannelUi.gmailScopes")}
               </p>
             )}
             {shouldShowGmailVerificationGuidance({

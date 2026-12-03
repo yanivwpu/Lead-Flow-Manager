@@ -2,6 +2,7 @@ import { groundedBuyerSuggestion } from "./rgeWhatsAppConversation";
 import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
 import { canPreferUnattendedRgeWhatsApp, canSendLegacyW2WhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
 import { fairHousingConcern, housingLanguage, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
+import { processWhatsAppFailedDelivery, processWhatsAppHealthWebhook, refreshWhatsAppHealth } from "./whatsappAccountHealth";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { replyState } from "./inboxSendCoordination";
@@ -1206,8 +1207,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Auto-Reply Settings Endpoints =============
-  
+  // ============= Auto-Reply Settings Endpoints ======
   // Get auto-reply settings
   app.get("/api/users/auto-reply-settings", async (req, res) => {
     try {
@@ -1269,8 +1269,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Chatbot Widget Script =============
-  // Stable loader: tenant branding is fetched from public settings (no-store).
+  // ============= Chatbot Widget Script ======  // Stable loader: tenant branding is fetched from public settings (no-store).
   // Do not bake cacheable launcher text/CSS into this response.
   app.get("/widget.js", (_req, res) => {
     const origin =
@@ -1280,8 +1279,7 @@ export async function registerRoutes(
     res.send(buildWebchatPublicScript({ origin }));
   });
 
-  // ============= Website Chat Widget Settings Endpoints =============
-
+  // ============= Website Chat Widget Settings Endpoints ======
   // Get widget settings
   app.get("/api/widget-settings", async (req, res) => {
     try {
@@ -1515,8 +1513,7 @@ export async function registerRoutes(
 
   registerWidgetLogoRoutes(app);
 
-  // ============= Phone Registration Endpoints =============
-  
+  // ============= Phone Registration Endpoints ======
   // Get registered phones for current user
   app.get("/api/phones", async (req, res) => {
     try {
@@ -1611,8 +1608,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Usage & Billing Endpoints =============
-  
+  // ============= Usage & Billing Endpoints ======
   // Get usage summary for current user
   app.get("/api/usage/summary", async (req, res) => {
     try {
@@ -1907,8 +1903,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Twilio Connection Endpoints =============
-
+  // ============= Twilio Connection Endpoints ======
   // Get Twilio connection status
   app.get("/api/twilio/status", async (req, res) => {
     try {
@@ -2010,8 +2005,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Meta WhatsApp Business API Connection Endpoints =============
-
+  // ============= Meta WhatsApp Business API Connection Endpoints ======
   // Get Meta connection status
   app.get("/api/meta/status", async (req, res) => {
     try {
@@ -2180,8 +2174,7 @@ export async function registerRoutes(
       res.status(500).json({ error: "Failed to get provider status" });
     }
   });
-  // ============ TEAM MEMBER ROUTES ============
-
+  // ============ TEAM MEMBER ROUTES =====
   // Get team members
   app.get("/api/team", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
     try {
@@ -2283,8 +2276,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============ END TEAM MEMBER ROUTES ============
-
+  // ============ END TEAM MEMBER ROUTES =====
   // Twilio webhook for incoming WhatsApp messages
   // Routes messages to the correct user based on Account SID + phone number
   app.post("/api/webhook/twilio/incoming", async (req, res) => {
@@ -2583,8 +2575,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Meta WhatsApp Business API Webhooks =============
-
+  // ============= Meta WhatsApp Business API Webhooks ======
   // Meta webhook verification (GET for verification handshake)
   app.get("/api/webhook/meta", async (req, res) => {
     try {
@@ -2950,6 +2941,17 @@ export async function registerRoutes(
       const incomingMessage = parseMetaIncomingWebhook(req.body);
       const statusUpdate = parseMetaStatusWebhook(req.body);
       let smbEchoHandled = false;
+
+      if (signatureValid && rawBodyBuffer && matchedSecretSource === "META_APP_SECRET") {
+        try {
+          await processWhatsAppHealthWebhook(req.body);
+          if (statusUpdate?.status === "failed" && webhookObjectType === "whatsapp_business_account") {
+            await processWhatsAppFailedDelivery(req.body.entry?.[0]?.id, statusUpdate.phoneNumberId, statusUpdate.errorCode);
+          }
+        } catch {
+          console.warn("[WhatsApp Health] Account update processing failed");
+        }
+      }
 
       try {
         const { parseMetaWhatsappAccountUpdate } = await import(
@@ -3700,8 +3702,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Subscription Endpoints =============
-
+  // ============= Subscription Endpoints ======
   const blockStripeForShopify = (req: Request, res: Response, context: string) =>
     rejectStripeIfShopifyUser(req, res, context, (id) => storage.getUser(id));
 
@@ -4048,8 +4049,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Workflow Automation Endpoints (Pro Feature) =============
-
+  // ============= Workflow Automation Endpoints (Pro Feature) ======
   // Get all workflows for current user
   app.get("/api/workflows", async (req, res) => {
     try {
@@ -4198,8 +4198,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Drip Campaign Endpoints (Pro Feature) =============
-
+  // ============= Drip Campaign Endpoints (Pro Feature) ======
   // Get all drip campaigns
   app.get("/api/drip-campaigns", async (req, res) => {
     try {
@@ -4441,8 +4440,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Advanced Reminders Endpoints =============
-
+  // ============= Advanced Reminders Endpoints ======
   // Get recurring reminders
   app.get("/api/reminders/recurring", async (req, res) => {
     try {
@@ -4564,8 +4562,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Conversation History Search =============
-
+  // ============= Conversation History Search ======
   // Search across all messages
   app.get("/api/messages/search", async (req, res) => {
     try {
@@ -4724,8 +4721,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Webhook Integration Endpoints =============
-
+  // ============= Webhook Integration Endpoints ======
   // Get user's webhooks
   app.get("/api/webhooks", async (req, res) => {
     try {
@@ -4857,8 +4853,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Native Integration Endpoints =============
-
+  // ============= Native Integration Endpoints ======
   // Helper to encrypt sensitive integration config fields
   const SENSITIVE_CONFIG_KEYS = [
     "accessToken",
@@ -6616,12 +6611,10 @@ export async function registerRoutes(
           const provider: string = (userSession as any)?.whatsappProvider ?? 'twilio';
 
           if (provider === 'meta') {
-            const metaFullyOk = waCanon;
-            entry.checks.tokenValid = metaFullyOk;
+            entry.checks.tokenValid = waCanon;
             entry.checks.subscriptionOk = !!(userSession as any)?.metaWebhookSubscribed;
-            if (!metaFullyOk) entry.issues.push('Meta WhatsApp is not fully connected — check Settings');
-            entry.healthy = metaFullyOk ? true : false;
-            entry.healthState = metaFullyOk ? "healthy" : "unhealthy";
+            entry.healthy = waCanon;
+            entry.healthState = entry.healthy ? "healthy" : "unhealthy";
 
           } else {
             // Twilio — validate credentials against Twilio API
@@ -8323,8 +8316,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Chatbot Flow Endpoints =============
-
+  // ============= Chatbot Flow Endpoints ======
   // Get all chatbot flows for current user
   app.get("/api/chatbot-flows", async (req, res) => {
     try {
@@ -8471,8 +8463,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Admin Endpoints =============
-  
+  // ============= Admin Endpoints ======
   // Get all users' usage summary (Sales Admin only — CRM login is not sufficient)
   app.get("/api/admin/usage", requireSalesAdmin, async (_req, res) => {
     try {
@@ -8496,8 +8487,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Demo Booking System =============
-
+  // ============= Demo Booking System ======
   // Get available salespeople (public endpoint for booking form)
   app.get("/api/demo/salespeople", async (req, res) => {
     try {
@@ -9801,8 +9791,7 @@ export async function registerRoutes(
     }
   });
 
-  // ================== SALESPERSON PORTAL ==================
-
+  // ================== SALESPERSON PORTAL ===========
   // Salesperson Portal: Login
   app.post("/api/sales-portal/login", async (req, res) => {
     try {
@@ -10260,8 +10249,7 @@ export async function registerRoutes(
     }
   });
 
-  // ================== PARTNER PORTAL ==================
-
+  // ================== PARTNER PORTAL ===========
   // Partner Portal: Login (email + password)
   app.post("/api/partner-portal/login", async (req, res) => {
     try {
@@ -10461,8 +10449,7 @@ export async function registerRoutes(
     }
   });
 
-  // ================== ADMIN GHL / LEADCONNECTOR ==================
-
+  // ================== ADMIN GHL / LEADCONNECTOR ===========
   app.get("/api/admin/ghl-integrations", requireAdmin, async (_req, res) => {
     try {
       const result = await listGhlInstallationsForAdmin();
@@ -10494,6 +10481,16 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error importing GHL installs CSV:", error);
       res.status(500).json({ error: "Failed to import CRM installs" });
+    }
+  });
+
+  app.post("/api/admin/activation/accounts/:id/whatsapp-health", requireAdmin, async (req, res) => {
+    try {
+      const health = await refreshWhatsAppHealth(req.params.id);
+      if (!health) return res.status(404).json({ error: "Account not found" });
+      res.json(health);
+    } catch {
+      res.status(503).json({ error: "WhatsApp status temporarily unavailable" });
     }
   });
 
@@ -10550,8 +10547,7 @@ export async function registerRoutes(
     }
   });
 
-  // ================== ADMIN PARTNER MANAGEMENT ==================
-
+  // ================== ADMIN PARTNER MANAGEMENT ===========
   // Admin: Get all partners
   app.get("/api/admin/partners", requireAdmin, async (req, res) => {
     try {
@@ -10599,7 +10595,10 @@ export async function registerRoutes(
 
       // Send welcome email to new partner
       const { sendPartnerWelcomeEmail } = await import("./email");
-      sendPartnerWelcomeEmail(partner.name, partner.email, partner.refCode, password)
+      storage.getUserByEmail(partner.email)
+        .then((recipient) => recipient?.emailVerifiedAt && !recipient.deletionRequestedAt ? recipient.language : undefined)
+        .catch(() => undefined)
+        .then((locale) => sendPartnerWelcomeEmail(partner.name, partner.email, partner.refCode, password, locale))
         .then((sent: boolean) => {
           if (sent) {
             console.log(`[Admin] Welcome email sent to partner: ${partner.email}`);
@@ -10757,8 +10756,7 @@ export async function registerRoutes(
     });
   });
 
-  // ============= UNIFIED INBOX API (Multi-Channel CRM) =============
-
+  // ============= UNIFIED INBOX API (Multi-Channel CRM) ======
   // Lightweight sidebar badge — new inbound since last visible Inbox check (not total unread).
   app.get("/api/inbox/activity", requireInboxWorkspace, async (req, res) => {
     try {
@@ -10843,10 +10841,8 @@ export async function registerRoutes(
 
 
 
-  // ==========================================
-  // AI BRAIN API ROUTES (PRO ADD-ON)
-  // ==========================================
-
+  // ===================================  // AI BRAIN API ROUTES (PRO ADD-ON)
+  // ===================================
   // Helper: Check if user has AI Brain access (Pro plan with add-on)
   // Credit allowances: shared/pricingEntitlements.ts
 
@@ -12627,8 +12623,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= ROUTE MODULES =============
-  // TEMPORARY: production build identity probe — MUST register before serveStatic/SPA catch-all.
+  // ============= ROUTE MODULES ======  // TEMPORARY: production build identity probe — MUST register before serveStatic/SPA catch-all.
   app.get("/api/debug/production-build-probe", (_req, res) => {
     const gitSha =
       process.env.RAILWAY_GIT_COMMIT_SHA ||

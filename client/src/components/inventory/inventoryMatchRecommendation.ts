@@ -9,6 +9,18 @@ export function formatInventoryPrice(
   transactionIntent?: "buy" | "rent" | "unknown",
   display?: { t: TFunction; language: string },
 ): string {
+  if (listing?.sheets && display) {
+    const original = listing.sheets.price;
+    if (!original) return display.t("rgeMatching.priceUnknown");
+    const price = formatRegionalNumber(Number(original.amount), display.language, {
+      style: "currency", currency: original.currency,
+    });
+    const period = listing.sheets.transaction === "rent" ? original.rentalPeriod : undefined;
+    return period ? display.t({
+      day: "rgeMatching.priceDaily", week: "rgeMatching.priceWeekly",
+      month: "rgeMatching.priceMonthly", year: "rgeMatching.priceYearly",
+    }[period], { price }) : price;
+  }
   const formatted = formatListingPriceDisplay(
     cents,
     listing
@@ -70,16 +82,19 @@ export function shortInventoryMatchReason(reason: string): string {
 }
 
 export function mapInventoryMatchToRecommendation(match: InventoryMatchResult, t: TFunction, language: string) {
-  const cityLine = [match.listing.city, match.listing.state].filter(Boolean).join(", ");
-  const title = match.listing.addressLine1?.trim() || cityLine || t("rgeMatching.listing");
+  const cityLine = [match.listing.city, match.listing.state, match.listing.sheets?.country].filter(Boolean).join(", ");
+  const title = match.listing.sheets?.title || match.listing.addressLine1?.trim() || cityLine || t("rgeMatching.listing");
   const subtitle =
-    match.listing.addressLine1 && cityLine ? cityLine : null;
+    (match.listing.addressLine1 || match.listing.sheets?.title) && cityLine ? cityLine : null;
 
   return {
     title,
     subtitle,
     primaryValue: formatInventoryPrice(match.listing.priceCents, match.listing, undefined, { t, language }),
-    attributes: formatInventoryBedsBaths(match.listing.beds, match.listing.baths, t, language),
+    attributes: [
+      formatInventoryBedsBaths(match.listing.beds, match.listing.baths, t, language),
+      match.listing.sheets ? t("rgeMatching.googleSheetsSource") : null,
+    ].filter(Boolean).join(" · ") || null,
     score: match.score,
     matchReasons: match.reasons,
     imageSrc: match.listing.thumbnailUrl,

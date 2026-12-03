@@ -1,13 +1,11 @@
+import { rememberBrowserLanguagePreference } from "./customerLanguage";
 /**
  * Authenticated language preference restoration + persistence.
  * Public Phase 2 URL locales remain authoritative on scoped marketing routes.
  */
 
 import { createLanguageSaveQueue } from "./languageSaveQueue";
-import {
-  isPublicLocaleAuthoritativePath,
-  parseLocalizedPath,
-} from "@shared/localeRoutes";
+import { isPublicLocaleAuthoritativePath } from "@shared/localeRoutes";
 import { isCrmMarketplaceHandoffRedirect } from "@shared/ghlOAuthHandoff";
 import {
   LANGUAGE_CACHE_KEY,
@@ -170,6 +168,7 @@ export function finishExplicitLanguageSelection(
   if (applied) {
     explicitSessionLanguage = lang;
     if (source === "login") loginSelection = lang;
+    rememberBrowserLanguagePreference(lang);
     if (source === "browser") {
       markTrustedLanguageSource(lang);
       try {
@@ -255,21 +254,12 @@ export async function persistAuthenticatedLanguage(
   return { ok: await languageSaveQueue.enqueue(lang, accountId) };
 }
 
-/** Resolve language to store on signup from current UI / URL context. */
+/** Save the locale already resolved and displayed by the signup form. */
 export function resolveSignupLanguagePreference(): UserLanguage {
+  if (loginSelection) return loginSelection;
   if (typeof window !== "undefined") {
-    const parsed = parseLocalizedPath(window.location.pathname || "/");
-    if (parsed.isLocalePrefixed && parsed.isSupported) {
-      return parsed.locale as UserLanguage;
-    }
-    // Signup usually lands on /auth after /es/... or /he/... — honor redirect locale.
     try {
       const redirect = new URLSearchParams(window.location.search || "").get("redirect") || "";
-      const redirectPath = redirect.split("?")[0] || "";
-      const redirectParsed = parseLocalizedPath(redirectPath || "/");
-      if (redirectParsed.isLocalePrefixed && redirectParsed.isSupported) {
-        return redirectParsed.locale as UserLanguage;
-      }
       // Marketplace handoff must not persist browser/detector language.
       if (isCrmMarketplaceHandoffRedirect(redirect)) {
         const stored = readLanguageStorage();

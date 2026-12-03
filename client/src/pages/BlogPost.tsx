@@ -1,3 +1,5 @@
+import { useAuth } from "@/lib/auth-context";
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { PublishedSeoContent } from "@/components/marketing/PublishedSeoContent";
 import { useEffect, useState } from "react";
 import { Link, useParams, Redirect } from "wouter";
@@ -1127,6 +1129,7 @@ Copy these templates, customize them for your business, and watch your engagemen
 };
 
 export function BlogPost() {
+  const { user } = useAuth();
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
   const [copied, setCopied] = useState(false);
@@ -1291,26 +1294,14 @@ export function BlogPost() {
     <div className="min-h-screen bg-white">
       <BlogPostSocialMeta post={post} shareUrl={shareUrl} pageTitle={pageTitle} faqSchema={faqSchema} />
 
-      <header className="border-b border-gray-100">
-        <nav className="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
-          <Link href="/">
-            <a className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-full bg-brand-green flex items-center justify-center text-white font-bold">
-                C
-              </div>
-              <span className="font-display font-bold text-xl text-brand-teal">WhachatCRM</span>
-            </a>
-          </Link>
-          <Link href="/blog">
-            <a className="text-gray-600 hover:text-gray-900 text-sm font-medium flex items-center gap-1">
-              <ArrowLeft className="h-4 w-4" />
-              Back to Blog
-            </a>
-          </Link>
-        </nav>
-      </header>
+      <MarketingHeader isLoggedIn={!!user} />
 
       <article className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
+        <Link href="/blog" className="mb-8 inline-flex items-center gap-1 text-sm font-medium text-gray-600 hover:text-gray-900">
+          <ArrowLeft className="h-4 w-4" />
+          Back to Blog
+        </Link>
+
         <div className="mb-8">
           <div className="flex items-center gap-3 text-sm text-gray-500 mb-4">
             <span className="text-brand-green font-medium">{post.category}</span>

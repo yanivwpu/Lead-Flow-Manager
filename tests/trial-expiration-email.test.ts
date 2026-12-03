@@ -257,7 +257,7 @@ test("M: sender display name is WhachatCRM", () => {
     "noreply@crm.whachatcrm.com",
   );
   const emailSrc = readFileSync(join(root, "server/email.ts"), "utf8");
-  assert.ok(emailSrc.includes("from: resolveResendFromEmail()"));
+  assert.ok(emailSrc.includes("from: from || resolveResendFromEmail()"));
   assert.ok(emailSrc.includes('DEFAULT_RESEND_FROM_EMAIL = "WhachatCRM <noreply@crm.whachatcrm.com>"'));
 });
 
@@ -291,4 +291,20 @@ test("startup: 0080 backfill completes before the first trial-expiration email s
 
   assert.ok(patchesSrc.includes('tag: "0080_trial_expiration_email"'));
   assert.ok(patchesSrc.includes("trialExpirationEmailPatchOk: patchResults.get(\"0080_trial_expiration_email\") === true"));
+});
+
+test("trial expiration localizes saved languages while retaining links and account values", () => {
+  const links = (content: string) => [...content.matchAll(/href="([^"]+)"/g)].map(([, href]) => href);
+  for (const [recipientLanguage, language, direction, heading] of [
+    ["he-IL", "he", "rtl", "חשבון ה־Free שלכם עדיין פעיל"],
+    ["es-MX", "es", "ltr", "Tu cuenta Free sigue activa"],
+  ]) {
+    const localized = renderTrialExpirationEmailHtml("A & B", { appUrl, recipientLanguage });
+    assert.ok(localized.includes(`<html lang="${language}" dir="${direction}"`));
+    assert.ok(localized.includes(heading));
+    assert.ok(localized.includes("A &amp; B"));
+    assert.ok(localized.includes(String(PROSPECT_AI_MONTHLY_QUOTAS.free)));
+    assert.deepEqual(links(localized), links(html));
+  }
+  assert.equal(renderTrialExpirationEmailHtml("Alex", { appUrl, recipientLanguage: "xx" }), html);
 });

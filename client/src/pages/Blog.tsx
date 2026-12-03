@@ -1,3 +1,5 @@
+import { useAuth } from "@/lib/auth-context";
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { Helmet } from "react-helmet";
@@ -16,6 +18,7 @@ export { BLOG_POSTS };
 const CATEGORIES = ["All", "Real Estate", "Guides", "Comparison", "Automation", "Tips", "Customer Service", "Tutorials", "Templates"];
 
 export function Blog() {
+  const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
 
@@ -54,28 +57,9 @@ export function Blog() {
         <link rel="canonical" href={`${MARKETING_URL}/blog`} />
       </Helmet>
 
-      <header className="bg-gradient-to-b from-gray-50 to-white border-b border-gray-100">
-        <nav className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
-          <Link href="/">
-            <a className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-full bg-brand-green flex items-center justify-center text-white font-bold">
-                C
-              </div>
-              <span className="font-display font-bold text-xl text-brand-teal">WhachatCRM</span>
-            </a>
-          </Link>
-          <div className="flex items-center gap-4">
-            <Link href="/pricing">
-              <a className="text-gray-600 hover:text-gray-900 text-sm font-medium hidden sm:block">Pricing</a>
-            </Link>
-            <Link href="/auth">
-              <Button className="bg-brand-green hover:bg-brand-green/90 h-9">
-                Start Free
-              </Button>
-            </Link>
-          </div>
-        </nav>
+      <MarketingHeader isLoggedIn={!!user} />
 
+      <header className="bg-gradient-to-b from-gray-50 to-white border-b border-gray-100">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 text-center">
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold text-gray-900 mb-4">
             WhatsApp CRM Blog

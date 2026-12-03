@@ -1,3 +1,5 @@
+import { getRemainingMarketingCopy } from "@shared/remainingMarketingMeta";
+import { GHL_AGENCIES_LOCALES } from "../shared/goHighLevelAgenciesLocales";
 import { publishedSeoHtml } from "../shared/seoPublishedContent";
 import {
   BLOG_POSTS,
@@ -509,11 +511,16 @@ export function injectPageMeta(html: string, url: string): string {
           .join("\n    ")
       : "";
 
+  const ogLocale = getRemainingMarketingCopy(englishPath, "es")
+    ? `<meta property="og:locale" content="${{ en: "en_US", es: "es_ES", he: "he_IL" }[locale]}" />`
+    : "";
+
   const metaTags = `
     <title>${safeTitle}</title>
     <meta name="description" content="${safeDescription}" />
     <meta property="og:title" content="${safeTitle}" />
     <meta property="og:description" content="${safeDescription}" />
+    ${ogLocale}
     <meta property="og:type" content="website" />
     <meta property="og:url" content="${canonical}" />
     <meta property="og:image" content="${ogImage}" />
@@ -811,6 +818,11 @@ function resolveMarketingSsrPage(
   englishPath: string,
   locale: MarketingLocale,
 ): MarketingSsrPage | null {
+  const remaining = getRemainingMarketingCopy(englishPath, locale);
+  if (remaining) {
+    return { h1: remaining.h1, lead: remaining.description, bullets: [], linksHtml: "" };
+  }
+
   if (englishPath === "/pricing") {
     const pricing = getLocalizedPricingPage(locale);
     return {
@@ -848,6 +860,11 @@ function resolveMarketingSsrPage(
       ],
       linksHtml: locale === "en" ? base.linksHtml : localizeSsrLinksHtml(base.linksHtml, locale),
     };
+  }
+
+  if (englishPath === "/go-high-level-agencies" && locale !== "en") {
+    const { hero } = GHL_AGENCIES_LOCALES[locale];
+    return { h1: hero.h1, lead: hero.subheading, bullets: hero.trustStatements, linksHtml: "" };
   }
 
   if (englishPath === "/prospect-ai" && locale !== "en") {
@@ -919,7 +936,7 @@ export function generateMarketingPageSsrHtml(route: string): string | null {
   // Pricing gains an SSR body in Phase 2 (was meta-only).
   const page = resolveMarketingSsrPage(englishPath, locale);
   if (!page) return null;
-  return renderMarketingSsrPage(page).replace("</main>", `${publishedSeoHtml(route)}</main>`);
+  return renderMarketingSsrPage(page).replace("</main>", `${publishedSeoHtml(englishPath, locale)}</main>`);
 }
 
 /** Routes that currently receive crawlable SSR body markup (for tests / audits). */

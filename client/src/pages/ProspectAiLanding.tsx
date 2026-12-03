@@ -1,3 +1,4 @@
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { useState } from "react";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
@@ -66,7 +67,6 @@ export function ProspectAiLanding() {
   const [showDemoModal, setShowDemoModal] = useState(false);
   const locale = useMarketingUrlLocale();
   const homeHref = useLocalizedHref("/");
-  const pricingHref = useLocalizedHref("/pricing");
   const chrome = getMarketingChrome(locale);
   const C = getLocalizedProspectAiContent(PROSPECT_AI_LANDING, PROSPECT_AI_LANDING_SEO, locale);
   const isRTL = getDirection() === "rtl";
@@ -139,28 +139,7 @@ export function ProspectAiLanding() {
         <script type="application/ld+json">{JSON.stringify(softwareSchema)}</script>
       </Helmet>
 
-      <nav className="relative z-20 mx-auto flex max-w-7xl items-center justify-between px-4 py-4 md:px-6 md:py-6 xl:max-w-[1440px]">
-        <Link href={homeHref}>
-          <a className="flex cursor-pointer items-center gap-2" data-testid="prospect-ai-logo-home">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-green">
-              <span className="text-lg font-bold text-white">W</span>
-            </div>
-            <span className="font-display text-xl font-bold text-gray-900">WhachatCRM</span>
-          </a>
-        </Link>
-        <div className="flex items-center gap-2 md:gap-4">
-          <Link href={pricingHref}>
-            <a className="hidden text-sm font-medium text-gray-600 hover:text-gray-900 sm:block">
-              {chrome.pricing}
-            </a>
-          </Link>
-          <Link href={user ? "/app/inbox" : "/auth"}>
-            <a className="rounded-full bg-brand-green px-4 py-2 text-sm font-medium text-white hover:bg-brand-green/90">
-              {user ? "Dashboard" : chrome.startFree}
-            </a>
-          </Link>
-        </div>
-      </nav>
+      <MarketingHeader isLoggedIn={!!user} />
 
       <header className="relative overflow-hidden border-b border-emerald-100/80">
         <div

@@ -1,3 +1,4 @@
+import { recordWhatsAppSendError } from "./whatsappAccountHealth";
 import { assertInboxFence } from "./inboxDispatchFence";
 import { beforeInboxProviderDispatch } from "./inboxSendCoordination";
 import { withGlobalDncPhoneBoundary, MarketingSuppressionError, AmbiguousProviderDeliveryError, readProviderDeliveryJson } from "./marketingCompliance/store";
@@ -70,6 +71,16 @@ export interface MetaConnectExtras {
    * (authoritative OAuth completion only). Default false preserves coexistence.
    */
   allowArchitectureChange?: boolean;
+}
+
+async function getWhatsAppSendCredentials(userId: string) {
+  const connection = await storage.getUserForSession(userId);
+  if (!connection?.metaConnected) return { accessToken: null, phoneNumberId: null };
+  const token = connection.metaAccessToken;
+  return {
+    accessToken: token && isEncrypted(token) ? decryptCredential(token) : token,
+    phoneNumberId: connection.metaPhoneNumberId,
+  };
 }
 
 export async function getMetaAccessToken(userId: string): Promise<string | null> {
@@ -500,8 +511,7 @@ export async function sendMetaWhatsAppMessage(
   message: string
 ): Promise<{ messageId: string; status: string }> {
  return runTrackedWork("server/userMeta.ts:sendMetaWhatsAppMessage", async () => {
-  const accessToken = await getMetaAccessToken(userId);
-  const phoneNumberId = await getMetaPhoneNumberId(userId);
+  const { accessToken, phoneNumberId } = await getWhatsAppSendCredentials(userId);
 
   if (!accessToken || !phoneNumberId) {
     throw new Error("Meta WhatsApp Business API not connected. Please connect your Meta account first.");
@@ -536,6 +546,9 @@ export async function sendMetaWhatsAppMessage(
     console.warn("[Meta WhatsApp text] provider rejected send", {
       userId, httpStatus: failure.status, code: failure.code, subcode: failure.subcode, type: failure.type,
     });
+    await recordWhatsAppSendError(userId, phoneNumberId, accessToken, failure.code).catch(() => {
+      console.warn("[Meta WhatsApp text] provider health update failed", { userId, code: failure.code });
+    });
     throw failure;
   }
 
@@ -557,8 +570,7 @@ export async function sendMetaWhatsAppMedia(
   filename?: string
 ): Promise<{ messageId: string; status: string }> {
  return runTrackedWork("server/userMeta.ts:sendMetaWhatsAppMedia", async () => {
-  const accessToken = await getMetaAccessToken(userId);
-  const phoneNumberId = await getMetaPhoneNumberId(userId);
+  const { accessToken, phoneNumberId } = await getWhatsAppSendCredentials(userId);
 
   if (!accessToken || !phoneNumberId) {
     throw new Error("Meta WhatsApp Business API not connected. Please connect your Meta account first.");
@@ -603,6 +615,7 @@ export async function sendMetaWhatsAppMedia(
 
   if (!response.ok) {
     const errorBody = await response.json();
+    await recordWhatsAppSendError(userId, phoneNumberId, accessToken, errorBody.error?.code);
     const errorMsg = errorBody.error?.message || "Failed to send media via Meta WhatsApp API";
     console.error(
       `[MetaWhatsApp] Media send failed — to=${normalizedPhone} type=${mediaType}` +
@@ -642,8 +655,7 @@ export async function sendMetaWhatsAppTemplate(
   options?: { signal?: AbortSignal; suppressionExecutor?: import("./marketingCompliance/store").MarketingBoundaryExecutor; authorizeDispatch?: () => boolean }
 ): Promise<{ messageId: string; status: string; httpStatus: number }> {
  return runTrackedWork("server/userMeta.ts:sendMetaWhatsAppTemplate", async () => {
-  const accessToken = await getMetaAccessToken(userId);
-  const phoneNumberId = await getMetaPhoneNumberId(userId);
+  const { accessToken, phoneNumberId } = await getWhatsAppSendCredentials(userId);
 
   if (!accessToken || !phoneNumberId) {
     const err = new Error(
@@ -769,6 +781,7 @@ export async function sendMetaWhatsAppTemplate(
     } catch {
       /* ignore */
     }
+    await recordWhatsAppSendError(userId, phoneNumberId, accessToken, body.error?.code);
     const msg = body.error?.message || "Failed to send template via Meta WhatsApp API";
     const err = new Error(msg) as Error & {
       httpStatus?: number;
@@ -823,8 +836,7 @@ export async function sendMetaInteractiveMessage(
   interactive: any
 ): Promise<{ messageId: string; status: string }> {
  return runTrackedWork("server/userMeta.ts:sendMetaInteractiveMessage", async () => {
-  const accessToken = await getMetaAccessToken(userId);
-  const phoneNumberId = await getMetaPhoneNumberId(userId);
+  const { accessToken, phoneNumberId } = await getWhatsAppSendCredentials(userId);
 
   if (!accessToken || !phoneNumberId) {
     throw new Error("Meta WhatsApp Business API not connected.");
@@ -855,6 +867,7 @@ export async function sendMetaInteractiveMessage(
 
   if (!response.ok) {
     const error = await response.json();
+    await recordWhatsAppSendError(userId, phoneNumberId, accessToken, error.error?.code);
     throw new Error(error.error?.message || "Failed to send interactive message");
   }
 

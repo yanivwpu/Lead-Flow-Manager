@@ -1,3 +1,8 @@
+import { useTranslation } from "react-i18next";
+import { LanguageSelector } from "@/components/LanguageSelector";
+import { localizeClauses } from "@/content/legal/localizeClauses";
+import spanishTerms from "@/content/legal/terms.es.txt?raw";
+import hebrewTerms from "@/content/legal/terms.he.txt?raw";
 import { Link } from "wouter";
 import { Helmet } from "react-helmet";
 import { ArrowLeft } from "lucide-react";
@@ -6,8 +11,17 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { ACTIVE_CONVERSATION_PUBLIC_DESCRIPTION } from "@shared/publicProductFacts";
 
 export function TermsOfUse() {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
+  const copy = locale === "he" ? hebrewTerms : locale === "es" ? spanishTerms : undefined;
+  const links = {
+    privacy: <Link href="/privacy-policy" className="text-brand-green hover:underline" />,
+    twilio: <a href="https://www.twilio.com/en-us/whatsapp/pricing" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:underline" />,
+    meta: <a href="https://developers.facebook.com/docs/whatsapp/pricing" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:underline" />,
+  };
+
   return (
-    <div className="min-h-screen bg-gray-50 py-12 px-4">
+    <div dir={i18n.dir()} className="min-h-screen bg-gray-50 py-12 px-4">
       <Helmet>
         <title>Terms of Use | WhachatCRM</title>
         <meta name="description" content="WhachatCRM terms of use. Read our service terms, user responsibilities, and platform guidelines." />
@@ -19,13 +33,23 @@ export function TermsOfUse() {
         <meta name="twitter:card" content="summary" />
       </Helmet>
       <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-sm border border-gray-100 p-8 md:p-12">
+        <div className="flex justify-end"><LanguageSelector /></div>
         <Link href="/">
           <a className="inline-flex items-center text-sm text-gray-500 hover:text-brand-green mb-6">
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to Home
+            <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
+            {copy ? t("publicLegal.back") : "Back to Home"}
           </a>
         </Link>
 
+        <LegalTermsBody copy={copy} links={links} />
+      </div>
+      <SiteFooter />
+    </div>
+  );
+}
+
+function LegalTermsBody({ copy, links }: { copy?: string; links: Parameters<typeof localizeClauses>[2] }) {
+  const document = (<>
         <h1 className="text-3xl font-display font-bold text-gray-900 mb-2">Terms of Use</h1>
         <p className="text-sm text-gray-500 mb-8">Last updated: July 15, 2026</p>
 
@@ -335,8 +359,6 @@ export function TermsOfUse() {
           <p>WhatsApp Business API access is provided by approved third-party providers.</p>
           <p>Gmail and Google Workspace are trademarks of Google LLC.</p>
         </div>
-      </div>
-      <SiteFooter />
-    </div>
-  );
+  </>);
+  return copy ? localizeClauses(document, copy, links) : document;
 }

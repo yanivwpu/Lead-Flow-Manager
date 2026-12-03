@@ -1,3 +1,14 @@
+import { verificationLanguageQuery } from "@shared/languageDetection";
+import { renderLocalizedPartnerWelcome } from "./partnerWelcomeEmailCopy";
+import { getShopifyOnboardingTranslation } from "./shopifyOnboardingEmailCopy";
+import { renderLocalizedSubscriptionConfirmation } from "./subscriptionEmailCopy";
+import { getShopifySetupTranslation } from "./shopifySetupEmailCopy";
+import { getActivationEmailTranslation } from "./activationEmailCopy";
+import { getWelcomeTranslation } from "./welcomeEmailCopy";
+import { getTrialExpirationTranslation } from "./trialExpirationEmailCopy";
+import { renderTeamInvitationEmail, renderVerificationEmail } from "./accountAccessEmailCopy";
+export { EMAIL_VERIFICATION_REMINDER_SUBJECT } from "./accountAccessEmailCopy";
+import { renderPasswordResetEmail } from "./passwordResetEmailCopy";
 import { runTrackedWork, runtimeDrain } from './runtimeDrain';
 import {
   SALESPERSON_GE_SETUP_PAYOUT_NOTE,
@@ -59,8 +70,6 @@ export const SHOPIFY_ACTIVATION_DAY5_EMAIL_SUBJECT =
   "Connect WhatsApp to your Shopify store conversations";
 export const SHOPIFY_ACTIVATION_DAY10_EMAIL_SUBJECT =
   "Need help connecting WhachatCRM to your store?";
-export const EMAIL_VERIFICATION_REMINDER_SUBJECT =
-  "Reminder: verify your email to start your 14-day Pro trial with AI Brain";
 
 interface EmailOptions {
   to: string;
@@ -187,21 +196,21 @@ function firstNameFrom(name: string): string {
   return (name || "there").split(" ")[0] || "there";
 }
 
-function emailFeatureBlock(title: string, body: string, location: string): string {
+function emailFeatureBlock(title: string, body: string, location: string, locationLabel = "Location"): string {
   return `${emailSubheading(title)}
     ${emailParagraph(body)}
-    <p style="color: #64748b; font-size: 13px; margin: -8px 0 16px;"><strong>Location:</strong> ${escapeHtml(location)}</p>`;
+    <p style="color: #64748b; font-size: 13px; margin: -8px 0 16px;"><strong>${locationLabel}:</strong> ${escapeHtml(location)}</p>`;
 }
 
-function emailShopifyWelcomeNavLinks(appUrl: string): string {
+function emailShopifyWelcomeNavLinks(appUrl: string, labels = ["Inbox", "Prospect AI", "Templates", "Integrations"]): string {
   const base = appUrl.replace(/\/+$/, "");
   const link = (href: string, label: string) =>
     `<a href="${href}" style="color: #059669; text-decoration: none; font-weight: 600;">${escapeHtml(label)}</a>`;
   return `<p style="color: #64748b; font-size: 14px; margin: 16px 0 0; text-align: center; line-height: 1.7;">
-    ${link(`${base}${APP_INBOX_PATH}`, "Inbox")} ·
-    ${link(`${base}${APP_PROSPECT_AI_PATH}`, "Prospect AI")} ·
-    ${link(`${base}${APP_TEMPLATES_PATH}`, "Templates")} ·
-    ${link(`${base}${APP_INTEGRATIONS_PATH}`, "Integrations")}
+    ${link(`${base}${APP_INBOX_PATH}`, labels[0])} ·
+    ${link(`${base}${APP_PROSPECT_AI_PATH}`, labels[1])} ·
+    ${link(`${base}${APP_TEMPLATES_PATH}`, labels[2])} ·
+    ${link(`${base}${APP_INTEGRATIONS_PATH}`, labels[3])}
   </p>`;
 }
 
@@ -217,11 +226,75 @@ function emailNavLinks(appUrl: string, channelsUrl: string): string {
   </p>`;
 }
 
+function localizedActivationFooter(appUrl: string, copy: NonNullable<ReturnType<typeof getWelcomeTranslation>>["copy"]): string {
+  const link = (href: string, label: string) =>
+    `<a href="${escapeHtml(href)}" style="color: #059669; text-decoration: none;">${escapeHtml(label)}</a>`;
+  return [
+    `${copy.questions} ${link(`mailto:${WHACHATCRM_SUPPORT_EMAIL}`, WHACHATCRM_SUPPORT_EMAIL)}`,
+    copy.reason,
+    `${link(`${appUrl}/unsubscribe`, copy.unsubscribe)} · ${link(`${appUrl}/privacy-policy`, copy.privacy)}`,
+    `© ${new Date().getFullYear()} WhachatCRM. ${copy.rights}`,
+  ].map(emailParagraph).join("");
+}
+
+function renderLocalizedWelcome(
+  name: string,
+  appUrl: string,
+  { language, copy }: NonNullable<ReturnType<typeof getWelcomeTranslation>>,
+) {
+  const base = appUrl.replace(/\/+$/, "");
+  const prospectUrl = `${base}${APP_PROSPECT_AI_PATH}`;
+  const links = [
+    `${base}${APP_INBOX_PATH}`,
+    `${base}${APP_INTEGRATIONS_PATH}`,
+    `${base}${APP_TEMPLATES_PATH}`,
+    settingsChannelsAbsoluteHref(appUrl),
+  ];
+  const greeting = `${copy.greeting}${name.trim() ? ` ${firstNameFrom(name)}` : ""},`;
+  const closing = [copy.thanks, copy.help, copy.closing, "Yaniv Haramaty", copy.founder];
+  const legal = `© ${new Date().getFullYear()} WhachatCRM. ${copy.rights}`;
+  const link = (href: string, label: string) =>
+    `<a href="${escapeHtml(href)}" style="color: #059669; text-decoration: none;">${escapeHtml(label)}</a>`;
+  const bodyHtml = [
+    emailParagraph(escapeHtml(greeting)),
+    emailParagraph(`${copy.title}.`),
+    emailParagraph(copy.introduction),
+    ...copy.features.map(([title, body, location], index) => emailFeatureBlock(`${index + 1}. ${title}`, body, location, copy.location)),
+    emailSectionHeading(`6. ${copy.coexistence}`),
+    emailHighlightBox(`<strong>${copy.coexistenceQuestion}</strong><br/>${copy.coexistenceBody}`),
+    emailParagraph(copy.trial),
+    emailButton(prospectUrl, copy.explore),
+    emailParagraph(links.map((href, index) => link(href, copy.nav[index])).join(" · ")),
+    ...closing.map(emailParagraph),
+  ].join("");
+  return {
+    html: renderBrandedEmail({
+      title: copy.title,
+      language,
+      preheader: copy.preview,
+      browserViewHref: base,
+      browserViewLabel: copy.browser,
+      bodyHtml,
+      footerHtml: localizedActivationFooter(appUrl, copy),
+    }),
+    text: [
+      `${copy.browser}: ${base}`, "", greeting, "", `${copy.title}.`, copy.introduction, "",
+      ...copy.features.flatMap(([title, body, location], index) => [`${index + 1}. ${title}`, body, `${copy.location}: ${location}`, ""]),
+      `6. ${copy.coexistence}`, copy.coexistenceQuestion, copy.coexistenceBody, "", copy.trial, "",
+      `${copy.explore}: ${prospectUrl}`, ...links.map((href, index) => `${copy.nav[index]}: ${href}`), "",
+      ...closing, "", `${copy.questions} ${WHACHATCRM_SUPPORT_EMAIL}`, copy.reason,
+      `${copy.unsubscribe}: ${base}/unsubscribe`, `${copy.privacy}: ${base}/privacy-policy`, legal,
+    ].join("\n"),
+  };
+}
+
 export function renderWelcomeEmailHtml(
   name: string,
-  options?: ActivationEmailRenderOptions,
+  options?: WelcomeEmailRenderOptions,
 ): string {
   const { appUrl } = activationEmailContext(options);
+  const translation = getWelcomeTranslation(options?.recipientLanguage);
+  if (translation) return renderLocalizedWelcome(name, appUrl, translation).html;
   const first = escapeHtml(firstNameFrom(name));
   const prospectAiUrl = `${appUrl.replace(/\/+$/, "")}${APP_PROSPECT_AI_PATH}`;
   const channelsUrl = settingsChannelsAbsoluteHref(appUrl);
@@ -280,9 +353,11 @@ export function renderWelcomeEmailHtml(
 
 export function renderWelcomeEmailText(
   name: string,
-  options?: ActivationEmailRenderOptions,
+  options?: WelcomeEmailRenderOptions,
 ): string {
   const { appUrl } = activationEmailContext(options);
+  const translation = getWelcomeTranslation(options?.recipientLanguage);
+  if (translation) return renderLocalizedWelcome(name, appUrl, translation).text;
   const first = firstNameFrom(name);
   const base = appUrl.replace(/\/+$/, "");
   const prospectAiUrl = `${base}${APP_PROSPECT_AI_PATH}`;
@@ -349,22 +424,46 @@ export function renderWelcomeEmailText(
   ].join("\n");
 }
 
-export async function sendWelcomeEmail(name: string, email: string): Promise<boolean> {
+export async function sendWelcomeEmail(name: string, email: string, recipientLanguage?: unknown): Promise<boolean> {
+  const translation = getWelcomeTranslation(recipientLanguage);
+  const localized = translation ? renderLocalizedWelcome(name, APP_URL, translation) : undefined;
   return sendEmail({
     to: email,
-    subject: WELCOME_EMAIL_SUBJECT,
-    html: renderWelcomeEmailHtml(name),
-    text: renderWelcomeEmailText(name),
+    subject: translation?.copy.subject ?? WELCOME_EMAIL_SUBJECT,
+    html: localized?.html ?? renderWelcomeEmailHtml(name),
+    text: localized?.text ?? renderWelcomeEmailText(name),
   });
 }
 
 export function renderShopifyWelcomeEmailHtml(
   name: string,
-  options?: ActivationEmailRenderOptions,
+  options?: ActivationEmailRenderOptions & { recipientLanguage?: unknown },
 ): string {
   const { appUrl } = activationEmailContext(options);
   const first = escapeHtml(firstNameFrom(name));
   const connectWhatsAppUrl = settingsChannelsAbsoluteHref(appUrl, { provider: "whatsapp" });
+
+  const translation = getShopifyOnboardingTranslation(options?.recipientLanguage);
+  if (translation) {
+    const labels = translation.shopify.welcome;
+    return renderBrandedEmail({
+      title: labels.title,
+      language: translation.language,
+      bodyHtml: [
+        emailParagraph(`${translation.copy.greeting} ${first},`),
+        emailParagraph(labels.intro),
+        emailParagraph(labels.next),
+        emailFeatureBlock(`1. ${labels.connect[0]}`, labels.connect[1], labels.connect[2], translation.copy.location),
+        emailSectionHeading(translation.copy.coexistenceQuestion),
+        emailHighlightBox(translation.shopify.coexistence),
+        ...labels.features.map(([title, body, location], index) => emailFeatureBlock(`${index + 2}. ${title}`, body, location, translation.copy.location)),
+        emailParagraph(labels.trial),
+        emailButton(connectWhatsAppUrl, labels.connect[0]),
+        emailShopifyWelcomeNavLinks(appUrl, [translation.copy.nav[0], "Prospect AI", translation.copy.nav[2], translation.copy.nav[1]]),
+      ].join(""),
+      footerHtml: `<p style="margin: 0; color: #94a3b8; font-size: 12px;">&copy; ${new Date().getFullYear()} WhachatCRM. ${translation.copy.rights}</p>`,
+    });
+  }
 
   const body = [
     emailParagraph(`Hi ${first},`),
@@ -413,21 +512,40 @@ export function renderShopifyWelcomeEmailHtml(
   });
 }
 
-export async function sendShopifyWelcomeEmail(name: string, email: string): Promise<boolean> {
+export async function sendShopifyWelcomeEmail(name: string, email: string, recipientLanguage?: unknown): Promise<boolean> {
   return sendEmail({
     to: email,
-    subject: SHOPIFY_WELCOME_EMAIL_SUBJECT,
+    subject: getShopifyOnboardingTranslation(recipientLanguage)?.shopify.welcome.subject ?? SHOPIFY_WELCOME_EMAIL_SUBJECT,
     privacyContext: "shopify",
-    html: renderShopifyWelcomeEmailHtml(name),
+    html: renderShopifyWelcomeEmailHtml(name, { recipientLanguage }),
   });
 }
 
 export function renderShopifyActivationEmailDay5Html(
   firstName: string,
-  options?: ActivationEmailRenderOptions,
+  options?: ActivationEmailRenderOptions & { recipientLanguage?: unknown },
 ): string {
   const { appUrl } = activationEmailContext(options);
   const channelsUrl = settingsChannelsAbsoluteHref(appUrl);
+
+  const translation = getShopifyOnboardingTranslation(options?.recipientLanguage);
+  if (translation) {
+    const labels = translation.shopify.day5;
+    return renderBrandedEmail({
+      title: labels.title,
+      language: translation.language,
+      bodyHtml: [
+        emailParagraph(`${translation.copy.greeting} ${escapeHtml(firstName)},`),
+        emailParagraph(labels.intro),
+        emailParagraph(labels.next),
+        emailSectionHeading(translation.copy.coexistenceQuestion),
+        emailHighlightBox(translation.shopify.coexistence),
+        emailParagraph(labels.more),
+        emailButton(channelsUrl, labels.button),
+      ].join(""),
+      footerHtml: localizedActivationFooter(appUrl, translation.copy),
+    });
+  }
 
   const body = [
     emailParagraph(`Hi ${escapeHtml(firstName)},`),
@@ -455,21 +573,40 @@ export function renderShopifyActivationEmailDay5Html(
 export async function sendShopifyActivationEmailDay5(
   firstName: string,
   email: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
   return sendEmail({
     to: email,
-    subject: SHOPIFY_ACTIVATION_DAY5_EMAIL_SUBJECT,
+    subject: getShopifyOnboardingTranslation(recipientLanguage)?.shopify.day5.subject ?? SHOPIFY_ACTIVATION_DAY5_EMAIL_SUBJECT,
     privacyContext: "shopify",
-    html: renderShopifyActivationEmailDay5Html(firstName),
+    html: renderShopifyActivationEmailDay5Html(firstName, { recipientLanguage }),
   });
 }
 
 export function renderShopifyActivationEmailDay10Html(
   firstName: string,
-  options?: ActivationEmailRenderOptions,
+  options?: ActivationEmailRenderOptions & { recipientLanguage?: unknown },
 ): string {
   const { appUrl } = activationEmailContext(options);
   const helpMailto = `mailto:${WHACHATCRM_SUPPORT_EMAIL}?subject=${encodeURIComponent("Help connecting WhachatCRM to your store")}`;
+
+  const translation = getShopifyOnboardingTranslation(options?.recipientLanguage);
+  if (translation) {
+    const labels = translation.shopify.day10;
+    return renderBrandedEmail({
+      title: labels.title,
+      language: translation.language,
+      bodyHtml: [
+        emailParagraph(`${translation.copy.greeting} ${escapeHtml(firstName)},`),
+        emailParagraph(labels.intro),
+        emailParagraph(labels.next),
+        emailList(labels.items),
+        emailParagraph(labels.closing),
+        emailButton(helpMailto, labels.button),
+      ].join(""),
+      footerHtml: localizedActivationFooter(appUrl, translation.copy),
+    });
+  }
 
   const body = [
     emailParagraph(`Hi ${escapeHtml(firstName)},`),
@@ -495,12 +632,13 @@ export function renderShopifyActivationEmailDay10Html(
 export async function sendShopifyActivationEmailDay10(
   firstName: string,
   email: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
   return sendEmail({
     to: email,
-    subject: SHOPIFY_ACTIVATION_DAY10_EMAIL_SUBJECT,
+    subject: getShopifyOnboardingTranslation(recipientLanguage)?.shopify.day10.subject ?? SHOPIFY_ACTIVATION_DAY10_EMAIL_SUBJECT,
     privacyContext: "shopify",
-    html: renderShopifyActivationEmailDay10Html(firstName),
+    html: renderShopifyActivationEmailDay10Html(firstName, { recipientLanguage }),
     replyTo: WHACHATCRM_SUPPORT_EMAIL,
   });
 }
@@ -513,13 +651,30 @@ export async function sendShopifyActivationEmailDay10(
 export function renderShopifyGrowthEngineSetupEmailHtml(
   firstName: string,
   step: "activate_engine" | "sync_products",
-  options?: ActivationEmailRenderOptions,
+  options?: ActivationEmailRenderOptions & { recipientLanguage?: unknown },
 ): string {
   const { appUrl } = activationEmailContext(options);
   const activate = step === "activate_engine";
   const destination = activate
     ? `${appUrl}/app/ecommerce-growth-engine?view=setup`
     : `${appUrl}/app/ecommerce-growth-engine?view=products`;
+  const translation = getShopifySetupTranslation(options?.recipientLanguage, step);
+  if (translation) {
+    return renderBrandedEmail({
+      title: translation.title,
+      language: translation.language,
+      bodyHtml: [
+        emailParagraph(`${translation.copy.greeting}${firstName.trim() ? ` ${escapeHtml(firstName)}` : ""},`),
+        emailParagraph(translation.thanks),
+        emailParagraph(translation.status),
+        emailParagraph(translation.instructions),
+        emailButton(destination, translation.button),
+        emailParagraph(translation.help),
+      ].join(""),
+      footerHtml: localizedActivationFooter(appUrl, translation.copy),
+    });
+  }
+
   const body = [
     emailParagraph(`Hi ${escapeHtml(firstName)},`),
     emailParagraph("Thanks for connecting a messaging channel to WhachatCRM."),
@@ -544,14 +699,15 @@ export async function sendShopifyGrowthEngineSetupEmail(
   email: string,
   day: 5 | 10,
   step: "activate_engine" | "sync_products",
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
   return sendEmail({
     to: email,
-    subject: step === "activate_engine"
+    subject: getShopifySetupTranslation(recipientLanguage, step)?.subject ?? (step === "activate_engine"
       ? "Finish setting up your Shopify Growth Engine"
-      : "Your Shopify products are ready to sync",
+      : "Your Shopify products are ready to sync"),
     privacyContext: "shopify",
-    html: renderShopifyGrowthEngineSetupEmailHtml(firstName, step),
+    html: renderShopifyGrowthEngineSetupEmailHtml(firstName, step, { recipientLanguage }),
     ...(day === 10 ? { replyTo: WHACHATCRM_SUPPORT_EMAIL } : {}),
   });
 }
@@ -561,95 +717,35 @@ export async function sendEmailVerificationEmail(
   name: string,
   email: string,
   rawToken: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
-  const verifyUrl = `${APP_URL}/verify-email?token=${encodeURIComponent(rawToken)}`;
-  const body = [
-    emailParagraph(`Hi ${escapeHtml(name)}!`),
-    emailParagraph(
-      "Please verify your email address to activate your WhachatCRM account and start your 14-day Pro trial with AI Brain.",
-    ),
-    emailButton(verifyUrl, "Verify email and start my 14-day trial"),
-    emailHighlightBox(
-      "<strong>This link expires in 24 hours</strong> and can only be used once. If you did not create an account, you can ignore this email.",
-    ),
-    emailParagraph("Having trouble with the button? Copy and paste this link into your browser:"),
-    emailInfoBox(
-      `<span style="font-family: monospace; font-size: 12px; color: #64748b; word-break: break-all;">${escapeHtml(verifyUrl)}</span>`,
-    ),
-  ].join("");
-
-  return sendEmail({
-    to: email,
-    subject: "Verify your email to start your 14-day Pro trial with AI Brain",
-    html: renderBrandedEmail({ title: "Verify your email", bodyHtml: body }),
-  });
+  const verifyUrl = `${APP_URL.replace(/\/+$/, "")}/verify-email?token=${encodeURIComponent(rawToken)}${verificationLanguageQuery(recipientLanguage)}`;
+  return sendEmail({ to: email, ...renderVerificationEmail(name, verifyUrl, recipientLanguage) });
 }
 
 export function renderEmailVerificationReminderHtml(
   name: string,
   rawToken: string,
-  options?: { appUrl?: string },
+  options?: { appUrl?: string; recipientLanguage?: unknown },
 ): string {
   const appUrl = (options?.appUrl || APP_URL).replace(/\/+$/, "");
-  const verifyUrl = `${appUrl}/verify-email?token=${encodeURIComponent(rawToken)}`;
-  const body = [
-    emailParagraph(`Hi ${escapeHtml(name)}!`),
-    emailParagraph(
-      "You signed up for WhachatCRM, but your email is still unverified. This is a one-time reminder.",
-    ),
-    emailParagraph(
-      "Please verify your email address to activate your account and start your 14-day Pro trial with AI Brain. Your trial does not begin until you verify.",
-    ),
-    emailButton(verifyUrl, "Verify email and start my 14-day trial"),
-    emailHighlightBox(
-      "<strong>This link expires in 24 hours</strong> and can only be used once. If you did not create an account, you can ignore this email.",
-    ),
-    emailParagraph("Having trouble with the button? Copy and paste this link into your browser:"),
-    emailInfoBox(
-      `<span style="font-family: monospace; font-size: 12px; color: #64748b; word-break: break-all;">${escapeHtml(verifyUrl)}</span>`,
-    ),
-  ].join("");
-
-  return renderBrandedEmail({ title: "Verify your email", bodyHtml: body });
+  const verifyUrl = `${appUrl}/verify-email?token=${encodeURIComponent(rawToken)}${verificationLanguageQuery(options?.recipientLanguage)}`;
+  return renderVerificationEmail(name, verifyUrl, options?.recipientLanguage, true).html;
 }
 
 export async function sendEmailVerificationReminderEmail(
   name: string,
   email: string,
   rawToken: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
-  return sendEmail({
-    to: email,
-    subject: EMAIL_VERIFICATION_REMINDER_SUBJECT,
-    html: renderEmailVerificationReminderHtml(name, rawToken),
-  });
+  const verifyUrl = `${APP_URL.replace(/\/+$/, "")}/verify-email?token=${encodeURIComponent(rawToken)}${verificationLanguageQuery(recipientLanguage)}`;
+  return sendEmail({ to: email, ...renderVerificationEmail(name, verifyUrl, recipientLanguage, true) });
 }
 
-export async function sendPasswordResetEmail(email: string, resetToken: string): Promise<boolean> {
+export async function sendPasswordResetEmail(email: string, resetToken: string, recipientLanguage?: unknown): Promise<boolean> {
   const resetUrl = `${APP_URL}/reset-password?token=${resetToken}`;
-
-  const body = [
-    emailParagraph(
-      "We received a request to reset the password for your WhaChatCRM account. Click the button below to create a new password:"
-    ),
-    emailButton(resetUrl, "Reset My Password"),
-    emailHighlightBox(
-      "<strong>Security note:</strong> This link expires in 1 hour. If you didn't request a password reset, you can safely ignore this email — your account is secure."
-    ),
-    emailParagraph("Having trouble with the button? Copy and paste this link into your browser:"),
-    emailInfoBox(
-      `<span style="font-family: monospace; font-size: 12px; color: #64748b; word-break: break-all;">${escapeHtml(resetUrl)}</span>`
-    ),
-  ].join("");
-
-  const footer = `<p style="margin: 0 0 8px; color: #94a3b8; font-size: 12px;">Need help? <a href="mailto:support@whachatcrm.com" style="color: #059669; text-decoration: none;">support@whachatcrm.com</a></p>
-    <p style="margin: 0; color: #94a3b8; font-size: 12px;">&copy; ${new Date().getFullYear()} WhaChatCRM. All rights reserved.</p>`;
-
-  return sendEmail({
-    to: email,
-    subject: "Reset Your Password - WhaChatCRM",
-    html: renderBrandedEmail({ title: "Reset your password", bodyHtml: body, footerHtml: footer }),
-  });
+  return sendEmail({ to: email, ...renderPasswordResetEmail(resetUrl, recipientLanguage) });
 }
 
 export async function sendPartnerPortalPasswordResetEmail(
@@ -742,8 +838,12 @@ export async function sendSubscriptionConfirmationEmail(
   name: string,
   email: string,
   planName: string,
-  amount: string
+  amount: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
+  const localized = renderLocalizedSubscriptionConfirmation(name, planName, amount, `${APP_URL}/chats`, recipientLanguage);
+  if (localized) return sendEmail({ to: email, ...localized });
+
   const body = [
     emailParagraph(`Hi ${escapeHtml(name)}!`),
     emailParagraph(
@@ -1001,9 +1101,13 @@ export async function sendPartnerWelcomeEmail(
   name: string,
   email: string,
   refCode: string,
-  password?: string
+  password?: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
   const portalUrl = `${APP_URL}/partner-portal`;
+
+  const translated = renderLocalizedPartnerWelcome(name, email, refCode, portalUrl, password, recipientLanguage);
+  if (translated) return sendEmail({ to: email, ...translated });
 
   const credentials = [
     `<p style="margin: 0 0 12px; color: #475569; font-size: 14px;"><span style="font-size: 11px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Portal URL</span><br/>${escapeHtml(portalUrl)}</p>`,
@@ -1044,6 +1148,8 @@ export async function sendPartnerWelcomeEmail(
   });
 }
 
+type WelcomeEmailRenderOptions = ActivationEmailRenderOptions & { recipientLanguage?: unknown };
+
 export interface ActivationEmailRenderOptions {
   appUrl?: string;
   /** Override screenshot base URL (e.g. file:// for local previews). */
@@ -1061,10 +1167,27 @@ function activationEmailContext(options?: ActivationEmailRenderOptions) {
 
 export function renderActivationEmailDay5Html(
   firstName: string,
-  options?: ActivationEmailRenderOptions,
+  options?: ActivationEmailRenderOptions & { recipientLanguage?: unknown },
 ): string {
   const { appUrl } = activationEmailContext(options);
   const channelsUrl = settingsChannelsAbsoluteHref(appUrl);
+
+  const translation = getActivationEmailTranslation(options?.recipientLanguage);
+  if (translation) {
+    const labels = translation.activation.day5;
+    return renderBrandedEmail({
+      title: labels.title,
+      language: translation.language,
+      bodyHtml: [
+        emailParagraph(`${translation.copy.greeting}${firstName.trim() ? ` ${escapeHtml(firstName)}` : ""},`),
+        ...labels.paragraphs.map(emailParagraph),
+        emailSectionHeading(labels.heading) + emailHighlightBox(labels.highlight),
+        emailParagraph(labels.closing),
+        emailButton(channelsUrl, labels.button),
+      ].join(""),
+      footerHtml: localizedActivationFooter(appUrl, translation.copy),
+    });
+  }
 
   const body = [
     emailParagraph(`Hi ${escapeHtml(firstName)},`),
@@ -1100,11 +1223,12 @@ export function renderActivationEmailDay3Html(
 export async function sendActivationEmailDay5(
   firstName: string,
   email: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
   return sendEmail({
     to: email,
-    subject: ACTIVATION_DAY5_EMAIL_SUBJECT,
-    html: renderActivationEmailDay5Html(firstName),
+    subject: getActivationEmailTranslation(recipientLanguage)?.activation.day5.subject ?? ACTIVATION_DAY5_EMAIL_SUBJECT,
+    html: renderActivationEmailDay5Html(firstName, { recipientLanguage }),
   });
 }
 
@@ -1118,10 +1242,27 @@ export async function sendActivationEmailDay3(
 
 export function renderActivationEmailDay10Html(
   firstName: string,
-  options?: ActivationEmailRenderOptions,
+  options?: ActivationEmailRenderOptions & { recipientLanguage?: unknown },
 ): string {
   const { appUrl } = activationEmailContext(options);
   const helpMailto = `mailto:${WHACHATCRM_SUPPORT_EMAIL}?subject=${encodeURIComponent("Help getting WhachatCRM set up")}`;
+
+  const translation = getActivationEmailTranslation(options?.recipientLanguage);
+  if (translation) {
+    const labels = translation.activation.day10;
+    return renderBrandedEmail({
+      title: labels.title,
+      language: translation.language,
+      bodyHtml: [
+        emailParagraph(`${translation.copy.greeting}${firstName.trim() ? ` ${escapeHtml(firstName)}` : ""},`),
+        ...labels.paragraphs.map(emailParagraph),
+        emailList(labels.items),
+        emailParagraph(labels.closing),
+        emailButton(helpMailto, labels.button),
+      ].join(""),
+      footerHtml: localizedActivationFooter(appUrl, translation.copy),
+    });
+  }
 
   const body = [
     emailParagraph(`Hi ${escapeHtml(firstName)},`),
@@ -1147,18 +1288,19 @@ export function renderActivationEmailDay10Html(
 export async function sendActivationEmailDay10(
   firstName: string,
   email: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
   return sendEmail({
     to: email,
-    subject: ACTIVATION_DAY10_EMAIL_SUBJECT,
-    html: renderActivationEmailDay10Html(firstName),
+    subject: getActivationEmailTranslation(recipientLanguage)?.activation.day10.subject ?? ACTIVATION_DAY10_EMAIL_SUBJECT,
+    html: renderActivationEmailDay10Html(firstName, { recipientLanguage }),
     replyTo: WHACHATCRM_SUPPORT_EMAIL,
   });
 }
 
 export function renderTrialExpirationEmailHtml(
   firstName: string,
-  options?: ActivationEmailRenderOptions,
+  options?: ActivationEmailRenderOptions & { recipientLanguage?: unknown },
 ): string {
   const { appUrl } = activationEmailContext(options);
   const base = appUrl.replace(/\/+$/, "");
@@ -1166,54 +1308,58 @@ export function renderTrialExpirationEmailHtml(
   const inboxUrl = `${base}${APP_INBOX_PATH}`;
   const prospectQuota = PROSPECT_AI_MONTHLY_QUOTAS.free;
 
+  const translation = getTrialExpirationTranslation(options?.recipientLanguage);
+  const copy = translation?.copy;
   const body = [
-    emailParagraph(`Hi ${escapeHtml(firstName)},`),
-    emailParagraph("Your 14-day Pro trial with AI Brain has ended."),
+    emailParagraph(`${copy?.greeting ?? "Hi"} ${escapeHtml(firstName)},`),
+    emailParagraph(copy?.ended ?? "Your 14-day Pro trial with AI Brain has ended."),
     emailParagraph(
-      "Your WhachatCRM account is still active, and you can continue using the features included with Free.",
+      copy?.active ?? "Your WhachatCRM account is still active, and you can continue using the features included with Free.",
     ),
-    emailParagraph("You can still:"),
-    emailList([
+    emailParagraph(copy?.remaining ?? "You can still:"),
+    emailList(copy?.features(prospectQuota) ?? [
       `Find and qualify prospects with Prospect AI, within your Free limits (${prospectQuota} discoveries/month)`,
       "Manage conversations in your Unified Inbox",
       "Connect supported messaging channels",
       "Use your available Integrations",
       "Manage and send supported 1:1 WhatsApp Templates",
     ]),
-    emailSectionHeading("What changed"),
-    emailParagraph("Your temporary Pro trial features have ended. AI Brain is not included on Free after the trial."),
+    emailSectionHeading(copy?.change ?? "What changed"),
+    emailParagraph(copy?.free ?? "Your temporary Pro trial features have ended. AI Brain is not included on Free after the trial."),
     emailParagraph(
-      "AI Brain is the intelligence layer behind the AI Sales Team. It can power deeper prospect analysis, stronger personalization, opportunity intelligence, recommendations, and smarter automation. AI Brain is included with Pro.",
+      copy?.brain ?? "AI Brain is the intelligence layer behind the AI Sales Team. It can power deeper prospect analysis, stronger personalization, opportunity intelligence, recommendations, and smarter automation. AI Brain is included with Pro.",
     ),
     emailParagraph(
-      "If you want to continue using the advanced automation, higher usage limits, team features, and AI Brain intelligence you experienced during your trial, you can upgrade to Pro.",
+      copy?.upgrade ?? "If you want to continue using the advanced automation, higher usage limits, team features, and AI Brain intelligence you experienced during your trial, you can upgrade to Pro.",
     ),
-    emailButton(pricingUrl, "View Plans"),
+    emailButton(pricingUrl, copy?.plans ?? "View Plans"),
     `<div style="text-align: center; margin: 12px 0 4px;">
-      <a href="${inboxUrl}" style="color: #059669; text-decoration: none; font-weight: 600; font-size: 14px;">Continue on Free</a>
+      <a href="${inboxUrl}" style="color: #059669; text-decoration: none; font-weight: 600; font-size: 14px;">${copy?.continueFree ?? "Continue on Free"}</a>
     </div>`,
   ].join("");
 
   return renderBrandedEmail({
-    title: "Your Free account is still active",
+    title: copy?.title ?? "Your Free account is still active",
+    language: translation?.language,
     bodyHtml: body,
-    footerHtml: `<p style="margin: 0 0 8px; color: #94a3b8; font-size: 12px;">Questions? <a href="mailto:${WHACHATCRM_SUPPORT_EMAIL}" style="color: #059669; text-decoration: none;">${WHACHATCRM_SUPPORT_EMAIL}</a></p>
-    <p style="margin: 0; color: #94a3b8; font-size: 11px;">This is a service message about your WhachatCRM account entitlements.</p>
+    footerHtml: `<p style="margin: 0 0 8px; color: #94a3b8; font-size: 12px;">${copy?.help ?? "Questions?"} <a href="mailto:${WHACHATCRM_SUPPORT_EMAIL}" style="color: #059669; text-decoration: none;">${WHACHATCRM_SUPPORT_EMAIL}</a></p>
+    <p style="margin: 0; color: #94a3b8; font-size: 11px;">${copy?.service ?? "This is a service message about your WhachatCRM account entitlements."}</p>
     <p style="margin: 8px 0 0; color: #94a3b8; font-size: 11px;">
-      <a href="${base}/privacy-policy" style="color: #94a3b8; text-decoration: underline;">Privacy Policy</a>
+      <a href="${base}/privacy-policy" style="color: #94a3b8; text-decoration: underline;">${copy?.privacy ?? "Privacy Policy"}</a>
     </p>
-    <p style="margin: 12px 0 0; color: #94a3b8; font-size: 12px;">&copy; ${new Date().getFullYear()} WhachatCRM. All rights reserved.</p>`,
+    <p style="margin: 12px 0 0; color: #94a3b8; font-size: 12px;">&copy; ${new Date().getFullYear()} WhachatCRM. ${copy?.rights ?? "All rights reserved."}</p>`,
   });
 }
 
 export async function sendTrialExpirationEmail(
   firstName: string,
   email: string,
+  recipientLanguage?: unknown,
 ): Promise<boolean> {
   return sendEmail({
     to: email,
-    subject: TRIAL_EXPIRATION_EMAIL_SUBJECT,
-    html: renderTrialExpirationEmailHtml(firstName),
+    subject: getTrialExpirationTranslation(recipientLanguage)?.copy.subject ?? TRIAL_EXPIRATION_EMAIL_SUBJECT,
+    html: renderTrialExpirationEmailHtml(firstName, { recipientLanguage }),
   });
 }
 
@@ -1521,15 +1667,7 @@ export async function sendDailyHotListEmail(
 }
 
 /** Uses the existing transactional mail transport; never includes a capability in logs. */
-export async function sendTeamInvitationEmail(email: string, token: string): Promise<boolean> {
+export async function sendTeamInvitationEmail(email: string, token: string, recipientLanguage?: unknown): Promise<boolean> {
   const href = `${APP_URL.replace(/\/+$/, "")}/team-invitation#${token}`;
-  return sendEmail({
-    to: email,
-    subject: "Your WhachatCRM workspace invitation",
-    privacyContext: "team",
-    text: `You have been invited to a shared WhachatCRM Inbox. Sign in or register with this email address, then accept the invitation. This link expires in 7 days: ${href}`,
-    html: renderBrandedEmail({ title: "Join your team", bodyHtml:
-      emailParagraph("You have been invited to a shared WhachatCRM Inbox. Sign in or register with this email address, then accept the invitation. This link expires in 7 days.") +
-      emailButton(href, "Review invitation") }),
-  });
+  return sendEmail({ to: email, privacyContext: "team", ...renderTeamInvitationEmail(href, recipientLanguage) });
 }

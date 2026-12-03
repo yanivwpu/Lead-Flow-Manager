@@ -1,0 +1,114 @@
+Condiciones de uso
+Última actualización: 15 de julio de 2026
+1. Aceptación de las condiciones
+Al acceder a WhachatCRM o utilizarlo (el «Servicio»), acepta quedar sujeto a estas Condiciones de uso. Si no acepta estas condiciones, no utilice el Servicio.
+2. Descripción del Servicio
+WhachatCRM es una <strong>bandeja de entrada unificada, un CRM y una plataforma de comunicación asistida por IA</strong> que permite a las empresas gestionar conversaciones, organizar clientes potenciales y contactos, programar seguimientos, ejecutar flujos de ventas y configurar automatizaciones. Según su configuración y la disponibilidad de las funciones, el Servicio puede admitir <strong>varios canales</strong> (por ejemplo, WhatsApp, Instagram, Facebook Messenger, SMS, Telegram, chat web y correo electrónico/Gmail cuando conecta un buzón) e <strong>integraciones</strong> como Shopify y Google/Gmail, en función de los proveedores que haya conectado.
+Algunos espacios de trabajo también pueden usar herramientas como <strong>Prospect Intelligence / Prospect Engine</strong> y sus funciones de revisión y colas de envío por correo electrónico para redactar, aprobar y enviar comunicaciones por canales que usted autorice (incluida una cuenta de Gmail conectada). Estas funciones siguen siendo configuradas por el usuario y están sujetas a las reglas de uso aceptable y cumplimiento que figuran a continuación.
+El Servicio está destinado a la <strong>comunicación legítima con clientes y empresas</strong> y a la gestión de relaciones. No es una herramienta para enviar mensajes ilegales, engañosos o abusivos. No puede utilizarlo para eludir las reglas de las plataformas, las leyes contra el correo no deseado ni los requisitos de consentimiento y de baja.
+3. Registro de cuenta
+Para utilizar el Servicio debe:
+Proporcionar información de registro exacta y completa
+Tener al menos 18 años o contar con capacidad legal para celebrar acuerdos
+Mantener seguras las credenciales de su cuenta
+Para las funciones de WhatsApp: mantener una conexión válida con la API de WhatsApp Business a través de un proveedor compatible (por ejemplo, Twilio o Meta) cuando utilice esas funciones
+Notificarnos inmediatamente cualquier acceso no autorizado
+4. Precios y pagos
+Planes de suscripción:
+<strong>Free:</strong> $0 al mes, 50 conversaciones activas, 1 usuario y 1 número de WhatsApp
+<strong>Pro:</strong> $49 al mes, 2.000 conversaciones activas, usuarios ilimitados y hasta 5 números de WhatsApp. Incluye AI Brain.
+Importante: costos separados
+Las tarifas de suscripción de WhachatCRM cubren las funciones de la plataforma. Los <strong>costos de canales y operadores</strong> (por ejemplo, las tarifas por conversaciones de WhatsApp, SMS u otros cargos de proveedores) los facturan sus proveedores por separado. WhachatCRM no cobra por mensaje por el uso de la plataforma como CRM.
+<strong>Consultar costos de mensajes:</strong> <twilio>Twilio</twilio> | <meta>Meta WhatsApp</meta>
+Condiciones adicionales de pago:
+Las tarifas de suscripción se facturan mensualmente a través de Stripe
+Una «conversación activa» se rige por esta regla: el uso aumenta cuando WhachatCRM crea un nuevo hilo de mensajes en WhatsApp, Instagram, Facebook Messenger, SMS, chat del sitio web o Telegram; cuando un evento de reserva de Calendly crea un hilo nuevo mediante el mismo gestor de la bandeja de entrada; cuando un envío de campaña o plantilla de WhatsApp crea su hilo; o cuando se crea o importa un chat del sistema anterior. Los mensajes adicionales en un hilo existente no suman otra conversación. Los hilos de buzones de correo electrónico, las conversaciones sincronizadas con GoHighLevel y las conversaciones de eventos de Shopify o WooCommerce no incrementan este uso. El período de uso coincide con el período de facturación activo, si está disponible; en caso contrario, coincide con el mes natural en UTC.
+Puede enviar mensajes ilimitados dentro de una conversación sin que cambie el recuento
+Al alcanzar el límite de conversaciones, se suspenden los mensajes salientes hasta que cambie a un plan superior
+Puede cambiar a un plan superior o inferior en cualquier momento
+Los precios pueden cambiar con un aviso previo de 30 días
+Ningún cargo es reembolsable salvo que la ley lo exija
+5. Proveedores de mensajería, canales e integraciones
+El Servicio puede conectarse a proveedores externos que usted autorice, incluidos, según su configuración, <strong>Google / Gmail</strong>, <strong>Twilio</strong>, <strong>Meta</strong> (por ejemplo, WhatsApp Cloud API y, cuando estén habilitados, productos de mensajería de Instagram o Messenger) y otros proveedores de canales. <strong>Shopify</strong> y otras integraciones son opcionales y se rigen por los permisos que usted conceda. La disponibilidad de cada canal depende de su plan, su configuración y de si el canal está habilitado de forma general para su espacio de trabajo.
+Usted es responsable de:
+Mantener cuentas válidas y permisos suficientes con cada proveedor que utilice
+Mantener seguros sus tokens, claves de API y demás credenciales
+Cumplir las condiciones, políticas de producto y requisitos técnicos de cada proveedor
+Todos los cargos, límites de frecuencia y tarifas de mensajes que impongan los proveedores
+La configuración necesaria para webhooks, números de teléfono, registro de remitentes, buzones y reglas de calidad
+El contenido, los destinatarios, las campañas, las automatizaciones, las colas de contacto y la configuración de cuenta que establezca en el Servicio
+WhachatCRM almacena las credenciales de integración mediante cifrado en reposo y las utiliza únicamente para ofrecer las funciones que usted habilite. <strong>Los servicios de terceros pueden cambiar, suspender o limitar sus funciones</strong> sin previo aviso. WhachatCRM no es responsable de caídas de proveedores, cambios de políticas, restricciones de cuenta ni fallos de entrega fuera de nuestro control razonable.
+5.1 Google / Gmail
+Si conecta Gmail o Google Workspace, autoriza a WhachatCRM a acceder a las API de Google como se describe en nuestra <privacy>Política de privacidad</privacy> (incluido el acceso de lectura de Gmail para sincronizar la bandeja de entrada y gestionar respuestas, y el permiso de envío para enviar correo desde su cuenta conectada). Debe cumplir las condiciones y políticas aplicables de Google. Puede desconectar Gmail en el producto o revocar el acceso desde su cuenta de Google. Google puede restringir o suspender el acceso independientemente de WhachatCRM.
+6. Uso aceptable
+Usted se compromete a no:
+Utilizar el Servicio para spam, acoso, suplantación fraudulenta (phishing), fraude u otras actividades ilegales
+Incumplir la Política de empresa o las Condiciones del servicio de WhatsApp, ni las reglas de cualquier otro proveedor de un canal que utilice
+Enviar mensajes masivos no solicitados ni comunicaciones comerciales engañosas
+Cargar, comprar, extraer automáticamente o utilizar de otro modo listas de contactos a cuyos integrantes no tenga derecho legal a contactar
+Suplantar a otras personas o falsear su identidad o afiliación
+Intentar acceder a las cuentas o los datos de otros usuarios
+Interferir en el Servicio o interrumpirlo
+Utilizar sistemas automatizados para abusar de la plataforma
+Ejecutar campañas, flujos, secuencias o colas de contacto de formas que puedan infringir las leyes contra el spam, las reglas de consentimiento, los requisitos de baja o de no contactar, o las políticas de mensajería de un proveedor
+Presentar de forma engañosa contenido automatizado o generado por IA como humano cuando se exija informar de su origen
+7. Cumplimiento en mensajería, automatización, funciones de IA y Shopify
+WhachatCRM proporciona herramientas. <strong>Usted sigue siendo responsable</strong> del uso conforme a la ley. Nada de lo dispuesto en estas Condiciones garantiza el cumplimiento normativo de su empresa. Los requisitos varían según la región, el canal y el sector. Cuando se usa correo electrónico, leyes como la CAN-SPAM de EE. UU. pueden aplicarse a ciertos mensajes comerciales. Otras jurisdicciones tienen reglas distintas. Cumplir una ley no basta a escala mundial.
+7.1 WhatsApp (Business Platform)
+Cuando utilice WhatsApp, debe cumplir sus Políticas de empresa y de comercio, incluidas las reglas sobre consentimiento del usuario, categorías de mensajes, aprobación de plantillas cuando se exija, ventanas de conversación y límites de mensajería. Debe obtener y mantener el permiso adecuado para enviar mensajes a los destinatarios conforme a la ley aplicable y a las reglas de WhatsApp.
+7.2 Instagram y Facebook Messenger
+Cuando habilite funciones de mensajería de Instagram o Messenger, debe cumplir las Condiciones de la plataforma, las Políticas para desarrolladores y las políticas de mensajería y producto de Meta que correspondan a esos servicios, incluidas las restricciones sobre contenido prohibido y las prácticas de contacto permitidas.
+7.3 SMS y telefonía
+Si usa integraciones de SMS o telefonía, debe cumplir las normas de los operadores, las obligaciones de consentimiento e información (incluidos los requisitos similares a los de la TCPA cuando correspondan), las reglas de no llamar cuando sean pertinentes y los requisitos de identificación y baja que impongan su proveedor o los reguladores.
+7.4 Contacto por correo electrónico y Gmail
+Si usa correo electrónico/Gmail, es responsable de que sus prácticas de correo comercial y transaccional sean legales para sus destinatarios y jurisdicciones. Esto incluye identificar correctamente al remitente, usar asuntos veraces cuando se exija, respetar las solicitudes de cancelación de suscripción, exclusión, cese o eliminación, y excluir de los envíos a contactos que no deban recibir mensajes, cuyas direcciones hayan devuelto mensajes o que no cumplan otros requisitos. Usted es responsable del contenido, los destinatarios, la frecuencia y el propósito de los mensajes que envíe mediante su buzón conectado, incluidos los generados con ayuda de IA o puestos en cola mediante las herramientas de Prospect Engine.
+7.5 Automatización, campañas, Prospect Engine, programación y flujos de trabajo
+Funciones como las campañas preconfiguradas, la programación de incorporaciones, los recordatorios, los flujos de trabajo, el análisis y la revisión de Prospect Intelligence y las colas de contacto envían mensajes o los ponen en cola según su configuración. <strong>Programar o poner un mensaje en cola no garantiza su entrega</strong>. Esta puede fallar por errores de proveedores, requisitos de elegibilidad de destinatarios, ventanas de conversación, bloqueos, aplicación de reglas de calidad, reglas de rebote o exclusión, o mantenimiento. Debe configurar la automatización y el contacto de forma responsable, obtener y mantener cualquier consentimiento o base jurídica exigidos, y respetar sin demora las solicitudes de exclusión de los destinatarios (incluidas las etiquetas, campos y señales de exclusión que su espacio de trabajo usa para impedir el contacto).
+7.6 Funciones de inteligencia artificial (IA)
+Algunas funciones pueden generar borradores, resúmenes, puntuaciones o sugerencias mediante la <strong>API de OpenAI</strong> (sin utilizar modelos alojados por nosotros ni modelos sin conexión). Los resultados de IA pueden ser incorrectos o inapropiados. <strong>Usted debe revisar el contenido antes de enviarlo</strong> cuando la ley o sus políticas exijan supervisión humana. WhachatCRM no garantiza que los resultados de IA sean exactos, completos o adecuados para un fin jurídico concreto. El uso de datos de Google Workspace / Gmail con las funciones de IA se describe en nuestra <privacy>Política de privacidad</privacy>.
+7.7 Comerciantes de Shopify
+Si utiliza WhachatCRM con Shopify, reconoce que usted controla cómo recoge y usa la información de sus clientes en su tienda y en sus prácticas de mensajería. Le corresponde publicar avisos de privacidad adecuados, atender las solicitudes de compradores y cumplir las políticas de la App Store de Shopify y las normas de comercio aplicables. Desinstalar la aplicación puede iniciar los flujos estándar de desinstalación de Shopify. El tratamiento de los datos puede depender de los procesos de Shopify y de los permisos concedidos anteriormente.
+8. Programa de socios y referidos
+8.1 Participación
+WhachatCRM puede ofrecer un programa de socios o referidos que permita a socios, profesionales independientes o agencias aprobados («Socios») obtener comisiones por referir clientes. La participación está sujeta a aprobación y puede revocarse en cualquier momento.
+8.2 Seguimiento de referidos
+Los Socios reciben un enlace o identificador de referido único. La atribución la determinan exclusivamente los sistemas de seguimiento de WhachatCRM.
+8.3 Referido que cumple los requisitos
+Un «Referido que cumple los requisitos» se produce cuando un usuario:
+Visita WhachatCRM mediante un enlace de referido válido, y
+Contrata una suscripción de pago, y
+Permanece al corriente de sus obligaciones (el pago se cobra correctamente)
+Las cuentas gratuitas que nunca pasan a un plan de pago no generan comisiones.
+8.4 Condiciones de comisión
+Los Socios perciben una comisión recurrente del 30% sobre los ingresos de suscripciones base que reúnan los requisitos durante toda la relación con el cliente, mientras la cuenta permanezca activa.
+Las tasas de comisión de cada Socio pueden definirse en el panel de Socios o en un acuerdo por escrito
+Las comisiones se calculan como porcentaje de los ingresos de suscripción efectivamente percibidos
+Las comisiones solo se pagan mientras el cliente referido siga siendo un suscriptor activo de pago
+Si se reembolsa una suscripción o se revierte el cargo, podrán revertirse las comisiones correspondientes
+8.5 Restricciones
+Los Socios no pueden:
+Referirse a sí mismos
+Usar publicidad que induzca a error, engañosa o no solicitada de forma abusiva
+Suplantar a WhachatCRM ni ofrecer descuentos no autorizados
+El incumplimiento puede dar lugar a la terminación inmediata y a la pérdida de las comisiones impagadas.
+8.6 Inexistencia de relación laboral
+Los Socios son contratistas independientes. Ninguna disposición de estas Condiciones crea una relación de agencia, sociedad, empleo o empresa conjunta.
+9. Propiedad intelectual
+El Servicio, incluidos su diseño, funciones y contenido, es propiedad de WhachatCRM y está protegido por las leyes de propiedad intelectual. Usted conserva la titularidad de sus datos y nos concede una licencia para tratarlos en la medida necesaria para prestar el Servicio.
+10. Limitación de responsabilidad
+En la máxima medida permitida por la ley, WhachatCRM no responde por daños indirectos, incidentales, consecuentes o punitivos, incluidos el lucro cesante, la pérdida de datos o las interrupciones de los proveedores.
+WhachatCRM no es responsable de fallos de entrega de mensajes, interrupciones de los proveedores ni cargos en los que incurra mediante su proveedor de WhatsApp.
+Las funciones asistidas por IA pueden producir errores. En la máxima medida permitida por la ley, WhachatCRM no responde por las decisiones basadas en los resultados de IA, los envíos omitidos debido a salvaguardas de automatización ni las medidas de aplicación de normas que adopten las plataformas de mensajería a raíz de sus prácticas de mensajería.
+11. Disponibilidad del Servicio
+El Servicio se presta «tal cual» y «según disponibilidad». No se garantiza su disponibilidad.
+12. Terminación
+Podemos suspender o terminar el acceso por incumplimiento de estas Condiciones, incluidos el abuso, el spam, el uso fraudulento u otras infracciones de las políticas. Usted puede cerrar su cuenta en cualquier momento. Al terminar el acceso, se eliminarán las credenciales de los proveedores, con sujeción a breves demoras operativas y a los registros que debamos conservar según nuestra Política de privacidad.
+13. Cambios en las Condiciones
+Podemos actualizar estas Condiciones en cualquier momento. El uso continuado constituye la aceptación de las Condiciones actualizadas.
+14. Ley aplicable y jurisdicción
+Estas Condiciones se rigen por las leyes del estado de Florida, EE. UU., sin tener en cuenta sus principios sobre conflictos de leyes. Toda disputa se resolverá exclusivamente ante los tribunales estatales o federales situados en Florida.
+15. Contacto
+Si tiene preguntas sobre estas Condiciones, escríbanos a support@whachatcrm.com.
+WhachatCRM es una plataforma CRM y no está afiliada a Meta, WhatsApp ni Google.
+El acceso a la API de WhatsApp Business lo proporcionan terceros autorizados.
+Gmail y Google Workspace son marcas comerciales de Google LLC.

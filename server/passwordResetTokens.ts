@@ -77,7 +77,7 @@ export async function issuePasswordResetForEmail(email: string): Promise<{
     expiresAt,
   });
 
-  const sent = await sendPasswordResetEmail(user.email, rawToken);
+  const sent = await sendPasswordResetEmail(user.email, rawToken, user.language);
   return { issued: sent, pendingUnverified: false, userId: user.id };
 }
 

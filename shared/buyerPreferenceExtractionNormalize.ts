@@ -1,3 +1,4 @@
+import { sheetsBudgetTerms, usesNonDefaultBudgetUnits } from "./inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "./buyerPreferenceEvidence";
 /**
  * Normalize raw LLM / legacy JSON into BuyerPreferenceExtractionPatch.
@@ -323,7 +324,7 @@ function normalizeFieldEntry(
     }
     const fo = toFieldObject(raw);
     if (fo) {
-      const n = parseMoney(fo.value);
+      const n = typeof fo.value === "number" && usesNonDefaultBudgetUnits(fo.evidence) ? fo.value : parseMoney(fo.value);
       if (n != null) return { ...fo, value: n };
     }
     if (typeof raw === "string") {
@@ -782,6 +783,12 @@ export function heuristicPatchFromTranscript(
     return null;
   };
 
+  const budgetTerms = sheetsBudgetTerms([text]);
+  const budgetEvidence = (description: string) => [
+    description,
+    budgetTerms.currency && budgetTerms.currency !== "USD" ? budgetTerms.currency : "",
+    budgetTerms.period && budgetTerms.period !== "month" ? "per " + budgetTerms.period : "",
+  ].filter(Boolean).join(" ");
   const rangeMatch = betweenRangeM ?? dashRangeM ?? verbalRangeM ?? verbalToM;
   if (rangeMatch) {
     const minAmount = parseBudgetAmount(rangeMatch[1], rangeMatch[2]);
@@ -789,11 +796,11 @@ export function heuristicPatchFromTranscript(
     if (minAmount != null && maxAmount != null && minAmount <= maxAmount) {
       patch.priceMin = {
         value: minAmount,
-        ...inf(0.92, "budget range in message"),
+        ...inf(0.92, budgetEvidence("budget range in message")),
       };
       patch.priceMax = {
         value: maxAmount,
-        ...inf(0.92, "budget range in message"),
+        ...inf(0.92, budgetEvidence("budget range in message")),
       };
     }
   } else {
@@ -802,14 +809,14 @@ export function heuristicPatchFromTranscript(
     if (upToBudgetAmount != null) {
       patch.priceMax = {
         value: upToBudgetAmount,
-        ...inf(0.9, /\bunder\b/i.test(lower) ? "under budget in message" : "up to budget in message"),
+        ...inf(0.9, budgetEvidence(/\bunder\b/i.test(lower) ? "under budget in message" : "up to budget in message")),
       };
     } else if (budgetM) {
       const amount = parseBudgetAmount(budgetM[1], budgetM[2]);
       if (amount != null) {
         patch.priceMax = {
           value: amount,
-          ...inf(0.78, "budget in message"),
+          ...inf(0.78, budgetEvidence("budget in message")),
         };
       }
     }

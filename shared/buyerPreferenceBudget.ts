@@ -1,4 +1,5 @@
 import type { BuyerPreferenceProfile } from "./buyerPreferenceSchema";
+import { usesNonDefaultBudgetUnits } from "./inventory/sheetsMatchPrice";
 
 function isUpToBudgetEvidence(evidence: string | undefined): boolean {
   return !!evidence && /\bup\s+to\b/i.test(evidence);
@@ -38,10 +39,12 @@ export function resolveMatchingBudgetBounds(profile: BuyerPreferenceProfile): {
   let max = normalized.priceMax?.value ?? null;
 
   const isBuy = normalized.transactionIntent?.value === "buy";
-  if (isBuy && typeof max === "number" && max >= 100 && max <= 2_500) {
+  const defaultUnits = !usesNonDefaultBudgetUnits(normalized.priceMin?.evidence) &&
+    !usesNonDefaultBudgetUnits(normalized.priceMax?.evidence);
+  if (isBuy && defaultUnits && typeof max === "number" && max >= 100 && max <= 2_500) {
     max = max * 1000;
   }
-  if (isBuy && typeof min === "number" && min >= 100 && min <= 2_500 && min === max) {
+  if (isBuy && defaultUnits && typeof min === "number" && min >= 100 && min <= 2_500 && min === max) {
     min = min * 1000;
   }
 

@@ -61,14 +61,21 @@ test("formatting uses explicit regional locales and preserves timezone and curre
   }
 });
 
-test("a failed bundle keeps the active language and emits a recoverable failure", async () => {
+test("a failed bundle logs the locale as data and keeps the active language", async (t) => {
   const { default: i18n, changeLanguage } = await import("../client/src/lib/i18n");
+  const warn = t.mock.method(console, "warn", () => {});
   const oldWindow = globalThis.window;
   const events: Event[] = [];
   const fakeWindow = { dispatchEvent: (event: Event) => { events.push(event); return true; } };
   Object.defineProperty(globalThis, "window", { value: fakeWindow, configurable: true });
   try {
-    assert.equal(await changeLanguage("missing-fixture" as "he"), false);
+    const unavailableLocale = "missing-fixture-%s";
+    assert.equal(await changeLanguage(unavailableLocale as "he"), false);
+    assert.equal(warn.mock.callCount(), 1);
+    const [format, locale, error] = warn.mock.calls[0].arguments;
+    assert.equal(format, '[i18n] Failed to load locale "%s"');
+    assert.equal(locale, unavailableLocale);
+    assert.ok(error instanceof Error);
     assert.equal(i18n.language, "en");
     assert.deepEqual(events.map((event) => event.type), ["whachatcrm:locale-load-failed"]);
   } finally {

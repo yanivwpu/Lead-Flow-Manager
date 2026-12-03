@@ -33,10 +33,20 @@ const PHASE2 = [
   "/solutions/local-service-businesses",
   "/solutions/marketing-agencies",
   "/solutions/med-spas",
+  "/go-high-level-agencies",
+  "/best-whatsapp-crm-2026",
+  "/wati-alternative",
+  "/zoko-alternative",
+  "/manychat-alternative",
+  "/pabbly-alternative",
+  "/interakt-alternative",
+  "/respond-io-alternative",
+  "/waba360-alternative",
+  "/partner-program",
 ];
 
 const BASE = "https://www.whachatcrm.com";
-const TODAY = "2026-08-09";
+const TODAY = new Date().toISOString().slice(0, 10);
 
 function localize(englishPath, locale) {
   if (locale === "en") return englishPath === "/" ? `${BASE}/` : `${BASE}${englishPath}`;

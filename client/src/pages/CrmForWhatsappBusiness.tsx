@@ -1,3 +1,5 @@
+import { useAuth } from "@/lib/auth-context";
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { motion } from "framer-motion";
 import { Link } from "wouter";
 import {
@@ -25,6 +27,7 @@ import {
 const CANONICAL = `${MARKETING_URL}/crm-for-whatsapp-business`;
 
 export function CrmForWhatsappBusiness() {
+  const { user } = useAuth();
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -63,26 +66,7 @@ export function CrmForWhatsappBusiness() {
         <script type="application/ld+json">{JSON.stringify(faqSchema)}</script>
       </Helmet>
 
-      <nav className="mx-auto flex max-w-7xl items-center justify-between p-4 md:p-6">
-        <Link href="/">
-          <a className="flex cursor-pointer items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-green">
-              <span className="text-lg font-bold text-white">W</span>
-            </div>
-            <span className="font-display text-xl font-bold text-gray-900">WhachatCRM</span>
-          </a>
-        </Link>
-        <div className="flex items-center gap-2 md:gap-4">
-          <Link href="/pricing">
-            <a className="hidden text-sm font-medium text-gray-600 hover:text-gray-900 sm:block">Pricing</a>
-          </Link>
-          <Link href="/auth">
-            <a className="rounded-full bg-brand-green px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700">
-              Start Free
-            </a>
-          </Link>
-        </div>
-      </nav>
+      <MarketingHeader isLoggedIn={!!user} />
 
       <section className="mx-auto max-w-5xl px-4 pb-16 pt-12 text-center md:px-6">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>

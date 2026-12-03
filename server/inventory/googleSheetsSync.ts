@@ -1,13 +1,13 @@
 import { and, eq, getTableColumns, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "../../drizzle/db";
 import { inventoryListings, inventorySources, type InventorySource } from "@shared/schema";
-import { isMatchableInventoryStatus, type InventoryListingStatus } from "@shared/inventory/inventoryListingSchema";
+import { MATCHABLE_INVENTORY_STATUSES, isMatchableInventoryStatus, type InventoryListingStatus } from "@shared/inventory/inventoryListingSchema";
 import { sheetMappingSchema } from "@shared/inventory/googleSheetsInventory";
 import { SHEETS_SYNC_INTERVAL_MS, sheetsInventoryIsFresh, type SheetsInventorySyncView, type SheetsSyncAction } from "@shared/inventory/googleSheetsSync";
 import { getInboxWorkspaceAccess } from "../inboxWorkspaceAccess";
 import { isEncrypted } from "../userTwilio";
-import { canManageSheets, sheetsPilotWorkspaceIds } from "./googleSheetsAccess";
-import { decryptSourceCredentials, listingRowFromNormalized } from "./inventoryDb";
+import { canManageSheets, sheetsWorkspaceRestriction } from "./googleSheetsAccess";
+import { decryptSourceCredentials, getInventorySourceByProvider, listingRowFromNormalized } from "./inventoryDb";
 import { getInventoryProviderAdapter } from "./inventoryProviderRegistry";
 import {
   newSheetsSecret, SheetsError, sheetsOAuthReady, sheetsToken, type SheetsDataset,
@@ -77,6 +77,42 @@ export function sheetsSyncView(source?: InventorySource, now = Date.now()): Shee
   };
 }
 
+/** Private inventory from the most recent complete snapshot of the current authorized dataset. */
+export async function getActiveSheetsMatchingSource(userId: string) {
+  if (!sheetsOAuthReady()) return;
+  const source = await getInventorySourceByProvider(userId, provider);
+  if (!source || source.connectionStatus !== "connected") return;
+  const config = configOf(source);
+  if (!readyToSync(config) || !config.datasetGeneration || config.sync?.mode !== "active" ||
+    !await sheetsGrantIsAuthorized(source)) return;
+  return { source, grant: config.grant, generation: config.datasetGeneration, lastSuccess: config.sync.lastSuccess };
+}
+
+export async function loadSheetsListingsForAgentMatching(userId: string, now = new Date()) {
+  const active = await getActiveSheetsMatchingSource(userId);
+  if (!active) return [];
+  const { source, grant, generation, lastSuccess } = active;
+  const lastSync = source.lastSyncAt;
+  if (!lastSync || lastSuccess !== lastSync.toISOString() || !sheetsInventoryIsFresh(lastSync, now.getTime())) return [];
+
+  const rows = await db.select({ listing: inventoryListings }).from(inventoryListings)
+    .innerJoin(inventorySources, eq(inventoryListings.sourceId, inventorySources.id))
+    .where(and(
+      sourceIdentity(source),
+      eq(inventorySources.connectionStatus, "connected"),
+      eq(inventorySources.lastSyncAt, lastSync),
+      sql`${inventorySources.config}->'sync'->>'mode' = 'active'`,
+      sql`${inventorySources.config}->>'grant' = ${grant}`,
+      sql`${inventorySources.config}->>'datasetGeneration' = ${generation}`,
+      sql`starts_with(${inventoryListings.providerListingId}, ${generation + ":"})`,
+      eq(inventoryListings.userId, userId),
+      eq(inventoryListings.provider, provider),
+      eq(inventoryListings.syncedAt, lastSync),
+      inArray(inventoryListings.status, [...MATCHABLE_INVENTORY_STATUSES]),
+    ));
+  return rows.map(({ listing }) => listing);
+}
+
 export async function changeSheetsSync(workspace: string, action: SheetsSyncAction) {
   if (!await canManageSheets(workspace, true)) throw new SheetsError("accessRequired", 403);
   return db.transaction(async tx => {
@@ -107,9 +143,10 @@ export async function changeSheetsSync(workspace: string, action: SheetsSyncActi
   });
 }
 
-export async function claimSheetsSource(workspaces: string[], now = new Date()) {
-  const ids = sheetsPilotWorkspaceIds().filter(id => workspaces.includes(id));
-  if (!ids.length) return;
+export async function claimSheetsSource(workspaces?: string[], now = new Date()) {
+  const restriction = sheetsWorkspaceRestriction();
+  const ids = restriction && workspaces ? restriction.filter(id => workspaces.includes(id)) : restriction ?? workspaces;
+  if (ids?.length === 0) return;
   const iso = now.toISOString();
   return db.transaction(async tx => {
     // Serialize slot allocation across worker processes. Network I/O stays outside this transaction.
@@ -121,7 +158,7 @@ export async function claimSheetsSource(workspaces: string[], now = new Date()) 
     if (running.count >= maxConcurrent) return;
     const next = sql<string>`${inventorySources.config}->'sync'->>'next'`;
     const [source] = await tx.select().from(inventorySources).where(and(
-      eq(inventorySources.provider, provider), inArray(inventorySources.userId, ids),
+      eq(inventorySources.provider, provider), ids && inArray(inventorySources.userId, ids),
       eq(inventorySources.connectionStatus, "connected"),
       sql`${inventorySources.config}->'sync'->>'mode' = 'active'`,
       sql`${next} <= ${iso}`, or(isNull(expires), sql`${expires} <= ${iso}`),
@@ -267,13 +304,12 @@ async function syncClaim(source: InventorySource) {
 
 let ticking = false;
 export async function runSheetsInventoryTick() {
-  const ids = sheetsPilotWorkspaceIds();
-  if (ticking || !ids.length || !sheetsOAuthReady()) return;
+  if (ticking || !sheetsOAuthReady()) return;
   ticking = true;
   const jobs: Promise<void>[] = [];
   try {
     for (let slot = 0; slot < maxConcurrent; slot++) {
-      const source = await claimSheetsSource(ids);
+      const source = await claimSheetsSource();
       if (!source) break;
       jobs.push(syncClaim(source).catch(() => { console.error("[sheets-sync] could not finalize job"); }));
     }

@@ -1,3 +1,11 @@
+import {
+  MARKETING_WIDGET_AUTH_PATHS,
+  MARKETING_WEBSITE_CHAT_ALLOWED_ORIGINS,
+  MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID,
+} from "@shared/marketingWebsiteChatWidget";
+import { PHASE2_LOCALIZED_PATHS } from "@shared/localeRoutes";
+import { widgetChromeCopyForLocale } from "@shared/webchatWidgetLocale";
+
 /**
  * Public /widget.js runtime. Stable loader — tenant branding is fetched from
  * /api/webchat/:id/settings with cache: "no-store". Layout CSS comes from that payload.
@@ -18,6 +26,10 @@ export type WebchatPublicScriptInput = {
 };
 
 export function buildWebchatPublicScript(input: WebchatPublicScriptInput): string {
+  const marketingLauncherCopy = Object.fromEntries(["en", "he", "es"].map((locale) => {
+    const { launcherLabel, launcherAriaLabel, closeAriaLabel } = widgetChromeCopyForLocale(locale);
+    return [locale, { launcherLabel, launcherAriaLabel, closeAriaLabel }];
+  }));
   const originFallback = String(input.origin || "").replace(/\/$/, "");
   return `(function() {
   'use strict';
@@ -81,7 +93,12 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
     var LOGO_URL = cfg.logoUrl;
     var ICON_SVG = cfg.iconSvg;
     var CLOSE_SVG = cfg.closeIconSvg;
-    var LOCALE = cfg.locale || resolveParentLocale() || '';
+    var LOCALE = marketingLauncher ? resolveParentLocale() : cfg.locale || resolveParentLocale() || '';
+    var marketingCopy = ${JSON.stringify(marketingLauncherCopy)};
+    var renderedLauncherLocale;
+    function marketingLauncherLocale() {
+      return LOCALE === 'he' || LOCALE === 'es' ? LOCALE : 'en';
+    }
     var DIR = (LOCALE === 'he' || LOCALE === 'ar') ? 'rtl' : 'ltr';
 
     if (!LAUNCHER_CSS || !WIDGET_ID) return;
@@ -218,9 +235,20 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
     }
 
     function activeRule() {
-      var rules = PAGE_RULES || [];
       var href = '';
       try { href = window.location.href || ''; } catch (e) {}
+      var matched = ruleForHref(href);
+      if (!matched && marketingLauncher &&
+        ${JSON.stringify(MARKETING_WIDGET_AUTH_PATHS)}.indexOf(cleanParentPath()) !== -1) {
+        var root = window.location.origin + '/';
+        var localizedHome = LOCALE === 'he' || LOCALE === 'es' ? ruleForHref(root + LOCALE + '/') : null;
+        return localizedHome || ruleForHref(root);
+      }
+      return matched;
+    }
+
+    function ruleForHref(href) {
+      var rules = PAGE_RULES || [];
       var best = null;
       var bestRank = -1;
       for (var i = 0; i < rules.length; i++) {
@@ -495,7 +523,12 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
 
     function setLauncherOpen(open) {
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      btn.setAttribute('aria-label', open ? ARIA_CLOSE : ARIA_OPEN);
+      var launcherLocale = marketingLauncher ? marketingLauncherLocale() : null;
+      renderedLauncherLocale = launcherLocale;
+      var labels = launcherLocale ? marketingCopy[launcherLocale] : null;
+      btn.setAttribute('dir', launcherLocale ? (launcherLocale === 'he' ? 'rtl' : 'ltr') : DIR);
+      btn.setAttribute('aria-label', open ? (labels ? labels.closeAriaLabel : ARIA_CLOSE)
+        : (labels ? labels.launcherAriaLabel : ARIA_OPEN));
       if (LAUNCHER_STYLE === 'circle') {
         btn.innerHTML = iconHtml(open ? CLOSE_SVG : ICON_SVG);
         return;
@@ -525,7 +558,7 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
       }
       var label = document.createElement('span');
       label.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;';
-      label.textContent = LAUNCHER_STYLE === 'card' ? DISPLAY_NAME : LAUNCHER_LABEL;
+      label.textContent = LAUNCHER_STYLE === 'card' ? DISPLAY_NAME : (labels ? labels.launcherLabel : LAUNCHER_LABEL);
       btn.appendChild(label);
     }
 
@@ -536,7 +569,6 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
       btn.setAttribute('data-testid', 'wcw-launcher');
       btn.style.cssText = LAUNCHER_CSS;
       setLauncherOpen(false);
-      btn.setAttribute('dir', DIR);
       btn.addEventListener('click', toggleChat);
       document.body.appendChild(btn);
     }
@@ -689,6 +721,7 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
       if (nextLocale) LOCALE = nextLocale;
       var localeChanged = Boolean(nextLocale && nextLocale !== prevLocale);
       if (localeChanged) applyDisplayDir(LOCALE);
+      if (marketingLauncher && btn && marketingLauncherLocale() !== renderedLauncherLocale) setLauncherOpen(chatOpen);
       if (!revealed) {
         postPageContext();
         return;
@@ -918,6 +951,12 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
     function boot() {
       if (!document.body) return;
       try { hookHistory(); } catch (hookErr) {}
+      if (marketingLauncher && typeof MutationObserver !== 'undefined') {
+        new MutationObserver(onParentNavigate).observe(document.documentElement, {
+          attributes: true, attributeFilter: ['lang']
+        });
+        onParentNavigate();
+      }
       scheduleReveal();
     }
 
@@ -971,8 +1010,26 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
     };
   }
 
+  function cleanParentPath() {
+    var path = window.location.pathname || '/';
+    return path.replace(/\\/$/, '') || '/';
+  }
+
+  function marketingParentLocale() {
+    var path = cleanParentPath();
+    var prefix = path.split('/')[1];
+    var prefixed = prefix === 'he' || prefix === 'es';
+    var englishPath = prefixed ? (path.slice(3) || '/') : path;
+    if (${JSON.stringify(PHASE2_LOCALIZED_PATHS)}.indexOf(englishPath) !== -1) {
+      return prefixed ? prefix : 'en';
+    }
+    var effective = String(document.documentElement.lang || '').trim().toLowerCase().split('-')[0];
+    return effective === 'he' || effective === 'es' ? effective : 'en';
+  }
+
   var lastPrefixedLocale = '';
   function resolveParentLocale() {
+    if (marketingLauncher) return marketingParentLocale();
     var path = '';
     try { path = window.location && window.location.pathname ? String(window.location.pathname) : ''; } catch (e3) {}
     var fromPath = path.match(/\\/(es|he)(?:\\/|$)/i);
@@ -1003,6 +1060,8 @@ export function buildWebchatPublicScript(input: WebchatPublicScriptInput): strin
 
   var install = parseInstall();
   if (!install) return;
+  var marketingLauncher = install.widgetId === ${JSON.stringify(MARKETING_WEBSITE_CHAT_WIDGET_PUBLIC_ID)}
+    && ${JSON.stringify(MARKETING_WEBSITE_CHAT_ALLOWED_ORIGINS)}.indexOf(window.location.origin) !== -1;
 
   var href = '';
   try { href = window.location.href || ''; } catch (e) {}

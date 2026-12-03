@@ -443,7 +443,7 @@ export function registerAuthRoutes(app: Express) {
           // Resend verification without revealing account state beyond generic pending message
           const resendLimit = await checkVerificationResendLimit(normalizedEmail);
           if (resendLimit.allowed) {
-            await issueEmailVerification(existingUser.id, existingUser.email, existingUser.name);
+            await issueEmailVerification(existingUser.id, existingUser.email, existingUser.name, existingUser.language);
             await logAuthSecurityEvent({
               eventType: 'verification_resent',
               userId: existingUser.id,
@@ -546,7 +546,7 @@ export function registerAuthRoutes(app: Express) {
         }
       }
 
-      const emailSent = await issueEmailVerification(user.id, user.email, user.name);
+      const emailSent = await issueEmailVerification(user.id, user.email, user.name, user.language);
       await logAuthSecurityEvent({
         eventType: 'signup_created_pending_verification',
         userId: user.id,
@@ -612,7 +612,7 @@ export function registerAuthRoutes(app: Express) {
           });
           return res.status(429).json({ error: AUTH_RATE_LIMIT_MESSAGE, code: 'RATE_LIMITED' });
         }
-        const emailSent = await issueEmailVerification(sessionUser.id, sessionUser.email, sessionUser.name);
+        const emailSent = await issueEmailVerification(sessionUser.id, sessionUser.email, sessionUser.name, sessionUser.language);
         await logAuthSecurityEvent({
           eventType: 'verification_resent',
           userId: sessionUser.id,
@@ -737,7 +737,7 @@ export function registerAuthRoutes(app: Express) {
         return res.status(400).json({ error: 'Unable to update email.' });
       }
 
-      const emailSent = await issueEmailVerification(sessionUser.id, nextEmail, sessionUser.name);
+      const emailSent = await issueEmailVerification(sessionUser.id, nextEmail, sessionUser.name, sessionUser.language);
       await logAuthSecurityEvent({
         eventType: 'change_pending_email',
         userId: sessionUser.id,
