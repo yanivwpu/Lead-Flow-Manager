@@ -7,7 +7,7 @@ import { RGE_WHATSAPP_REPLY_JOB } from "./rgeWhatsAppOutbox";
 
 const fields = ["geography", "budget", "size", "timing"] as const;
 type ObjectiveField = typeof fields[number];
-type Field = ObjectiveField | "transaction";
+export type HousingQuestion = ObjectiveField | "transaction";
 type Kind = ContextualHousingKind | "accessibility";
 type Locale = "en" | "es" | "he";
 type Criteria = Partial<Record<ObjectiveField, string>> & {
@@ -17,8 +17,8 @@ type Criteria = Partial<Record<ObjectiveField, string>> & {
   squareFeetMinimum?: boolean;
   propertyType?: string;
 };
-type Context = { kind: Kind; locale: Locale; criteria: Criteria; ask: Field | null; epoch: number };
-type CriteriaFollowUp = { field: ObjectiveField; value: string; alreadyKnown: boolean };
+export type HousingContext = { kind: Kind; locale: Locale; criteria: Criteria; ask: HousingQuestion | null; epoch: number };
+export type CriteriaFollowUp = { field: ObjectiveField; value: string; alreadyKnown: boolean };
 
 const placeLabel = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu;
 const placeName = /^(?:[\p{Lu}][\p{L}'-]{1,22})(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3}$/u;
@@ -33,7 +33,7 @@ function numericBudget(value?: string) {
   return token && bareBudget.test(token) ? token : undefined;
 }
 
-function geographicAnswer(text: string, expected?: Field | null, knownGeography?: string) {
+function geographicAnswer(text: string, expected?: HousingQuestion | null, knownGeography?: string) {
   const explicit = placeLabel.exec(text)?.[1] ||
     /^(?:actually, )?(?:change|switch) (?:the |my )?(?:location|area) to (.{1,55}?)[.!?]?$/iu.exec(text)?.[1];
   if (explicit) return explicit.replace(/[.!?]$/u, "");
@@ -48,7 +48,7 @@ function isProtectedGeographicCriterion(place: string) {
   return fairHousingConcern("Only " + place) || /\b(?:adults? only|child.free|sin niñ[oa]s?)\b|למבוגרים בלבד/iu.test(place);
 }
 
-function criteriaIn(text: string, expected?: Field | null, locale?: Locale, knownGeography?: string): Criteria {
+function criteriaIn(text: string, expected?: HousingQuestion | null, locale?: Locale, knownGeography?: string): Criteria {
   const raw = text.trim().normalize("NFKC");
   if (!raw || raw.length > 180 || fairHousingConcern(raw)) return {};
   const budget = raw.replace(standaloneBudgetPrefix, "");
@@ -66,13 +66,13 @@ function criteriaIn(text: string, expected?: Field | null, locale?: Locale, know
   return {};
 }
 
-function priorContext(message: Message | undefined, inbound: Message, epoch: number): Context | undefined {
+function priorContext(message: Message, inbound: Message, epoch: number): HousingContext | undefined {
   if (message?.direction !== "outbound" || message.userId !== inbound.userId ||
       message.conversationId !== inbound.conversationId || message.contactId !== inbound.contactId ||
       message.generatedBy !== "ai_brain" || !["sent", "delivered", "read"].includes(message.status) ||
       !message.createdAt || !inbound.createdAt || inbound.createdAt.getTime() < message.createdAt.getTime() ||
       inbound.createdAt.getTime() - message.createdAt.getTime() > 86_400_000) return;
-  const meta = message.generationMeta as { source?: string; housingContext?: Context } | null;
+  const meta = message.generationMeta as { source?: string; housingContext?: HousingContext } | null;
   const context = meta?.housingContext;
   if (meta?.source === RGE_WHATSAPP_REPLY_JOB && context?.epoch === epoch &&
       ["buyer", "seller", "rental", "housing_search", "accessibility"].includes(context.kind) &&
@@ -127,7 +127,7 @@ function recentHousingContext(rows: Message[], inbound: Message, epoch: number) 
     const candidate = earlier[i];
     if (candidate.userId !== inbound.userId || candidate.conversationId !== inbound.conversationId ||
         candidate.contactId !== inbound.contactId || !candidate.createdAt || !inbound.createdAt) return;
-    let anchor: Context | undefined;
+    let anchor: HousingContext | undefined;
     if (candidate.direction === "outbound") {
       const meta = candidate.generationMeta as { source?: string } | null;
       // Failed RGE attempts do not establish context or break a recent verified thread.
@@ -156,11 +156,7 @@ function recentHousingContext(rows: Message[], inbound: Message, epoch: number) 
       if (!Object.keys(answer).length) return;
       captured = { ...captured, ...answer };
     }
-    return {
-      context: { ...anchor, criteria: { ...anchor.criteria, ...captured } },
-      captured,
-      previousReply: candidate.direction === "outbound" ? candidate.content?.slice(0, 400) : undefined,
-    };
+    return { context: { ...anchor, criteria: { ...anchor.criteria, ...captured } }, captured };
   }
 }
 
@@ -218,15 +214,38 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
       context,
       captured: { ...prior?.captured, ...answer },
       followUp,
-      previousReply: prior?.previousReply,
     };
   }
   const captured = contextualCriteria ?? inboundCriteria(text, classification.locale);
   const sameTopic = previous?.kind === classification.kind ? previous : undefined;
-  const context: Context = {
+  const context: HousingContext = {
     ...classification, epoch, ask: null, criteria: { ...sameTopic?.criteria, ...captured },
   };
   return { classification, context, captured };
+}
+
+/** Limit model history to the current, contiguous verified housing conversation. */
+export function verifiedHousingHistory(rows: Message[], context: HousingContext) {
+  const inbound = rows.at(-1);
+  const history: Array<{ role: "assistant" | "user"; content: string }> = [];
+  if (!inbound?.createdAt) return history;
+  for (let i = rows.length - 2; i >= Math.max(0, rows.length - 7); i--) {
+    const row = rows[i];
+    if (row.userId !== inbound.userId || row.contactId !== inbound.contactId || row.conversationId !== inbound.conversationId ||
+        !row.createdAt || row.createdAt > inbound.createdAt || inbound.createdAt.getTime() - row.createdAt.getTime() > 86_400_000) break;
+    if (row.direction === "outbound") {
+      const meta = row.generationMeta as { source?: string } | null;
+      if (row.status === "failed" && row.generatedBy === "ai_brain" && meta?.source === RGE_WHATSAPP_REPLY_JOB) continue;
+      if (priorContext(row, inbound, context.epoch)?.kind !== context.kind) break;
+      if (row.content) history.unshift({ role: "assistant", content: row.content.slice(0, 600) });
+    } else {
+      if (row.contentType !== "text" || (row.generatedBy && row.generatedBy !== "human") ||
+          resolveHousingConversation(rows.slice(0, i + 1), context.epoch).context?.kind !== context.kind) break;
+      const content = customerAuthoredText(row.content).slice(0, 1200);
+      if (content) history.unshift({ role: "user", content });
+    }
+  }
+  return history;
 }
 
 const prompts = {
@@ -247,45 +266,19 @@ const prompts = {
     labels: { geography: "אזור", budget: "תקציב", size: "חדרי שינה", timing: "מועד" } },
 } as const;
 
-const followUpReplies = {
-  en: {
-    geography: (value: string) => `Yes, I’ll focus on ${value}.`,
-    budget: (value: string) => `Got it. I’ll use ${value} as your budget.`,
-    size: (value: string) => `Got it. I’ll focus on homes with ${value} bedrooms.`,
-    timing: (value: string) => `Got it. I’ll keep your timeframe of ${value} in mind.`,
-  },
-  es: {
-    geography: (value: string) => `Sí, me enfocaré en ${value}.`,
-    budget: (value: string) => `Entendido. Tomaré ${value} como tu presupuesto.`,
-    size: (value: string) => `Entendido. Me enfocaré en viviendas con ${value} dormitorios.`,
-    timing: (value: string) => `Entendido. Tendré en cuenta el plazo indicado (${value}).`,
-  },
-  he: {
-    geography: (value: string) => `כן, אתמקד באזור ${value}.`,
-    budget: (value: string) => `הבנתי. התקציב שאשתמש בו הוא ${value}.`,
-    size: (value: string) => `הבנתי. אתמקד בנכסים עם ${value} חדרי שינה.`,
-    timing: (value: string) => `הבנתי. אביא בחשבון את המועד שציינת (${value}).`,
-  },
-} as const;
-
-function housingQuestion(context: Context, ask: Field) {
+function housingQuestion(context: HousingContext, ask: HousingQuestion) {
   const language = prompts[context.locale];
   return ask === "timing" && context.kind === "seller" ? language.sellerTiming : language[ask];
 }
 
-export function renderHousingFollowUp(context: Context, followUp: CriteriaFollowUp, ask: Field | null) {
-  const acknowledgment = followUpReplies[context.locale][followUp.field](followUp.value);
-  return ask ? `${acknowledgment} ${housingQuestion(context, ask)}` : acknowledgment;
-}
-
-export function availableHousingQuestions(context: Context): Field[] {
+export function availableHousingQuestions(context: HousingContext): HousingQuestion[] {
   if (context.kind === "housing_search") return ["transaction"];
   const applicable = context.kind === "seller" ? ["geography", "timing"] : fields;
   return fields.filter((field) => applicable.includes(field) && !context.criteria[field]);
 }
 
-/** Render facts from validated inbound values. The model selects the next action. */
-export function renderHousingPlan(context: Context, captured: Criteria, action: Field | "availability" | null) {
+/** Render the grounded Inbox suggestion. */
+export function renderHousingPlan(context: HousingContext, captured: Criteria, action: HousingQuestion | "availability" | null) {
   const language = prompts[context.locale];
   const ending = action === "availability" ? language.availability : action ? housingQuestion(context, action) : language.complete;
   const facts = action === "availability" ? context.criteria : captured;
@@ -313,6 +306,6 @@ export function groundedBuyerSuggestion(text: string) {
   if (classification.kind !== "buyer") return null;
   const criteria = inboundCriteria(text, classification.locale);
   if (!criteria.geography) return null;
-  const context: Context = { ...classification, criteria, epoch: 0, ask: null };
+  const context: HousingContext = { ...classification, criteria, epoch: 0, ask: null };
   return renderHousingPlan(context, criteria, availableHousingQuestions(context)[0] ?? null);
 }
