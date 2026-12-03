@@ -17,6 +17,9 @@ export function normalizeHousingBedroomCounts(text: string) {
     (word) => Object.hasOwn(bedroomWords, word.toLowerCase()) ? String(bedroomWords[word.toLowerCase()]) : word,
   );
 }
+export function normalizeHousingMinimumArea(text: string) {
+  return text.replace(/\bat lease(?= +(?:[1-9][0-9]{2,4}|[1-9][0-9]?,[0-9]{3}) +(?:sq\.? ?ft|square feet)\b)/giu, "at least");
+}
 const IMPLICIT_BUYER_SEARCH = [
   /\b(?:looking|searching) for (?:an? )?[1-9][0-9]?[-‐‑ ]bedrooms? (?:(?:single|multi)[-‐‑ ]family )?(?:house|home|apartment|condo|townhouse)(?![-‐‑\p{L}\p{N}])/u,
   /\b(?:busco|buscamos) (?:un[ao]? )?(?:casa|apartamento|piso|vivienda)(?: unifamiliar)? (?:(?:en [^.!?\r\n]{1,55} )?con|de) [1-9][0-9]? (?:habitaciones?|dormitorios?)\b/u,
@@ -78,12 +81,14 @@ export function classifyRgeWhatsAppTurn(raw: string) {
   }
   if (SENSITIVE.test(text) || DECLINED.test(text) || /^(?:stop|baja|הסר)[.! ]*$/u.test(text)) return { locale, kind: "human_review" } as const;
   if ((PROPERTY.test(text) || TRANSACTION.test(text)) && fairHousingConcern(text)) return { locale, kind: "fair_housing" } as const;
-  const hasTransaction = TRANSACTION.test(text);
+  // In a numeric floor-area constraint, "at lease" is a typo for "at least".
+  const transactionText = normalizeHousingMinimumArea(text);
+  const hasTransaction = TRANSACTION.test(transactionText);
   const implicitBuyer = !hasTransaction && IMPLICIT_BUYER_SEARCH.some(pattern => pattern.test(text));
   if (!PROPERTY.test(text) || (!REQUEST.test(text) && !implicitBuyer)) return { locale, kind: "unverified_intent" } as const;
   if (ACCESSIBILITY.test(text)) return { locale, kind: "accessibility" } as const;
   if (!hasTransaction && !implicitBuyer) return { locale, kind: "unverified_intent" } as const;
   if (/\b(?:sell|selling|vender)\b|למכור/u.test(text)) return { locale, kind: "seller" } as const;
-  if (/\b(?:rent|rental|lease|alquilar|rentar|alquiler|arrendar)\b|לשכור|להשכרה|שכירות/u.test(text)) return { locale, kind: "rental" } as const;
+  if (/\b(?:rent|rental|lease|alquilar|rentar|alquiler|arrendar)\b|לשכור|להשכרה|שכירות/u.test(transactionText)) return { locale, kind: "rental" } as const;
   return { locale, kind: "buyer" } as const;
 }
