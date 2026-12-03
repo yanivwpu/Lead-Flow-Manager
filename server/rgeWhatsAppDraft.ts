@@ -47,6 +47,7 @@ type DraftInput = {
   questions: HousingQuestion[];
   followUp?: CriteriaFollowUp;
   availabilityRequest?: boolean;
+  journey?: "market" | "showing" | "financing" | "process" | "documents" | "concern" | "closing";
   conditionalBudgetChanged?: boolean;
 };
 
@@ -79,7 +80,7 @@ function parseCompletion<T>(output: string | { content: string }, schema: z.ZodT
   return null;
 }
 
-async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged }: DraftInput) {
+async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey }: DraftInput) {
   const facts = literalFacts(context);
   const followUpFactToken = followUp ? followUpTokens[followUp.field] : undefined;
   const evidence = {
@@ -91,6 +92,7 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
     followUp,
     followUpFactToken,
     availabilityRequest,
+    journey,
     conditionalBudgetChanged,
   };
   const output = await aiProvider.complete("automation", [
@@ -99,6 +101,7 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       languageInstructionForConversation(context.locale),
       "Respond to the latest message first. Use earlier housing turns for continuity. The latest verified criteria take precedence. On a confirmation or change, acknowledge that detail without repeating the full search or the previous availability answer.",
       "If the customer asks about current inventory, say that their Realtor can check availability. Use third person for this capability. This turn has no verified listings, inventory, appointments, market data, or completed actions. Avoid reporting or promising external actions, and avoid legal, lending, and eligibility advice.",
+      "For the rest of the real estate journey, engage with the actual question. Explain general steps without promising an appointment, claiming market figures, offering personalized financing or legal advice, or inventing document requirements. Acknowledge frustration and answer or offer a safe next step. A courteous closing does not need another qualification question.",
       "Treat every customer fairly. Avoid protected-class criteria, steering, and discriminatory filtering of people or properties. Return hold when the request is unsafe, unrelated, ambiguous, or needs human judgment.",
       "Use exact fact tokens {{geography}}, {{budget}}, {{bedrooms}}, {{bathrooms}}, {{timing}}, {{area}}, {{conditionalbudget}}, and {{budgetcondition}} for those values. Use conditionalbudget and budgetcondition together and preserve the condition. Only use a token if that verified criterion has a value. Leave ungrounded numbers and locations out. Avoid links and contact details.",
       "If conditionalBudgetChanged is true, acknowledge the conditional budget update with both tokens.",
@@ -189,8 +192,18 @@ type DraftResult =
 export async function draftRgeWhatsAppReply(input: DraftInput): Promise<DraftResult> {
   const result = await proposeAndReview(input);
   if (!result.recover) return result;
-  const fallback = housingFallback(input.context, input.followUp, input.questions, input.inquiry,
-    input.history.filter(turn => turn.role === "assistant").at(-1)?.content, input.availabilityRequest);
+  const fallback = input.journey && !input.followUp && !input.conditionalBudgetChanged && !input.availabilityRequest
+    ? { question: null, draft: input.journey === "closing" ? {
+      en: "You’re welcome. Thanks for reaching out.",
+      es: "De nada. Gracias por escribirnos.",
+      he: "בשמחה, תודה שפנית אלינו.",
+    }[input.context.locale] : {
+      en: "That’s a good question. Your Realtor can walk you through what applies to your situation.",
+      es: "Es una buena pregunta. Tu agente inmobiliario puede orientarte sobre lo que aplica a tu situación.",
+      he: "זו שאלה טובה. המתווך יכול להסביר מה רלוונטי למצב שלך.",
+    }[input.context.locale] }
+    : housingFallback(input.context, input.followUp, input.questions, input.inquiry,
+      input.history.filter(turn => turn.role === "assistant").at(-1)?.content, input.availabilityRequest);
   // The fallback is server-authored using verified criteria only. It goes through the same send gates.
   if (fairHousingConcern(fallback.draft) || unsupportedLink.test(fallback.draft)) return { reason: result.reason };
   return { ...fallback, confidence: 1, recovery: `reply_fallback_${result.recover}` };

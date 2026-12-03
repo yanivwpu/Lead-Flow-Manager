@@ -1810,22 +1810,12 @@ class ChannelService {
             : { message: (content || "").slice(0, 500) }),
         });
 
-        await this.logActivity(userId, contact.id, conversation.id, "ai_handoff", {
+        await this.startHumanHandoff(userId, contact.id, conversation.id, {
           matchedKeyword,
           ...(channel === "email"
             ? { textLen: (content || "").length, textRedacted: true }
             : { message: (content || "").slice(0, 500) }),
           reason: handoff.reason || "handoff_keyword_match",
-        });
-        const { pauseAiControl } = await import("@shared/webchatAiPolicy");
-        const { abortWebchatGeneration } = await import("./webchatGenerationAbort");
-        abortWebchatGeneration(conversation.id);
-        const latest = (await storage.getConversation(conversation.id)) || conversation;
-        await storage.updateConversation(conversation.id, {
-          aiControl: pauseAiControl({
-            reason: "visitor_handoff",
-            actor: "visitor",
-          }, latest.aiControl),
         });
       }
     } catch (err: any) {
@@ -2662,6 +2652,27 @@ class ChannelService {
     });
   }
 
+  async startHumanHandoff(userId: string, contactId: string, conversationId: string, eventData: Record<string, unknown>) {
+    const conversation = await storage.getConversation(conversationId);
+    if (conversation?.userId !== userId || conversation.contactId !== contactId) return false;
+    if (eventData.inboundMessageId) {
+      const events = await storage.getActivityEvents(contactId, 80);
+      if (events.some(event => event.conversationId === conversationId && event.eventType === "ai_handoff" &&
+          (event.eventData as { inboundMessageId?: string } | null)?.inboundMessageId === eventData.inboundMessageId)) return true;
+    }
+    await this.logActivity(userId, contactId, conversationId, "ai_handoff", eventData);
+    const { pauseAiControl, readConversationAiControl } = await import("@shared/webchatAiPolicy");
+    const { abortWebchatGeneration } = await import("./webchatGenerationAbort");
+    abortWebchatGeneration(conversationId);
+    if (!readConversationAiControl(conversation.aiControl).paused) {
+      await storage.updateConversation(conversationId, {
+        aiControl: pauseAiControl({ reason: "visitor_handoff", actor: "visitor" }, conversation.aiControl),
+      });
+    }
+    notifyUser(userId, { type: "ai_control_changed", conversationId, contactId });
+    return true;
+  }
+
   /**
    * Clears human-handoff escalation when the conversation is no longer in an active handoff state.
    * Appends `ai_handoff_resolved` so timeline ordering reflects recovery.
@@ -2675,6 +2686,10 @@ class ChannelService {
     try {
       const events = await storage.getActivityEvents(contactId, 120);
       if (!isConversationHandoffActive(events, conversationId)) return;
+      const active = events.find(event => (!event.conversationId || event.conversationId === conversationId) &&
+        event.eventType === "ai_handoff");
+      if (reason === "customer_normal_message" &&
+          (active?.eventData as { reason?: string } | null)?.reason === "rge_realtor_contact_requested") return;
       await this.logActivity(userId, contactId, conversationId, AI_HANDOFF_RESOLVED_EVENT, {
         reason,
       });

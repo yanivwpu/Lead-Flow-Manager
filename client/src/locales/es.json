@@ -4430,6 +4430,7 @@
       "whatsapp_window_closed": "La ventana de respuesta de WhatsApp se cerró",
       "chatbot_owns_reply": "El chatbot atendió el último mensaje",
       "workflow_owns_reply": "Un flujo de RGE tiene el último mensaje",
+      "realtor_handoff_sent": "La solicitud de contacto con el agente está en la bandeja de entrada",
       "fair_housing_redirect_sent": "Se envió una respuesta sobre vivienda justa. No se aplicó la solicitud.",
       "fair_housing_request_not_applied": "Protección de vivienda justa. No se aplicó la solicitud",
       "confidence_or_grounding": "La última respuesta requiere verificación",
