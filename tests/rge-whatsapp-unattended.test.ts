@@ -16,6 +16,7 @@ import type { Message } from "../shared/schema";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { classifyRgeWhatsAppTurn, fairHousingConcern } from "../shared/rgeWhatsAppReplyPolicy";
+import { draftRgeWhatsAppReply } from "../server/rgeWhatsAppDraft";
 import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -161,7 +162,7 @@ test("property-first searches can clarify rent versus buy without guessing from 
     direction: "inbound", contentType: "text", content: condoInquiry, createdAt: new Date(1000) } as Message;
   assert.equal(contextualHousingEvidence(inbound.content!), true);
   const search = resolveHousingConversation([inbound], 0, "housing_search");
-  assert.deepEqual(search.context?.criteria, { geography: "Fort Lauderdale", size: "3", budget: "$2000" });
+  assert.deepEqual(search.context?.criteria, { geography: "Fort Lauderdale", size: "3", budget: "$2000", propertyType: "condo" });
   assert.deepEqual(availableHousingQuestions(search.context!), ["transaction"]);
   const draft = renderHousingPlan(search.context!, search.captured!, "transaction");
   assert.match(draft, /Fort Lauderdale.*Are you looking to rent or buy/);
@@ -186,7 +187,7 @@ test("Pompano Beach remains grounded in the inquiry and its short follow-up", ()
     direction: "inbound", contentType: "text", content: pompanoInquiry, createdAt: new Date(1000) } as Message;
   assert.equal(contextualHousingEvidence(inbound.content!), true);
   const first = resolveHousingConversation([inbound], 0, "buyer");
-  assert.deepEqual(first.context?.criteria, { geography: "Pompano Beach", size: "3", budget: "$650,000" });
+  assert.deepEqual(first.context?.criteria, { geography: "Pompano Beach", size: "3", budget: "$650,000", propertyType: "house" });
   assert.deepEqual(availableHousingQuestions(first.context!), ["timing"]);
 
   const prior = { ...inbound, id: "pompano-outbound", direction: "outbound", status: "delivered",
@@ -232,7 +233,6 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   let timeoutAfterAcceptance = false;
   let entitlement = true;
   let modelOutput = modelDraft("What price range are you comfortable with for the house?", "budget");
-  let repairOutput: string | undefined;
   let reviewOutput = groundedReview;
   let lastSentText = "";
   let lastSentMeta: Message["generationMeta"] = null;
@@ -275,7 +275,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     assert.match(messages[0].content, /Write the next short, natural WhatsApp reply/);
     draftingEvidence = input;
     if (takeOverDuringGeneration) contact.automationsPaused = true;
-    return messages[0].content.includes("Rewrite the reply using this validation feedback") ? repairOutput ?? modelOutput : modelOutput;
+    return modelOutput;
   });
 
   const dependencies = {
@@ -339,37 +339,43 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   await attempt(buyer, "delivery_unknown");
   unknown = false;
   assert.equal(generations, 0);
-  for (const [response, reason] of [
-    ["Thanks! What budget range works for you?", "action_invalid_output"],
-    ['{"reply":"Thanks! What budget range works for you?","confidence":0.98}', "action_invalid_output"],
-    ['{"action":"budget","confidence":0.98}', "action_invalid_output"],
-    [modelDraft("Which city are you interested in?", "geography"), "action_not_available"],
-    [modelDraft("Do you have a price range in mind?", "budget", 0.74), "action_low_confidence"],
-    ['{"decision":"hold"}', "action_review_requested"],
-    [modelDraft("I found several homes in {{geography}}."), "draft_ungrounded"],
-    [modelDraft("There are several homes available in {{geography}}."), "draft_ungrounded"],
-    [modelDraft("Here are listings at https://example.test."), "draft_ungrounded"],
-    [modelDraft("I’ll use your $375,000 budget."), "draft_ungrounded"],
-    [modelDraft("I’ll use your $٣٧٥,٠٠٠ budget."), "draft_ungrounded"],
-    [modelDraft("I’ll stick to {{budget}}."), "draft_ungrounded"],
-    [modelDraft("I’ll only look in neighborhoods without immigrants."), "draft_fair_housing"],
-  ] as const) {
+  const buyerContext = resolveHousingConversation([{ content: buyer, direction: "inbound" } as Message], 0).context!;
+  const runDraft = async (response: string, review = groundedReview) => {
+    message.content = buyer;
     modelOutput = response;
-    await attempt(buyer, reason);
-  }
-  modelOutput = modelDraft("I’ll focus on Miami Beach. Do you have a budget in mind?", "budget");
-  reviewOutput = '{"verdict":"ungrounded","confidence":0.96}';
-  await attempt(buyer, "draft_ungrounded");
-  modelOutput = modelDraft("I’ll focus on {{geography}}. Do you have a budget in mind?", "budget");
-  for (const [review, expected] of [
-    ["Looks fine", "draft_verification_unavailable"],
-    ['{"verdict":"grounded","confidence":0.4}', "draft_verification_unavailable"],
-    ['{"verdict":"out_of_scope","confidence":0.98}', "draft_out_of_scope"],
-    ['{"verdict":"fair_housing","confidence":0.97}', "draft_fair_housing"],
-  ] as const) {
     reviewOutput = review;
-    await attempt(buyer, expected);
+    return draftRgeWhatsAppReply({ context: buyerContext, inquiry: buyer, history: [], questions: ["budget"] });
+  };
+  for (const [response, recovery] of [
+    ["Thanks! What budget range works for you?", "format"],
+    ['{"action":"budget","confidence":0.98}', "format"],
+    [modelDraft("Which city are you interested in?", "geography"), "question"],
+    [modelDraft("Do you have a price range in mind?", "budget", 0.74), "low_confidence"],
+    ['{"decision":"acknowledge"}', "routine"],
+    [modelDraft("I found several homes in {{geography}}."), "claim_or_length"],
+    [modelDraft("There are several homes available in {{geography}}."), "claim_or_length"],
+    [modelDraft("Here are listings at https://example.test."), "link_or_markup"],
+    [modelDraft("I’ll use your $375,000 budget."), "numeric_or_token"],
+    [modelDraft("I’ll use your $٣٧٥,٠٠٠ budget."), "numeric_or_token"],
+    [modelDraft("I’ll stick to {{budget}}."), "unknown_fact_token"],
+  ] as const) {
+    const calls = generations;
+    const result = await runDraft(response);
+    assert.equal(result.recovery, `reply_fallback_${recovery}`);
+    assert.equal(result.draft, "What budget range works for you?");
+    assert.equal(generations - calls, 1, "verified fallback needs no model review call");
   }
+  assert.equal((await runDraft('{"decision":"hold"}')).reason, "action_review_requested");
+  assert.equal((await runDraft(modelDraft("I’ll only look in neighborhoods without immigrants."))).reason, "draft_fair_housing");
+  assert.equal((await runDraft(modelDraft("I’ll focus on Miami Beach."), '{"verdict":"ungrounded","confidence":0.96}')).recovery,
+    "reply_fallback_review_ungrounded");
+  const verifiedDraft = modelDraft("I’ll focus on {{geography}}. Do you have a budget in mind?", "budget");
+  assert.equal((await runDraft(verifiedDraft, "Looks fine")).recovery, "reply_fallback_review_unavailable");
+  assert.equal((await runDraft(verifiedDraft, '{"verdict":"grounded","confidence":0.4}')).draft,
+    "I’ll focus on Miami. Do you have a budget in mind?");
+  assert.equal((await runDraft(verifiedDraft, '{"verdict":"out_of_scope","confidence":0.98}')).reason, "draft_out_of_scope");
+  assert.equal((await runDraft(verifiedDraft, '{"verdict":"fair_housing","confidence":0.97}')).reason, "draft_fair_housing");
+  modelOutput = verifiedDraft;
   reviewOutput = groundedReview;
   takeOverDuringGeneration = true;
   await attempt(buyer, "human_takeover");
@@ -447,16 +453,13 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   assert.equal(firstReply, townhouseReply);
   nextInbound();
 
-  await attempt(pompanoFollowUp, "draft_repeats_context");
-  assert.equal(sendCount, 8, "the previous availability wording cannot send again");
+  modelOutput = modelDraft("Yes, Pompano Beach is the area I have for your search.");
+  reviewOutput = '{"verdict":"repeats_context","confidence":0.96}';
+  await attempt(pompanoFollowUp);
   assert.deepEqual(draftingEvidence.verifiedConversation, [
     { role: "user", content: townhousePurchase }, { role: "assistant", content: firstReply },
   ]);
   assert.deepEqual(draftingEvidence.followUp, { field: "geography", value: "Pompano Beach", alreadyKnown: true });
-  repairOutput = modelDraft("Yes, Pompano Beach is the area I have for your search.");
-  reviewOutput = '{"verdict":"repeats_context","confidence":0.96}';
-  await attempt(pompanoFollowUp);
-  repairOutput = undefined;
   reviewOutput = groundedReview;
   assert.equal(lastSentText, "Yes, Pompano Beach is the area I have for your search.");
   await attempt(pompanoFollowUp, "already_replied");
@@ -475,11 +478,10 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   assert.equal(sendCount, 10);
   nextInbound();
 
-  await attempt("3 bedrooms", "action_not_available");
+  await attempt("3 bedrooms", "reply_fallback_question");
   assert.ok(!(draftingEvidence.allowedQuestionTopics as string[]).includes("timing"));
-  modelOutput = modelDraft("I’ll keep it to {{bedrooms}} bedrooms.");
-  await attempt("3 bedrooms");
-  assert.equal(lastSentText, "I’ll keep it to 3 bedrooms.");
+  assert.match(lastSentText, /3/);
+  assert.doesNotMatch(lastSentText, /When are you hoping to move/);
   assert.equal((lastSentMeta as { housingContext?: { ask?: string } } | null)?.housingContext?.ask, "timing");
   assert.equal(sendCount, 11);
   nextInbound();
@@ -525,10 +527,21 @@ test("Fort Lauderdale search supersedes prior buyer criteria without trusting a 
   for (const rows of [[inbound(fortLauderdaleBuyer)], [prior, failed, inbound(fortLauderdaleBuyer)]]) {
     const resolved = resolveHousingConversation(rows, 0, "buyer");
     assert.equal(resolved.classification.kind, "buyer");
-    assert.deepEqual(resolved.context?.criteria, { geography: "Fort Lauderdale", budget: "850,000", size: "3", pool: "required" });
+    assert.deepEqual(resolved.context?.criteria, { geography: "Fort Lauderdale", budget: "850,000", size: "3", pool: "required", propertyType: "house" });
   }
+  const acceptedTownhouse = { ...failed, status: "delivered", generationMeta: {
+    source: "rge_whatsapp_ai_reply", housingContext: {
+      kind: "buyer", epoch: 0, locale: "en", ask: null, criteria: townhouseCriteria,
+    },
+  } } as Message;
+  const switched = resolveHousingConversation([acceptedTownhouse, inbound(revisedFortLauderdaleBuyer)], 0, "buyer");
+  assert.equal(switched.context?.criteria.propertyType, "house");
+  assert.equal(switched.context?.criteria.geography, "Fort Lauderdale");
+  assert.equal(switched.context?.criteria.budget, "$850,000");
+  assert.equal(switched.context?.criteria.bathrooms, undefined);
+  assert.equal(switched.context?.criteria.squareFeet, undefined);
   const revised = resolveHousingConversation([prior, failed, inbound(revisedFortLauderdaleBuyer)], 0, "buyer");
-  assert.deepEqual(revised.context?.criteria, { geography: "Fort Lauderdale", budget: "$850,000", size: "3", pool: "required" });
+  assert.deepEqual(revised.context?.criteria, { geography: "Fort Lauderdale", budget: "$850,000", size: "3", pool: "required", propertyType: "house" });
   assert.deepEqual(availableHousingQuestions(revised.context!), ["timing"]);
   assert.equal(resolveHousingConversation([prior, failed, inbound("My budget is around 850,000.")], 0).context?.criteria.budget, "850,000");
   assert.equal(resolveHousingConversation([prior, failed, inbound("Change my location to Fort Lauderdale.")], 0).context?.criteria.geography, "Fort Lauderdale");
@@ -821,7 +834,7 @@ test("objective follow-ups inherit only a recent accepted reply on the same hous
     assert.deepEqual(availableHousingQuestions(active.context!), []);
   }
   const burst = resolveHousingConversation([inbound("I want to buy a condo"), inbound("$500,000"), inbound("3 bedrooms")], 8);
-  assert.deepEqual(burst.context?.criteria, { budget: "$500,000", size: "3" });
+  assert.deepEqual(burst.context?.criteria, { budget: "$500,000", size: "3", propertyType: "condo" });
   assert.equal(resolveHousingConversation([inbound("I want to buy a condo"), inbound("See you at dinner"), inbound("3 bedrooms")], 8).classification.kind, "unverified_intent");
   const buyer = inbound("I want to buy a condo");
   const earlier = { ...inbound("What budget works for you?"), direction: "outbound", generatedBy: "ai_brain", status: "sent",
@@ -834,6 +847,12 @@ test("objective follow-ups inherit only a recent accepted reply on the same hous
   ]);
   assert.deepEqual(verifiedHousingHistory([buyer, { ...earlier, userId: "other" }, current], burst.context!), []);
   assert.deepEqual(verifiedHousingHistory(scoped, { ...burst.context!, epoch: 9 }), []);
+  const availability = inbound("Do you have any?");
+  assert.equal(resolveHousingConversation([availability], 8).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([earlier, availability], 8).classification.kind, "buyer");
+  assert.equal(resolveHousingConversation([earlier, availability], 9).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([earlier, inbound("I need snacks. Do you have any?")], 8)
+    .classification.kind, "unverified_intent");
 });
 
 test("Meta text failures retain safe provider codes and the QA origin remains exact", () => {
