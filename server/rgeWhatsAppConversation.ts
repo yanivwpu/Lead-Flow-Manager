@@ -6,10 +6,11 @@ import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2Qualificatio
 import { RGE_WHATSAPP_REPLY_JOB } from "./rgeWhatsAppOutbox";
 
 const fields = ["geography", "budget", "size", "timing"] as const;
-type Field = typeof fields[number] | "transaction";
+type ObjectiveField = typeof fields[number];
+type Field = ObjectiveField | "transaction";
 type Kind = ContextualHousingKind | "accessibility";
 type Locale = "en" | "es" | "he";
-type Criteria = Partial<Record<typeof fields[number], string>> & {
+type Criteria = Partial<Record<ObjectiveField, string>> & {
   pool?: "required" | "excluded";
   bathrooms?: string;
   squareFeet?: string;
@@ -17,6 +18,7 @@ type Criteria = Partial<Record<typeof fields[number], string>> & {
   propertyType?: string;
 };
 type Context = { kind: Kind; locale: Locale; criteria: Criteria; ask: Field | null; epoch: number };
+type CriteriaFollowUp = { field: ObjectiveField; value: string; alreadyKnown: boolean };
 
 const placeLabel = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu;
 const placeName = /^(?:[\p{Lu}][\p{L}'-]{1,22})(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3}$/u;
@@ -154,7 +156,11 @@ function recentHousingContext(rows: Message[], inbound: Message, epoch: number) 
       if (!Object.keys(answer).length) return;
       captured = { ...captured, ...answer };
     }
-    return { context: { ...anchor, criteria: { ...anchor.criteria, ...captured } }, captured };
+    return {
+      context: { ...anchor, criteria: { ...anchor.criteria, ...captured } },
+      captured,
+      previousReply: candidate.direction === "outbound" ? candidate.content?.slice(0, 400) : undefined,
+    };
   }
 }
 
@@ -202,9 +208,18 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
   }
   if (classification.kind === "unverified_intent") {
     const answer = criteriaIn(text, previous?.ask, previous?.locale, previous?.criteria.geography);
-    if (!previous || !Object.keys(answer).length) return { classification, verifiedContext: previous };
+    const field = fields.find(key => answer[key] !== undefined);
+    const value = field && answer[field];
+    if (!previous || !field || !value) return { classification, verifiedContext: previous };
     const context = { ...previous, criteria: { ...previous.criteria, ...answer } };
-    return { classification: { kind: context.kind, locale: context.locale }, context, captured: { ...prior?.captured, ...answer } };
+    const followUp: CriteriaFollowUp = { field, value, alreadyKnown: previous.criteria[field]?.toLowerCase() === value.toLowerCase() };
+    return {
+      classification: { kind: context.kind, locale: context.locale },
+      context,
+      captured: { ...prior?.captured, ...answer },
+      followUp,
+      previousReply: prior?.previousReply,
+    };
   }
   const captured = contextualCriteria ?? inboundCriteria(text, classification.locale);
   const sameTopic = previous?.kind === classification.kind ? previous : undefined;
@@ -232,6 +247,37 @@ const prompts = {
     labels: { geography: "אזור", budget: "תקציב", size: "חדרי שינה", timing: "מועד" } },
 } as const;
 
+const followUpReplies = {
+  en: {
+    geography: (value: string) => `Yes, I’ll focus on ${value}.`,
+    budget: (value: string) => `Got it. I’ll use ${value} as your budget.`,
+    size: (value: string) => `Got it. I’ll focus on homes with ${value} bedrooms.`,
+    timing: (value: string) => `Got it. I’ll keep your timeframe of ${value} in mind.`,
+  },
+  es: {
+    geography: (value: string) => `Sí, me enfocaré en ${value}.`,
+    budget: (value: string) => `Entendido. Tomaré ${value} como tu presupuesto.`,
+    size: (value: string) => `Entendido. Me enfocaré en viviendas con ${value} dormitorios.`,
+    timing: (value: string) => `Entendido. Tendré en cuenta el plazo indicado (${value}).`,
+  },
+  he: {
+    geography: (value: string) => `כן, אתמקד באזור ${value}.`,
+    budget: (value: string) => `הבנתי. התקציב שאשתמש בו הוא ${value}.`,
+    size: (value: string) => `הבנתי. אתמקד בנכסים עם ${value} חדרי שינה.`,
+    timing: (value: string) => `הבנתי. אביא בחשבון את המועד שציינת (${value}).`,
+  },
+} as const;
+
+function housingQuestion(context: Context, ask: Field) {
+  const language = prompts[context.locale];
+  return ask === "timing" && context.kind === "seller" ? language.sellerTiming : language[ask];
+}
+
+export function renderHousingFollowUp(context: Context, followUp: CriteriaFollowUp, ask: Field | null) {
+  const acknowledgment = followUpReplies[context.locale][followUp.field](followUp.value);
+  return ask ? `${acknowledgment} ${housingQuestion(context, ask)}` : acknowledgment;
+}
+
 export function availableHousingQuestions(context: Context): Field[] {
   if (context.kind === "housing_search") return ["transaction"];
   const applicable = context.kind === "seller" ? ["geography", "timing"] : fields;
@@ -241,8 +287,7 @@ export function availableHousingQuestions(context: Context): Field[] {
 /** Render facts from validated inbound values. The model selects the next action. */
 export function renderHousingPlan(context: Context, captured: Criteria, action: Field | "availability" | null) {
   const language = prompts[context.locale];
-  const ending = action === "timing" && context.kind === "seller" ? language.sellerTiming :
-    action ? language[action] : language.complete;
+  const ending = action === "availability" ? language.availability : action ? housingQuestion(context, action) : language.complete;
   const facts = action === "availability" ? context.criteria : captured;
   if (context.kind === "buyer" && context.locale === "en" && context.criteria.bathrooms &&
       context.criteria.size && context.criteria.geography) {
