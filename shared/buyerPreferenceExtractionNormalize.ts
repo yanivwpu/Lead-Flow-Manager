@@ -810,7 +810,7 @@ export function heuristicPatchFromTranscript(
     }
   } else {
     const upToBudgetAmount = parseUpToBudgetFromText();
-    const budgetM = normalizedForBudget.match(/(?:[$€£₪]|\b(?:USD|EUR|ILS|GBP|CAD|AUD)\s*|budget\s*)\s*([\d.]+)\s*(k|m|million|mil)?/i);
+    const budgetM = normalizedForBudget.match(/(?:[$€£₪]|\b(?:USD|EUR|ILS|GBP|CAD|AUD|budget)\b)[ \t]{0,8}([0-9][0-9.]{0,23})(?![0-9.])[ \t]{0,8}(million|mil|k|m)?/i);
     if (upToBudgetAmount != null) {
       patch.priceMax = {
         value: upToBudgetAmount,
