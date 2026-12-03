@@ -317,6 +317,7 @@ function AIBrainContent() {
     whatsapp_window_closed: t("brain3d.whatsappHold.whatsapp_window_closed"),
     chatbot_owns_reply: t("brain3d.whatsappHold.chatbot_owns_reply"),
     workflow_owns_reply: t("brain3d.whatsappHold.workflow_owns_reply"),
+    realtor_handoff_sent: t("brain3d.whatsappHold.realtor_handoff_sent"),
     fair_housing_redirect_sent: t("brain3d.whatsappHold.fair_housing_redirect_sent"),
     fair_housing_request_not_applied: t("brain3d.whatsappHold.fair_housing_request_not_applied"),
     confidence_or_grounding: t("brain3d.whatsappHold.confidence_or_grounding"),

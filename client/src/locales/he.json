@@ -4430,6 +4430,7 @@
       "whatsapp_window_closed": "חלון המענה של וואטסאפ נסגר",
       "chatbot_owns_reply": "הצ׳אטבוט טיפל בהודעה האחרונה",
       "workflow_owns_reply": "תהליך RGE מטפל בהודעה האחרונה",
+      "realtor_handoff_sent": "בקשת השיחה עם המתווך נמצאת בתיבת ההודעות",
       "fair_housing_redirect_sent": "נשלחה תשובה על שוויון בדיור. הבקשה לא יושמה.",
       "fair_housing_request_not_applied": "הגנה על שוויון בדיור. הבקשה לא יושמה",
       "confidence_or_grounding": "התשובה האחרונה דרשה אימות",

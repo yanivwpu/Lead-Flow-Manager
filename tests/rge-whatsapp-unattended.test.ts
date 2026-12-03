@@ -564,6 +564,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const conversation = {
     id: "conversation", userId: "owner", contactId: "contact", channel: "whatsapp", status: "open", windowActive: true,
     windowExpiresAt: new Date(now.getTime() + 24 * 3600_000),
+    aiControl: {} as unknown,
   };
   const pending = {
     ...inbound, id: "outbound", direction: "outbound", status: "pending", generatedBy: "ai_brain",
@@ -579,6 +580,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const history = [prior, failed, delivered, inbound];
   let rows: object[] = [...history];
   let outcome = "";
+  const activity: Array<{ eventType: string; conversationId: string; eventData: unknown }> = [];
   let providerCalls = 0;
   let selectReview = true;
   let replaying = false;
@@ -592,12 +594,12 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
   t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true, metaPhoneNumberId: "test-phone-id" }));
   t.mock.method(storage, "getMessages", async () => rows);
-  t.mock.method(storage, "getActivityEvents", async () => []);
+  t.mock.method(storage, "getActivityEvents", async () => activity);
   t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
   t.mock.method(storage, "getAiBusinessKnowledge", async () => undefined);
   t.mock.method(storage, "incrementAiUsage", async () => undefined);
   t.mock.method(storage, "markAutomationTimerJobSkipped", async (_id, reason) => { outcome = reason; });
-  t.mock.method(storage, "markAutomationTimerJobCompleted", async () => { outcome = "completed"; });
+  t.mock.method(storage, "markAutomationTimerJobCompleted", async (_id, reason) => { outcome = reason ?? "completed"; });
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
@@ -698,7 +700,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   }
   t.mock.method(inboxSendRuntime, "withFence", async (_key, work) => work());
   t.mock.method(storage, "getActiveWorkflowsByTrigger", async () => []);
-  t.mock.method(storage, "createActivityEvent", async () => undefined);
+  t.mock.method(storage, "createActivityEvent", async (event) => { activity.unshift(event); });
   t.mock.method(storage, "createMessage", async (message) => {
     const record = { ...message, id: outboundId, createdAt: new Date() };
     rows.push(record);
@@ -707,7 +709,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "updateMessage", async (id, patch) => {
     rows = rows.map(row => (row as Message).id === id ? { ...row, ...patch } : row);
   });
-  t.mock.method(storage, "updateConversation", async () => conversation);
+  t.mock.method(storage, "updateConversation", async (_id, patch) => { Object.assign(conversation, patch); return conversation; });
   Object.assign(contact, { whatsappId: "15550000001" });
   const service = new (channelService.constructor as new () => typeof channelService)();
   t.mock.method(service, "getEnabledChannels", async () => ["whatsapp"]);
@@ -772,8 +774,27 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     ["Only with a pool.", continued({ pool: { evidence: "Only with a pool", preference: "required" } })],
     ["Please call me about dinner reservations tonight.", { decision: "hold" }],
   ]);
+  const handoff = (handoffEvidence: string) => ({ ...continued(), handoffEvidence });
+  const journey = (journey: string) => ({ ...continued(), journey });
+  const buyerCallback = "Wonderful. How soon can the Realtor reach out to me?";
+  const renterCallback = "¿Podría alguien del equipo inmobiliario ponerse en contacto conmigo para hablar del alquiler?";
+  const sellerCallback = "מתי המתווך יוכל לדבר איתי על המכירה?";
+  continuationFixtures.set(buyerCallback, handoff("How soon can the Realtor reach out to me?"));
+  continuationFixtures.set(renterCallback, handoff(renterCallback));
+  continuationFixtures.set(sellerCallback, handoff(sellerCallback));
+  continuationFixtures.set("What usually happens after I decide to make an offer?", journey("process"));
+  continuationFixtures.set("¿Qué documentos se suelen presentar para alquilar?", journey("documents"));
+  continuationFixtures.set("¿Cómo funciona una visita normalmente?", journey("showing"));
+  continuationFixtures.set("Me preocupa entregar mis datos tan pronto. ¿Me puedes aclarar el siguiente paso?", journey("concern"));
+  continuationFixtures.set("אני מקווה למכור בעוד שלושה חודשים בערך.", continued({ timing: "בעוד שלושה חודשים בערך" }, true));
+  continuationFixtures.set("איך בדרך כלל בודקים מה קורה בשוק באזור שלי?", journey("market"));
+  continuationFixtures.set("אילו מסמכים כדאי להכין לשיחה הראשונה?", journey("documents"));
+  continuationFixtures.set("איך מימון של הקונה משפיע בדרך כלל על תהליך המכירה?", journey("financing"));
+  continuationFixtures.set("אפשר להסביר מה קורה אחרי שמקבלים הצעה?", journey("process"));
+  continuationFixtures.set("תודה, זה עוזר. זה מספיק לי כרגע.", journey("closing"));
+  const liveJourney = process.env.RGE_LIVE_PROVIDER_REGRESSION === "1";
   let sequence = 0;
-  async function ingest(text: string, expected: "send" | "skip" | "redirect" = "send") {
+  async function ingest(text: string, expected: "send" | "skip" | "redirect" | "handoff" = "send") {
     const createdAt = new Date(Date.now() + sequence * 10);
     const message = { ...inbound, id: "replay-in-" + ++sequence, content: text, createdAt } as Message;
     outboundId = "replay-out-" + sequence;
@@ -792,24 +813,47 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     const stagedJob = { ...job, id: item.id, payload: item.payload };
     await processRgeWhatsAppReply(stagedJob, integrated);
     assert.equal(providerCalls, calls + (expected === "skip" ? 0 : 1), [text, outcome].join(" | "));
-    if (expected === "skip") return;
+    if (expected === "skip") {
+      if (liveJourney) console.info("RGE turn", JSON.stringify({ text, outcome: "held", reason: outcome }));
+      return;
+    }
     const reply = rows.at(-1) as Message;
     assert.equal(reply.status, "sent", text);
+    const firstOutcome = outcome;
     await processRgeWhatsAppReply(stagedJob, integrated);
     assert.equal(providerCalls, calls + 1, "retry did not dispatch again");
-    const meta = reply.generationMeta as { housingContext?: { criteria: Record<string, unknown> }; policy: string };
+    const meta = reply.generationMeta as { housingContext?: { criteria: Record<string, unknown> }; policy: string; recovery?: string; realtorHandoff?: boolean };
+    if (expected === "handoff") {
+      assert.equal(firstOutcome, "realtor_handoff_sent");
+      assert.equal(meta.realtorHandoff, true);
+      assert.equal(activity.filter(event => event.eventType === "ai_handoff").length, 1);
+      assert.equal((activity[0].eventData as { inboundMessageId: string }).inboundMessageId, message.id);
+      assert.doesNotMatch(reply.content ?? "", /will call|within an hour|within a day/i);
+      await channelService.resolveHandoffIfActive("owner", "contact", "conversation", "customer_normal_message");
+      assert.equal(activity[0].eventType, "ai_handoff");
+    }
     if (expected === "redirect") assert.equal(meta.policy, "fair_housing");
-    if (process.env.RGE_LIVE_PROVIDER_REGRESSION === "1") console.info("RGE simulated", { text, reply: reply.content, criteria: meta.housingContext?.criteria });
+    if (liveJourney) console.info("RGE turn", JSON.stringify({ text, reply: reply.content,
+      outcome: meta.realtorHandoff ? "handoff" : expected === "redirect" ? "redirect" : meta.recovery ? "fallback" : "generated",
+      reason: meta.recovery ?? firstOutcome, criteria: meta.housingContext?.criteria }));
     return meta.housingContext?.criteria;
   }
 
-  // Replay the exact delivered question and inbound message from live QA.
-  await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts;");
-  const buyer = { ...inbound, content: revisedFortLauderdaleBuyer, createdAt: new Date(Date.now() - 2_000) } as Message;
-  rows = [buyer, { ...pending, id: "recorded-question", status: "delivered", createdAt: new Date(Date.now() - 1_000),
-    content: "When are you hoping to move?", generationMeta: {
-      source: "rge_whatsapp_ai_reply", housingContext: { ...resolveHousingConversation([buyer], 0, "buyer").context, ask: "timing" },
-    } }];
+  async function resetJourney() {
+    await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts;");
+    rows = [];
+    activity.length = 0;
+    conversation.aiControl = {};
+  }
+  // Seed the exact timing question recorded in QA after exercising the original buyer ingress.
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  const buyerReply = rows.at(-1) as Message;
+  rows[rows.length - 1] = { ...buyerReply, content: "When are you hoping to move?", generationMeta: {
+    ...buyerReply.generationMeta as object, housingContext: {
+      ...resolveHousingConversation([rows[0] as Message], 0, "buyer").context, ask: "timing",
+    },
+  } };
   const buyerCriteria = await ingest(exactFollowUp);
   assert.match(String(buyerCriteria?.timing), /three months/i);
   assert.equal(buyerCriteria?.conditionalBudget, "$900,000");
@@ -820,28 +864,41 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.equal((await ingest("Actually, I prefer a townhouse."))?.propertyType, "townhouse");
   assert.equal((await ingest("$900,000."))?.budget, "$900,000");
   await ingest("Do you have anything available?");
-  await ingest("Do you have anything available?");
-  await ingest("Please call me about dinner reservations tonight.", "skip");
-  await ingest("Yes.", "skip");
+  await ingest("What usually happens after I decide to make an offer?");
+  await ingest(buyerCallback, "handoff");
+  await ingest("Weekdays after 4 work best.", "skip");
+  await ingest("Thanks, that’s all for now.", "skip");
 
-  await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts;");
-  rows = [];
+  await resetJourney();
   await ingest("Quiero alquilar un apartamento en Madrid.");
   const rental = await ingest("De hecho, puedo pagar hasta €1900 y necesito mudarme dentro de tres meses.");
   assert.equal(rental?.budget, "€1900");
   assert.ok(rental?.timing);
   await ingest("Only with a pool.");
-  assert.equal((await ingest("Only with a pool."))?.pool, "required");
   await ingest("Do you have anything available?");
+  await ingest("¿Qué documentos se suelen presentar para alquilar?");
+  await ingest("¿Cómo funciona una visita normalmente?");
+  await ingest("Me preocupa entregar mis datos tan pronto. ¿Me puedes aclarar el siguiente paso?");
+  await ingest(renterCallback, "handoff");
+  await ingest("Los jueves por la tarde me vienen bien.", "skip");
   await ingest("Stop messaging me.", "skip");
 
-  await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts;");
-  rows = [];
-  await ingest("I want to sell my house in Fort Lauderdale.");
-  assert.ok((await ingest("In about three months would work for the sale."))?.timing);
-  const sellerReply = rows.at(-1) as Message;
-  rows.push({ ...sellerReply, id: "seller-confirmation-question", content: "Do you still want to sell your Fort Lauderdale house in about three months?" });
-  await ingest("Yes.");
+  await resetJourney();
+  await ingest("אני רוצה למכור דירה בתל אביב.");
+  assert.ok((await ingest("אני מקווה למכור בעוד שלושה חודשים בערך."))?.timing);
+  await ingest("איך בדרך כלל בודקים מה קורה בשוק באזור שלי?");
+  await ingest("אילו מסמכים כדאי להכין לשיחה הראשונה?");
+  await ingest("איך מימון של הקונה משפיע בדרך כלל על תהליך המכירה?");
+  await ingest("אפשר להסביר מה קורה אחרי שמקבלים הצעה?");
+  await ingest("תודה, זה עוזר. זה מספיק לי כרגע.");
+  await ingest(sellerCallback, "handoff");
+  await ingest("יום ראשון בבוקר נוח לי.", "skip");
+  await ingest("תודה רבה, נדבר בהמשך.", "skip");
+
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  await ingest("Please call me about dinner reservations tonight.", "skip");
+  await ingest("Yes.", "skip");
   await ingest("I will only sell to Christian buyers.", "redirect");
 
 

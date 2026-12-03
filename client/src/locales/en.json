@@ -4412,6 +4412,7 @@
       "whatsapp_window_closed": "The WhatsApp reply window closed",
       "chatbot_owns_reply": "Chatbot handled the last turn",
       "workflow_owns_reply": "An RGE workflow has the last turn",
+      "realtor_handoff_sent": "Realtor contact request is in the Inbox",
       "fair_housing_redirect_sent": "A Fair Housing redirect was sent. The request was not applied.",
       "fair_housing_request_not_applied": "Fair Housing protection — request not applied",
       "confidence_or_grounding": "The last reply needed verification",
