@@ -39,7 +39,7 @@ export function resolveMatchingBudgetBounds(profile: BuyerPreferenceProfile): {
   let max = normalized.priceMax?.value ?? null;
 
   const isBuy = normalized.transactionIntent?.value === "buy";
-  const defaultUnits = !usesNonDefaultBudgetUnits(normalized.priceMin?.evidence) &&
+  const defaultUnits = !normalized.budgetCurrency && !normalized.budgetPeriod && !usesNonDefaultBudgetUnits(normalized.priceMin?.evidence) &&
     !usesNonDefaultBudgetUnits(normalized.priceMax?.evidence);
   if (isBuy && defaultUnits && typeof max === "number" && max >= 100 && max <= 2_500) {
     max = max * 1000;

@@ -194,6 +194,7 @@ export type UpdateContactOptions = {
   expectedActorUserId?: string;
   /** Optimistic identity edit: never overwrite a newer synchronized customer snapshot. */
   expectedUpdatedAt?: Date;
+  expectedBuyerPreferenceProfile?: { value: unknown };
   expectedPipelineLayoutRevision?: number;
   admitToPipeline?: boolean;
   removeFromPipeline?: boolean;
@@ -2568,9 +2569,13 @@ export class DbStorage implements IStorage {
           updatedAt: new Date(),
         })
         .where(
-          options?.expectedWorkspaceUserId
-            ? and(eq(contacts.id, contactId), eq(contacts.userId, options.expectedWorkspaceUserId))
-            : eq(contacts.id, contactId),
+          and(
+            eq(contacts.id, contactId),
+            options?.expectedWorkspaceUserId ? eq(contacts.userId, options.expectedWorkspaceUserId) : undefined,
+            options?.expectedBuyerPreferenceProfile
+              ? sql`${contacts.buyerPreferenceProfile} is not distinct from ${options.expectedBuyerPreferenceProfile.value == null ? null : JSON.stringify(options.expectedBuyerPreferenceProfile.value)}::jsonb`
+              : undefined,
+          ),
         )
         .returning();
 

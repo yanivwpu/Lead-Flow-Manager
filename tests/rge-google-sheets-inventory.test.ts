@@ -370,3 +370,34 @@ test("buyer preference persistence preserves explicitly stated international bud
   });
   assert.equal(resolveMatchingBudgetBounds(sale).priceMax, 1500);
 });
+
+test("localized budgets preserve stated units and optional amenities stay out of hard matching gates", async () => {
+  const { heuristicPatchFromInboundText } = await import("../shared/buyerPreferenceExtractionNormalize");
+  const { sheetsBudgetTerms } = await import("../shared/inventory/sheetsMatchPrice");
+  const { extractBuyerMatchCriteria } = await import("../shared/inventory/inventoryMatchScoring");
+  const { emptyBuyerPreferenceProfile } = await import("../shared/buyerPreferenceSchema");
+  for (const budget of ["€1900", "1.900 €", "1900 euros"]) {
+    const patch = heuristicPatchFromInboundText("Quiero alquilar un piso en Madrid por " + budget);
+    assert.equal(patch.priceMax?.value, 1900, budget);
+    assert.equal(sheetsBudgetTerms([patch.priceMax?.evidence], true).currency, "EUR", budget);
+  }
+  assert.deepEqual(sheetsBudgetTerms(["₪3200 לשבוע"], true), { currency: "ILS", period: "week" });
+  assert.deepEqual(sheetsBudgetTerms(["1.900 euros mensuales"], true), { currency: "EUR", period: "month" });
+  assert.deepEqual(sheetsBudgetTerms(["$1900"], true), { currency: null, period: null });
+  for (const currency of ["USD", "EUR", "ILS", "GBP", "CAD", "AUD"]) {
+    assert.equal(sheetsBudgetTerms([currency + " 1900"], true).currency, currency);
+  }
+  const field = { source: "explicit" as const, updatedAt: "2026-12-03T12:30:00Z", confidence: 1 };
+  const profile = {
+    ...emptyBuyerPreferenceProfile(),
+    priceMax: { ...field, value: 850_000 },
+    budgetCurrency: { ...field, value: "USD" },
+    conditionalBudgets: { ...field, value: [{ maximum: 900_000, currency: "USD", period: null, condition: "if there is a pool" }] },
+    preferredAmenities: { ...field, value: ["pool"] },
+  };
+  const criteria = extractBuyerMatchCriteria(profile);
+  assert.equal(criteria.priceMax, 850_000);
+  assert.equal(criteria.features.pool, true);
+  assert.equal(criteria.hardRequirePool, false);
+  assert.equal(extractBuyerMatchCriteria({ ...profile, mustHaves: { ...field, value: ["pool"] } }).hardRequirePool, true);
+});

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const BUYER_PREFERENCE_SCHEMA_VERSION = 1 as const;
 
-export const preferenceSourceSchema = z.enum(["explicit", "inferred"]);
+export const preferenceSourceSchema = z.enum(["explicit", "inferred", "realtor"]);
 export type PreferenceSource = z.infer<typeof preferenceSourceSchema>;
 
 export const preferenceFieldSchema = <T extends z.ZodTypeAny>(valueSchema: T) =>
@@ -61,6 +61,9 @@ export const buyerGeoConstraintSchema = z.object({
 
 export type BuyerGeoConstraint = z.infer<typeof buyerGeoConstraintSchema>;
 
+export const budgetCurrencySchema = z.string().regex(/^[A-Z]{3}$/);
+export const budgetPeriodSchema = z.enum(["day", "week", "month", "year"]);
+
 export const buyerPreferenceProfileSchema = z
   .object({
     schemaVersion: z.literal(BUYER_PREFERENCE_SCHEMA_VERSION),
@@ -72,6 +75,22 @@ export const buyerPreferenceProfileSchema = z
     targetAreas: preferenceFieldSchema(z.array(z.string())).optional(),
     priceMin: preferenceFieldSchema(z.number()).optional(),
     priceMax: preferenceFieldSchema(z.number()).optional(),
+    lastMemoryMessageId: z.string().optional(),
+    lastMemoryAt: z.string().optional(),
+    budgetCurrency: preferenceFieldSchema(budgetCurrencySchema.nullable()).optional(),
+    budgetPeriod: preferenceFieldSchema(budgetPeriodSchema.nullable()).optional(),
+    conditionalBudgets: preferenceFieldSchema(z.array(z.object({
+      maximum: z.number().positive(),
+      currency: budgetCurrencySchema.nullable(),
+      period: budgetPeriodSchema.nullable(),
+      condition: z.string().min(1).max(200),
+    })).max(10)).optional(),
+    country: preferenceFieldSchema(z.string()).optional(),
+    interiorSize: preferenceFieldSchema(z.string()).optional(),
+    lotSize: preferenceFieldSchema(z.string()).optional(),
+    preferredAmenities: preferenceFieldSchema(z.array(z.string())).optional(),
+    additionalRequirements: preferenceFieldSchema(z.array(z.string())).optional(),
+    moveTimeline: preferenceFieldSchema(z.string()).optional(),
     bedsMin: preferenceFieldSchema(z.number()).optional(),
     bedsMax: preferenceFieldSchema(z.number()).optional(),
     bathsMin: preferenceFieldSchema(z.number()).optional(),
@@ -107,6 +126,8 @@ export const buyerPreferenceExtractionPatchSchema = buyerPreferenceProfileSchema
     profileStatus: true,
     lastExtractedAt: true,
     lastInboundAt: true,
+    lastMemoryMessageId: true,
+    lastMemoryAt: true,
   })
   .partial()
   .strict();
@@ -164,5 +185,6 @@ export function deriveProfileStatus(profile: BuyerPreferenceProfile): BuyerPrefe
       profile.shortTermRentalAllowed,
       profile.dealBreakers,
     ].some((f) => fieldActive(f));
-  return anyField ? "partial" : "empty";
+  return anyField || Object.keys(buyerPreferenceExtractionPatchSchema.shape).some(key =>
+    fieldActive(profile[key as keyof BuyerPreferenceExtractionPatch])) ? "partial" : "empty";
 }

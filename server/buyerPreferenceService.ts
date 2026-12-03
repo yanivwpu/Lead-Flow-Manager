@@ -1,11 +1,16 @@
+import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
+import { sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
+import { budgetIsConditional } from "@shared/buyerPreferenceExtractionNormalize";
 import { buyerPreferenceEvidenceTranscript } from "@shared/buyerPreferenceEvidence";
 import { isInventoryContactEligible } from "./inventory/inventoryContactEligibility";
 /**
  * RGE Inventory Intelligence — buyer preference memory (Phase 1).
  */
 import { detectHighConfidenceBookingIntent } from "@shared/bookingIntent";
-import type { Contact } from "@shared/schema";
+import type { Contact, Message } from "@shared/schema";
 import {
+  buyerPreferenceExtractionPatchSchema,
+  deriveProfileStatus,
   type BuyerPreferenceExtractionPatch,
   type BuyerPreferenceProfile,
 } from "@shared/buyerPreferenceSchema";
@@ -315,7 +320,11 @@ export function buildW2BridgePatch(
 export async function persistBuyerPreferenceProfile(
   contactId: string,
   profile: BuyerPreferenceProfile,
-  options?: { logActivity?: boolean; userId?: string; conversationId?: string },
+  options?: {
+    logActivity?: boolean; userId?: string; conversationId?: string; messageId?: string;
+    previous?: { value: unknown }; actor?: "realtor" | "ai" | "customer";
+    changedFields?: string[];
+  },
 ): Promise<Contact | undefined> {
   logPersistence(contactId, "db_update_payload", {
     profileStatus: profile.profileStatus,
@@ -328,7 +337,10 @@ export async function persistBuyerPreferenceProfile(
   const updated = await storage.updateContactBuyerPreferenceProfile(
     contactId,
     profile as Record<string, unknown>,
-    { skipAutomationHooks: true, expectedWorkspaceUserId: options?.userId },
+    {
+      skipAutomationHooks: true, expectedWorkspaceUserId: options?.userId,
+      expectedBuyerPreferenceProfile: options?.previous,
+    },
   );
 
   if (updated) {
@@ -340,13 +352,16 @@ export async function persistBuyerPreferenceProfile(
       ),
     });
   }
-  if (options?.logActivity && options.userId) {
+  if (updated && options?.logActivity && options.userId) {
     await channelService.logActivity(
       options.userId,
       contactId,
       options.conversationId,
       "buyer_preference_updated",
       {
+        actor: options.actor,
+        messageId: options.messageId,
+        changedFields: options.changedFields,
         profileStatus: profile.profileStatus,
         summary: formatBuyerPreferenceSummaryForAi(profile).slice(0, 500),
       },
@@ -371,6 +386,11 @@ function triggerInventoryMatchRefresh(
   );
 }
 
+export function buyerPreferenceEventTime(message: Message): string | undefined {
+  const saved = (message.generationMeta as { preferenceEventAt?: string } | null)?.preferenceEventAt;
+  return saved && Number.isFinite(Date.parse(saved)) ? saved : message.createdAt?.toISOString();
+}
+
 export async function mergeAndPersistBuyerPreferences(
   contact: Contact,
   patch: BuyerPreferenceExtractionPatch,
@@ -383,10 +403,13 @@ export async function mergeAndPersistBuyerPreferences(
     currentMessagePatch?: BuyerPreferenceExtractionPatch;
     triggerInventoryRefresh?: boolean;
     agentConfirmed?: boolean;
+    verifiedInbound?: { id: string; at: string };
+    clearFields?: (keyof BuyerPreferenceExtractionPatch)[];
+    retry?: number;
   },
 ): Promise<BuyerPreferenceProfile> {
   const patchKeys = patchFieldCount(patch);
-  if (patchKeys === 0 && !meta?.agentConfirmed) {
+  if (patchKeys === 0 && !meta?.agentConfirmed && !meta?.clearFields?.length) {
     debugBuyerPreferenceLog("llm_patch_empty", { contactId: contact.id, skipped: true });
     return (
       (await loadPersistedBuyerPreferenceProfile(contact.id)) ??
@@ -394,8 +417,44 @@ export async function mergeAndPersistBuyerPreferences(
     );
   }
 
-  const freshContact = (await storage.getContact(contact.id)) ?? contact;
+  const freshContact = await storage.getContact(contact.id);
+  if (!freshContact || freshContact.userId !== contact.userId) return readBuyerPreferenceProfile(contact);
   const current = readBuyerPreferenceProfile(freshContact);
+  const event = meta?.verifiedInbound ?? (meta?.messageId ? await storage.getMessage(meta.messageId) : undefined);
+  if (event && "direction" in event && (
+    event.userId !== contact.userId || event.contactId !== contact.id || event.direction !== "inbound" ||
+    (meta?.conversationId && event.conversationId !== meta.conversationId)
+  )) return current;
+  const eventAt = event && ("at" in event ? event.at : buyerPreferenceEventTime(event));
+  if (eventAt && (event!.id === current.lastMemoryMessageId ||
+      (current.lastMemoryAt && eventAt <= current.lastMemoryAt) ||
+      (!meta?.verifiedInbound && current.lastInboundAt && eventAt <= current.lastInboundAt) ||
+      (meta?.verifiedInbound && current.lastInboundAt && eventAt < current.lastInboundAt) ||
+      (current.agentConfirmedAt && eventAt <= current.agentConfirmedAt))) return current;
+  if (event && "content" in event && fairHousingConcern(event.content || "")) return current;
+  patch = { ...patch };
+  if (event && "content" in event && budgetIsConditional(event.content || "")) {
+    delete patch.priceMin;
+    delete patch.priceMax;
+    delete patch.pool;
+  }
+  if (event && "content" in event && (patch.priceMin || patch.priceMax)) {
+    const money = patch.priceMax ?? patch.priceMin!;
+    const terms = sheetsBudgetTerms([event.content ?? ""], true);
+    if (current.priceMin?.source === "realtor" || current.priceMax?.source === "realtor" ||
+        current.budgetCurrency?.source === "realtor" || current.budgetPeriod?.source === "realtor") {
+      delete patch.priceMin;
+      delete patch.priceMax;
+    } else {
+      patch.budgetCurrency = { ...money, value: terms.currency };
+      patch.budgetPeriod = { ...money, value: terms.period };
+    }
+  }
+  if (eventAt) {
+    for (const [key, field] of Object.entries(patch)) {
+      Object.assign(patch, { [key]: { ...field, updatedAt: eventAt, messageId: event!.id, conversationId: meta?.conversationId } });
+    }
+  }
   const mergeOptions: BuyerPreferenceMergeOptions | undefined =
     meta?.replaceArrayFields?.length ||
     meta?.clearUnmentionedHardGates ||
@@ -406,17 +465,52 @@ export async function mergeAndPersistBuyerPreferences(
           currentMessagePatch: meta.currentMessagePatch,
         }
       : undefined;
-  const merged = mergeBuyerPreferenceProfile(
-    current,
-    patch,
-    {
-      lastExtractedAt: new Date().toISOString(),
-      lastInboundAt: new Date().toISOString(),
-    },
-    mergeOptions,
-  );
+  if (meta?.verifiedInbound) {
+    for (const key of ["mustHaves", "preferredAmenities", "dealBreakers", "additionalRequirements"] as const) {
+      const field = patch[key];
+      if (field?.value.length && current[key]?.value.length &&
+          /\b(?:also|add|too|as well|in addition|también|además)\b|(?:^|\s)(?:גם|בנוסף)\s/iu.test(field.evidence ?? "")) {
+        patch[key] = { ...field, value: [...new Set([...current[key]!.value, ...field.value])].slice(0, 30) };
+      }
+    }
+  }
+  const merged = meta?.verifiedInbound || meta?.agentConfirmed
+    ? { ...current, ...patch }
+    : mergeBuyerPreferenceProfile(
+      current,
+      patch,
+      {
+        lastExtractedAt: new Date().toISOString(),
+        lastInboundAt: eventAt ?? current.lastInboundAt,
+      },
+      mergeOptions,
+    );
 
+  if (meta?.verifiedInbound) {
+    if (patch.transactionIntent && current.transactionIntent?.value !== patch.transactionIntent.value) {
+      for (const key of ["priceMin", "priceMax", "budgetCurrency", "budgetPeriod", "conditionalBudgets"] as const) {
+        if (!patch[key] && current[key]?.source !== "realtor") delete merged[key];
+      }
+    }
+    merged.lastMemoryAt = meta.verifiedInbound.at;
+    merged.lastMemoryMessageId = meta.verifiedInbound.id;
+    merged.lastInboundAt = meta.verifiedInbound.at;
+  }
+  if (patch.priceMax && !patch.priceMin && merged.priceMax?.messageId === patch.priceMax.messageId &&
+      (current.budgetCurrency?.value !== merged.budgetCurrency?.value ||
+       current.budgetPeriod?.value !== merged.budgetPeriod?.value) &&
+      current.priceMin?.source !== "realtor") delete merged.priceMin;
   if (meta?.agentConfirmed) merged.agentConfirmedAt = new Date().toISOString();
+  for (const key of meta?.clearFields ?? []) delete merged[key];
+  for (const key of ["priceMin", "priceMax", "budgetCurrency", "budgetPeriod"] as const) {
+    if (!merged.priceMin && !merged.priceMax) delete merged[key];
+  }
+  merged.profileStatus = deriveProfileStatus(merged);
+  const changedFields = Object.keys(buyerPreferenceExtractionPatchSchema.shape).filter(name => {
+    const key = name as keyof BuyerPreferenceExtractionPatch;
+    return JSON.stringify(current[key]?.value) !== JSON.stringify(merged[key]?.value) ||
+      current[key]?.source !== merged[key]?.source;
+  });
 
   const traceId = resolveBuyerMatchingTraceId(contact.id, meta?.messageId, meta?.conversationId);
 
@@ -455,11 +549,19 @@ export async function mergeAndPersistBuyerPreferences(
     ),
   });
 
-  await persistBuyerPreferenceProfile(contact.id, merged, {
-    logActivity: meta?.logActivity,
+  const saved = await persistBuyerPreferenceProfile(contact.id, merged, {
+    logActivity: meta?.logActivity && changedFields.length > 0,
     userId: contact.userId,
     conversationId: meta?.conversationId,
+    messageId: meta?.messageId,
+    changedFields,
+    actor: meta?.agentConfirmed ? "realtor" : meta?.verifiedInbound ? "customer" : "ai",
+    previous: { value: freshContact.buyerPreferenceProfile },
   });
+  if (!saved) {
+    if ((meta?.retry ?? 0) >= 3) throw new Error("buyer_preference_write_conflict");
+    return mergeAndPersistBuyerPreferences(contact, patch, { ...meta, retry: (meta?.retry ?? 0) + 1 });
+  }
 
   if (meta?.triggerInventoryRefresh !== false) {
     triggerInventoryMatchRefresh(contact.userId, contact.id, meta?.messageId);
@@ -897,7 +999,6 @@ Rules:
   }
 
   logPersistence(contact.id, "llm_raw", {
-    rawPreview: JSON.stringify(raw).slice(0, 1200),
     rawKeys: raw && typeof raw === "object" ? Object.keys(raw as object) : [],
   });
 
@@ -1287,6 +1388,13 @@ export function buildExplicitPatchFromSimpleBody(
   });
   const patch: BuyerPreferenceExtractionPatch = {};
 
+  for (const key of ["budgetCurrency", "budgetPeriod", "moveTimeline", "country", "interiorSize", "lotSize",
+    "preferredAmenities", "additionalRequirements", "dealBreakers", "transactionIntent"] as const) {
+    if (body[key] === undefined) continue;
+    const parsed = buyerPreferenceExtractionPatchSchema.shape[key].safeParse(explicit(body[key]));
+    if (parsed.success) Object.assign(patch, { [key]: parsed.data });
+  }
+
   if (Array.isArray(body.targetAreas)) {
     const areas = body.targetAreas.map(String).map((s) => s.trim()).filter(Boolean);
     if (areas.length) patch.targetAreas = explicit(areas);
@@ -1327,6 +1435,7 @@ export async function applyManualBuyerPreferencePatch(
   userId: string,
   contactId: string,
   patch: BuyerPreferenceExtractionPatch,
+  clearFields?: (keyof BuyerPreferenceExtractionPatch)[],
 ): Promise<BuyerPreferenceProfile | null> {
   const contact = await storage.getContact(contactId);
   if (!contact || contact.userId !== userId) return null;
@@ -1336,12 +1445,13 @@ export async function applyManualBuyerPreferencePatch(
   for (const [key, field] of Object.entries(patch)) {
     if (!field || typeof field !== "object" || !("value" in field)) continue;
     explicitPatch[key as keyof BuyerPreferenceExtractionPatch] = {
-      ...(field as object),
-      source: "explicit",
+      value: field.value,
+      source: "realtor",
       confidence: 1,
       updatedAt: now,
     } as never;
   }
 
-  return mergeAndPersistBuyerPreferences(contact, explicitPatch, { logActivity: true, agentConfirmed: true });
+  const valid = buyerPreferenceExtractionPatchSchema.parse(explicitPatch);
+  return mergeAndPersistBuyerPreferences(contact, valid, { logActivity: true, agentConfirmed: true, clearFields });
 }

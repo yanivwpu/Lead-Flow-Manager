@@ -213,11 +213,17 @@ export function registerContactRoutes(app: Express): void {
       const rawProfile = readBuyerPreferenceProfileRaw(contact);
       const profile = readBuyerPreferenceProfile(contact);
       const gate = await shouldRunBuyerPreferencePipeline(req.user.id, contact);
+      const { readSellerPreferenceProfile } = await import("../sellerPreferenceService");
+      const { sellerProfileHasData } = await import("@shared/sellerPreferenceSchema");
+      const { isRgeInstalledForUser } = await import("../buyerPreferenceService");
+      const seller = readSellerPreferenceProfile(contact);
+      const sellerProfile = sellerProfileHasData(seller) && await isRgeInstalledForUser(req.user.id) ? seller : undefined;
       const chips = buildBuyerPreferenceSearchChips(rawProfile);
 
       res.json({
         eligible: gate.ok,
         eligibilityVersion: 2,
+        sellerProfile,
         reason: gate.reason,
         profile,
         rawProfile,
@@ -253,12 +259,22 @@ export function registerContactRoutes(app: Express): void {
         return res.status(403).json({ error: "Buyer preferences not enabled for this workspace", reason: gate.reason });
       }
 
+      const { buyerPreferenceExtractionPatchSchema } = await import("@shared/buyerPreferenceSchema");
+      const { fairHousingConcern } = await import("@shared/rgeWhatsAppReplyPolicy");
+      if (fairHousingConcern(JSON.stringify(req.body ?? {}))) {
+        return res.status(400).json({ error: "Discriminatory preferences cannot be saved" });
+      }
       const patch = buildExplicitPatchFromSimpleBody(req.body || {});
-      if (!Object.keys(patch).length && req.body?.confirmRealEstateEnrollment !== true) {
+      const clearFields = req.body?.clearFields ?? [];
+      if (!Array.isArray(clearFields) || !clearFields.every(key =>
+        typeof key === "string" && Object.prototype.hasOwnProperty.call(buyerPreferenceExtractionPatchSchema.shape, key))) {
+        return res.status(400).json({ error: "Invalid preference fields to clear" });
+      }
+      if (!Object.keys(patch).length && !clearFields.length && req.body?.confirmRealEstateEnrollment !== true) {
         return res.status(400).json({ error: "No valid preference fields in body" });
       }
 
-      const profile = await applyManualBuyerPreferencePatch(req.user.id, contact.id, patch);
+      const profile = await applyManualBuyerPreferencePatch(req.user.id, contact.id, patch, clearFields);
       if (!profile) return res.status(404).json({ error: "Contact not found" });
 
       const refreshed = await storage.getContact(contact.id);

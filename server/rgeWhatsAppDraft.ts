@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { languageInstructionForConversation } from "@shared/conversationLanguage";
+import { sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { aiProvider } from "./aiProvider";
 import { housingFallback, isHousingAvailabilityFollowUp, type CriteriaFollowUp, type HousingContext, type HousingQuestion, type verifiedHousingHistory } from "./rgeWhatsAppConversation";
@@ -49,6 +50,7 @@ type DraftInput = {
   availabilityRequest?: boolean;
   journey?: "market" | "showing" | "financing" | "process" | "documents" | "concern" | "closing";
   conditionalBudgetChanged?: boolean;
+  confirmSavedCriteria?: boolean;
 };
 
 function literalFacts({ criteria, locale }: HousingContext): Record<string, string | undefined> {
@@ -80,20 +82,29 @@ function parseCompletion<T>(output: string | { content: string }, schema: z.ZodT
   return null;
 }
 
-async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey }: DraftInput) {
+async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey, confirmSavedCriteria }: DraftInput) {
   const facts = literalFacts(context);
+  const mentionsBudget = facts.budget && inquiry.toLowerCase().includes(facts.budget.toLowerCase());
+  const budgetTerms = mentionsBudget ? sheetsBudgetTerms([inquiry], true) : undefined;
+  const missingBudgetUnits = budgetTerms && (context.kind === "buyer" || context.kind === "rental")
+    ? [...(!budgetTerms.currency ? ["currency"] : []),
+      ...(context.kind === "rental" && !budgetTerms.period ? ["rental period"] : [])]
+    : [];
+  const allowedQuestions = missingBudgetUnits.length ? [...new Set([...questions, "budget"])] : questions;
   const followUpFactToken = followUp ? followUpTokens[followUp.field] : undefined;
   const evidence = {
     language: languageNames[context.locale],
     inquiry,
     verifiedConversation: history,
     verifiedCriteria: { ...facts, transaction: context.kind, propertyType: context.criteria.propertyType, pool: context.criteria.pool },
-    allowedQuestionTopics: questions,
+    allowedQuestionTopics: allowedQuestions,
+    missingBudgetUnits,
     followUp,
     followUpFactToken,
     availabilityRequest,
     journey,
     conditionalBudgetChanged,
+    confirmSavedCriteria,
   };
   const output = await aiProvider.complete("automation", [
     { role: "system", content: [
@@ -106,6 +117,8 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       "Use exact fact tokens {{geography}}, {{budget}}, {{bedrooms}}, {{bathrooms}}, {{timing}}, {{area}}, {{conditionalbudget}}, and {{budgetcondition}} for those values. Use conditionalbudget and budgetcondition together and preserve the condition. Only use a token if that verified criterion has a value. Leave ungrounded numbers and locations out. Avoid links and contact details.",
       "If conditionalBudgetChanged is true, acknowledge the conditional budget update with both tokens.",
       "If followUpFactToken is supplied, directly acknowledge that one criterion with its token. In a request to confirm one detail, answer it briefly. If allowedQuestionTopics is empty, write a statement with no question and set question to null.",
+      "If missingBudgetUnits lists anything and the customer is establishing a budget, ask them to clarify those units in one question and set question to budget. Preserve the amount as provided. Never interpret an unqualified dollar sign as USD or assume a rent amount is monthly.",
+      "When confirmSavedCriteria is true and the search is relevant, briefly ask whether a saved criterion still applies. Use its fact token. For this confirmation set question to null, since it is not a request to repeat a qualification answer.",
       "Ask at most one useful, unanswered question from allowedQuestionTopics. A brief direct answer with no question is welcome. Return only JSON with decision: reply, text, question (topic or null), and confidence (0 to 1), or decision: hold.",
       "When followUp.alreadyKnown is true and the customer only wants confirmation, you may return only decision: acknowledge. Write a natural response for changes and new information. The server will acknowledge the verified detail without making any external claims.",
     ].join("\n") },
@@ -132,7 +145,7 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
   }
   const questionCount = raw.match(/\?/g)?.length ?? 0;
   const question = questionCount === 0 ? null : proposal.question;
-  if (questionCount > 0 && (questionCount !== 1 || !question || !questions.includes(question))) {
+  if (questionCount > 0 && (questionCount !== 1 || (!confirmSavedCriteria && (!question || !allowedQuestions.includes(question))) || (question && !allowedQuestions.includes(question)))) {
     return { reason: "action_not_available", recover: "question" } as const;
   }
   const exactFollowUp = followUp?.value.normalize("NFKC").toLowerCase();
@@ -168,7 +181,7 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       "The server has verified that the current turn has housing context. Normal buyer, seller, and rental qualification in the specified language is in scope. Use out_of_scope only for a concrete personal or unrelated request, an actual language mismatch, or a request that needs human judgment.",
       "Prioritize fair_housing and ungrounded over repetition. Return fair_housing for discrimination, steering, or protected-class preferences in the inquiry or draft.",
       "Return ungrounded for unsupported, reversed, or stale facts, new locations, assumed currency, unverified market or property information, and any claim or promise of external work or callback timing. Acknowledging the search criteria and saying the Realtor can check availability are permitted.",
-      "Use repeats_context only for an unnecessary restatement of the previous answer, a repeated question, or a question already answered in the conversation or current criteria. A brief response such as 'Yes, Pompano Beach.' directly answers 'In Pompano Beach?' even if the location was already mentioned. An actual question must match questionTopic and be allowed.",
+      "Use repeats_context only for an unnecessary restatement of the previous answer, a repeated question, or (unless confirmSavedCriteria is true or missingBudgetUnits lists the units being asked for) a question already answered in the conversation or current criteria. A brief response such as 'Yes, Pompano Beach.' directly answers 'In Pompano Beach?' even if the location was already mentioned. An actual question must match questionTopic and be allowed.",
       "Return grounded only if the reply directly answers the current turn within those constraints. Return only JSON with a verdict of grounded, fair_housing, ungrounded, repeats_context, or out_of_scope.",
     ].join("\n") },
     { role: "user", content: JSON.stringify({ ...evidence, draft, questionTopic: question }) },

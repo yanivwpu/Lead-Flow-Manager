@@ -9,7 +9,7 @@ export type BuyerPreferenceChip = {
   id: string;
   label: string;
   value: string;
-  source?: "explicit" | "inferred";
+  source?: NonNullable<BuyerPreferenceProfile["priceMax"]>["source"];
 };
 
 function titleCaseWords(s: string): string {
@@ -263,7 +263,9 @@ export function buildBuyerPreferenceChips(
   if (profile.priceMin || profile.priceMax) {
     const { priceMin: minN, priceMax: maxN } = resolveMatchingBudgetBounds(profile);
     const isRent = profile.transactionIntent?.value === "rent";
-    const { currency, period } = sheetsBudgetTerms([profile.priceMin?.evidence, profile.priceMax?.evidence]);
+    const legacyTerms = sheetsBudgetTerms([profile.priceMin?.evidence, profile.priceMax?.evidence]);
+    const currency = profile.budgetCurrency ? profile.budgetCurrency.value : legacyTerms.currency;
+    const period = profile.budgetPeriod ? profile.budgetPeriod.value : legacyTerms.period;
     const rentSuffix = isRent && period ? { day: "/day", week: "/wk", month: "/mo", year: "/yr" }[period] : "";
     const formatMoney = (amount: number) => currency === "USD" ? formatMoneyShort(amount) :
       [amount.toLocaleString("en-US"), currency].filter(Boolean).join(" ");
@@ -279,10 +281,7 @@ export function buildBuyerPreferenceChips(
       } else {
         text = `From ${formatMoney(minN!)}${rentSuffix}`;
       }
-      const src =
-        profile.priceMax?.source === "explicit" || profile.priceMin?.source === "explicit"
-          ? "explicit"
-          : "inferred";
+      const src = profile.priceMax?.source ?? profile.priceMin?.source;
       chips.push({ id: "budget", label: "Budget", value: text, source: src });
     }
   }

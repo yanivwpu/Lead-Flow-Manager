@@ -13,7 +13,7 @@ export const sheetsMatchPriceSchema = z.object({
 
 export type SheetsMatchPrice = z.infer<typeof sheetsMatchPriceSchema>;
 
-export function sheetsBudgetTerms(evidence: (string | undefined)[]) {
+export function sheetsBudgetTerms(evidence: (string | undefined)[], requireExplicit = false) {
   const text = evidence.filter(Boolean).join(" ");
   const codes = [...text.matchAll(/\b[A-Za-z]{3}\b/g)]
     .filter(match => match[0] === match[0].toUpperCase() ||
@@ -25,7 +25,7 @@ export function sheetsBudgetTerms(evidence: (string | undefined)[]) {
     [/£|\bpounds? sterling\b/i, "GBP"],
     [/₹|\bIndian rupees?\b/i, "INR"],
     [/₩|\bKorean won\b/i, "KRW"],
-    [/₪|\bshekels?\b|שקל|ש״ח/i, "ILS"],
+    [/₪|\bshekels?\b|שקל|ש["״׳']?ח/i, "ILS"],
     [/\bUS\$|\bUS dollars?\b/i, "USD"],
     [/\bCA?\$|\bCanadian dollars?\b/i, "CAD"],
     [/\bAU?\$|\bAustralian dollars?\b/i, "AUD"],
@@ -36,14 +36,14 @@ export function sheetsBudgetTerms(evidence: (string | undefined)[]) {
   const uniqueCodes = [...new Set(codes)];
   const periods = [
     [/\b(?:daily|per day)\b|\/day\b|por día|ליום/i, "day"],
-    [/\b(?:weekly|per week)\b|\/wk\b|por semana|לשבוע/i, "week"],
-    [/\b(?:monthly|per month)\b|\/mo\b|al mes|לחודש/i, "month"],
+    [/\b(?:weekly|per week|semanal(?:es)?)\b|\/wk\b|por semana|a la semana|לשבוע/i, "week"],
+    [/\b(?:monthly|per month|mensual(?:es)?)\b|\/mo\b|al mes|por mes|לחודש/i, "month"],
     [/\b(?:annually|annual|yearly|per year)\b|\/yr\b|al año|לשנה/i, "year"],
   ] as const;
   const matchedPeriods = periods.filter(([pattern]) => pattern.test(text));
   return {
-    currency: uniqueCodes.length > 1 ? null : uniqueCodes[0] ?? "USD",
-    period: matchedPeriods.length > 1 ? null : matchedPeriods[0]?.[1] ?? "month" as const,
+    currency: uniqueCodes.length > 1 ? null : uniqueCodes[0] ?? (requireExplicit ? null : "USD"),
+    period: matchedPeriods.length > 1 ? null : matchedPeriods[0]?.[1] ?? (requireExplicit ? null : "month" as const),
   };
 }
 
@@ -65,4 +65,20 @@ export function sheetsPriceInBudgetUnits(
   const budgetPeriod = terms ? terms.period : "month";
   if (!price.rentalPeriod || !budgetPeriod) return null;
   return amount * periodsPerYear[price.rentalPeriod] / periodsPerYear[budgetPeriod];
+}
+
+/** Amounts in literal customer evidence, including international grouping and decimals. */
+export function statedBudgetAmounts(evidence: string): number[] {
+  return [...evidence.matchAll(/\d+(?:(?:[.,]|[\u00a0\u202f])\d+)*(?:\s*(k\b|m\b|million\b|mill[oó]n(?:es)?\b|mil\b|אלף|מיליון))?/giu)]
+    .map(([literal, scale]) => {
+      let amount = literal.replace(/[^0-9.,\u00a0\u202f]/g, "").replace(/[\u00a0\u202f]/g, "");
+      const decimal = Math.max(amount.lastIndexOf("."), amount.lastIndexOf(","));
+      if (decimal >= 0 && amount.length - decimal <= 3) {
+        amount = amount.slice(0, decimal).replace(/[.,]/g, "") + "." + amount.slice(decimal + 1);
+      } else {
+        amount = amount.replace(/[.,]/g, "");
+      }
+      const multiplier = /^(k|mil|אלף)$/iu.test(scale || "") ? 1000 : scale ? 1_000_000 : 1;
+      return Number(amount) * multiplier;
+    }).filter(amount => Number.isFinite(amount) && amount > 0);
 }

@@ -330,12 +330,8 @@ export async function findMatchingListingsForContact(
   const rows = poolFetch.listings;
   const cappedAfterHardFilters = poolFetch.cappedAfterHardFilters;
 
-  const sheetsBudgetCurrency = criteria.sheetsBudget?.currency;
-  const restrictMlsCurrency = sheetsRows.length > 0 &&
-    (criteria.priceMin != null || criteria.priceMax != null) && sheetsBudgetCurrency !== "USD";
   const mlsInputs = rows
     .filter((row) =>
-      (!restrictMlsCurrency || (!!sheetsBudgetCurrency && row.currency === sheetsBudgetCurrency)) &&
       isCopilotAgentShareListing({
         status: row.status,
         listingCompliance: normalizeListingCompliance(row.listingCompliance),

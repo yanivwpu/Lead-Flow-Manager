@@ -12,6 +12,10 @@ import { aiProvider } from "../server/aiProvider";
 import { sql } from "drizzle-orm";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
 import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
+import { normalizeBuyerPreferenceProfile, type BuyerPreferenceProfile } from "../shared/buyerPreferenceSchema";
+import { applyManualBuyerPreferencePatch, mergeAndPersistBuyerPreferences } from "../server/buyerPreferenceService";
+import { extractBuyerMatchCriteria, passesMatchingPoolHardGates, type MatchListingInput } from "../shared/inventory/inventoryMatchScoring";
+import type { Contact } from "../shared/schema";
 import type { Message } from "../shared/schema";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -259,6 +263,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     workflowsEnabled: entitlement, effectiveHasAIBrain: entitlement }));
 
   t.mock.method(aiProvider, "complete", async (capability, messages, options) => {
+    if (capability === "extraction") return "{}";
     generations++;
     assert.equal(capability, "automation");
     assert.equal(options?.jsonMode, true);
@@ -586,6 +591,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   let selectReview = true;
   let replaying = false;
   let returningCustomerReplay = false;
+  let memoryReplay = false;
+  const useMemoryProvider = () => memoryReplay && process.env.RGE_LIVE_MEMORY_REGRESSION === "1";
   const useConfiguredProvider = () => process.env.RGE_LIVE_PROVIDER_REGRESSION === "1" ||
     (returningCustomerReplay && process.env.RGE_LIVE_PROVIDER_REGRESSION === "returning");
   const continuationInputs: Array<{ inquiry: string; deliveredReply: string; unansweredMessageCount: number;
@@ -593,7 +600,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   let outboundId = pending.id;
   const configuredComplete = aiProvider.complete.bind(aiProvider);
   let beforeDispatch: ((pendingOutboundMessageId?: string) => Promise<void>) | undefined;
-  t.mock.method(storage, "getContact", async () => contact);
+  let readProfile = async (): Promise<BuyerPreferenceProfile | null> => null;
+  t.mock.method(storage, "getContact", async () => ({ ...contact, buyerPreferenceProfile: await readProfile() }));
   let readControl = async (): Promise<unknown> => conversation.aiControl;
   let readActivity = async () => activity;
   t.mock.method(storage, "getConversation", async () => ({ ...conversation, aiControl: await readControl() }));
@@ -610,8 +618,20 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "markAutomationTimerJobSkipped", async (_id, reason) => { outcome = reason; });
   t.mock.method(storage, "markAutomationTimerJobCompleted", async (_id, reason) => { outcome = reason ?? "completed"; });
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
+  const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (_capability === "extraction") {
+      if (useMemoryProvider()) {
+        try {
+          return await configuredComplete(_capability, messages, options);
+        } catch (error) {
+          console.info("Memory provider error", (error as { status?: number; code?: string }).status, (error as { code?: string }).code);
+          throw error;
+        }
+      }
+      return JSON.stringify(extractionFixtures.get(context.inquiry) ?? {});
+    }
     if (replaying) {
       if (messages[0].content.startsWith("Interpret")) continuationInputs.push(context);
       if (useConfiguredProvider()) {
@@ -686,8 +706,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     INSERT INTO ai_settings VALUES ('owner', 'full_auto', true);
     CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text,
       contact_id text, direction text, status text, conversation_id text);
-    CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean);
-    INSERT INTO contacts VALUES ('contact', 'owner', false);
+    CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean, buyer_preference_profile jsonb);
+    INSERT INTO contacts (id, user_id, automations_paused) VALUES ('contact', 'owner', false);
     CREATE TABLE conversations (id text PRIMARY KEY, user_id text, contact_id text, channel text,
       channel_account_id text, external_thread_id text, status text, unread_count int, window_active boolean,
       window_expires_at timestamp, last_message_at timestamp, last_message_preview text, last_message_direction text,
@@ -726,6 +746,17 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   for (const method of ["select", "update", "insert", "execute", "transaction"] as const) {
     t.mock.method(db, method, fixtureDb[method].bind(fixtureDb));
   }
+  readProfile = async () => (await pg.query<{ buyer_preference_profile: BuyerPreferenceProfile | null }>(
+    "SELECT buyer_preference_profile FROM contacts WHERE id = 'contact'",
+  )).rows[0].buyer_preference_profile;
+  t.mock.method(storage, "updateContactBuyerPreferenceProfile", async (id, profile, options) => {
+    const { rows: updated } = await pg.query(
+      "UPDATE contacts SET buyer_preference_profile = $1::jsonb WHERE id = $2 AND user_id = $3 AND buyer_preference_profile IS NOT DISTINCT FROM $4::jsonb RETURNING id",
+      [JSON.stringify(profile), id, options?.expectedWorkspaceUserId,
+        options?.expectedBuyerPreferenceProfile?.value == null ? null : JSON.stringify(options.expectedBuyerPreferenceProfile.value)],
+    );
+    if (updated.length) return { ...contact, buyerPreferenceProfile: await readProfile() } as Contact;
+  });
   const handoffEvents = async () => (await pg.query<{
     id: string; eventType: string; conversationId: string; eventData: Record<string, unknown>;
   }>(`SELECT id, event_type AS "eventType", conversation_id AS "conversationId", event_data AS "eventData"
@@ -918,6 +949,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
 
   async function resetJourney() {
     await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts; DELETE FROM activity_events; UPDATE conversations SET ai_control = NULL;");
+    await pg.exec("UPDATE contacts SET buyer_preference_profile = NULL;");
+
     rows = [];
     activity.length = 0;
     conversation.aiControl = {};
@@ -1030,8 +1063,90 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   await ingest("Yes.", "skip");
   await ingest("I will only sell to Christian buyers.", "redirect");
 
+  await resetJourney();
+  memoryReplay = true;
+  const field = (value: unknown, evidence: string) => ({
+    value, evidence, source: "explicit", confidence: 1, updatedAt: new Date().toISOString(),
+  });
+  extractionFixtures.set(revisedFortLauderdaleBuyer, {
+    transactionIntent: field("buy", "looking for a three bedroom house"),
+    priceMax: field(850_000, "$850,000"),
+    bedsMin: field(3, "three bedroom"),
+    targetAreas: field(["Fort Lauderdale"], "Fort Lauderdale"),
+  });
+  extractionFixtures.set(exactFollowUp, {
+    moveTimeline: field("Within the next three months", "Within the next three months"),
+    conditionalBudgets: field([
+      { maximum: 900_000, condition: "if the house has a pool", currency: null, period: null },
+    ], "$900,000 if the house has a pool"),
+  });
+  extractionFixtures.set("What about Boca Raton?", { targetAreas: field(["Boca Raton"], "Boca Raton") });
+  await ingest(revisedFortLauderdaleBuyer);
+  const initial = normalizeBuyerPreferenceProfile(await readProfile());
+  assert.equal(initial.priceMax?.value, 850_000);
+  assert.equal(initial.budgetCurrency?.value, null);
+  const buyerListing = {
+    id: "candidate", providerListingId: "candidate", city: "Fort Lauderdale", propertyType: "house",
+    priceCents: 82_000_000, currency: "USD", status: "active", beds: 3,
+    listingDetails: { listingTransactionType: "sale" }, features: ["pool"], photos: [],
+  } as MatchListingInput;
+  assert.equal(passesMatchingPoolHardGates(buyerListing, extractBuyerMatchCriteria(initial)), false);
+  assert.equal(passesMatchingPoolHardGates({
+    ...buyerListing, sheets: { price: { amount: "820000", currency: "USD" } },
+  }, extractBuyerMatchCriteria(initial)), false);
 
+  await ingest(exactFollowUp);
+  await ingest("What about Boca Raton?");
+  const revised = normalizeBuyerPreferenceProfile(await readProfile());
+  assert.equal(revised.priceMax?.value, 850_000);
+  assert.equal(revised.conditionalBudgets?.value[0]?.maximum, 900_000);
+  assert.deepEqual(revised.targetAreas?.value, ["Boca Raton"]);
+  assert.equal(revised.bedsMin?.value, 3);
+  assert.ok(revised.priceMax?.messageId);
 
+  for (const age of [7, 30]) {
+    const previous = normalizeBuyerPreferenceProfile(await readProfile());
+    const lastMemoryAt = new Date(Date.now() - age * 86_400_000 - 1000).toISOString();
+    await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb",
+      [JSON.stringify({ ...previous, lastMemoryAt, lastInboundAt: lastMemoryAt })]);
+    await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts;");
+    rows = [];
+    await ingest("Please call me about dinner reservations tonight.", "skip");
+    assert.equal((await readProfile())?.lastMemoryAt, lastMemoryAt);
+    // The draft sees persisted criteria only once independently classified as housing.
+    const seen: string[] = [];
+    const activeProvider = aiProvider.complete.bind(aiProvider);
+    const recordDraft = t.mock.method(aiProvider, "complete", async (capability, messages, options) => {
+      if (messages[0].content.startsWith("Write the next")) seen.push(messages[1].content);
+      return activeProvider(capability, messages, options);
+    });
+    await ingest("I'm looking to buy a house.");
+    recordDraft.mock.restore();
+    assert.ok(seen.some(value => value.includes("Boca Raton") && value.includes('"confirmSavedCriteria":true')), JSON.stringify(seen));
+  }
+  const realtor = await applyManualBuyerPreferencePatch("owner", "contact", {
+    targetAreas: { ...field(["Miami"], "manual"), source: "explicit", updatedAt: new Date().toISOString() },
+  });
+  assert.equal(realtor?.targetAreas?.source, "realtor");
+  const loaded = await storage.getContact("contact") as Contact;
+  const previous = normalizeBuyerPreferenceProfile(await readProfile());
+  await mergeAndPersistBuyerPreferences(loaded, {
+    targetAreas: { ...field(["Tampa"], "old"), source: "explicit", updatedAt: revised.lastMemoryAt! },
+  }, { verifiedInbound: { id: revised.lastMemoryMessageId!, at: revised.lastMemoryAt! } });
+  assert.deepEqual((await readProfile())?.targetAreas?.value, ["Miami"]);
+  assert.deepEqual(await readProfile(), previous);
+  assert.equal(await applyManualBuyerPreferencePatch("other-workspace", "contact", {}), null);
+
+  await resetJourney();
+  await ingest("Quiero alquilar un apartamento en Madrid.");
+  const euros = "De hecho, puedo pagar hasta €1900 y necesito mudarme dentro de tres meses.";
+  extractionFixtures.set(euros, { priceMax: field(1900, "€1900") });
+  await ingest(euros);
+  const spanishProfile = normalizeBuyerPreferenceProfile(await readProfile());
+  assert.equal(spanishProfile.priceMax?.value, 1900);
+  assert.equal(spanishProfile.budgetCurrency?.value, "EUR");
+  assert.match(spanishProfile.priceMax?.evidence ?? "", /€1900/);
+  assert.equal(spanishProfile.budgetPeriod?.value, null);
 });
 
 test("durable WhatsApp enqueue stores one job per inbound and stays off until explicitly enabled", async (t) => {
