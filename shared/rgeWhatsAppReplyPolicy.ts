@@ -73,6 +73,11 @@ export function isContextualHousingCandidate(raw: string) {
   return /\b(?:looking for|searching for|busco|buscamos) (?:[\p{L}0-9-]{1,24} ){0,5}(?:houses?|homes?|apartments?|condos?|townhouses?|casas?|apartamentos?|pisos?)(?=$|[,.!?]| (?:in|near|with|under|for sale|for rent|en|de|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)|מחפש(?:ת|ים|ות)? (?:דירה|בית)(?=$|[,.!?]| [בעם])/u.test(normalizeHousingBedroomCounts(text));
 }
 
+export function canInterpretHousingContinuation(raw: string) {
+  const text = customerAuthoredText(raw).trim().toLowerCase();
+  return !excludedHousingText(text) && !SENSITIVE.test(text) && !DECLINED.test(text);
+}
+
 export function classifyRgeWhatsAppTurn(raw: string) {
   const text = customerAuthoredText(raw).trim().toLowerCase();
   const locale = housingLanguage(text);
