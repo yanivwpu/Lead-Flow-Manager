@@ -146,6 +146,8 @@ export function registerInboxSendStateRoutes(app: Express) {
                  current_attempt.state AS current_attempt_state,
                  current_attempt.result->'qaReviewedResolution'->>'mode' AS qa_reviewed_resolution,
                  outbound.id AS outbound_id, outbound.status AS outbound_status,
+                 CASE WHEN outbound.recovery ~ '^reply_fallback_[a-z_]{1,35}$'
+                      THEN outbound.recovery END AS draft_recovery,
                  CASE WHEN outbound.error_code ~ '^[0-9]{1,9}(:[0-9]{1,9})?$'
                       THEN outbound.error_code END AS provider_error_code,
                  EXISTS (
@@ -167,7 +169,7 @@ export function registerInboxSendStateRoutes(app: Express) {
           LEFT JOIN inbox_send_attempts current_attempt ON current_attempt.workspace_id = m.user_id
             AND current_attempt.id = 'rge_whatsapp_ai_reply:' || m.user_id || ':' || m.id
           LEFT JOIN LATERAL (
-            SELECT o.id, o.status, o.error_code FROM messages o
+            SELECT o.id, o.status, o.error_code, o.generation_meta->>'recovery' AS recovery FROM messages o
             WHERE o.user_id = m.user_id AND o.conversation_id = m.conversation_id AND o.contact_id = m.contact_id
               AND o.direction = 'outbound' AND o.generated_by = 'ai_brain'
               AND o.generation_meta->>'source' = 'rge_whatsapp_ai_reply'
@@ -177,7 +179,7 @@ export function registerInboxSendStateRoutes(app: Express) {
           ORDER BY m.created_at DESC NULLS LAST, m.id DESC
         `);
         const matches = result.rows.map(({ last_error, ...row }) => ({
-          ...row, reason: typeof last_error === "string" ? (qaReasons.has(last_error) ? last_error : "unrecognized_reason") : null,
+          ...row, reason: typeof last_error === "string" ? ((qaReasons.has(last_error) || /^reply_fallback_[a-z_]{1,35}$/.test(last_error)) ? last_error : "unrecognized_reason") : null,
         }));
         const latestFailed = matches.find(row => row.job_status === "failed" || row.outbound_status === "failed");
         const latestHeld = matches.find(row => row.job_status === "skipped");
