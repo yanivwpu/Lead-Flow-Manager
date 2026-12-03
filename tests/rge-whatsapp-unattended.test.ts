@@ -11,7 +11,7 @@ import { inboxSendRuntime } from "../server/inboxDispatchFence";
 import { aiProvider } from "../server/aiProvider";
 import { sql } from "drizzle-orm";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
-import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation } from "../server/rgeWhatsAppConversation";
+import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingFollowUp, renderHousingPlan, resolveHousingConversation } from "../server/rgeWhatsAppConversation";
 import type { Message } from "../shared/schema";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -228,6 +228,9 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   let entitlement = true;
   let modelOutput = '{ "action": "budget", "confidence": 0.98 }';
   let lastSentText = "";
+  let lastSentMeta: Message["generationMeta"] = null;
+  let plannerInput: Record<string, unknown> = {};
+  let plannerInstructions = "";
   let typing = false;
   let takeOverDuringGeneration = false;
   let latestReply: Date | null = null;
@@ -253,7 +256,9 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     generations++;
     assert.equal(capability, "automation");
     assert.equal(options?.jsonMode, true);
-    assert.equal(JSON.parse(messages[1].content).inquiry, message.content);
+    plannerInput = JSON.parse(messages[1].content);
+    plannerInstructions = messages[0].content;
+    assert.equal(plannerInput.inquiry, message.content);
     if (messages[0].content.startsWith("Classify")) {
       assert.equal(message.content, condoInquiry);
       return '{"intent":"housing_search","confidence":0.97}';
@@ -279,11 +284,12 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
       assert.equal(params.forceChannel, "whatsapp");
       assert.equal(params.enforceWhatsAppCustomerServiceWindow, true);
       assert.equal(params.suppressFallback, true);
-      assert.equal(params.generationMeta.inboundMessageId, "inbound");
+      assert.equal(params.generationMeta.inboundMessageId, message.id);
       if (timeoutAfterAcceptance) {
         unknown = true;
         throw new Error("synthetic timeout after acceptance");
       }
+      lastSentMeta = params.generationMeta;
       return { success: true, conversationId: "conversation", messageId: "outbound" };
     },
   } as NonNullable<Parameters<typeof processRgeWhatsAppReply>[1]>;
@@ -377,7 +383,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     } } } as Message);
   modelOutput = '{"action":"timing","confidence":0.96}';
   await attempt(pompanoFollowUp);
-  assert.match(lastSentText, /area: Pompano Beach/);
+  assert.match(lastSentText, /focus on Pompano Beach/);
   assert.match(lastSentText, /When are you hoping to move/);
   await attempt(pompanoFollowUp, "already_replied");
   assert.equal(sendCount, 5, "the short follow-up reaches the provider once");
@@ -395,8 +401,50 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   await attempt(condoPurchase, "already_replied");
   assert.equal(sendCount, 7, "the purchase request sends exactly one grounded reply");
 
+  const nextInbound = () => {
+    assert.ok(latestReply);
+    preceding.push({ ...message } as Message, { ...message, id: `delivered-${sendCount}`,
+      createdAt: latestReply, direction: "outbound", status: "delivered", generatedBy: "ai_brain",
+      content: lastSentText, generationMeta: lastSentMeta } as Message);
+    message.createdAt = new Date(latestReply.getTime() + 1_000);
+    message.id = `inbound-${sendCount}`;
+    payload.messageId = message.id;
+  };
+  latestReply = null;
+  modelOutput = '{"action":"availability","confidence":0.96}';
+  await attempt(townhousePurchase);
+  const firstReply = lastSentText;
+  assert.match(firstReply, townhouseAcknowledgment);
+  nextInbound();
 
+  await attempt(pompanoFollowUp, "action_not_available");
+  assert.equal(sendCount, 8, "the previous availability action cannot send on a criteria confirmation");
+  assert.equal(plannerInput.previousReply, firstReply);
+  assert.deepEqual(plannerInput.followUp, { field: "geography", value: "Pompano Beach", alreadyKnown: true });
+  assert.doesNotMatch(plannerInstructions, /action \(one of [^)]+\bavailability\b/);
+  modelOutput = '{"action":"confirm","confidence":0.96}';
+  await attempt(pompanoFollowUp);
+  assert.equal(lastSentText, "Yes, I’ll focus on Pompano Beach.");
+  await attempt(pompanoFollowUp, "already_replied");
+  assert.equal(sendCount, 9);
+  nextInbound();
 
+  modelOutput = '{"action":"timing","confidence":0.96}';
+  await attempt("My budget is $575,000.");
+  assert.equal(plannerInput.previousReply, "Yes, I’ll focus on Pompano Beach.");
+  assert.deepEqual(plannerInput.criteria, { ...townhouseCriteria, budget: "$575,000" });
+  assert.match(lastSentText, /\$575,000.*When are you hoping to move/);
+  assert.doesNotMatch(lastSentText, /currently available|\$550,000/);
+  assert.equal(sendCount, 10);
+  nextInbound();
+
+  await attempt("3 bedrooms", "action_not_available");
+  assert.equal(plannerInput.previousQuestion, "timing");
+  modelOutput = '{"action":"confirm","confidence":0.96}';
+  await attempt("3 bedrooms");
+  assert.equal(lastSentText, "Got it. I’ll focus on homes with 3 bedrooms.");
+  assert.equal((lastSentMeta as { housingContext?: { ask?: string } } | null)?.housingContext?.ask, "timing");
+  assert.equal(sendCount, 11);
 });
 
 test("Fort Lauderdale search supersedes prior buyer criteria without trusting a failed reply", () => {
@@ -698,7 +746,10 @@ test("objective follow-ups inherit only a recent accepted reply on the same hous
       assert.equal(active.classification.kind, kind);
       assert.ok(active.context?.criteria[field], answer);
       assert.ok(!availableHousingQuestions(active.context!).includes(field));
-      assert.ok(renderHousingPlan(active.context!, active.captured!, null).includes(active.context!.criteria[field]!));
+      assert.ok(active.followUp, answer);
+      const acknowledgment = renderHousingFollowUp(active.context!, active.followUp, null);
+      assert.ok(acknowledgment.includes(active.context!.criteria[field]!));
+      assert.match(acknowledgment, { en: /^(?:Yes|Got it)/u, es: /^(?:Sí|Entendido)/u, he: /^(?:כן|הבנתי)/u }[active.context!.locale]);
     }
     assert.deepEqual(availableHousingQuestions(active.context!), []);
   }
