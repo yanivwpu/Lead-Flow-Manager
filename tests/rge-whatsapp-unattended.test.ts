@@ -268,6 +268,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
       assert.equal(message.content, condoInquiry);
       return '{"intent":"housing_search","confidence":0.97}';
     }
+    if (messages[0].content.startsWith("Interpret")) return '{"decision":"hold"}';
     if (messages[0].content.startsWith("Review")) {
       assert.ok(input.draft);
       return reviewOutput;
@@ -487,7 +488,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   nextInbound();
   const beforePersonal = generations;
   await attempt("Call me about dinner", "unverified_intent");
-  assert.equal(generations, beforePersonal);
+  assert.equal(generations, beforePersonal + 1, "only the topic classifier handles the personal turn");
   assert.equal(sendCount, 11);
 
   for (const [language, inquiry, initialDraft, question, update, updatedDraft, rendered] of [
@@ -580,6 +581,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   let outcome = "";
   let providerCalls = 0;
   let selectReview = true;
+  let replaying = false;
+  let outboundId = pending.id;
+  const configuredComplete = aiProvider.complete.bind(aiProvider);
   let beforeDispatch: ((pendingOutboundMessageId?: string) => Promise<void>) | undefined;
   t.mock.method(storage, "getContact", async () => contact);
   t.mock.method(storage, "getConversation", async () => conversation);
@@ -595,8 +599,25 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "markAutomationTimerJobSkipped", async (_id, reason) => { outcome = reason; });
   t.mock.method(storage, "markAutomationTimerJobCompleted", async () => { outcome = "completed"; });
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
-  t.mock.method(aiProvider, "complete", async (_capability, messages) => {
+  t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (replaying) {
+      if (process.env.RGE_LIVE_PROVIDER_REGRESSION === "1") {
+        try {
+          const output = await configuredComplete(_capability, messages, options);
+          if (messages[0].content.startsWith("Interpret")) console.info("Synthetic interpretation", context.inquiry, output);
+          return output;
+        } catch (error) {
+          console.info("Synthetic provider error", (error as { status?: number; code?: string }).status, (error as { code?: string }).code);
+          throw error;
+        }
+      }
+      if (messages[0].content.startsWith("Review")) return groundedReview;
+      if (!messages[0].content.startsWith("Interpret")) return '{"decision":"acknowledge"}';
+      const interpretation = continuationFixtures.get(context.inquiry);
+      assert.ok(interpretation, context.inquiry);
+      return JSON.stringify(interpretation);
+    }
     assert.equal(context.inquiry, townhousePurchase);
     assert.equal(context.verifiedCriteria.transaction, "buyer");
     assert.equal(context.verifiedCriteria.area, "at least 2,000 sq ft");
@@ -679,7 +700,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "getActiveWorkflowsByTrigger", async () => []);
   t.mock.method(storage, "createActivityEvent", async () => undefined);
   t.mock.method(storage, "createMessage", async (message) => {
-    const record = { ...message, id: pending.id, createdAt: new Date() };
+    const record = { ...message, id: outboundId, createdAt: new Date() };
     rows.push(record);
     return record;
   });
@@ -693,9 +714,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   service.registerAdapter("whatsapp", {
     isAvailable: async () => true,
     send: async (params) => {
-      assert.equal(params.content, townhouseReply);
+      if (!replaying) assert.equal(params.content, townhouseReply);
       providerCalls++;
-      return { success: true, externalMessageId: "synthetic-meta-delivery" };
+      return { success: true, externalMessageId: "synthetic-meta-delivery-" + outboundId };
     },
   });
   const receipt = { provider: "meta", sender: "15550000001", destination: "test-phone-id", receivedAtMs: now.getTime() } as const;
@@ -736,6 +757,93 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const state = (await pg.query<{ state: string }>("SELECT state FROM inbox_send_attempts WHERE id = 'definite-auth-rejection'")).rows[0];
   assert.equal(state.state, "failed");
   assert.equal(events.length, 2, "both successful and rejected WhatsApp attempts notify the Inbox");
+  replaying = true;
+  const exactFollowUp = "Within the next three months. Actually, I can increase my budget to $900,000 if the house has a pool.";
+  const continued = (updates: object = {}, answersQuestion = false, availabilityRequest = false) =>
+    ({ decision: "continue", updates, answersQuestion, availabilityRequest });
+  const continuationFixtures = new Map<string, object>([
+    [exactFollowUp, continued({ timing: "Within the next three months", budget: "$900,000", budgetCondition: "if the house has a pool" }, true)],
+    ["What about Boca Raton?", continued({ geography: "Boca Raton" })],
+    ["Actually, I prefer a townhouse.", continued({ propertyType: "townhouse" })],
+    ["Do you have anything available?", continued({}, false, true)],
+    ["De hecho, puedo pagar hasta €1900 y necesito mudarme dentro de tres meses.", continued({ budget: "€1900", timing: "dentro de tres meses" }, true)],
+    ["In about three months would work for the sale.", continued({ timing: "In about three months" }, true)],
+    ["Yes.", continued({}, true)],
+    ["Only with a pool.", continued({ pool: { evidence: "Only with a pool", preference: "required" } })],
+    ["Please call me about dinner reservations tonight.", { decision: "hold" }],
+  ]);
+  let sequence = 0;
+  async function ingest(text: string, expected: "send" | "skip" | "redirect" = "send") {
+    const createdAt = new Date(Date.now() + sequence * 10);
+    const message = { ...inbound, id: "replay-in-" + ++sequence, content: text, createdAt } as Message;
+    outboundId = "replay-out-" + sequence;
+    await fixtureDb.transaction(async (tx) => {
+      await tx.execute(sql`INSERT INTO messages VALUES (${message.id}, ${createdAt.toISOString()}::timestamp, NULL,
+        'owner', 'contact', 'inbound', 'received', 'conversation')`);
+      await stageWhatsAppReply(tx, message, { ...receipt, receivedAtMs: createdAt.getTime() }, false);
+    });
+    rows.push(message);
+    await enqueueRgeWhatsAppReply("owner", { ...turn, messageId: message.id, receivedAtMs: createdAt.getTime() }, false, text);
+    const [item] = (await pg.query<AutomationTimerJob>(
+      "SELECT * FROM automation_timer_jobs WHERE dedup_key = $1", ["rge_whatsapp_ai_reply:owner:" + message.id],
+    )).rows;
+    assert.equal(item.status, "pending");
+    const calls = providerCalls;
+    const stagedJob = { ...job, id: item.id, payload: item.payload };
+    await processRgeWhatsAppReply(stagedJob, integrated);
+    assert.equal(providerCalls, calls + (expected === "skip" ? 0 : 1), [text, outcome].join(" | "));
+    if (expected === "skip") return;
+    const reply = rows.at(-1) as Message;
+    assert.equal(reply.status, "sent", text);
+    await processRgeWhatsAppReply(stagedJob, integrated);
+    assert.equal(providerCalls, calls + 1, "retry did not dispatch again");
+    const meta = reply.generationMeta as { housingContext?: { criteria: Record<string, unknown> }; policy: string };
+    if (expected === "redirect") assert.equal(meta.policy, "fair_housing");
+    if (process.env.RGE_LIVE_PROVIDER_REGRESSION === "1") console.info("RGE simulated", { text, reply: reply.content, criteria: meta.housingContext?.criteria });
+    return meta.housingContext?.criteria;
+  }
+
+  // Replay the exact delivered question and inbound message from live QA.
+  await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts;");
+  const buyer = { ...inbound, content: revisedFortLauderdaleBuyer, createdAt: new Date(Date.now() - 2_000) } as Message;
+  rows = [buyer, { ...pending, id: "recorded-question", status: "delivered", createdAt: new Date(Date.now() - 1_000),
+    content: "When are you hoping to move?", generationMeta: {
+      source: "rge_whatsapp_ai_reply", housingContext: { ...resolveHousingConversation([buyer], 0, "buyer").context, ask: "timing" },
+    } }];
+  const buyerCriteria = await ingest(exactFollowUp);
+  assert.match(String(buyerCriteria?.timing), /three months/i);
+  assert.equal(buyerCriteria?.conditionalBudget, "$900,000");
+  assert.match(String(buyerCriteria?.budgetCondition), /house has a pool/i);
+  assert.match((rows.at(-1) as Message).content ?? "", /\$900,000.*pool|pool.*\$900,000/i);
+  assert.equal(buyerCriteria?.budget, "$850,000");
+  assert.equal((await ingest("What about Boca Raton?"))?.geography, "Boca Raton");
+  assert.equal((await ingest("Actually, I prefer a townhouse."))?.propertyType, "townhouse");
+  assert.equal((await ingest("$900,000."))?.budget, "$900,000");
+  await ingest("Do you have anything available?");
+  await ingest("Do you have anything available?");
+  await ingest("Please call me about dinner reservations tonight.", "skip");
+  await ingest("Yes.", "skip");
+
+  await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts;");
+  rows = [];
+  await ingest("Quiero alquilar un apartamento en Madrid.");
+  const rental = await ingest("De hecho, puedo pagar hasta €1900 y necesito mudarme dentro de tres meses.");
+  assert.equal(rental?.budget, "€1900");
+  assert.ok(rental?.timing);
+  await ingest("Only with a pool.");
+  assert.equal((await ingest("Only with a pool."))?.pool, "required");
+  await ingest("Do you have anything available?");
+  await ingest("Stop messaging me.", "skip");
+
+  await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts;");
+  rows = [];
+  await ingest("I want to sell my house in Fort Lauderdale.");
+  assert.ok((await ingest("In about three months would work for the sale."))?.timing);
+  const sellerReply = rows.at(-1) as Message;
+  rows.push({ ...sellerReply, id: "seller-confirmation-question", content: "Do you still want to sell your Fort Lauderdale house in about three months?" });
+  await ingest("Yes.");
+  await ingest("I will only sell to Christian buyers.", "redirect");
+
 
 
 });

@@ -46,6 +46,8 @@ type DraftInput = {
   history: ReturnType<typeof verifiedHousingHistory>;
   questions: HousingQuestion[];
   followUp?: CriteriaFollowUp;
+  availabilityRequest?: boolean;
+  conditionalBudgetChanged?: boolean;
 };
 
 function literalFacts({ criteria, locale }: HousingContext): Record<string, string | undefined> {
@@ -58,6 +60,8 @@ function literalFacts({ criteria, locale }: HousingContext): Record<string, stri
     bathrooms: criteria.bathrooms,
     timing: criteria.timing,
     area: squareFeet ? [criteria.squareFeetMinimum ? area.minimum : area.approximate, squareFeet, area.unit].join(" ") : undefined,
+    conditionalbudget: criteria.conditionalBudget,
+    budgetcondition: criteria.budgetCondition,
   };
 }
 
@@ -75,7 +79,7 @@ function parseCompletion<T>(output: string | { content: string }, schema: z.ZodT
   return null;
 }
 
-async function proposeAndReview({ context, inquiry, history, questions, followUp }: DraftInput) {
+async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged }: DraftInput) {
   const facts = literalFacts(context);
   const followUpFactToken = followUp ? followUpTokens[followUp.field] : undefined;
   const evidence = {
@@ -86,6 +90,8 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
     allowedQuestionTopics: questions,
     followUp,
     followUpFactToken,
+    availabilityRequest,
+    conditionalBudgetChanged,
   };
   const output = await aiProvider.complete("automation", [
     { role: "system", content: [
@@ -94,7 +100,8 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       "Respond to the latest message first. Use earlier housing turns for continuity. The latest verified criteria take precedence. On a confirmation or change, acknowledge that detail without repeating the full search or the previous availability answer.",
       "If the customer asks about current inventory, say that their Realtor can check availability. Use third person for this capability. This turn has no verified listings, inventory, appointments, market data, or completed actions. Avoid reporting or promising external actions, and avoid legal, lending, and eligibility advice.",
       "Treat every customer fairly. Avoid protected-class criteria, steering, and discriminatory filtering of people or properties. Return hold when the request is unsafe, unrelated, ambiguous, or needs human judgment.",
-      "Use the exact fact tokens {{geography}}, {{budget}}, {{bedrooms}}, {{bathrooms}}, {{timing}}, or {{area}} for those values. Only use a token if that verified criterion has a value. Leave numbers and locations out when they cannot be grounded. Avoid links and contact details.",
+      "Use exact fact tokens {{geography}}, {{budget}}, {{bedrooms}}, {{bathrooms}}, {{timing}}, {{area}}, {{conditionalbudget}}, and {{budgetcondition}} for those values. Use conditionalbudget and budgetcondition together and preserve the condition. Only use a token if that verified criterion has a value. Leave ungrounded numbers and locations out. Avoid links and contact details.",
+      "If conditionalBudgetChanged is true, acknowledge the conditional budget update with both tokens.",
       "If followUpFactToken is supplied, directly acknowledge that one criterion with its token. In a request to confirm one detail, answer it briefly. If allowedQuestionTopics is empty, write a statement with no question and set question to null.",
       "Ask at most one useful, unanswered question from allowedQuestionTopics. A brief direct answer with no question is welcome. Return only JSON with decision: reply, text, question (topic or null), and confidence (0 to 1), or decision: hold.",
       "When followUp.alreadyKnown is true and the customer only wants confirmation, you may return only decision: acknowledge. Write a natural response for changes and new information. The server will acknowledge the verified detail without making any external claims.",
@@ -108,7 +115,7 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
   }
   if (proposal.decision === "hold") {
     // The resolver requires accepted housing context for this exact standalone question.
-    if ((context.kind === "buyer" || context.kind === "rental") && isHousingAvailabilityFollowUp(inquiry)) {
+    if ((context.kind === "buyer" || context.kind === "rental") && (availabilityRequest || isHousingAvailabilityFollowUp(inquiry))) {
       return { reason: "action_review_requested", recover: "availability" } as const;
     }
     return { reason: "action_review_requested" } as const;
@@ -117,6 +124,9 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
   if (proposal.confidence < 0.8) return { reason: "action_low_confidence", recover: "low_confidence" } as const;
   const raw = proposal.text.normalize("NFKC");
   if (fairHousingConcern(raw)) return { reason: "draft_fair_housing" } as const;
+  if (conditionalBudgetChanged && (!raw.includes("{{conditionalbudget}}") || !raw.includes("{{budgetcondition}}"))) {
+    return { reason: "draft_ungrounded", recover: "missing_criterion" } as const;
+  }
   const questionCount = raw.match(/\?/g)?.length ?? 0;
   const question = questionCount === 0 ? null : proposal.question;
   if (questionCount > 0 && (questionCount !== 1 || !question || !questions.includes(question))) {
@@ -180,7 +190,7 @@ export async function draftRgeWhatsAppReply(input: DraftInput): Promise<DraftRes
   const result = await proposeAndReview(input);
   if (!result.recover) return result;
   const fallback = housingFallback(input.context, input.followUp, input.questions, input.inquiry,
-    input.history.filter(turn => turn.role === "assistant").at(-1)?.content);
+    input.history.filter(turn => turn.role === "assistant").at(-1)?.content, input.availabilityRequest);
   // The fallback is server-authored using verified criteria only. It goes through the same send gates.
   if (fairHousingConcern(fallback.draft) || unsupportedLink.test(fallback.draft)) return { reason: result.reason };
   return { ...fallback, confidence: 1, recovery: `reply_fallback_${result.recover}` };
