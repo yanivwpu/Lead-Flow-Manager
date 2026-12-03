@@ -88,7 +88,7 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
     ?? matchPropertyBedBath(text);
   const shortBeds = rooms && Number(rooms[1]) >= 1 && Number(rooms[1]) <= 20 ? String(Number(rooms[1])) : undefined;
   const bathrooms = shortBeds && rooms && Number(rooms[2]) >= 1 && Number(rooms[2]) <= 20 ? String(Number(rooms[2])) : undefined;
-  const propertyType = bathrooms && propertyFacts.propertyTypes?.value.length === 1
+  const propertyType = propertyFacts.propertyTypes?.value.length === 1
     ? propertyFacts.propertyTypes.value[0] : undefined;
   const floorArea = bathrooms
     ? /\b(at least|around|about|approximately) ([1-9][0-9]{2,4}|[1-9][0-9]?,[0-9]{3}) (?:sq\.? ?ft\b|ft\.?[²2]|square feet\b)/iu.exec(normalizeHousingMinimumArea(text))
@@ -156,11 +156,18 @@ function recentHousingContext(rows: Message[], inbound: Message, epoch: number) 
       if (!Object.keys(answer).length) return;
       captured = { ...captured, ...answer };
     }
-    return { context: { ...anchor, criteria: { ...anchor.criteria, ...captured } }, captured };
+    return { context: { ...anchor, criteria: { ...anchor.criteria, ...captured } }, captured, acceptedReply: candidate.direction === "outbound" };
   }
 }
 
 export type ContextualHousingKind = "buyer" | "seller" | "rental" | "housing_search";
+
+const standaloneAvailabilityQuestion = /^(?:do you have any(?: available)?|any (?:available|matches|listings)|can you show me (?:some|any)|what(?:'s| is) available|¿(?:tienen algun[oa]s?|hay (?:alg[oú]n|alguna|algo)(?: disponible)?)|יש לכם משהו פנוי|יש לכם נכסים זמינים|יש משהו זמין)\??$/iu;
+export function isHousingAvailabilityFollowUp(text: string) {
+  return standaloneAvailabilityQuestion.test(text.trim());
+}
+
+const availabilityQuestion = /(?:^(?:do you have any(?: available)?|any (?:available|matches|listings)|can you show me (?:some|any))\??$|\b(?:do you have any\?|can you show me (?:some|any)\??|what(?:'s| is) available\??)$|(?:¿tienen algun[oa]s?\?|¿hay (?:alg[oú]n|alguna|algo)(?: disponible)?\?)$|(?:יש לכם משהו פנוי|יש לכם נכסים זמינים|יש משהו זמין)\??$)/iu;
 
 export function contextualHousingEvidence(text: string) {
   if (!isContextualHousingCandidate(text)) return false;
@@ -203,6 +210,10 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
     }
   }
   if (classification.kind === "unverified_intent") {
+    if (prior?.acceptedReply && previous && (previous.kind === "buyer" || previous.kind === "rental") &&
+        isHousingAvailabilityFollowUp(text)) {
+      return { classification: { kind: previous.kind, locale: previous.locale }, context: previous, captured: {} };
+    }
     const answer = criteriaIn(text, previous?.ask, previous?.locale, previous?.criteria.geography);
     const field = fields.find(key => answer[key] !== undefined);
     const value = field && answer[field];
@@ -218,8 +229,13 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
   }
   const captured = contextualCriteria ?? inboundCriteria(text, classification.locale);
   const sameTopic = previous?.kind === classification.kind ? previous : undefined;
+  const priorCriteria = sameTopic?.criteria;
+  // A new property type starts a new set of property requirements. Keep the search-level details.
+  const previousCriteria = captured.propertyType && priorCriteria?.propertyType && captured.propertyType !== priorCriteria.propertyType
+    ? { geography: priorCriteria.geography, budget: priorCriteria.budget, timing: priorCriteria.timing }
+    : priorCriteria;
   const context: HousingContext = {
-    ...classification, epoch, ask: null, criteria: { ...sameTopic?.criteria, ...captured },
+    ...classification, epoch, ask: null, criteria: { ...previousCriteria, ...captured },
   };
   return { classification, context, captured };
 }
@@ -275,6 +291,39 @@ export function availableHousingQuestions(context: HousingContext): HousingQuest
   if (context.kind === "housing_search") return ["transaction"];
   const applicable = context.kind === "seller" ? ["geography", "timing"] : fields;
   return fields.filter((field) => applicable.includes(field) && !context.criteria[field]);
+}
+
+/** Acknowledgment derived entirely from the verified turn and search. */
+export function housingFallback(context: HousingContext, followUp: CriteriaFollowUp | undefined,
+  questions: HousingQuestion[], inquiry: string, previousReply?: string) {
+  const language = prompts[context.locale];
+  const question = questions.find(topic => !previousReply?.includes(housingQuestion(context, topic))) ?? null;
+  if (followUp) {
+    const label = language.labels[followUp.field];
+    const draft = {
+      en: {
+        geography: `Got it. I’ll focus on ${followUp.value}.`,
+        budget: `Got it. I’ll use ${followUp.value} as the budget.`,
+        size: `Got it, ${followUp.value} bedrooms.`,
+        timing: `Thanks. I’ll keep your timing in mind (${followUp.value}).`,
+      }[followUp.field],
+      es: `De acuerdo. Tendré en cuenta ${followUp.value} como ${label}.`,
+      he: `הבנתי. אקח בחשבון את הפרט שציינת לגבי ${label} (${followUp.value}).`,
+    }[context.locale];
+    return { draft, question: null };
+  }
+  const inventory = (context.kind === "buyer" || context.kind === "rental") && availabilityQuestion.test(inquiry.trim());
+  if (inventory) {
+    const alternative = {
+      en: "Your Realtor can confirm which properties match your search.",
+      es: "Tu agente puede confirmar qué propiedades coinciden con tu búsqueda.",
+      he: "המתווך יכול לאשר אילו נכסים מתאימים לחיפוש שלך.",
+    }[context.locale];
+    return { draft: previousReply === language.availability ? alternative : language.availability, question: null };
+  }
+  if (question) return { draft: housingQuestion(context, question), question };
+  const grounded = renderHousingPlan(context, context.criteria, null);
+  return { draft: grounded === previousReply ? language.complete : grounded, question: null };
 }
 
 /** Render the grounded Inbox suggestion. */

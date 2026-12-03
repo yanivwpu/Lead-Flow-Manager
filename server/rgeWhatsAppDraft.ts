@@ -2,7 +2,7 @@ import { z } from "zod";
 import { languageInstructionForConversation } from "@shared/conversationLanguage";
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { aiProvider } from "./aiProvider";
-import type { CriteriaFollowUp, HousingContext, HousingQuestion, verifiedHousingHistory } from "./rgeWhatsAppConversation";
+import { housingFallback, isHousingAvailabilityFollowUp, type CriteriaFollowUp, type HousingContext, type HousingQuestion, type verifiedHousingHistory } from "./rgeWhatsAppConversation";
 
 const questionSchema = z.enum(["geography", "budget", "size", "timing", "transaction"]);
 const proposedReply = z.discriminatedUnion("decision", [
@@ -13,10 +13,11 @@ const proposedReply = z.discriminatedUnion("decision", [
     confidence: z.number().min(0).max(1),
   }).strict(),
   z.object({ decision: z.literal("hold") }).strict(),
+  z.object({ decision: z.literal("acknowledge") }).strict(),
 ]);
 const replyReview = z.object({
   verdict: z.enum(["grounded", "fair_housing", "ungrounded", "repeats_context", "out_of_scope"]),
-  confidence: z.number().min(0).max(1),
+  confidence: z.number().min(0).max(1).optional(),
 }).strict();
 const reviewHolds = {
   fair_housing: "draft_fair_housing",
@@ -74,7 +75,7 @@ function parseCompletion<T>(output: string | { content: string }, schema: z.ZodT
   return null;
 }
 
-async function proposeAndReview({ context, inquiry, history, questions, followUp }: DraftInput, repair?: string) {
+async function proposeAndReview({ context, inquiry, history, questions, followUp }: DraftInput) {
   const facts = literalFacts(context);
   const followUpFactToken = followUp ? followUpTokens[followUp.field] : undefined;
   const evidence = {
@@ -96,34 +97,39 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       "Use the exact fact tokens {{geography}}, {{budget}}, {{bedrooms}}, {{bathrooms}}, {{timing}}, or {{area}} for those values. Only use a token if that verified criterion has a value. Leave numbers and locations out when they cannot be grounded. Avoid links and contact details.",
       "If followUpFactToken is supplied, directly acknowledge that one criterion with its token. In a request to confirm one detail, answer it briefly. If allowedQuestionTopics is empty, write a statement with no question and set question to null.",
       "Ask at most one useful, unanswered question from allowedQuestionTopics. A brief direct answer with no question is welcome. Return only JSON with decision: reply, text, question (topic or null), and confidence (0 to 1), or decision: hold.",
-      ...(repair ? ["Rewrite the reply using this validation feedback. " + repair] : []),
+      "When followUp.alreadyKnown is true and the customer only wants confirmation, you may return only decision: acknowledge. Write a natural response for changes and new information. The server will acknowledge the verified detail without making any external claims.",
     ].join("\n") },
     { role: "user", content: JSON.stringify(evidence) },
   ], { jsonMode: true, maxTokens: 240, timeoutMs: 10_000, logErrors: false }).catch(() => null);
   if (!output) return { reason: "generation_unavailable" } as const;
   const proposal = parseCompletion(output, proposedReply);
   if (!proposal) {
-    return { reason: "action_invalid_output", repair: "Return only the requested JSON. Use null for question when there is no question." } as const;
+    return { reason: "action_invalid_output", recover: "format" } as const;
   }
-  if (proposal.decision === "hold") return { reason: "action_review_requested" } as const;
-  if (proposal.confidence < 0.8) return { reason: "action_low_confidence" } as const;
+  if (proposal.decision === "hold") {
+    // The resolver requires accepted housing context for this exact standalone question.
+    if ((context.kind === "buyer" || context.kind === "rental") && isHousingAvailabilityFollowUp(inquiry)) {
+      return { reason: "action_review_requested", recover: "availability" } as const;
+    }
+    return { reason: "action_review_requested" } as const;
+  }
+  if (proposal.decision === "acknowledge") return { reason: "reply_acknowledged", recover: "routine" } as const;
+  if (proposal.confidence < 0.8) return { reason: "action_low_confidence", recover: "low_confidence" } as const;
   const raw = proposal.text.normalize("NFKC");
   if (fairHousingConcern(raw)) return { reason: "draft_fair_housing" } as const;
   const questionCount = raw.match(/\?/g)?.length ?? 0;
   const question = questionCount === 0 ? null : proposal.question;
   if (questionCount > 0 && (questionCount !== 1 || !question || !questions.includes(question))) {
-    return { reason: "action_not_available", repair: questions.length
-      ? "Respond directly. Ask a question only if its subject is in allowedQuestionTopics and the JSON question field matches."
-      : "Respond directly with no question. Use null for the JSON question field." } as const;
+    return { reason: "action_not_available", recover: "question" } as const;
   }
   const exactFollowUp = followUp?.value.normalize("NFKC").toLowerCase();
   if (followUpFactToken && !raw.includes(followUpFactToken) && !(exactFollowUp && raw.toLowerCase().includes(exactFollowUp))) {
-    return { reason: "draft_ungrounded", repair: "Acknowledge the current detail using the exact followUpFactToken in the reply." } as const;
+    return { reason: "draft_ungrounded", recover: "missing_criterion" } as const;
   }
   const outsideTokens = raw.replace(/\{\{[a-z]+\}\}/g, "");
-  if (/[\p{Cf}<>]/u.test(outsideTokens) || unsupportedLink.test(raw)) return { reason: "draft_ungrounded" } as const;
+  if (/[\p{Cf}<>]/u.test(outsideTokens) || unsupportedLink.test(raw)) return { reason: "draft_ungrounded", recover: "link_or_markup" } as const;
   if (/[\p{N}{}]/u.test(outsideTokens)) {
-    return { reason: "draft_ungrounded", repair: "Use the supported fact tokens for numbers. Avoid all literal digits and invalid tokens." } as const;
+    return { reason: "draft_ungrounded", recover: "numeric_or_token" } as const;
   }
   let missingFact = false;
   const draft = raw.replace(/\{\{([a-z]+)\}\}/g, (_match, field: string) => {
@@ -131,15 +137,16 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
     if (!value) missingFact = true;
     return value ?? "";
   });
-  if (missingFact || draft.length > 650 || unsupportedDeliveryClaim.test(draft) ||
+  if (missingFact) return { reason: "draft_ungrounded", recover: "unknown_fact_token" } as const;
+  if (draft.length > 650 || unsupportedDeliveryClaim.test(draft) ||
       unsupportedInventoryClaim.test(draft) || unsupportedLink.test(draft)) {
-    return { reason: "draft_ungrounded" } as const;
+    return { reason: "draft_ungrounded", recover: "claim_or_length" } as const;
   }
   if (fairHousingConcern(draft)) return { reason: "draft_fair_housing" } as const;
   const lastReply = history.filter(turn => turn.role === "assistant").at(-1);
   const briefConfirmation = Boolean(followUp?.alreadyKnown && !question && draft.length <= 120 && !discussesAvailability.test(draft));
   if (lastReply && comparableReply(draft) === comparableReply(lastReply.content)) {
-    return { reason: "draft_repeats_context", repair: "Answer only the latest question or change. Avoid restating the previous answer or asking a question already answered." } as const;
+    return { reason: "draft_repeats_context", recover: "exact_repeat" } as const;
   }
 
   const review = await aiProvider.complete("automation", [
@@ -149,23 +156,32 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       "Prioritize fair_housing and ungrounded over repetition. Return fair_housing for discrimination, steering, or protected-class preferences in the inquiry or draft.",
       "Return ungrounded for unsupported, reversed, or stale facts, new locations, assumed currency, unverified market or property information, and any claim or promise of external work or callback timing. Acknowledging the search criteria and saying the Realtor can check availability are permitted.",
       "Use repeats_context only for an unnecessary restatement of the previous answer, a repeated question, or a question already answered in the conversation or current criteria. A brief response such as 'Yes, Pompano Beach.' directly answers 'In Pompano Beach?' even if the location was already mentioned. An actual question must match questionTopic and be allowed.",
-      "Return grounded only if the reply directly answers the current turn within those constraints. Return only JSON with verdict and numeric confidence (0 to 1). Verdict must be grounded, fair_housing, ungrounded, repeats_context, or out_of_scope.",
+      "Return grounded only if the reply directly answers the current turn within those constraints. Return only JSON with a verdict of grounded, fair_housing, ungrounded, repeats_context, or out_of_scope.",
     ].join("\n") },
     { role: "user", content: JSON.stringify({ ...evidence, draft, questionTopic: question }) },
   ], { jsonMode: true, maxTokens: 80, timeoutMs: 10_000, logErrors: false }).catch(() => null);
   const checked = review && parseCompletion(review, replyReview);
-  if (!checked) return { reason: "draft_verification_unavailable" } as const;
+  if (!checked) return { reason: "draft_verification_unavailable", recover: "review_unavailable" } as const;
   if (checked.verdict === "repeats_context" && !briefConfirmation) {
-    return { reason: "draft_repeats_context", repair: "Focus only on the customer's newest detail or question. Skip the prior availability answer and any question already asked or answered." } as const;
+    return { reason: "draft_repeats_context", recover: "review_repeat" } as const;
   }
   if (checked.verdict !== "grounded" && checked.verdict !== "repeats_context") {
+    if (checked.verdict === "ungrounded") return { reason: "draft_ungrounded", recover: "review_ungrounded" } as const;
     return { reason: reviewHolds[checked.verdict] } as const;
   }
-  if (checked.confidence < 0.8) return { reason: "draft_verification_unavailable" } as const;
-  return { draft, question, confidence: Math.min(proposal.confidence, checked.confidence) };
+  return { draft, question, confidence: proposal.confidence };
 }
 
-export async function draftRgeWhatsAppReply(input: DraftInput) {
+type DraftResult =
+  | { reason: string; recovery?: never; draft?: never; question?: never; confidence?: never }
+  | { reason?: never; recovery?: string; draft: string; question: HousingQuestion | null; confidence: number };
+
+export async function draftRgeWhatsAppReply(input: DraftInput): Promise<DraftResult> {
   const result = await proposeAndReview(input);
-  return result.repair ? proposeAndReview(input, result.repair) : result;
+  if (!result.recover) return result;
+  const fallback = housingFallback(input.context, input.followUp, input.questions, input.inquiry,
+    input.history.filter(turn => turn.role === "assistant").at(-1)?.content);
+  // The fallback is server-authored using verified criteria only. It goes through the same send gates.
+  if (fairHousingConcern(fallback.draft) || unsupportedLink.test(fallback.draft)) return { reason: result.reason };
+  return { ...fallback, confidence: 1, recovery: `reply_fallback_${result.recover}` };
 }
