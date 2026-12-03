@@ -82,7 +82,7 @@ function buyerChipDisplay(chip: BuyerPreferenceChip, t: TFunction, language: str
     value = value === "Rent" ? t("rgeMatching.rent") : t("rgeMatching.buy");
   } else if (chip.id === "propertyTypes") {
     const types: Record<string, string> = {
-      Condo: t("inboxUi.condo"), House: t("inboxUi.house"), Townhouse: t("inboxUi.townhouse"),
+      Apartment: t("inboxUi.rentalApartment"), Condo: t("inboxUi.condo"), House: t("inboxUi.house"), Townhouse: t("inboxUi.townhouse"),
       "Multi-family": t("inboxUi.multiFamily"), Land: t("inboxUi.land"),
     };
     value = value.split(", ").map(type => types[type] ?? type).join(", ");
@@ -375,13 +375,13 @@ export function BuyerPreferencesPanel({
       <div className={cn("flex items-center justify-between", compact ? "mb-0.5" : "mb-1")}>
         <span
           className={cn(
-            "font-semibold uppercase tracking-wide",
+            "font-semibold",
             compact
               ? "text-[9px] text-violet-600/90"
               : "text-[10px] text-gray-400",
           )}
         >
-          {inboxText(contactDetails ? "propertyMemory.title" : "inboxUi.buyerPreferences")}
+          {inboxText("propertyMemory.title")}
         </span>
         <div className="flex items-center gap-0.5">
           {showControls && showEligible && (

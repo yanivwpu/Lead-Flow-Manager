@@ -13,6 +13,9 @@ import { sql } from "drizzle-orm";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
 import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
 import { normalizeBuyerPreferenceProfile, type BuyerPreferenceProfile } from "../shared/buyerPreferenceSchema";
+import { heuristicPatchFromInboundText } from "../shared/buyerPreferenceExtractionNormalize";
+import { isConversationHandoffActive } from "../shared/handoffActivity";
+import { buildBuyerPreferenceSearchChips } from "../shared/buyerPreferenceDisplay";
 import { applyManualBuyerPreferencePatch, mergeAndPersistBuyerPreferences } from "../server/buyerPreferenceService";
 import { extractBuyerMatchCriteria, passesMatchingPoolHardGates, type MatchListingInput } from "../shared/inventory/inventoryMatchScoring";
 import type { Contact } from "../shared/schema";
@@ -1147,6 +1150,67 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.equal(spanishProfile.budgetCurrency?.value, "EUR");
   assert.match(spanishProfile.priceMax?.evidence ?? "", /€1900/);
   assert.equal(spanishProfile.budgetPeriod?.value, null);
+
+  await resetJourney();
+  const restart = "I've changed my plans. I'm now looking to rent a two bedroom apartment in Madrid Spain for up to €900 per month.";
+  const seed = {
+    schemaVersion: 1, profileStatus: "ready",
+    transactionIntent: field("buy", "buy a house"),
+    targetAreas: { ...field(["Fort Lauderdale"], "Fort Lauderdale"), source: "realtor" },
+    propertyTypes: { ...field(["house"], "single-family"), source: "realtor" },
+    bedsMin: field(3, "three bedrooms"),
+    interiorSize: field("1500 ft²", "1500 ft²"),
+    mustHaves: field(["single-family", "sqft_max:2000"], "single-family under 2000 ft²"),
+    priceMax: { ...field(850_000, "USD 850,000"), source: "realtor" },
+    budgetCurrency: field("USD", "USD"),
+  };
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(seed)]);
+  activity.unshift({ eventType: "ai_handoff", conversationId: conversation.id,
+    eventData: { kind: "rge_realtor_contact_requested" } });
+  await ingest(restart, "skip");
+  assert.equal(outcome, "human_takeover", "the former handoff independently blocked the worker");
+  assert.deepEqual(await readProfile(), seed);
+  const heldInbound = rows.at(-1) as Message;
+  const ingressProfile = await mergeAndPersistBuyerPreferences(
+    await storage.getContact(contact.id) as Contact, heuristicPatchFromInboundText(restart),
+    { messageId: heldInbound.id, conversationId: conversation.id },
+  );
+  assert.equal(ingressProfile.bedsMin?.value, 2);
+  assert.equal(ingressProfile.budgetCurrency?.value, "EUR");
+  assert.equal(ingressProfile.budgetPeriod?.value, "month");
+  assert.equal(ingressProfile.mustHaves, undefined);
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(seed)]);
+
+
+  await pg.exec(`UPDATE conversations SET ai_control = '{"paused":false,"generationEpoch":1}';`);
+  activity.unshift({ eventType: "ai_resumed", conversationId: conversation.id, eventData: {} });
+  await ingest(restart);
+  const reset = normalizeBuyerPreferenceProfile(await readProfile());
+  assert.equal(reset.transactionIntent?.value, "rent");
+  assert.deepEqual(reset.targetAreas?.value, ["Madrid Spain"]);
+  assert.deepEqual(reset.propertyTypes?.value, ["condo"]);
+  assert.equal(reset.bedsMin?.value, 2);
+  assert.equal(reset.priceMax?.value, 900);
+  assert.equal(reset.budgetCurrency?.value, "EUR");
+  assert.equal(reset.budgetPeriod?.value, "month");
+  assert.equal(reset.interiorSize, undefined);
+  assert.equal(reset.mustHaves, undefined);
+  assert.ok(buildBuyerPreferenceSearchChips(reset).some(chip => chip.value === "Apartment"));
+  assert.equal(extractBuyerMatchCriteria(reset).sqftMax, null);
+
+  await applyManualBuyerPreferencePatch("owner", "contact", {
+    bedsMin: { ...field(2, "manual correction"), source: "explicit" },
+  });
+  assert.equal((await readProfile())?.bedsMin?.source, "realtor");
+
+});
+
+test("Resume clears only an earlier handoff on the same conversation", () => {
+  const handoff = { eventType: "ai_handoff", conversationId: "conversation" };
+  const resume = { eventType: "ai_resumed", conversationId: "conversation" };
+  assert.equal(isConversationHandoffActive([resume, handoff], "conversation"), false);
+  assert.equal(isConversationHandoffActive([handoff, resume], "conversation"), true);
+  assert.equal(isConversationHandoffActive([{ ...resume, conversationId: "other" }, handoff], "conversation"), true);
 });
 
 test("durable WhatsApp enqueue stores one job per inbound and stays off until explicitly enabled", async (t) => {

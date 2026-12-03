@@ -6139,6 +6139,8 @@
     "realtorContactRequested": "התקבלה בקשה לשיחה עם המתווך",
     "realtorAwaitingTime": "ממתינים למועד שבו נוח ללקוח לדבר",
     "realtorPreferredTime": "מועד מועדף ליצירת קשר · {{timing}}",
+    "callbackRequested": "התבקשה שיחה חוזרת",
+    "rentalApartment": "דירה",
     "followUpNeeded": "נדרש מעקב",
     "appointmentCanceled": "הפגישה בוטלה",
     "appointmentRemoved": "הפגישה הוסרה",

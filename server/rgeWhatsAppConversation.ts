@@ -181,7 +181,10 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
   const floorArea = bathrooms
     ? /\b(at least|around|about|approximately) ([1-9][0-9]{2,4}|[1-9][0-9]?,[0-9]{3}) (?:sq\.? ?ft\b|ft\.?[²2]|square feet\b)/iu.exec(normalizeHousingMinimumArea(text))
     : undefined;
-  const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text)) || numericBudget(bareBudgetCue.exec(text)?.[1]);
+  const internationalAmount = propertyFacts.priceMax &&
+    text.match(/(?:[€£₪]|\b(?:USD|EUR|ILS|GBP|CAD|AUD)\b)\s*\d[\d.,]*|\d[\d.,]*\s*(?:[€£₪]|euros?\b)/iu)?.[0];
+  const amount = internationalAmount || findW2BudgetAmount(text, getW2QualificationLanguage(text)) ||
+    numericBudget(bareBudgetCue.exec(text)?.[1]);
   const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalized)?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
   const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool| [1-9][0-9]?[-‐‑ ]+bedrooms?(?: (?:[1-9][0-9]?|one|two|three|four|five) baths?)?(?: [0-9]{3,5} (?:sq[ .]?ft\.?|ft\.?[²2]|square feet))?)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|up to|for|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)/u.exec(normalized)?.[1];

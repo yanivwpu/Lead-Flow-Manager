@@ -29,6 +29,7 @@ import { hasStrongRealEstateLeadEvidence, looksLikeSystemOrNotificationEmail } f
 import {
   applyInboundSearchCommandOverrides,
   isFullReplacementSearch,
+  supersedesBuyerSearch,
   parseBuyerSearchCommand,
 } from "@shared/buyerSearchCommand";
 import {
@@ -324,6 +325,7 @@ export async function persistBuyerPreferenceProfile(
     logActivity?: boolean; userId?: string; conversationId?: string; messageId?: string;
     previous?: { value: unknown }; actor?: "realtor" | "ai" | "customer";
     changedFields?: string[];
+    previousSummary?: string;
   },
 ): Promise<Contact | undefined> {
   logPersistence(contactId, "db_update_payload", {
@@ -362,6 +364,7 @@ export async function persistBuyerPreferenceProfile(
         actor: options.actor,
         messageId: options.messageId,
         changedFields: options.changedFields,
+        previousSummary: options.previousSummary,
         profileStatus: profile.profileStatus,
         summary: formatBuyerPreferenceSummaryForAi(profile).slice(0, 500),
       },
@@ -403,7 +406,7 @@ export async function mergeAndPersistBuyerPreferences(
     currentMessagePatch?: BuyerPreferenceExtractionPatch;
     triggerInventoryRefresh?: boolean;
     agentConfirmed?: boolean;
-    verifiedInbound?: { id: string; at: string };
+    verifiedInbound?: { id: string; at: string; text?: string };
     clearFields?: (keyof BuyerPreferenceExtractionPatch)[];
     retry?: number;
   },
@@ -438,11 +441,13 @@ export async function mergeAndPersistBuyerPreferences(
     delete patch.priceMax;
     delete patch.pool;
   }
+  const searchText = meta?.verifiedInbound?.text ?? (event && "content" in event ? event.content ?? "" : "");
+  const restart = !!searchText && supersedesBuyerSearch(searchText, patch, current);
   if (event && "content" in event && (patch.priceMin || patch.priceMax)) {
     const money = patch.priceMax ?? patch.priceMin!;
     const terms = sheetsBudgetTerms([event.content ?? ""], true);
-    if (current.priceMin?.source === "realtor" || current.priceMax?.source === "realtor" ||
-        current.budgetCurrency?.source === "realtor" || current.budgetPeriod?.source === "realtor") {
+    if (!restart && (current.priceMin?.source === "realtor" || current.priceMax?.source === "realtor" ||
+        current.budgetCurrency?.source === "realtor" || current.budgetPeriod?.source === "realtor")) {
       delete patch.priceMin;
       delete patch.priceMax;
     } else {
@@ -465,7 +470,7 @@ export async function mergeAndPersistBuyerPreferences(
           currentMessagePatch: meta.currentMessagePatch,
         }
       : undefined;
-  if (meta?.verifiedInbound) {
+  if (meta?.verifiedInbound && !restart) {
     for (const key of ["mustHaves", "preferredAmenities", "dealBreakers", "additionalRequirements"] as const) {
       const field = patch[key];
       if (field?.value.length && current[key]?.value.length &&
@@ -474,8 +479,15 @@ export async function mergeAndPersistBuyerPreferences(
       }
     }
   }
-  const merged = meta?.verifiedInbound || meta?.agentConfirmed
-    ? { ...current, ...patch }
+  const base = { ...current };
+  if (restart) {
+    for (const key of Object.keys(buyerPreferenceExtractionPatchSchema.shape)) {
+      delete base[key as keyof BuyerPreferenceExtractionPatch];
+    }
+  }
+  const merged = restart || meta?.verifiedInbound || meta?.agentConfirmed
+    ? { ...base, ...patch, lastInboundAt: eventAt ?? base.lastInboundAt,
+      ...(restart ? { activeSearchStartedAt: eventAt ?? new Date().toISOString() } : {}) }
     : mergeBuyerPreferenceProfile(
       current,
       patch,
@@ -550,11 +562,12 @@ export async function mergeAndPersistBuyerPreferences(
   });
 
   const saved = await persistBuyerPreferenceProfile(contact.id, merged, {
-    logActivity: meta?.logActivity && changedFields.length > 0,
+    logActivity: (restart || meta?.logActivity) && changedFields.length > 0,
     userId: contact.userId,
     conversationId: meta?.conversationId,
     messageId: meta?.messageId,
     changedFields,
+    previousSummary: restart ? formatBuyerPreferenceSummaryForAi(current).slice(0, 500) : undefined,
     actor: meta?.agentConfirmed ? "realtor" : meta?.verifiedInbound ? "customer" : "ai",
     previous: { value: freshContact.buyerPreferenceProfile },
   });
@@ -905,6 +918,7 @@ export async function processInboundBuyerPreferencesOnMessage(params: {
 
 async function loadConversationForExtraction(
   contactId: string,
+  activeSearchStartedAt?: string,
   limit = 16,
 ): Promise<{
   history: Array<{ role: string; content: string }>;
@@ -924,7 +938,8 @@ async function loadConversationForExtraction(
   }
   const messages = await storage.getMessages(primary.id, limit);
   return {
-    history: messages.filter(m => m.direction === "inbound" && (!m.generatedBy || m.generatedBy === "human")).map((m) => ({
+    history: messages.filter(m => m.direction === "inbound" && (!m.generatedBy || m.generatedBy === "human") &&
+      (!activeSearchStartedAt || (buyerPreferenceEventTime(m) ?? "") >= activeSearchStartedAt)).map((m) => ({
       role: "user",
       content: m.content || "",
     })),
@@ -1089,8 +1104,11 @@ export async function runBuyerPreferenceExtraction(
     return;
   }
 
-  const loaded = await loadConversationForExtraction(contactId);
-  const { history, conversationId: latestConversationId, channel: latestChannel } = loaded;
+  const profile = readBuyerPreferenceProfile(contact);
+  const loaded = await loadConversationForExtraction(contactId, profile.activeSearchStartedAt);
+  const { conversationId: latestConversationId, channel: latestChannel } = loaded;
+  const history = text && supersedesBuyerSearch(text, parseBuyerSearchCommand(text, profile).patch, profile)
+    ? [{ role: "user", content: text }] : loaded.history;
 
   // Limited Use: never auto-send Gmail thread bodies to OpenAI via background extraction.
   if (shouldSkipAutomaticBuyerPreferenceLlmForChannel(latestChannel)) {

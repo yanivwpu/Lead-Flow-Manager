@@ -3,6 +3,7 @@ export function budgetIsConditional(text: string): boolean {
     /\b(?:if|provided that|as long as|si tiene|si hay|si incluye|si cuenta con|si tuviera|si tuviese|si es|si está|si encuentro|si conseguimos|si la|si el|siempre que|con tal de que)\b|(?:^|\s)אם(?:\s|$)|בתנאי/u.test(text.toLowerCase());
 }
 
+import { normalizeHousingBedroomCounts } from "./rgeWhatsAppReplyPolicy";
 import { sheetsBudgetTerms, statedBudgetAmounts, usesNonDefaultBudgetUnits } from "./inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "./buyerPreferenceEvidence";
 /**
@@ -564,7 +565,7 @@ export function heuristicPatchFromTranscript(
   }
 
   text = customerAuthoredText(text);
-  const lower = text.toLowerCase();
+  const lower = normalizeHousingBedroomCounts(text).toLowerCase();
   const now = nowIso();
   const inf = (confidence: number, evidence: string) => ({
     source: "inferred" as const,
@@ -618,7 +619,8 @@ export function heuristicPatchFromTranscript(
       types.push("house");
     }
     if (types.length) {
-      patch.propertyTypes = { value: types, ...inf(0.82, "property type in message") };
+      const apartment = text.match(/\b(?:apartments?|apartamentos?|pisos?)\b|דירה/iu)?.[0];
+      patch.propertyTypes = { value: types, ...inf(0.82, apartment ?? "property type in message") };
     }
   }
 
@@ -674,7 +676,7 @@ export function heuristicPatchFromTranscript(
     }
     const bedM =
       !atLeastBedM && !bedRange
-        ? lower.match(/\b(\d+)\s*[- ]?\s*bed(?:room)?s?\b/)
+        ? lower.match(/\b(\d+)\s*[-‐‑ ]?\s*(?:bed(?:room)?s?|habitaciones?|dormitorios?|חדרים|חדרי שינה)(?![\p{L}\p{N}])/iu)
         : null;
     if (bedM) {
       patch.bedsMin = { value: parseInt(bedM[1], 10), ...inf(0.72, "beds in message") };
