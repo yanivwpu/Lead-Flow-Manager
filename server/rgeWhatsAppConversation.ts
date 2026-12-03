@@ -1,6 +1,6 @@
 import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
 import { heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
-import { classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts } from "@shared/rgeWhatsAppReplyPolicy";
+import { classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts, normalizeHousingMinimumArea } from "@shared/rgeWhatsAppReplyPolicy";
 import type { Message } from "@shared/schema";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
 import { RGE_WHATSAPP_REPLY_JOB } from "./rgeWhatsAppOutbox";
@@ -9,7 +9,13 @@ const fields = ["geography", "budget", "size", "timing"] as const;
 type Field = typeof fields[number] | "transaction";
 type Kind = ContextualHousingKind | "accessibility";
 type Locale = "en" | "es" | "he";
-type Criteria = Partial<Record<typeof fields[number], string>> & { pool?: "required" | "excluded"; bathrooms?: string; squareFeet?: string; propertyType?: string };
+type Criteria = Partial<Record<typeof fields[number], string>> & {
+  pool?: "required" | "excluded";
+  bathrooms?: string;
+  squareFeet?: string;
+  squareFeetMinimum?: boolean;
+  propertyType?: string;
+};
 type Context = { kind: Kind; locale: Locale; criteria: Criteria; ask: Field | null; epoch: number };
 
 const placeLabel = /^(?:location|area|ubicaci[oó]n|zona|מיקום|אזור)[ ]*:[ ]*(.{1,55})$/iu;
@@ -75,16 +81,17 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
   const text = customerAuthoredText(raw);
   if (!text || fairHousingConcern(text)) return {};
   const propertyFacts = heuristicPatchFromInboundText(text);
-  const rooms = matchPropertyBedBath(text);
+  const normalized = normalizeHousingBedroomCounts(text);
+  const rooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?)(?: *, *| +(?:and +)?)([1-9][0-9]?)[-‐‑ ]+(?:baths?|bathrooms?)\b/iu.exec(normalized)
+    ?? matchPropertyBedBath(text);
   const shortBeds = rooms && Number(rooms[1]) >= 1 && Number(rooms[1]) <= 20 ? String(Number(rooms[1])) : undefined;
   const bathrooms = shortBeds && rooms && Number(rooms[2]) >= 1 && Number(rooms[2]) <= 20 ? String(Number(rooms[2])) : undefined;
   const propertyType = bathrooms && propertyFacts.propertyTypes?.value.length === 1
     ? propertyFacts.propertyTypes.value[0] : undefined;
-  const squareFeet = bathrooms
-    ? /\b(?:around|about|approximately) ([1-9][0-9]{2,4}|[1-9][0-9]?,[0-9]{3}) (?:sq\.? ?ft\b|ft\.?[²2]|square feet\b)/iu.exec(text)?.[1]
+  const floorArea = bathrooms
+    ? /\b(at least|around|about|approximately) ([1-9][0-9]{2,4}|[1-9][0-9]?,[0-9]{3}) (?:sq\.? ?ft\b|ft\.?[²2]|square feet\b)/iu.exec(normalizeHousingMinimumArea(text))
     : undefined;
   const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text)) || numericBudget(bareBudgetCue.exec(text)?.[1]);
-  const normalized = normalizeHousingBedroomCounts(text);
   const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalized)?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
   const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool| [1-9][0-9]?[-‐‑ ]+bedrooms?(?: (?:[1-9][0-9]?|one|two|three|four|five) baths?)?(?: [0-9]{3,5} (?:sq[ .]?ft\.?|ft\.?[²2]|square feet))?)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|up to|for|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)/u.exec(normalized)?.[1];
@@ -103,7 +110,7 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
     ...(amount ? { budget: amount } : {}),
     ...(bedrooms || shortBeds ? { size: bedrooms || shortBeds } : {}),
     ...(bathrooms ? { bathrooms } : {}),
-    ...(squareFeet ? { squareFeet } : {}),
+    ...(floorArea ? { squareFeet: floorArea[2], squareFeetMinimum: floorArea[1].toLowerCase() === "at least" } : {}),
     ...(propertyType ? { propertyType } : {}),
     ...(geography ? { geography } : {}),
     ...(pool ? { pool } : {}),
@@ -211,14 +218,17 @@ const prompts = {
   en: { transaction: "Are you looking to rent or buy?", geography: "Which area should the Realtor focus on?", budget: "What budget range works for you?",
     size: "How many bedrooms are you looking for?", timing: "When are you hoping to move?", sellerTiming: "When are you hoping to sell?",
     captured: "Thanks, I have those details.", complete: "The Realtor can review these details and confirm next steps.",
+    availability: "The Realtor can check what’s currently available.",
     labels: { geography: "area", budget: "budget", size: "bedrooms", timing: "timing" } },
   es: { transaction: "¿Buscas alquilar o comprar?", geography: "¿En qué zona quieres que se enfoque el agente?", budget: "¿Qué rango de presupuesto te conviene?",
     size: "¿Cuántos dormitorios buscas?", timing: "¿Cuándo esperas mudarte?", sellerTiming: "¿Cuándo esperas vender?",
     captured: "Gracias, ya tengo esos datos.", complete: "El agente puede revisar estos datos y confirmar los próximos pasos.",
+    availability: "El agente puede comprobar qué propiedades están disponibles en este momento.",
     labels: { geography: "zona", budget: "presupuesto", size: "dormitorios", timing: "fecha" } },
   he: { transaction: "האם ברצונך לשכור או לקנות?", geography: "באיזה אזור כדאי למתווך להתמקד?", budget: "איזה טווח תקציב מתאים לך?",
     size: "כמה חדרי שינה דרושים לך?", timing: "מתי מתאים לך לעבור?", sellerTiming: "מתי מתאים לך למכור?",
     captured: "תודה, הפרטים נקלטו.", complete: "המתווך יכול לבדוק את הפרטים ולאשר את הצעדים הבאים.",
+    availability: "המתווך יכול לבדוק אילו נכסים זמינים כרגע.",
     labels: { geography: "אזור", budget: "תקציב", size: "חדרי שינה", timing: "מועד" } },
 } as const;
 
@@ -229,25 +239,27 @@ export function availableHousingQuestions(context: Context): Field[] {
 }
 
 /** Render facts from validated inbound values. The model selects the next action. */
-export function renderHousingPlan(context: Context, captured: Criteria, ask: Field | null) {
+export function renderHousingPlan(context: Context, captured: Criteria, action: Field | "availability" | null) {
   const language = prompts[context.locale];
+  const ending = action === "timing" && context.kind === "seller" ? language.sellerTiming :
+    action ? language[action] : language.complete;
+  const facts = action === "availability" ? context.criteria : captured;
   if (context.kind === "buyer" && context.locale === "en" && context.criteria.bathrooms &&
       context.criteria.size && context.criteria.geography) {
-    const { geography, size, bathrooms, squareFeet, budget, propertyType } = context.criteria;
+    const { geography, size, bathrooms, squareFeet, squareFeetMinimum, budget, propertyType } = context.criteria;
     const type = propertyType === "condo" ? "condo" : propertyType === "townhouse" ? "townhouse" : "property";
-    const area = squareFeet ? ` around ${Number(squareFeet.replace(/,/g, "")).toLocaleString("en-US")} sq ft` : "";
+    const area = squareFeet ? ` ${squareFeetMinimum ? "with at least" : "around"} ${Number(squareFeet.replace(/,/g, "")).toLocaleString("en-US")} sq ft` : "";
     return `Got it. You're looking to buy a ${size}-bedroom, ${bathrooms}-bath ${type}${area} in ${geography}` +
-      (budget ? ` within a ${budget} budget. ` : ". ") + (ask ? language[ask] : language.complete);
+      (budget ? ` within a ${budget} budget. ` : ". ") + ending;
   }
-  if (context.kind === "buyer" && context.locale === "en" && captured.geography && captured.size && captured.pool) {
-    const pool = captured.pool === "required" ? "with a pool" : "without a pool";
-    const budget = captured.budget ? `, with a budget of ${captured.budget}` : "";
-    return `I'll focus on ${captured.size}-bedroom homes ${pool} in ${captured.geography}${budget}. ` +
-      (ask ? language[ask] : language.complete);
+  if (context.kind === "buyer" && context.locale === "en" && facts.geography && facts.size && facts.pool) {
+    const pool = facts.pool === "required" ? "with a pool" : "without a pool";
+    const budget = facts.budget ? `, with a budget of ${facts.budget}` : "";
+    return `I'll focus on ${facts.size}-bedroom homes ${pool} in ${facts.geography}${budget}. ` + ending;
   }
-  const values = fields.filter((field) => captured[field]).map((field) => `${language.labels[field]}: ${captured[field]}`);
+  const values = fields.filter((field) => facts[field]).map((field) => `${language.labels[field]}: ${facts[field]}`);
   const acknowledgment = values.length ? `${language.captured} ${values.join(", ")}. ` : "";
-  return acknowledgment + (ask ? context.kind === "seller" && ask === "timing" ? language.sellerTiming : language[ask] : language.complete);
+  return acknowledgment + ending;
 }
 
 /** A draft for a buyer inquiry with explicit facts; it never claims inventory or sends. */

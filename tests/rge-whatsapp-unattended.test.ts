@@ -96,12 +96,35 @@ const pompanoFollowUp = "In Pompano Beach?";
 const condoInquiry = "I’m looking for condo three bedroom two bath 1500 ft.² in Fort Lauderdale up to $2000. Do you have any?";
 
 const condoPurchase = "Im looking for small condo in Pompano Beach 2/2 around 1500 square feet up to $250,000. So you have any?";
+const townhousePurchase = "I’m looking to buy a townhouse in Pompano Beach 3 bed 3 bath at lease 2000 sqft up to $550,000. Do you have any?";
+const townhouseCriteria = {
+  geography: "Pompano Beach", size: "3", bathrooms: "3", squareFeet: "2000", squareFeetMinimum: true,
+  propertyType: "townhouse", budget: "$550,000",
+};
+const townhouseAcknowledgment = /buy a 3-bedroom, 3-bath townhouse with at least 2,000 sq ft in Pompano Beach within a \$550,000 budget\. The Realtor can check what’s currently available\./;
+
+test("a qualified availability question acknowledges the search without implying a match", () => {
+  for (const text of [townhousePurchase, townhousePurchase.replace("at lease", "at least")]) {
+    const result = resolveHousingConversation([{ content: text, direction: "inbound" } as Message], 0);
+    assert.equal(result.classification.kind, "buyer");
+    assert.deepEqual(result.context?.criteria, townhouseCriteria);
+    assert.match(renderHousingPlan(result.context!, result.captured!, "availability"), townhouseAcknowledgment);
+  }
+  assert.equal(classifyRgeWhatsAppTurn("I'm looking to lease a townhouse in Pompano Beach").kind, "rental");
+  for (const [text, expected] of [
+    ["Quiero alquilar un apartamento en Madrid. ¿Tienen alguno?", /El agente puede comprobar qué propiedades/],
+    ["אני רוצה לקנות דירה בתל אביב. יש לכם דירות זמינות?", /המתווך יכול לבדוק אילו נכסים זמינים/],
+  ] as const) {
+    const result = resolveHousingConversation([{ content: text, direction: "inbound" } as Message], 0);
+    assert.match(renderHousingPlan(result.context!, result.captured!, "availability"), expected);
+  }
+});
 
 test("uses the full Pompano Beach 2/2 purchase request across confirmations", () => {
   const message = (content: string, time: number) => ({ content, createdAt: new Date(time),
     direction: "inbound", contentType: "text", userId: "owner", contactId: "contact", conversationId: "pompano" }) as Message;
   const inbound = message(condoPurchase, 1000);
-  const expected = { geography: "Pompano Beach", size: "2", bathrooms: "2", squareFeet: "1500",
+  const expected = { geography: "Pompano Beach", size: "2", bathrooms: "2", squareFeet: "1500", squareFeetMinimum: false,
     propertyType: "condo", budget: "$250,000" };
   const rows = [inbound];
   let state = resolveHousingConversation(rows, 0);
@@ -306,6 +329,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     ['{"action":"budget","confidence":0.98,"reply":"A listing is available in Miami Beach"}', "action_invalid_output"],
     ['{"action":"geography","confidence":0.98}', "action_not_available"],
     ['{"action":"budget","confidence":0.74}', "action_low_confidence"],
+    ['{"action":"availability","confidence":0.74}', "action_low_confidence"],
     ['{"action":"hold","confidence":0.94}', "action_review_requested"],
   ] as const) {
     modelOutput = response;
@@ -410,7 +434,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const now = new Date();
   const inbound = {
     id: "inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
-    content: revisedFortLauderdaleBuyer, direction: "inbound", contentType: "text", createdAt: now,
+    content: townhousePurchase, direction: "inbound", contentType: "text", createdAt: now,
   };
   const contact = { id: "contact", userId: "owner", phone: "+15550000001" };
   const conversation = {
@@ -421,14 +445,18 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     ...inbound, id: "outbound", direction: "outbound", status: "pending", generatedBy: "ai_brain",
     generationMeta: { source: "rge_whatsapp_ai_reply", inboundMessageId: "inbound" },
   };
-  const prior = { ...inbound, id: "prior", content: miamiBuyer, createdAt: new Date(now.getTime() - 60_000) };
-  const failed = { ...pending, id: "failed", status: "failed", generationMeta: {
+  const prior = { ...inbound, id: "prior", content: condoPurchase, createdAt: new Date(now.getTime() - 18_060_000) };
+  const failed = { ...pending, id: "failed", status: "failed", createdAt: new Date(now.getTime() - 18_030_000), generationMeta: {
     source: "rge_whatsapp_ai_reply", inboundMessageId: prior.id,
   }};
-  const history = [prior, failed, inbound];
+  const previousContext = resolveHousingConversation([prior as Message], 0).context;
+  const delivered = { ...pending, id: "delivered", status: "delivered", createdAt: new Date(now.getTime() - 18_000_000),
+    generationMeta: { source: "rge_whatsapp_ai_reply", housingContext: { ...previousContext, ask: "size" } } };
+  const history = [prior, failed, delivered, inbound];
   let rows: object[] = [...history];
   let outcome = "";
   let providerCalls = 0;
+  let selectReview = true;
   let beforeDispatch: ((pendingOutboundMessageId?: string) => Promise<void>) | undefined;
   t.mock.method(storage, "getContact", async () => contact);
   t.mock.method(storage, "getConversation", async () => conversation);
@@ -446,13 +474,13 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
   t.mock.method(aiProvider, "complete", async (_capability, messages) => {
     const context = JSON.parse(messages[1].content);
-    if (messages[0].content.startsWith("Classify")) {
-      assert.equal(context.inquiry, revisedFortLauderdaleBuyer);
-      assert.equal(context.verifiedHousingContext.criteria.geography, "Miami");
-      return '{"intent":"buyer","confidence":0.96}';
-    }
-    assert.deepEqual(context.criteria, { geography: "Fort Lauderdale", budget: "$850,000", size: "3", pool: "required" });
-    return '{"action":"timing","confidence":0.96}';
+    assert.equal(context.inquiry, townhousePurchase);
+    assert.equal(context.kind, "buyer");
+    assert.deepEqual(context.criteria, townhouseCriteria);
+    assert.match(messages[0].content, /Choose availability when the customer asks to see suitable properties/);
+    return selectReview
+      ? '{"action":"hold","confidence":0.96}'
+      : { content: '\n{"confidence":0.96,"action":"availability"}\n' };
   });
   const job = {
     id: "job", userId: "owner", kind: "rge_whatsapp_ai_reply",
@@ -467,7 +495,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     coordinate: async (params, work) => { beforeDispatch = params.beforeDispatch; return work(); },
     guardSend: async (_params, work) => ({ ok: true, result: await work({ ok: true }) }),
     send: async (params) => {
-      assert.match(params.content, /3-bedroom homes with a pool in Fort Lauderdale, with a budget of \$850,000/);
+      assert.match(params.content, townhouseAcknowledgment);
       rows = [...history, pending];
       if (variant === "newer_inbound") rows.push({ ...inbound, id: "newer" });
       if (variant === "other_outbound") rows.push({ ...pending, id: "another-attempt" });
@@ -477,6 +505,10 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       return { success: true, conversationId: conversation.id, messageId: pending.id };
     },
   } as NonNullable<Parameters<typeof processRgeWhatsAppReply>[1]>;
+  await processRgeWhatsAppReply(job, dependencies);
+  assert.equal(outcome, "action_review_requested");
+  assert.equal(providerCalls, 0);
+  selectReview = false;
   for (const blocked of ["legacy", "newer_inbound", "other_outbound"] as const) {
     variant = blocked;
     rows = [...history];
@@ -532,7 +564,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   service.registerAdapter("whatsapp", {
     isAvailable: async () => true,
     send: async (params) => {
-      assert.match(params.content, /3-bedroom homes with a pool in Fort Lauderdale, with a budget of \$850,000/);
+      assert.match(params.content, townhouseAcknowledgment);
       providerCalls++;
       return { success: true, externalMessageId: "synthetic-meta-delivery" };
     },
