@@ -53,7 +53,7 @@ export async function saveVerifiedHousingPreferences(
   at: string,
   inquiry: string,
   context: HousingContext,
-  previousContext?: HousingContext,
+  previousContext: HousingContext | undefined,
   conditionalPhrase: string | undefined,
   beforePersist: () => Promise<boolean>,
 ) {
