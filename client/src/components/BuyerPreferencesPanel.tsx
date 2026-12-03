@@ -157,6 +157,24 @@ export function BuyerPreferencesPanel({
   contactDetails = false,
 }: BuyerPreferencesPanelProps) {
   const { t: inboxText, i18n } = useTranslation();
+  const preferenceLabels = {
+    country: inboxText("propertyMemory.country"),
+    interiorSize: inboxText("propertyMemory.interiorSize"),
+    lotSize: inboxText("propertyMemory.lotSize"),
+    moveTimeline: inboxText("propertyMemory.moveTimeline"),
+    preferredAmenities: inboxText("propertyMemory.preferredAmenities"),
+    additionalRequirements: inboxText("propertyMemory.additionalRequirements"),
+    dealBreakers: inboxText("propertyMemory.dealBreakers"),
+    priceMin: inboxText("propertyMemory.priceMin"),
+    bathsMin: inboxText("propertyMemory.bathsMin"),
+  };
+  const periodLabels = {
+    day: inboxText("propertyMemory.day"),
+    week: inboxText("propertyMemory.week"),
+    month: inboxText("propertyMemory.month"),
+    year: inboxText("propertyMemory.year"),
+  };
+
   const fieldId = useId();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
@@ -443,12 +461,12 @@ export function BuyerPreferencesPanel({
       )) && <p className="mt-1 text-xs text-amber-800">{inboxText("propertyMemory.confirmBudget")}</p>}
       {profile.conditionalBudgets?.value.map(budget => (
         <p key={budget.condition} className="mt-1 text-xs" dir="auto">
-          {inboxText("propertyMemory.conditional")} · <bdi>{formatRegionalNumber(budget.maximum, i18n.language)} {budget.currency} {budget.period && inboxText(`propertyMemory.${budget.period}`)}</bdi> · <bdi>{budget.condition}</bdi>
+          {inboxText("propertyMemory.conditional")} · <bdi>{formatRegionalNumber(budget.maximum, i18n.language)} {budget.currency} {budget.period && periodLabels[budget.period]}</bdi> · <bdi>{budget.condition}</bdi>
         </p>
       ))}
       {(["country", "interiorSize", "lotSize", "moveTimeline", "preferredAmenities", "additionalRequirements", "dealBreakers"] as const).map(key => (
         profile[key]?.value?.length ? <p key={key} className="mt-1 text-xs">
-          {inboxText(`propertyMemory.${key}`)} · <bdi>{Array.isArray(profile[key]?.value) ? (profile[key]?.value as string[]).join(", ") : profile[key]?.value}</bdi>
+          {preferenceLabels[key]} · <bdi>{Array.isArray(profile[key]?.value) ? (profile[key]?.value as string[]).join(", ") : profile[key]?.value}</bdi>
         </p> : null
       ))}
       {extractMutation.isError && <p role="alert" className="text-xs text-red-600">{inboxText("rgeMatching.buyerRefreshError")}</p>}
@@ -479,7 +497,7 @@ export function BuyerPreferencesPanel({
               <label className="text-xs">{inboxText("propertyMemory.period")}
                 <select value={period} onChange={e => setPeriod(e.target.value)} className="mt-1 block w-full rounded border p-1.5">
                   <option value="">{inboxText("propertyMemory.unknown")}</option>
-                  {["day", "week", "month", "year"].map(unit => <option key={unit} value={unit}>{inboxText(`propertyMemory.${unit}`)}</option>)}
+                  {Object.entries(periodLabels).map(([unit, label]) => <option key={unit} value={unit}>{label}</option>)}
                 </select>
               </label>
             </div>
@@ -553,7 +571,7 @@ export function BuyerPreferencesPanel({
               {extraPreferenceFields.map(key => {
                 const saved = profile[key]?.value;
                 return <label className="block text-xs" key={key}>
-                  {inboxText(`propertyMemory.${key}`)}
+                  {preferenceLabels[key]}
                   <Input className="mt-1 h-8 text-xs" dir="auto"
                     inputMode={key === "priceMin" || key === "bathsMin" ? "decimal" : undefined}
                     value={extraEdits[key] ?? (Array.isArray(saved) ? saved.join(", ") : String(saved ?? ""))}

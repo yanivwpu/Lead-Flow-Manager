@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import en from "../client/src/locales/en.json";
+import es from "../client/src/locales/es.json";
+import he from "../client/src/locales/he.json";
 import { BuyerPreferencesPanel } from "../client/src/components/BuyerPreferencesPanel";
 import { storage } from "../server/storage";
 import { db } from "../drizzle/db";
@@ -101,9 +106,36 @@ try {
   // Explicit confirmation is usable from the existing editor and cannot be stamped by automatic merges.
   const client = new QueryClient({defaultOptions: {queries: {queryFn: async () => ({})}}});
   client.setQueryData(["/api/contacts/contact/buyer-preferences"], {eligible: false, eligibilityVersion: 2, profile});
-  const markup = renderToStaticMarkup(React.createElement(QueryClientProvider, {client}, React.createElement(BuyerPreferencesPanel, {contactId: "contact", compact: true, manualSetupOnly: true})));
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: en }, es: { translation: es }, he: { translation: he } } });
+  const renderPreferences = (props: React.ComponentProps<typeof BuyerPreferencesPanel>) =>
+    renderToStaticMarkup(React.createElement(I18nextProvider, { i18n, children:
+      React.createElement(QueryClientProvider, { client }, React.createElement(BuyerPreferencesPanel, props)),
+    }));
+  const markup = renderPreferences({ contactId: "contact", compact: true, manualSetupOnly: true });
   assert.match(markup, /button-setup-property-matching/);
   assert.doesNotMatch(markup, /buyer-preferences-chips/);
+  const field = (value: unknown) => ({ value, source: "explicit", confidence: 1, updatedAt: "2026-12-03" });
+  client.setQueryData(["/api/contacts/contact/buyer-preferences"], {
+    eligible: true, eligibilityVersion: 2,
+    profile: { schemaVersion: 1, profileStatus: "ready", transactionIntent: field("rent"),
+      targetAreas: field(["Barcelona"]), bedsMin: field(2), priceMax: field(900),
+      budgetCurrency: field("EUR"), budgetPeriod: field("month"),
+      conditionalBudgets: field([{ maximum: 1100, currency: "EUR", period: "month", condition: "if it has a pool" }]),
+    },
+  });
+  for (const [language, title, direction] of [
+    ["en", en.propertyMemory.title, "ltr"], ["es", es.propertyMemory.title, "ltr"], ["he", he.propertyMemory.title, "rtl"],
+  ]) {
+    await i18n.changeLanguage(language);
+    for (const props of [{ compact: true }, { contactDetails: true }]) {
+      const view = renderPreferences({ contactId: "contact", ...props });
+      for (const expected of [title, 'dir="' + direction + '"', "Barcelona", "EUR", "900", "if it has a pool"]) {
+        assert.ok(view.includes(expected), expected);
+      }
+      assert.doesNotMatch(view, /Madrid|Fort Lauderdale|mh:pool/);
+    }
+  }
   client.clear();
   await mergeAndPersistBuyerPreferences(contact(), {bedsMin: {...profile.bedsMin, value: 3}}, {triggerInventoryRefresh: false});
   assert.equal(profile.agentConfirmedAt, undefined);

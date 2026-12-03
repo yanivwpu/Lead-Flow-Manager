@@ -1,5 +1,6 @@
 import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
-import { heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
+import { findExplicitBudgetAmount } from "@shared/inventory/sheetsMatchPrice";
+import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
 import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts, normalizeHousingMinimumArea } from "@shared/rgeWhatsAppReplyPolicy";
 import type { Message } from "@shared/schema";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
@@ -142,8 +143,11 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
   const place = quoted(updates.geography);
   const geography = place && criteriaIn("Location: " + place, null, context.locale).geography;
   const amount = quoted(updates.budget);
-  const budget = amount && (findW2BudgetAmount(amount,
-    getW2QualificationLanguage(amount) ?? getW2QualificationLanguage(context.locale === "es" ? "presupuesto" : context.locale === "he" ? "תקציב" : "budget")) ?? numericBudget(amount));
+  const budget = amount && (
+    findW2BudgetAmount(amount, getW2QualificationLanguage(amount) ??
+      getW2QualificationLanguage(context.locale === "es" ? "presupuesto" : context.locale === "he" ? "תקציב" : "budget")) ??
+    findExplicitBudgetAmount(amount) ?? numericBudget(amount)
+  );
   const timing = quoted(updates.timing);
   const sizeText = quoted(updates.size);
   const size = sizeText && (criteriaIn(sizeText, "size", context.locale).size ??
@@ -154,14 +158,18 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
   const condition = quoted(updates.budgetCondition);
   const poolEvidence = quoted(updates.pool?.evidence) ??
     (updates.pool && !updates.budgetCondition && inboundCriteria(inquiry, context.locale).pool === updates.pool.preference ? inquiry : undefined);
-  const pool = poolEvidence && (!updates.budgetCondition || condition) &&
-    !condition?.toLowerCase().includes(poolEvidence.toLowerCase()) ? updates.pool?.preference : undefined;
+  const poolIsConditional = poolEvidence && (condition
+    ? condition.toLowerCase().includes(poolEvidence.toLowerCase()) ||
+      poolEvidence.toLowerCase().includes(condition.toLowerCase())
+    : budgetIsConditional(inquiry));
+  const pool = poolEvidence && !poolIsConditional && (!updates.budgetCondition || condition)
+    ? updates.pool?.preference : undefined;
   if (condition && fairHousingConcern("Only " + condition)) return;
   const captured: Criteria = {
     ...(geography ? { geography } : {}), ...(size ? { size } : {}), ...(timing ? { timing } : {}),
     ...(propertyType ? { propertyType } : {}), ...(pool ? { pool } : {}),
     ...(budget && condition ? { conditionalBudget: budget, budgetCondition: condition } :
-      budget && !updates.budgetCondition ? { budget } : {}),
+      budget && !updates.budgetCondition && !budgetIsConditional(inquiry) ? { budget } : {}),
   };
   if (Object.keys(updates).length && !Object.keys(captured).length) return;
   return { ...context, criteria: mergeHousingCriteria(context.criteria, captured), ask: answersQuestion ? null : context.ask };
@@ -181,9 +189,8 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
   const floorArea = bathrooms
     ? /\b(at least|around|about|approximately) ([1-9][0-9]{2,4}|[1-9][0-9]?,[0-9]{3}) (?:sq\.? ?ft\b|ft\.?[²2]|square feet\b)/iu.exec(normalizeHousingMinimumArea(text))
     : undefined;
-  const internationalAmount = propertyFacts.priceMax &&
-    text.match(/(?:[€£₪]|\b(?:USD|EUR|ILS|GBP|CAD|AUD)\b)\s*\d[\d.,]*|\d[\d.,]*\s*(?:[€£₪]|euros?\b)/iu)?.[0];
-  const amount = internationalAmount || findW2BudgetAmount(text, getW2QualificationLanguage(text)) ||
+  const internationalAmount = propertyFacts.priceMax && findExplicitBudgetAmount(text);
+  const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text)) || internationalAmount ||
     numericBudget(bareBudgetCue.exec(text)?.[1]);
   const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalized)?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
@@ -200,13 +207,13 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
     /\bwith (?:a )?pool\b(?! table)/iu.test(text) ? "required" : undefined;
   return {
     ...criteriaIn(text, null, locale),
-    ...(amount ? { budget: amount } : {}),
+    ...(amount && !budgetIsConditional(text) ? { budget: amount } : {}),
     ...(bedrooms || shortBeds ? { size: bedrooms || shortBeds } : {}),
     ...(bathrooms ? { bathrooms } : {}),
     ...(floorArea ? { squareFeet: floorArea[2], squareFeetMinimum: floorArea[1].toLowerCase() === "at least" } : {}),
     ...(propertyType ? { propertyType } : {}),
     ...(geography ? { geography } : {}),
-    ...(pool ? { pool } : {}),
+    ...(pool && !budgetIsConditional(text) ? { pool } : {}),
   };
 }
 
@@ -323,7 +330,10 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
   const context: HousingContext = {
     ...classification, epoch, ask: null, criteria: mergeHousingCriteria(sameTopic?.criteria, captured),
   };
-  return { classification, context, captured };
+  const followUp: CriteriaFollowUp | undefined = sameTopic && captured.geography &&
+    sameTopic.criteria.geography && captured.geography.toLowerCase() !== sameTopic.criteria.geography.toLowerCase()
+    ? { field: "geography", value: captured.geography, alreadyKnown: false } : undefined;
+  return { classification, context, captured, followUp };
 }
 
 /** Limit model history to the current, contiguous verified housing conversation. */
