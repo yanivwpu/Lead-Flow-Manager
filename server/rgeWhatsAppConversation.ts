@@ -94,12 +94,38 @@ function priorContext(message: Message | undefined, inbound: Message, epoch: num
       ["en", "es", "he"].includes(context.locale)) return context;
 }
 
+export const HOUSING_CONTINUATION_HISTORY_LIMIT = 40;
+const INTERVENING_CUSTOMER_HISTORY_LIMIT = 6;
+
 export function housingContinuationAnchor(rows: Message[], epoch: number) {
   const inbound = rows.at(-1);
-  const reply = rows.at(-2);
-  if (!inbound || !reply?.content || !canInterpretHousingContinuation(inbound.content ?? "")) return;
-  const context = priorContext(reply, inbound, epoch);
-  if (context) return { reply, context };
+  if (!inbound?.createdAt || !canInterpretHousingContinuation(inbound.content ?? "")) return;
+
+  const unanswered: Array<{ id: string; content: string }> = [];
+  for (let index = rows.length - 2; index >= Math.max(0, rows.length - HOUSING_CONTINUATION_HISTORY_LIMIT); index--) {
+    const row = rows[index];
+    if (row.userId !== inbound.userId || row.contactId !== inbound.contactId || row.conversationId !== inbound.conversationId ||
+        !row.createdAt || row.createdAt > inbound.createdAt || inbound.createdAt.getTime() - row.createdAt.getTime() > 86_400_000) return;
+
+    if (row.direction === "outbound") {
+      const meta = row.generationMeta as { source?: string } | null;
+      // A failed reply was never part of the customer's conversation.
+      if (row.status === "failed" && row.generatedBy === "ai_brain" && meta?.source === RGE_WHATSAPP_REPLY_JOB) continue;
+      // Stop at the latest other outbound. In particular, never cross a human
+      // reply or inherit state from before an AI pause/resume.
+      const context = priorContext(row, inbound, epoch);
+      if (!context || !row.content) return;
+      const history = verifiedHousingHistory([...rows.slice(0, index + 1), inbound], context);
+      return {
+        reply: row, context, history, unanswered: unanswered.slice(0, INTERVENING_CUSTOMER_HISTORY_LIMIT).reverse(),
+        unansweredCount: unanswered.length,
+      };
+    }
+
+    if (row.direction !== "inbound" || row.contentType !== "text" || (row.generatedBy && row.generatedBy !== "human") ||
+        !canInterpretHousingContinuation(row.content ?? "") || fairHousingConcern(row.content ?? "")) return;
+    unanswered.push({ id: row.id, content: customerAuthoredText(row.content).slice(0, 600) });
+  }
 }
 
 export type HousingContinuationUpdate = {
