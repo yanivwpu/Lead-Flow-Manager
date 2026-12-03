@@ -1,3 +1,7 @@
+import { groundedBuyerSuggestion } from "./rgeWhatsAppConversation";
+import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
+import { canPreferUnattendedRgeWhatsApp, canSendLegacyW2WhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
+import { fairHousingConcern, housingLanguage, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
 import { processWhatsAppFailedDelivery, processWhatsAppHealthWebhook, refreshWhatsAppHealth } from "./whatsappAccountHealth";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
@@ -10,7 +14,7 @@ import { inboxContentReadLimiter } from "./inboxContentRateLimit";
 import { registerTeamInvitationRoutes, teamInvitationLimiter, requireTeamInvitationActor, issueTeamInvitation, deliverTeamInvitation, invitationFailure } from "./teamInvitations";
 import { registerInboxWorkspaceRoutes } from "./routes/inboxWorkspace";
 import { requireInboxWorkspace, inboxWorkspaceId } from "./inboxWorkspaceAccess";
-import { revokePresenceMembership } from "./presence";
+import { notifyUser, revokePresenceMembership } from "./presence";
 import { createSecondCartReview } from "./aiTestChat/secondCartReview";
 import { registerMarketingComplianceRoutes } from "./marketingCompliance/routes";
 import { aiService } from "./aiService";
@@ -1203,8 +1207,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Auto-Reply Settings Endpoints =============
-  
+  // ============= Auto-Reply Settings Endpoints ======
   // Get auto-reply settings
   app.get("/api/users/auto-reply-settings", async (req, res) => {
     try {
@@ -1266,8 +1269,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Chatbot Widget Script =============
-  // Stable loader: tenant branding is fetched from public settings (no-store).
+  // ============= Chatbot Widget Script ======  // Stable loader: tenant branding is fetched from public settings (no-store).
   // Do not bake cacheable launcher text/CSS into this response.
   app.get("/widget.js", (_req, res) => {
     const origin =
@@ -1277,8 +1279,7 @@ export async function registerRoutes(
     res.send(buildWebchatPublicScript({ origin }));
   });
 
-  // ============= Website Chat Widget Settings Endpoints =============
-
+  // ============= Website Chat Widget Settings Endpoints ======
   // Get widget settings
   app.get("/api/widget-settings", async (req, res) => {
     try {
@@ -1512,8 +1513,7 @@ export async function registerRoutes(
 
   registerWidgetLogoRoutes(app);
 
-  // ============= Phone Registration Endpoints =============
-  
+  // ============= Phone Registration Endpoints ======
   // Get registered phones for current user
   app.get("/api/phones", async (req, res) => {
     try {
@@ -1608,8 +1608,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Usage & Billing Endpoints =============
-  
+  // ============= Usage & Billing Endpoints ======
   // Get usage summary for current user
   app.get("/api/usage/summary", async (req, res) => {
     try {
@@ -1904,8 +1903,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Twilio Connection Endpoints =============
-
+  // ============= Twilio Connection Endpoints ======
   // Get Twilio connection status
   app.get("/api/twilio/status", async (req, res) => {
     try {
@@ -2007,8 +2005,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Meta WhatsApp Business API Connection Endpoints =============
-
+  // ============= Meta WhatsApp Business API Connection Endpoints ======
   // Get Meta connection status
   app.get("/api/meta/status", async (req, res) => {
     try {
@@ -2177,8 +2174,7 @@ export async function registerRoutes(
       res.status(500).json({ error: "Failed to get provider status" });
     }
   });
-  // ============ TEAM MEMBER ROUTES ============
-
+  // ============ TEAM MEMBER ROUTES =====
   // Get team members
   app.get("/api/team", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
     try {
@@ -2280,8 +2276,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============ END TEAM MEMBER ROUTES ============
-
+  // ============ END TEAM MEMBER ROUTES =====
   // Twilio webhook for incoming WhatsApp messages
   // Routes messages to the correct user based on Account SID + phone number
   app.post("/api/webhook/twilio/incoming", async (req, res) => {
@@ -2440,6 +2435,7 @@ export async function registerRoutes(
         mediaUrl: parsed.mediaUrl,
         mediaFilename: hasTwilioMedia ? `mms-${parsed.messageSid}` : undefined,
         externalMessageId: parsed.messageSid,
+        whatsappReceipt: channel === "whatsapp" ? { provider: "twilio", destination: matchedPhone, sender: normalizedFrom } : undefined,
       });
       requireInboundPersistence(inboxResult);
       const {
@@ -2460,6 +2456,9 @@ export async function registerRoutes(
       }
       console.log(`[Inbound] Webhook returned 200 — channel: ${channel}, messageSid: ${parsed.messageSid}, userId: ${userId}`);
 
+      let w2OwnsWhatsAppTurn = false;
+      const preferUnattended = channel === "whatsapp" && !hasTwilioMedia && !inboxChatbotWillFire &&
+        await canPreferUnattendedRgeWhatsApp(userId, parsed.body || "", isNewChat && inboxIsNewConv, inboxConversation.id).catch(() => false);
       // Trigger workflow automations (Pro feature) — centralized dispatcher
       const updatedChat = await storage.getChat(chat.id);
       if (updatedChat) {
@@ -2472,6 +2471,7 @@ export async function registerRoutes(
           messageBody: inboundBody,
           contact: inboxContact,
           conversationId: inboxConversation.id,
+          suppressRgeIntro: preferUnattended,
           skipKeywordWorkflows: inboxChatbotWillFire && !bookingIntent,
         }).catch((err) => console.error("[AutomationDispatcher] inbound workflows:", err));
         // W2 Financial Qualification Engine (Realtor Growth Engine)
@@ -2485,30 +2485,39 @@ export async function registerRoutes(
                 console.log(`[W2] Outbound suppressed (Twilio) — chatbot owns this reply for userId: ${userId}`);
               }
 
+              if (channel === "whatsapp" && fairHousingConcern(inboundBody)) return;
+              const canSendW2 = channel === "whatsapp" && !hasTwilioMedia && !inboxChatbotWillFire &&
+                !preferUnattended && await canSendLegacyW2WhatsApp(userId, inboundBody, isNewChat && inboxIsNewConv, inboxConversation.id).catch(() => false);
               const w2 = await runW2QualificationEngine(userId, updatedChat, inboundBody, inboxContact, {
                 conversationId: inboxConversation.id,
                 messageId: inboxMessage.id,
                 chatbotOwnsReply: inboxChatbotWillFire,
+                suppressQualificationQuestion: !canSendW2,
               });
               if (w2.signalsDetected.length > 0) {
                 console.log(`[W2] Signals detected for chat ${updatedChat.id}: ${w2.signalsDetected.join(", ")} score+=${w2.scoreAdjustment}`);
               }
+              if (!canSendW2) return;
               // Service Routing Engine
               try {
                 const routing = await runServiceRoutingEngine(userId, updatedChat, parsed.body, inboxContact);
                 const routingMsg = routing.offerMessage || routing.routingMessage;
-                if (!inboxChatbotWillFire && inboxContact?.id && updatedChat.whatsappPhone) {
+                if ((w2.qualificationQuestion || routingMsg) && inboxContact?.id && updatedChat.whatsappPhone &&
+                    await reserveWhatsAppWorkflowReply(userId, inboxMessage.id)) {
                   const snap = inboxContact.lastIncomingAt ?? null;
                   const { scheduleW2FollowUpTimers } = await import("./automationTimerHandlers");
-                  await scheduleW2FollowUpTimers({
+                  w2OwnsWhatsAppTurn = await scheduleW2FollowUpTimers({
                     userId,
                     contactId: inboxContact.id,
-                    qualificationText: w2.qualificationQuestion || null,
+                    conversationId: inboxConversation.id,
+                    inboundMessageId: inboxMessage.id,
+                    first: isNewChat && inboxIsNewConv,
+                    qualificationText: routingMsg ? null : w2.qualificationQuestion,
                     routingText: routingMsg || null,
                     twilioDigits: updatedChat.whatsappPhone.replace(/\D/g, ""),
                     metaFrom: undefined,
                     snapshotInboundAt: snap,
-                  }).catch((e) => console.error("[W2] schedule timers:", e));
+                  }).catch((e) => { console.error("[W2] schedule timers:", e); return false; });
                 }
                 // Phase D: apply service-routing tags via dual-write (contact-first)
                 if (routing.tagsToApply.length > 0) {
@@ -2531,6 +2540,15 @@ export async function registerRoutes(
             }
           } catch (err) { console.error("[W2] Engine error:", err); }
         })();
+      }
+
+      if (channel === "whatsapp" && updatedChat && !hasTwilioMedia && parsed.body?.trim()) {
+        await enqueueRgeWhatsAppReply(userId, {
+          contactId: inboxContact.id, conversationId: inboxConversation.id, messageId: inboxMessage.id,
+          provider: "twilio", destination: matchedPhone, sender: normalizedFrom,
+          receivedAtMs: inboxMessage.createdAt?.getTime() ?? NaN,
+          owner: inboxChatbotWillFire ? "chatbot" : w2OwnsWhatsAppTurn ? "workflow" : null,
+        }, !preferUnattended && isNewChat && inboxIsNewConv, parsed.body).catch(() => console.error("[RGE WhatsApp AI] enqueue failed"));
       }
 
       // Auto-reply & Business Hours are now handled inside
@@ -2557,8 +2575,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Meta WhatsApp Business API Webhooks =============
-
+  // ============= Meta WhatsApp Business API Webhooks ======
   // Meta webhook verification (GET for verification handshake)
   app.get("/api/webhook/meta", async (req, res) => {
     try {
@@ -3012,6 +3029,10 @@ export async function registerRoutes(
               // Store Meta media ID in platform_media_id so the proxy can fetch it on demand
               platformMediaId: incomingMessage.mediaId,
               externalMessageId: incomingMessage.messageId,
+              whatsappReceipt: signatureValid && Buffer.isBuffer(rawBodyBuffer) ? {
+                provider: "meta", destination: incomingMessage.phoneNumberId, sender: incomingMessage.from,
+                receivedAtMs: Number(incomingMessage.timestamp) * 1000 || 0,
+              } : undefined,
             }).then((result) => {
               requireInboundPersistence(result);
               metaInboxResult = { chatbotWillFire: result.chatbotWillFire, isNewConversation: result.isNewConversation, deduped: result.deduped };
@@ -3430,6 +3451,9 @@ export async function registerRoutes(
 
             await markMessageAsRead(user.id, incomingMessage.messageId);
 
+            const persisted = metaInboxResult as { chatbotWillFire: boolean; isNewConversation: boolean } | null;
+            const preferUnattended = Boolean(signatureValid && Buffer.isBuffer(rawBodyBuffer) && !persisted?.chatbotWillFire &&
+              await canPreferUnattendedRgeWhatsApp(user.id, incomingMessage.text || "", messages.length === 1 && !!persisted?.isNewConversation, metaInboxConversationId).catch(() => false));
             if (messages.length === 1 || incomingMessage.text) {
               const metaInboundText = incomingMessage.text || "";
               const metaBookingIntent = detectHighConfidenceBookingIntent(metaInboundText);
@@ -3441,12 +3465,14 @@ export async function registerRoutes(
                 messageBody: metaInboundText,
                 contact: metaInboxContact ?? undefined,
                 conversationId: metaInboxConversationId ?? "",
+                suppressRgeIntro: preferUnattended,
                 skipKeywordWorkflows:
                   ((metaInboxResult as { chatbotWillFire: boolean } | null)?.chatbotWillFire ?? false) &&
                   !metaBookingIntent,
               }).catch((err) => console.error("[AutomationDispatcher] Meta inbound workflows:", err));
             }
 
+            let w2OwnsWhatsAppTurn = false;
             if (incomingMessage.text) {
               // W2 Financial Qualification Engine (Realtor Growth Engine)
               await (async () => {
@@ -3458,31 +3484,41 @@ export async function registerRoutes(
                       devLog(`[W2] Outbound suppressed (Meta) — chatbot owns this reply for userId: ${user.id}`);
                     }
 
+                    if (fairHousingConcern(incomingMessage.text!)) return;
                     const freshChat = await storage.getChat(chat.id);
                     if (!freshChat) return;
+                    const canSendW2 = Boolean(signatureValid && metaInboxConversationId && metaInboxMessageId &&
+                      !chatbotHandlesReplyMeta && !preferUnattended &&
+                      await canSendLegacyW2WhatsApp(user.id, incomingMessage.text!, messages.length === 1 && !!persisted?.isNewConversation, metaInboxConversationId).catch(() => false));
                     const w2 = await runW2QualificationEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact, {
                       conversationId: metaInboxConversationId,
                       messageId: metaInboxMessageId,
                       chatbotOwnsReply: chatbotHandlesReplyMeta,
+                      suppressQualificationQuestion: !canSendW2,
                     });
                     if (w2.signalsDetected.length > 0) {
                       devLog(`[W2] Signals detected for chat ${chat.id}: ${w2.signalsDetected.join(", ")} score+=${w2.scoreAdjustment}`);
                     }
+                    if (!canSendW2) return;
                     try {
                       const routing = await runServiceRoutingEngine(user.id, freshChat, incomingMessage.text!, metaInboxContact ?? undefined);
                       const routingMsg = routing.offerMessage || routing.routingMessage;
-                      if (!chatbotHandlesReplyMeta && metaInboxContact?.id && incomingMessage.from) {
+                      if ((w2.qualificationQuestion || routingMsg) && metaInboxContact?.id && incomingMessage.from &&
+                          await reserveWhatsAppWorkflowReply(user.id, metaInboxMessageId)) {
                         const snap = metaInboxContact.lastIncomingAt ?? null;
                         const { scheduleW2FollowUpTimers } = await import("./automationTimerHandlers");
-                        await scheduleW2FollowUpTimers({
+                        w2OwnsWhatsAppTurn = await scheduleW2FollowUpTimers({
                           userId: user.id,
                           contactId: metaInboxContact.id,
-                          qualificationText: w2.qualificationQuestion || null,
+                          conversationId: metaInboxConversationId,
+                          inboundMessageId: metaInboxMessageId,
+                          first: messages.length === 1 && !!persisted?.isNewConversation,
+                          qualificationText: routingMsg ? null : w2.qualificationQuestion,
                           routingText: routingMsg || null,
                           twilioDigits: undefined,
                           metaFrom: incomingMessage.from,
                           snapshotInboundAt: snap,
-                        }).catch((e) => console.error("[W2] schedule timers (Meta):", e));
+                        }).catch((e) => { console.error("[W2] schedule timers (Meta):", e); return false; });
                       }
                       if (routing.tagsToApply.length > 0) {
                         const newTag = routing.tagsToApply[0];
@@ -3509,6 +3545,16 @@ export async function registerRoutes(
             // Auto-reply & Business Hours are now handled inside
             // channelService.processIncomingMessage for all channels.
 
+            if (incomingMessage.type === "text" && incomingMessage.text?.trim()) {
+              await enqueueRgeWhatsAppReply(user.id, {
+                contactId: metaInboxContact.id, conversationId: metaInboxConversationId, messageId: metaInboxMessageId,
+                provider: "meta", destination: incomingMessage.phoneNumberId, sender: incomingMessage.from,
+                receivedAtMs: Number(incomingMessage.timestamp) * 1000,
+                owner: persisted?.chatbotWillFire ? "chatbot" : w2OwnsWhatsAppTurn ? "workflow" : null,
+              }, !preferUnattended && messages.length === 1 && !!persisted?.isNewConversation, incomingMessage.text)
+                .catch(() => console.error("[RGE WhatsApp AI] enqueue failed"));
+            }
+
             devLog("Meta message processed successfully");
           } catch (legacyErr) {
             console.error("Meta legacy chat write error (non-critical):", legacyErr);
@@ -3516,8 +3562,7 @@ export async function registerRoutes(
         }
       }
 
-      if (statusUpdate) {
-        devLog("Meta status update:", statusUpdate);
+      if (signatureValid && rawBodyBuffer && statusUpdate) {
         const incomingRaw = String(statusUpdate.status || "").toLowerCase();
         const allowed = new Set(["sent", "delivered", "read", "failed"]);
         const incoming = allowed.has(incomingRaw)
@@ -3527,11 +3572,8 @@ export async function registerRoutes(
           `[Meta WA Status] ${JSON.stringify({
             messageId: statusUpdate.messageId,
             status: statusUpdate.status,
-            recipientId: statusUpdate.recipientId,
-            phoneNumberId: statusUpdate.phoneNumberId,
             errorCode: statusUpdate.errorCode,
-            errorTitle: statusUpdate.errorTitle,
-            errorDetail: statusUpdate.errorDetail,
+            errorSubcode: statusUpdate.errorSubcode,
           })}`
         );
         if (incoming) {
@@ -3544,7 +3586,12 @@ export async function registerRoutes(
                 );
                 return;
               }
-              const row = await storage.getMessageByExternalId(statusUpdate.messageId);
+              const [match] = await db.select({ row: messagesTable }).from(messagesTable)
+                .innerJoin(conversations, and(eq(conversations.id, messagesTable.conversationId),
+                  eq(conversations.userId, owner.id), eq(conversations.channel, "whatsapp")))
+                .where(and(eq(messagesTable.userId, owner.id), eq(messagesTable.externalMessageId, statusUpdate.messageId),
+                  eq(messagesTable.direction, "outbound"))).limit(1);
+              const row = match?.row;
               if (!row || row.userId !== owner.id) {
                 console.warn(
                   `[Meta WA Status] No local message for wamid=${statusUpdate.messageId} (user=${owner.id})`
@@ -3555,7 +3602,11 @@ export async function registerRoutes(
               const ts = Number.isFinite(tsSec) ? new Date(tsSec * 1000) : new Date();
               const cur = (row.status || "pending").toLowerCase();
 
+              const notifyStatus = () => notifyUser(owner.id, {
+                type: "reply_state_changed", conversationId: row.conversationId, contactId: row.contactId, messageId: row.id,
+              });
               if (incoming === "failed") {
+                if (cur === "delivered" || cur === "read") return;
                 const errLine = formatMetaTemplateDeliveryFailureLine({
                   errorTitle: statusUpdate.errorTitle,
                   errorDetail: statusUpdate.errorDetail,
@@ -3571,8 +3622,9 @@ export async function registerRoutes(
                 await storage.updateMessage(row.id, {
                   status: "failed",
                   errorMessage: errLine,
-                  errorCode: statusUpdate.errorCode != null ? String(statusUpdate.errorCode) : undefined,
+                  errorCode: [statusUpdate.errorCode, statusUpdate.errorSubcode].filter(v => v !== undefined).join(":") || undefined,
                 });
+                notifyStatus();
 
                 const contentType = String(row.contentType || "").toLowerCase();
                 const isOutboundTemplate =
@@ -3628,7 +3680,7 @@ export async function registerRoutes(
                   patch.deliveredAt = ts;
                 }
               } else if (incoming === "sent") {
-                if (cur !== "delivered" && cur !== "read") {
+                if (cur !== "failed" && cur !== "delivered" && cur !== "read") {
                   patch.status = "sent";
                   if (!row.sentAt) patch.sentAt = ts;
                 }
@@ -3636,6 +3688,7 @@ export async function registerRoutes(
 
               if (Object.keys(patch).length > 0) {
                 await storage.updateMessage(row.id, patch as Partial<Message>);
+                notifyStatus();
               }
             } catch (e) {
               console.error("[Meta WA Status] persist error", e);
@@ -3649,8 +3702,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Subscription Endpoints =============
-
+  // ============= Subscription Endpoints ======
   const blockStripeForShopify = (req: Request, res: Response, context: string) =>
     rejectStripeIfShopifyUser(req, res, context, (id) => storage.getUser(id));
 
@@ -3997,8 +4049,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Workflow Automation Endpoints (Pro Feature) =============
-
+  // ============= Workflow Automation Endpoints (Pro Feature) ======
   // Get all workflows for current user
   app.get("/api/workflows", async (req, res) => {
     try {
@@ -4147,8 +4198,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Drip Campaign Endpoints (Pro Feature) =============
-
+  // ============= Drip Campaign Endpoints (Pro Feature) ======
   // Get all drip campaigns
   app.get("/api/drip-campaigns", async (req, res) => {
     try {
@@ -4390,8 +4440,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Advanced Reminders Endpoints =============
-
+  // ============= Advanced Reminders Endpoints ======
   // Get recurring reminders
   app.get("/api/reminders/recurring", async (req, res) => {
     try {
@@ -4513,8 +4562,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Conversation History Search =============
-
+  // ============= Conversation History Search ======
   // Search across all messages
   app.get("/api/messages/search", async (req, res) => {
     try {
@@ -4673,8 +4721,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Webhook Integration Endpoints =============
-
+  // ============= Webhook Integration Endpoints ======
   // Get user's webhooks
   app.get("/api/webhooks", async (req, res) => {
     try {
@@ -4806,8 +4853,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Native Integration Endpoints =============
-
+  // ============= Native Integration Endpoints ======
   // Helper to encrypt sensitive integration config fields
   const SENSITIVE_CONFIG_KEYS = [
     "accessToken",
@@ -8270,8 +8316,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Chatbot Flow Endpoints =============
-
+  // ============= Chatbot Flow Endpoints ======
   // Get all chatbot flows for current user
   app.get("/api/chatbot-flows", async (req, res) => {
     try {
@@ -8418,8 +8463,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Admin Endpoints =============
-  
+  // ============= Admin Endpoints ======
   // Get all users' usage summary (Sales Admin only — CRM login is not sufficient)
   app.get("/api/admin/usage", requireSalesAdmin, async (_req, res) => {
     try {
@@ -8443,8 +8487,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= Demo Booking System =============
-
+  // ============= Demo Booking System ======
   // Get available salespeople (public endpoint for booking form)
   app.get("/api/demo/salespeople", async (req, res) => {
     try {
@@ -9748,8 +9791,7 @@ export async function registerRoutes(
     }
   });
 
-  // ================== SALESPERSON PORTAL ==================
-
+  // ================== SALESPERSON PORTAL ===========
   // Salesperson Portal: Login
   app.post("/api/sales-portal/login", async (req, res) => {
     try {
@@ -10207,8 +10249,7 @@ export async function registerRoutes(
     }
   });
 
-  // ================== PARTNER PORTAL ==================
-
+  // ================== PARTNER PORTAL ===========
   // Partner Portal: Login (email + password)
   app.post("/api/partner-portal/login", async (req, res) => {
     try {
@@ -10408,8 +10449,7 @@ export async function registerRoutes(
     }
   });
 
-  // ================== ADMIN GHL / LEADCONNECTOR ==================
-
+  // ================== ADMIN GHL / LEADCONNECTOR ===========
   app.get("/api/admin/ghl-integrations", requireAdmin, async (_req, res) => {
     try {
       const result = await listGhlInstallationsForAdmin();
@@ -10507,8 +10547,7 @@ export async function registerRoutes(
     }
   });
 
-  // ================== ADMIN PARTNER MANAGEMENT ==================
-
+  // ================== ADMIN PARTNER MANAGEMENT ===========
   // Admin: Get all partners
   app.get("/api/admin/partners", requireAdmin, async (req, res) => {
     try {
@@ -10717,8 +10756,7 @@ export async function registerRoutes(
     });
   });
 
-  // ============= UNIFIED INBOX API (Multi-Channel CRM) =============
-
+  // ============= UNIFIED INBOX API (Multi-Channel CRM) ======
   // Lightweight sidebar badge — new inbound since last visible Inbox check (not total unread).
   app.get("/api/inbox/activity", requireInboxWorkspace, async (req, res) => {
     try {
@@ -10803,10 +10841,8 @@ export async function registerRoutes(
 
 
 
-  // ==========================================
-  // AI BRAIN API ROUTES (PRO ADD-ON)
-  // ==========================================
-
+  // ===================================  // AI BRAIN API ROUTES (PRO ADD-ON)
+  // ===================================
   // Helper: Check if user has AI Brain access (Pro plan with add-on)
   // Credit allowances: shared/pricingEntitlements.ts
 
@@ -10958,6 +10994,7 @@ export async function registerRoutes(
           aiPersona: "professional",
         }),
         webchatServerAi,
+        rgeWhatsAppAuto: await rgeWhatsAppAutoStatus(userId),
       });
     } catch (error) {
       console.error("AI settings fetch error:", error);
@@ -10990,6 +11027,16 @@ export async function registerRoutes(
       if (handoffKeywords !== undefined) updates.handoffKeywords = handoffKeywords;
       if (aiPersona !== undefined) updates.aiPersona = aiPersona;
       
+      const { rgeWhatsAppAutoEnabled } = req.body;
+      if (rgeWhatsAppAutoEnabled !== undefined) {
+        if (typeof rgeWhatsAppAutoEnabled !== "boolean") return res.status(400).json({ error: "Invalid WhatsApp AI opt-in" });
+        const status = await rgeWhatsAppAutoStatus(userId);
+        if (rgeWhatsAppAutoEnabled && (!status.available || !access.hasAIBrain || access.plan !== "pro")) {
+          return res.status(403).json({ error: "WhatsApp Auto requires an installed RGE and an eligible AI Brain plan" });
+        }
+        updates.rgeWhatsAppAutoEnabled = rgeWhatsAppAutoEnabled;
+      }
+
       const settings = await storage.upsertAiSettings(userId, updates);
       res.json(settings);
     } catch (error) {
@@ -11539,6 +11586,7 @@ export async function registerRoutes(
       let conversationAiControlForGate: unknown = null;
       let autoSendContext: {sendAttemptId:string;replyRevision:string;aiEpoch:number}|undefined;
       let contactWebchatIdForGate = "";
+      let groundedWhatsAppDraft: string | null = null;
       const resolvedConversationId =
         typeof chatId === "string" && chatId.trim() ? chatId.trim() : null;
 
@@ -11548,6 +11596,27 @@ export async function registerRoutes(
           return res.status(404).json(FOREIGN_RESOURCE_BODY);
         }
         resolvedContactId = convOwned.contactId;
+        if (convOwned.channel === "whatsapp") {
+          const install = await storage.getTemplateInstall(userId, "realtor-growth-engine");
+          if (install?.installStatus === "installed") {
+            const waSettings = await storage.getAiSettings(userId);
+            if (requestedMode === "auto" && autoDispatch === true && waSettings?.rgeWhatsAppAutoEnabled &&
+                ["full_auto", "auto"].includes(waSettings.aiMode)) {
+              return res.json({ suggestion: "", autoSendAllowed: false, autoSendReason: "server_whatsapp_owns_reply" });
+            }
+            const latest = (await storage.getMessages(convOwned.id, 12)).reverse().find((message) => message.direction === "inbound");
+            if (latest?.content && fairHousingConcern(latest.content)) {
+              return res.json({
+                suggestion: fairHousingReplies[housingLanguage(latest.content)],
+                autoSendAllowed: false, autoSendReason: "fair_housing_request_not_applied",
+              });
+            }
+            if (requestedMode !== "auto" && autoDispatch !== true && latest?.contentType === "text" &&
+                latest.content && (!latest.generatedBy || latest.generatedBy === "human")) {
+              groundedWhatsAppDraft = groundedBuyerSuggestion(latest.content);
+            }
+          }
+        }
         conversationAiControlForGate = convOwned.aiControl;
         if (convOwned.channelAccountId === AGENT_PAGE_FORM_ACCOUNT && requestedMode === "auto" && autoDispatch === true) {
           return res.json({ suggestion: "", confidence: 0, status: "no_live_session" });
@@ -11623,6 +11692,16 @@ export async function registerRoutes(
       
       if (!conversationHistory || !Array.isArray(conversationHistory)) {
         return res.status(400).json({ error: "Conversation history required" });
+      }
+      if (groundedWhatsAppDraft) {
+        return res.json({
+          suggestion: groundedWhatsAppDraft,
+          autoSendAllowed: false,
+          status: fairUse.status,
+          shouldDowngradeToSuggestOnly: fairUse.shouldDowngradeToSuggestOnly,
+          contactId: resolvedContactId,
+          conversationId: resolvedConversationId,
+        });
       }
 
       const messagingChannel =
@@ -12135,6 +12214,14 @@ export async function registerRoutes(
         modelGenerationSucceeded = suggestion.modelGenerationSucceeded === true;
       }
 
+      if (messagingChannel === "whatsapp" && suggestion.suggestion && fairHousingConcern(suggestion.suggestion) &&
+          (await storage.getTemplateInstall(userId, "realtor-growth-engine"))?.installStatus === "installed") {
+        return res.json({
+          suggestion: fairHousingReplies[housingLanguage(lastInbound)],
+          autoSendAllowed: false, autoSendReason: "fair_housing_request_not_applied",
+        });
+      }
+
       if (isWebchatChannel(messagingChannel) && isCasualWebchatGreeting(lastInbound)) {
         const coerced = coerceWebchatGreetingWelcome(
           suggestion.suggestion || "",
@@ -12536,8 +12623,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============= ROUTE MODULES =============
-  // TEMPORARY: production build identity probe — MUST register before serveStatic/SPA catch-all.
+  // ============= ROUTE MODULES ======  // TEMPORARY: production build identity probe — MUST register before serveStatic/SPA catch-all.
   app.get("/api/debug/production-build-probe", (_req, res) => {
     const gitSha =
       process.env.RAILWAY_GIT_COMMIT_SHA ||

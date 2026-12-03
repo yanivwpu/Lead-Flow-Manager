@@ -2045,6 +2045,7 @@ export const aiSettings = pgTable("ai_settings", {
   userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   // AI Mode: off, suggest_only, full_auto
   aiMode: text("ai_mode").notNull().default("suggest_only"),
+  rgeWhatsAppAutoEnabled: boolean("rge_whatsapp_auto_enabled").notNull().default(false),
   // Business hours only mode
   businessHoursOnly: boolean("business_hours_only").default(false),
   // Confidence level: conservative, balanced, aggressive

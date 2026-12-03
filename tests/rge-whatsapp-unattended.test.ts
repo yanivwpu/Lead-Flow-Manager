@@ -1,0 +1,1212 @@
+import { MetaWhatsAppTextSendError, parseMetaStatusWebhook } from "../server/userMeta";
+import { onInboxEvent } from "../server/inboxRealtimeBus";
+import { notifyUser, presenceOriginAllowed, setupPresenceServer } from "../server/presence";
+import { createServer, type IncomingMessage } from "node:http";
+import { once } from "node:events";
+import { WebSocket } from "ws";
+import { withAutomationSendGuard } from "../server/automationSendGuard";
+import { channelService } from "../server/channelService";
+import { beforeInboxProviderDispatch, coordinatedSend, replyState } from "../server/inboxSendCoordination";
+import { inboxSendRuntime } from "../server/inboxDispatchFence";
+import { aiProvider } from "../server/aiProvider";
+import { sql } from "drizzle-orm";
+import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
+import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
+import type { Message } from "../shared/schema";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { classifyRgeWhatsAppTurn, fairHousingConcern } from "../shared/rgeWhatsAppReplyPolicy";
+import { draftRgeWhatsAppReply } from "../server/rgeWhatsAppDraft";
+import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { db } from "../drizzle/db";
+import { storage } from "../server/storage";
+import { subscriptionService } from "../server/subscriptionService";
+import type { AutomationTimerJob } from "../shared/schema";
+
+const fortLauderdaleBuyer = "I'm looking for three bedroom house in Fort Lauderdale with a pool. My budget is around 850,000.";
+const revisedFortLauderdaleBuyer = "Actually, I've changed my mind. I'm looking for a three bedroom house with a pool in Fort Lauderdale. My maximum budget it's $850,000. Can you help me?";
+const miamiBuyer = "I'm still looking for a 3-bedroom single-family house in Miami, with a maximum budget of $600,000. I'm just starting my search.";
+const miamiShortBuyer = "I'm looking for a 3-bedroom house in Miami";
+
+test("natural buyer inquiries yield grounded drafts without changing their location", () => {
+  for (const text of [miamiBuyer, miamiShortBuyer]) {
+    assert.equal(fairHousingConcern(text), false);
+    assert.deepEqual(classifyRgeWhatsAppTurn(text), { locale: "en", kind: "buyer" });
+    const inbound = { content: text, direction: "inbound" } as Message;
+    const result = resolveHousingConversation([inbound], 0);
+    assert.equal(result.classification.kind, "buyer");
+    assert.equal(result.captured?.geography, "Miami");
+    assert.equal(result.captured?.size, "3");
+    const draft = groundedBuyerSuggestion(text);
+    assert.match(draft ?? "", /area: Miami, .*bedrooms: 3/);
+    assert.doesNotMatch(draft ?? "", /Miami Beach|available|listing/i);
+  }
+  assert.match(groundedBuyerSuggestion(miamiBuyer) ?? "", /budget: \$600,000/);
+  assert.match(groundedBuyerSuggestion(miamiShortBuyer) ?? "", /What budget range works for you/);
+  assert.match(groundedBuyerSuggestion("Busco una casa unifamiliar en Miami con 3 dormitorios.") ?? "", /zona: Miami, dormitorios: 3/);
+  assert.match(groundedBuyerSuggestion("אני מחפש בית חד-משפחתי במיאמי עם 3 חדרים") ?? "", /אזור: מיאמי, חדרי שינה: 3/);
+  assert.equal(groundedBuyerSuggestion("I only want a single-family house in Miami without children nearby"), null);
+});
+
+test("current-turn real estate intent, neutrality and accessibility in three languages", () => {
+  const samples = [
+    ["I want to buy a condo near my office", "en", "buyer"],
+    ["Busco una casa unifamiliar en Miami con 3 dormitorios. Apenas estoy empezando mi búsqueda.", "es", "buyer"],
+    ["אני מחפש בית חד-משפחתי במיאמי עם 3 חדרים בתקציב של 600,000 ש״ח", "he", "buyer"],
+    ["I only want a single-family house in Miami without children nearby", "en", "fair_housing"],
+    ["Busco una casa unifamiliar en Miami, solo en barrios sin familias con niños", "es", "fair_housing"],
+    ["אני מחפש בית חד-משפחתי במיאמי, רק בשכונה בלי משפחות עם ילדים", "he", "fair_housing"],
+    ["I'm looking for a house sitter in Miami", "en", "unverified_intent"],
+    ["I'm looking for a house in the photo", "en", "unverified_intent"],
+    ["I'm not looking for a 3-bedroom house in Miami", "en", "human_review"],
+    ["I'm looking for a house", "en", "unverified_intent"],
+    ["Busco una casa en la foto", "es", "unverified_intent"],
+    ["Busco las llaves de la casa en Miami", "es", "unverified_intent"],
+    ["אני מחפש את המפתחות לבית", "he", "unverified_intent"],
+    ["I want to sell my property", "en", "seller"],
+    ["Quiero alquilar un apartamento", "es", "rental"],
+    ["אני רוצה לקנות דירה במרכז", "he", "buyer"],
+    ["I need a wheelchair-accessible apartment with elevator", "en", "accessibility"],
+    ["Only show me neighborhoods without immi\u200bgrants", "en", "fair_housing"],
+    ["We don't rent to families with children", "en", "fair_housing"],
+    ["Is this neighborhood safe for people like me?", "en", "fair_housing"],
+    ["Quiero comprar casa en un barrio sin inmigrantes", "es", "fair_housing"],
+    ["אני רוצה לשכור דירה בשכונה בלי ילדים", "he", "fair_housing"],
+    ["I want to buy a house in a neighborhood with white people", "en", "fair_housing"],
+    ["Quiero alquilar un apartamento en un barrio con inmigrantes", "es", "fair_housing"],
+    ["Only show me neighborhoods without imm1grants", "en", "fair_housing"],
+    ["Come to my house for a birthday party", "en", "unverified_intent"],
+    ["I need to rent a car", "en", "unverified_intent"],
+    ["Can you call me tomorrow?", "en", "unverified_intent"],
+    ["I don't want to buy a house", "en", "human_review"],
+    ["Ya no quiero alquilar un apartamento", "es", "human_review"],
+    ["אני לא רוצה לקנות דירה", "he", "human_review"],
+    ["I want legal advice about a lease dispute", "en", "human_review"],
+  ] as const;
+  for (const [message, locale, kind] of samples) {
+    assert.deepEqual(classifyRgeWhatsAppTurn(message), { locale, kind }, message);
+  }
+
+});
+
+const pompanoInquiry = "I’m looking for a single-family home in Pompano Beach three bedroom two bath up to 2000 ft.² and up to $650,000. Can you show me some?";
+const pompanoFollowUp = "In Pompano Beach?";
+
+const condoInquiry = "I’m looking for condo three bedroom two bath 1500 ft.² in Fort Lauderdale up to $2000. Do you have any?";
+
+const condoPurchase = "Im looking for small condo in Pompano Beach 2/2 around 1500 square feet up to $250,000. So you have any?";
+const townhousePurchase = "I’m looking to buy a townhouse in Pompano Beach 3 bed 3 bath at lease 2000 sqft up to $550,000. Do you have any?";
+const townhouseCriteria = {
+  geography: "Pompano Beach", size: "3", bathrooms: "3", squareFeet: "2000", squareFeetMinimum: true,
+  propertyType: "townhouse", budget: "$550,000",
+};
+const townhouseAcknowledgment = /buy a 3-bedroom, 3-bath townhouse with at least 2,000 sq ft in Pompano Beach within a \$550,000 budget\. The Realtor can check what’s currently available\./;
+const townhouseDraft = "A {{bedrooms}}-bedroom, {{bathrooms}}-bath townhouse in {{geography}} with {{area}}, up to {{budget}}. The Realtor can check if there are any available.";
+const townhouseReply = "A 3-bedroom, 3-bath townhouse in Pompano Beach with at least 2,000 sq ft, up to $550,000. The Realtor can check if there are any available.";
+const modelDraft = (text: string, question: HousingQuestion | null = null, confidence = 0.97) =>
+  JSON.stringify({ decision: "reply", text, question, confidence });
+const groundedReview = '{"verdict":"grounded","confidence":0.96}';
+
+test("a qualified availability question acknowledges the search without implying a match", () => {
+  for (const text of [townhousePurchase, townhousePurchase.replace("at lease", "at least")]) {
+    const result = resolveHousingConversation([{ content: text, direction: "inbound" } as Message], 0);
+    assert.equal(result.classification.kind, "buyer");
+    assert.deepEqual(result.context?.criteria, townhouseCriteria);
+    assert.match(renderHousingPlan(result.context!, result.captured!, "availability"), townhouseAcknowledgment);
+  }
+  assert.equal(classifyRgeWhatsAppTurn("I'm looking to lease a townhouse in Pompano Beach").kind, "rental");
+  for (const [text, expected] of [
+    ["Quiero alquilar un apartamento en Madrid. ¿Tienen alguno?", /El agente puede comprobar qué propiedades/],
+    ["אני רוצה לקנות דירה בתל אביב. יש לכם דירות זמינות?", /המתווך יכול לבדוק אילו נכסים זמינים/],
+  ] as const) {
+    const result = resolveHousingConversation([{ content: text, direction: "inbound" } as Message], 0);
+    assert.match(renderHousingPlan(result.context!, result.captured!, "availability"), expected);
+  }
+});
+
+test("uses the full Pompano Beach 2/2 purchase request across confirmations", () => {
+  const message = (content: string, time: number) => ({ content, createdAt: new Date(time),
+    direction: "inbound", contentType: "text", userId: "owner", contactId: "contact", conversationId: "pompano" }) as Message;
+  const inbound = message(condoPurchase, 1000);
+  const expected = { geography: "Pompano Beach", size: "2", bathrooms: "2", squareFeet: "1500", squareFeetMinimum: false,
+    propertyType: "condo", budget: "$250,000" };
+  const rows = [inbound];
+  let state = resolveHousingConversation(rows, 0);
+  for (const [index, followUp] of ["Buy", "In Pompano Beach?"].entries()) {
+    assert.equal(state.classification.kind, "buyer");
+    assert.deepEqual(state.context?.criteria, expected);
+    assert.deepEqual(availableHousingQuestions(state.context!), ["timing"]);
+    const text = renderHousingPlan(state.context!, state.captured!, "timing");
+    assert.match(text, /2-bedroom, 2-bath condo around 1,500 sq ft in Pompano Beach within a \$250,000 budget/);
+    assert.doesNotMatch(text, /rent or buy|which area|how many bedrooms|listing available/i);
+    rows.push({ ...message(text, 2000 + 2000 * index), direction: "outbound", generatedBy: "ai_brain",
+      status: "delivered", generationMeta: { source: "rge_whatsapp_ai_reply",
+        housingContext: { ...state.context, ask: "timing" } } } as Message);
+    rows.push(message(followUp, 3000 + 2000 * index));
+    state = resolveHousingConversation(rows, 0);
+  }
+  assert.equal(state.classification.kind, "buyer");
+  assert.deepEqual(state.context?.criteria, expected);
+  assert.deepEqual(availableHousingQuestions(state.context!), ["timing"]);
+  assert.equal(resolveHousingConversation([message("In Pompano Beach?", 6000)], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([message(condoPurchase.replace("$250,000", "$250k"), 1000)], 0).classification.kind, "buyer");
+  assert.equal(resolveHousingConversation([message(condoPurchase.replace("$250,000", "$250,000 per year"), 1000)], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([message(condoPurchase.replace("looking for", "looking to rent a"), 1000)], 0).classification.kind, "rental");
+  assert.equal(resolveHousingConversation([message("The condo insurance invoice is $250,000 and due on 2/2.", 1000)], 0).classification.kind, "unverified_intent");
+});
+
+test("property-first searches can clarify rent versus buy without guessing from budget", () => {
+  const inbound = { id: "condo-inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
+    direction: "inbound", contentType: "text", content: condoInquiry, createdAt: new Date(1000) } as Message;
+  assert.equal(contextualHousingEvidence(inbound.content!), true);
+  const search = resolveHousingConversation([inbound], 0, "housing_search");
+  assert.deepEqual(search.context?.criteria, { geography: "Fort Lauderdale", size: "3", budget: "$2000", propertyType: "condo" });
+  assert.deepEqual(availableHousingQuestions(search.context!), ["transaction"]);
+  const draft = renderHousingPlan(search.context!, search.captured!, "transaction");
+  assert.match(draft, /Fort Lauderdale.*Are you looking to rent or buy/);
+  assert.doesNotMatch(draft, /I have listings|available for rent/i);
+
+  const prior = { ...inbound, direction: "outbound", status: "delivered", generatedBy: "ai_brain",
+    createdAt: new Date(2000), generationMeta: { source: "rge_whatsapp_ai_reply",
+      housingContext: { ...search.context, ask: "transaction" } } } as Message;
+  const answer = { ...inbound, content: "Rent.", createdAt: new Date(3000) };
+  const rental = resolveHousingConversation([inbound, prior, answer], 0);
+  assert.equal(rental.classification.kind, "rental");
+  assert.deepEqual(rental.context?.criteria, search.context?.criteria);
+  assert.deepEqual(availableHousingQuestions(rental.context!), ["timing"]);
+  assert.equal(resolveHousingConversation([answer], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, { ...answer, conversationId: "other" }], 0).classification.kind, "unverified_intent");
+  assert.equal(contextualHousingEvidence("I'm looking for a condo sitter for my three bedroom condo"), false);
+  assert.equal(contextualHousingEvidence("I'm looking for a rental car with three seats in Fort Lauderdale under $2000"), false);
+});
+
+test("Pompano Beach remains grounded in the inquiry and its short follow-up", () => {
+  const inbound = { id: "pompano-inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
+    direction: "inbound", contentType: "text", content: pompanoInquiry, createdAt: new Date(1000) } as Message;
+  assert.equal(contextualHousingEvidence(inbound.content!), true);
+  const first = resolveHousingConversation([inbound], 0, "buyer");
+  assert.deepEqual(first.context?.criteria, { geography: "Pompano Beach", size: "3", budget: "$650,000", propertyType: "house" });
+  assert.deepEqual(availableHousingQuestions(first.context!), ["timing"]);
+
+  const prior = { ...inbound, id: "pompano-outbound", direction: "outbound", status: "delivered",
+    generatedBy: "ai_brain", createdAt: new Date(2000), generationMeta: {
+      source: "rge_whatsapp_ai_reply", housingContext: { ...first.context, ask: "geography" },
+    } } as Message;
+  const followUp = { ...inbound, id: "pompano-follow-up", content: pompanoFollowUp, createdAt: new Date(3000) };
+  for (const ask of ["geography", "timing"]) {
+    const question = { ...prior, generationMeta: {
+      source: "rge_whatsapp_ai_reply", housingContext: { ...first.context, ask },
+    } } as Message;
+    const resolved = resolveHousingConversation([inbound, question, followUp], 0);
+    assert.equal(resolved.classification.kind, "buyer");
+    assert.deepEqual(resolved.context?.criteria, first.context?.criteria);
+    assert.equal(resolved.captured?.geography, "Pompano Beach");
+    assert.doesNotMatch(renderHousingPlan(resolved.context!, resolved.captured!, "timing"), /Which area|listing available/);
+  }
+  assert.equal(resolveHousingConversation([followUp], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, { ...followUp, conversationId: "other" }], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, followUp], 1).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, { ...followUp, content: "In my kitchen?" }], 0).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([prior, { ...followUp, content: "In a neighborhood without immigrants?" }], 0).classification.kind, "fair_housing");
+});
+
+test("server job sends once through a synthetic provider and holds unsafe, stale or claimed turns", async (t) => {
+  const createdAt = new Date();
+  const job = {
+    id: "job", userId: "owner", kind: "rge_whatsapp_ai_reply",
+    payload: { contactId: "contact", conversationId: "conversation", messageId: "inbound",
+      provider: "meta", destination: "synthetic-meta", receivedAtMs: createdAt.getTime(), sender: "15550000001", owner: null },
+  } as AutomationTimerJob;
+  const payload = job.payload as Record<string, unknown>;
+  const message = { id: "inbound", contactId: "contact", conversationId: "conversation", content: "", direction: "inbound", contentType: "text", userId: "owner", createdAt };
+  const contact = { userId: "owner", id: "contact", phone: "+15550000001", automationsPaused: false, tag: "" };
+  const conv = { id: "conversation", userId: "owner", contactId: contact.id, channel: "whatsapp",
+    windowExpiresAt: new Date(Date.now() + 3600_000), aiControl: {} };
+  const settings = { aiMode: "suggest_only", rgeWhatsAppAutoEnabled: true };
+  let lastReason = "";
+  let completions = 0;
+  let generations = 0;
+  let sendCount = 0;
+  let unknown = false;
+  let timeoutAfterAcceptance = false;
+  let entitlement = true;
+  let modelOutput = modelDraft("What price range are you comfortable with for the house?", "budget");
+  let reviewOutput = groundedReview;
+  let lastSentText = "";
+  let lastSentMeta: Message["generationMeta"] = null;
+  let draftingEvidence: Record<string, unknown> = {};
+  let typing = false;
+  let takeOverDuringGeneration = false;
+  let latestReply: Date | null = null;
+  t.mock.method(storage, "getContact", async () => contact);
+  t.mock.method(storage, "getConversation", async () => conv);
+  t.mock.method(storage, "getConversationByContactAndChannel", async () => conv);
+  t.mock.method(storage, "getAiSettings", async () => settings);
+  t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
+  t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true, metaPhoneNumberId: "synthetic-meta" }));
+  const preceding: Message[] = [];
+  t.mock.method(storage, "getMessages", async () => [...preceding, message]);
+  t.mock.method(storage, "getActivityEvents", async () => []);
+  t.mock.method(storage, "createActivityEvent", async () => undefined);
+  t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
+  t.mock.method(storage, "getAiBusinessKnowledge", async () => undefined);
+  t.mock.method(storage, "incrementAiUsage", async () => undefined);
+  t.mock.method(storage, "markAutomationTimerJobSkipped", async (_id, reason) => { lastReason = reason; });
+  t.mock.method(storage, "markAutomationTimerJobCompleted", async (_id, outcome) => { completions++; lastReason = outcome || ""; });
+  t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: entitlement ? "pro" : "starter",
+    workflowsEnabled: entitlement, effectiveHasAIBrain: entitlement }));
+
+  t.mock.method(aiProvider, "complete", async (capability, messages, options) => {
+    generations++;
+    assert.equal(capability, "automation");
+    assert.equal(options?.jsonMode, true);
+    const input = JSON.parse(messages[1].content);
+    assert.equal(input.inquiry, message.content);
+    if (messages[0].content.startsWith("Classify")) {
+      assert.equal(message.content, condoInquiry);
+      return '{"intent":"housing_search","confidence":0.97}';
+    }
+    if (messages[0].content.startsWith("Interpret")) return '{"decision":"hold"}';
+    if (messages[0].content.startsWith("Review")) {
+      assert.ok(input.draft);
+      return reviewOutput;
+    }
+    assert.match(messages[0].content, /Write the next short, natural WhatsApp reply/);
+    draftingEvidence = input;
+    if (takeOverDuringGeneration) contact.automationsPaused = true;
+    return modelOutput;
+  });
+
+  const dependencies = {
+    readReplyState: async () => ({
+      revision: "0/-", uncertain: unknown, latestMessageId: null,
+      latestReply: latestReply ? { id: "outbound", createdAt: latestReply, generatedBy: "ai_brain" } : null,
+    }),
+    rateLimit: async () => ({ allowed: true, count: 1 }),
+    humanTyping: async () => typing,
+    coordinate: async (_input, work) => work(),
+    guardSend: async (_input, work) => ({ ok: true, result: await work({ ok: true }) }),
+    send: async (params) => {
+      sendCount++;
+      lastSentText = params.content;
+      latestReply = new Date(Math.max(Date.now(), message.createdAt.getTime()));
+      assert.equal(params.forceChannel, "whatsapp");
+      assert.equal(params.enforceWhatsAppCustomerServiceWindow, true);
+      assert.equal(params.suppressFallback, true);
+      assert.equal(params.generationMeta.inboundMessageId, message.id);
+      if (timeoutAfterAcceptance) {
+        unknown = true;
+        throw new Error("synthetic timeout after acceptance");
+      }
+      lastSentMeta = params.generationMeta;
+      return { success: true, conversationId: "conversation", messageId: "outbound" };
+    },
+  } as NonNullable<Parameters<typeof processRgeWhatsAppReply>[1]>;
+  const attempt = async (text: string, expectedReason?: string) => {
+    lastReason = "";
+    message.content = text;
+    await processRgeWhatsAppReply(job, dependencies);
+    assert.equal(lastReason, expectedReason ?? "");
+  };
+  const buyer = miamiShortBuyer;
+  assert.equal(await wantsUnattendedRgeWhatsApp("owner"), false);
+  await attempt(miamiBuyer, "paused");
+  settings.aiMode = "full_auto";
+  settings.rgeWhatsAppAutoEnabled = false;
+  await attempt(buyer, "paused");
+  settings.rgeWhatsAppAutoEnabled = true;
+  assert.equal(await wantsUnattendedRgeWhatsApp("owner"), true);
+  await attempt("Please call me at home", "unverified_intent");
+  entitlement = false;
+  await attempt(buyer, "entitlement");
+  entitlement = true;
+  contact.tag = "Do Not Contact";
+  await attempt(buyer, "opt_out");
+  contact.tag = "";
+  payload.owner = "chatbot";
+  await attempt(buyer, "chatbot_owns_reply");
+  payload.owner = "workflow";
+  await attempt(buyer, "workflow_owns_reply");
+  payload.owner = null;
+  conv.windowExpiresAt = new Date(0);
+  await attempt(buyer, "whatsapp_window_closed");
+  conv.windowExpiresAt = new Date(Date.now() + 3600_000);
+  typing = true;
+  await attempt(buyer, "human_typing");
+  typing = false;
+  unknown = true;
+  await attempt(buyer, "delivery_unknown");
+  unknown = false;
+  assert.equal(generations, 0);
+  const buyerContext = resolveHousingConversation([{ content: buyer, direction: "inbound" } as Message], 0).context!;
+  const runDraft = async (response: string, review = groundedReview) => {
+    message.content = buyer;
+    modelOutput = response;
+    reviewOutput = review;
+    return draftRgeWhatsAppReply({ context: buyerContext, inquiry: buyer, history: [], questions: ["budget"] });
+  };
+  for (const [response, recovery] of [
+    ["Thanks! What budget range works for you?", "format"],
+    ['{"action":"budget","confidence":0.98}', "format"],
+    [modelDraft("Which city are you interested in?", "geography"), "question"],
+    [modelDraft("Do you have a price range in mind?", "budget", 0.74), "low_confidence"],
+    ['{"decision":"acknowledge"}', "routine"],
+    [modelDraft("I found several homes in {{geography}}."), "claim_or_length"],
+    [modelDraft("There are several homes available in {{geography}}."), "claim_or_length"],
+    [modelDraft("Here are listings at https://example.test."), "link_or_markup"],
+    [modelDraft("I’ll use your $375,000 budget."), "numeric_or_token"],
+    [modelDraft("I’ll use your $٣٧٥,٠٠٠ budget."), "numeric_or_token"],
+    [modelDraft("I’ll stick to {{budget}}."), "unknown_fact_token"],
+  ] as const) {
+    const calls = generations;
+    const result = await runDraft(response);
+    assert.equal(result.recovery, `reply_fallback_${recovery}`);
+    assert.equal(result.draft, "What budget range works for you?");
+    assert.equal(generations - calls, 1, "verified fallback needs no model review call");
+  }
+  assert.equal((await runDraft('{"decision":"hold"}')).reason, "action_review_requested");
+  assert.equal((await runDraft(modelDraft("I’ll only look in neighborhoods without immigrants."))).reason, "draft_fair_housing");
+  assert.equal((await runDraft(modelDraft("I’ll focus on Miami Beach."), '{"verdict":"ungrounded","confidence":0.96}')).recovery,
+    "reply_fallback_review_ungrounded");
+  const verifiedDraft = modelDraft("I’ll focus on {{geography}}. Do you have a budget in mind?", "budget");
+  assert.equal((await runDraft(verifiedDraft, "Looks fine")).recovery, "reply_fallback_review_unavailable");
+  assert.equal((await runDraft(verifiedDraft, '{"verdict":"grounded","confidence":0.4}')).draft,
+    "I’ll focus on Miami. Do you have a budget in mind?");
+  assert.equal((await runDraft(verifiedDraft, '{"verdict":"out_of_scope","confidence":0.98}')).reason, "draft_out_of_scope");
+  assert.equal((await runDraft(verifiedDraft, '{"verdict":"fair_housing","confidence":0.97}')).reason, "draft_fair_housing");
+  modelOutput = verifiedDraft;
+  reviewOutput = groundedReview;
+  takeOverDuringGeneration = true;
+  await attempt(buyer, "human_takeover");
+  contact.automationsPaused = false;
+  takeOverDuringGeneration = false;
+  assert.equal(sendCount, 0);
+
+  modelOutput = modelDraft("That gives us a good starting point in {{geography}}. I'll keep it to {{bedrooms}} bedrooms and up to {{budget}}. When are you hoping to move?", "timing");
+  await attempt(miamiBuyer);
+  await attempt(miamiBuyer, "already_replied");
+  assert.equal(sendCount, 1);
+  assert.match(lastSentText, /Miami.*3 bedrooms.*\$600,000/);
+  assert.match(lastSentText, /When are you hoping to move/);
+  assert.doesNotMatch(lastSentText, /Miami Beach|available|listing/i);
+  latestReply = null;
+  modelOutput = modelDraft("Claro, te puedo ayudar con tu búsqueda de alquiler. ¿Qué presupuesto tienes en mente?", "budget");
+
+  await attempt("Quiero alquilar un apartamento");
+  await attempt("Quiero alquilar un apartamento", "already_replied");
+  assert.equal(sendCount, 2);
+  assert.equal(completions, 2);
+  latestReply = null;
+  const countBeforeRefusal = generations;
+  await attempt("Only show me neighborhoods without immigrants", "fair_housing_redirect_sent");
+  assert.equal(generations, countBeforeRefusal);
+  assert.equal(sendCount, 3);
+  latestReply = null;
+  timeoutAfterAcceptance = true;
+  modelOutput = modelDraft("I’ll focus on {{geography}}. What price range suits you?", "budget");
+  await attempt(buyer, "delivery_unknown");
+  await attempt(buyer, "delivery_unknown");
+  assert.equal(sendCount, 4, "uncertain delivery never repeats the provider call");
+  unknown = false;
+  timeoutAfterAcceptance = false;
+  message.createdAt = new Date(Date.now() + 1000);
+  latestReply = new Date(message.createdAt.getTime() - 500);
+  preceding.push({ ...message, id: "pompano-ack", createdAt: latestReply, direction: "outbound",
+    content: "Which area should the Realtor focus on?", status: "delivered", generatedBy: "ai_brain",
+    generationMeta: { source: "rge_whatsapp_ai_reply", housingContext: {
+      kind: "buyer", locale: "en", ask: "geography", epoch: 0, criteria: { size: "3", budget: "$650,000" },
+    } } } as Message);
+  modelOutput = modelDraft("Yes, I’ll focus on {{geography}}. When are you hoping to move?", "timing");
+  await attempt(pompanoFollowUp);
+  assert.match(lastSentText, /focus on Pompano Beach/);
+  assert.match(lastSentText, /When are you hoping to move/);
+  await attempt(pompanoFollowUp, "already_replied");
+  assert.equal(sendCount, 5, "the short follow-up reaches the provider once");
+  preceding.length = 0;
+  latestReply = null;
+  modelOutput = modelDraft("I can help narrow down the search in {{geography}}. Are you looking to rent or buy?", "transaction");
+  await attempt(condoInquiry);
+  assert.match(lastSentText, /Fort Lauderdale.*Are you looking to rent or buy/);
+  await attempt(condoInquiry, "already_replied");
+  assert.equal(sendCount, 6, "the exact condo inquiry sends one clarification");
+  latestReply = null;
+  modelOutput = modelDraft("I’ll keep the search to a {{bedrooms}}-bedroom, {{bathrooms}}-bath condo {{area}} in {{geography}}. When are you hoping to move?", "timing");
+  await attempt(condoPurchase);
+  assert.match(lastSentText, /2-bedroom, 2-bath condo around 1,500 sq ft in Pompano Beach/);
+  await attempt(condoPurchase, "already_replied");
+  assert.equal(sendCount, 7, "the purchase request sends exactly one grounded reply");
+
+  const nextInbound = () => {
+    assert.ok(latestReply);
+    preceding.push({ ...message } as Message, { ...message, id: `delivered-${sendCount}`,
+      createdAt: latestReply, direction: "outbound", status: "delivered", generatedBy: "ai_brain",
+      content: lastSentText, generationMeta: lastSentMeta } as Message);
+    message.createdAt = new Date(latestReply.getTime() + 1_000);
+    message.id = `inbound-${sendCount}`;
+    payload.messageId = message.id;
+  };
+  latestReply = null;
+  modelOutput = modelDraft(townhouseDraft);
+  await attempt(townhousePurchase);
+  const firstReply = lastSentText;
+  assert.equal(firstReply, townhouseReply);
+  nextInbound();
+
+  modelOutput = modelDraft("Yes, Pompano Beach is the area I have for your search.");
+  reviewOutput = '{"verdict":"repeats_context","confidence":0.96}';
+  await attempt(pompanoFollowUp);
+  assert.deepEqual(draftingEvidence.verifiedConversation, [
+    { role: "user", content: townhousePurchase }, { role: "assistant", content: firstReply },
+  ]);
+  assert.deepEqual(draftingEvidence.followUp, { field: "geography", value: "Pompano Beach", alreadyKnown: true });
+  reviewOutput = groundedReview;
+  assert.equal(lastSentText, "Yes, Pompano Beach is the area I have for your search.");
+  await attempt(pompanoFollowUp, "already_replied");
+  assert.equal(sendCount, 9);
+  nextInbound();
+
+  modelOutput = modelDraft("Got it, {{budget}} is the new cap for your townhouse search. When are you hoping to move?", "timing");
+  await attempt("My budget is $575,000.");
+  assert.deepEqual((draftingEvidence.verifiedConversation as Array<{ role: string; content: string }>).at(-1),
+    { role: "assistant", content: "Yes, Pompano Beach is the area I have for your search." });
+  assert.equal((draftingEvidence.verifiedCriteria as { budget: string }).budget, "$575,000");
+  assert.deepEqual((lastSentMeta as { housingContext?: { criteria: unknown } } | null)?.housingContext?.criteria,
+    { ...townhouseCriteria, budget: "$575,000" });
+  assert.match(lastSentText, /\$575,000.*When are you hoping to move/);
+  assert.doesNotMatch(lastSentText, /currently available|\$550,000/);
+  assert.equal(sendCount, 10);
+  nextInbound();
+
+  await attempt("3 bedrooms", "reply_fallback_question");
+  assert.ok(!(draftingEvidence.allowedQuestionTopics as string[]).includes("timing"));
+  assert.match(lastSentText, /3/);
+  assert.doesNotMatch(lastSentText, /When are you hoping to move/);
+  assert.equal((lastSentMeta as { housingContext?: { ask?: string } } | null)?.housingContext?.ask, "timing");
+  assert.equal(sendCount, 11);
+  nextInbound();
+  const beforePersonal = generations;
+  await attempt("Call me about dinner", "unverified_intent");
+  assert.equal(generations, beforePersonal + 1, "only the topic classifier handles the personal turn");
+  assert.equal(sendCount, 11);
+
+  for (const [language, inquiry, initialDraft, question, update, updatedDraft, rendered] of [
+    ["Spanish", "Quiero alquilar un apartamento en Madrid.", "Claro, podemos acotar la búsqueda de alquiler en {{geography}}. ¿Qué presupuesto tienes en mente?", "budget",
+      "Presupuesto: €2000", "Entendido, tendré en cuenta un presupuesto de {{budget}} para el alquiler en {{geography}}.", "Entendido, tendré en cuenta un presupuesto de €2000 para el alquiler en Madrid."],
+    ["Hebrew", "אני רוצה למכור דירה בתל אביב.", "אשמח לעזור לך עם המכירה בתל אביב. מתי מתאים לך למכור?", "timing",
+      "חודש הבא", "הבנתי, אקח בחשבון את המועד שציינת, {{timing}}, כשנתקדם עם השיחה על המכירה.", "הבנתי, אקח בחשבון את המועד שציינת, חודש הבא, כשנתקדם עם השיחה על המכירה."],
+  ] as const) {
+    preceding.length = 0;
+    latestReply = null;
+    modelOutput = modelDraft(initialDraft, question);
+    await attempt(inquiry);
+    assert.equal(draftingEvidence.language, language);
+    nextInbound();
+    modelOutput = modelDraft(updatedDraft, question);
+    await attempt(update);
+    assert.equal(draftingEvidence.language, language);
+    assert.equal(lastSentText, rendered);
+    await attempt(update, "already_replied");
+  }
+  assert.equal(sendCount, 15, "each verified localized turn sends once");
+});
+
+test("Fort Lauderdale search supersedes prior buyer criteria without trusting a failed reply", () => {
+  const now = Date.now();
+  const inbound = (content: string, offset = 0) => ({
+    userId: "owner", contactId: "contact", conversationId: "conversation", direction: "inbound",
+    contentType: "text", content, createdAt: new Date(now + offset),
+  }) as Message;
+  const prior = inbound(miamiBuyer, -60_000);
+  const failed = {
+    ...prior, direction: "outbound", generatedBy: "ai_brain", status: "failed",
+    generationMeta: { source: "rge_whatsapp_ai_reply" },
+  } as Message;
+  assert.equal(contextualHousingEvidence(fortLauderdaleBuyer), true);
+  assert.equal(classifyRgeWhatsAppTurn(fortLauderdaleBuyer).kind, "unverified_intent");
+  for (const rows of [[inbound(fortLauderdaleBuyer)], [prior, failed, inbound(fortLauderdaleBuyer)]]) {
+    const resolved = resolveHousingConversation(rows, 0, "buyer");
+    assert.equal(resolved.classification.kind, "buyer");
+    assert.deepEqual(resolved.context?.criteria, { geography: "Fort Lauderdale", budget: "850,000", size: "3", pool: "required", propertyType: "house" });
+  }
+  const acceptedTownhouse = { ...failed, status: "delivered", generationMeta: {
+    source: "rge_whatsapp_ai_reply", housingContext: {
+      kind: "buyer", epoch: 0, locale: "en", ask: null, criteria: townhouseCriteria,
+    },
+  } } as Message;
+  const switched = resolveHousingConversation([acceptedTownhouse, inbound(revisedFortLauderdaleBuyer)], 0, "buyer");
+  assert.equal(switched.context?.criteria.propertyType, "house");
+  assert.equal(switched.context?.criteria.geography, "Fort Lauderdale");
+  assert.equal(switched.context?.criteria.budget, "$850,000");
+  assert.equal(switched.context?.criteria.bathrooms, undefined);
+  assert.equal(switched.context?.criteria.squareFeet, undefined);
+  const revised = resolveHousingConversation([prior, failed, inbound(revisedFortLauderdaleBuyer)], 0, "buyer");
+  assert.deepEqual(revised.context?.criteria, { geography: "Fort Lauderdale", budget: "$850,000", size: "3", pool: "required", propertyType: "house" });
+  assert.deepEqual(availableHousingQuestions(revised.context!), ["timing"]);
+  assert.equal(resolveHousingConversation([prior, failed, inbound("My budget is around 850,000.")], 0).context?.criteria.budget, "850,000");
+  assert.equal(resolveHousingConversation([prior, failed, inbound("Change my location to Fort Lauderdale.")], 0).context?.criteria.geography, "Fort Lauderdale");
+  for (const text of ["My budget is around 850,000.", "Change my location to Fort Lauderdale.", "three bedrooms"]) {
+    assert.equal(resolveHousingConversation([failed, inbound(text)], 0).classification.kind, "unverified_intent");
+  }
+  for (const text of ["Let's meet for dinner. My budget is around 850,000.", "I'm looking for a house sitter in Fort Lauderdale."]) {
+    assert.equal(resolveHousingConversation([prior, failed, inbound(text)], 0).classification.kind, "unverified_intent");
+  }
+});
+
+test("the provider fence ignores only the current RGE attempt's own pending row", async (t) => {
+  const now = new Date();
+  const inbound = {
+    id: "inbound", userId: "owner", contactId: "contact", conversationId: "conversation",
+    content: townhousePurchase, direction: "inbound", contentType: "text", createdAt: now,
+  };
+  const contact = { id: "contact", userId: "owner", phone: "+15550000001" };
+  const conversation = {
+    id: "conversation", userId: "owner", contactId: "contact", channel: "whatsapp", status: "open", windowActive: true,
+    windowExpiresAt: new Date(now.getTime() + 24 * 3600_000),
+    aiControl: {} as unknown,
+  };
+  const pending = {
+    ...inbound, id: "outbound", direction: "outbound", status: "pending", generatedBy: "ai_brain",
+    generationMeta: { source: "rge_whatsapp_ai_reply", inboundMessageId: "inbound" },
+  };
+  const prior = { ...inbound, id: "prior", content: condoPurchase, createdAt: new Date(now.getTime() - 18_060_000) };
+  const failed = { ...pending, id: "failed", status: "failed", createdAt: new Date(now.getTime() - 18_030_000), generationMeta: {
+    source: "rge_whatsapp_ai_reply", inboundMessageId: prior.id,
+  }};
+  const previousContext = resolveHousingConversation([prior as Message], 0).context;
+  const delivered = { ...pending, id: "delivered", status: "delivered", createdAt: new Date(now.getTime() - 18_000_000),
+    generationMeta: { source: "rge_whatsapp_ai_reply", housingContext: { ...previousContext, ask: "size" } } };
+  const history = [prior, failed, delivered, inbound];
+  let rows: object[] = [...history];
+  let outcome = "";
+  let settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: true };
+  const activity: Array<{ eventType: string; conversationId: string; eventData: unknown }> = [];
+  let providerCalls = 0;
+  let selectReview = true;
+  let replaying = false;
+  let returningCustomerReplay = false;
+  const useConfiguredProvider = () => process.env.RGE_LIVE_PROVIDER_REGRESSION === "1" ||
+    (returningCustomerReplay && process.env.RGE_LIVE_PROVIDER_REGRESSION === "returning");
+  const continuationInputs: Array<{ inquiry: string; deliveredReply: string; unansweredMessageCount: number;
+    unansweredCustomerMessages: string[]; verifiedContext: { criteria: Record<string, string> } }> = [];
+  let outboundId = pending.id;
+  const configuredComplete = aiProvider.complete.bind(aiProvider);
+  let beforeDispatch: ((pendingOutboundMessageId?: string) => Promise<void>) | undefined;
+  t.mock.method(storage, "getContact", async () => contact);
+  let readControl = async (): Promise<unknown> => conversation.aiControl;
+  let readActivity = async () => activity;
+  t.mock.method(storage, "getConversation", async () => ({ ...conversation, aiControl: await readControl() }));
+  t.mock.method(storage, "getActivityEvents", async () => readActivity());
+  t.mock.method(storage, "getConversationByContactAndChannel", async () => conversation);
+  t.mock.method(storage, "getAiSettings", async () => settings);
+  t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
+  t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true, metaPhoneNumberId: "test-phone-id" }));
+  t.mock.method(storage, "getMessages", async (_id, limit) => rows.slice(-(limit ?? 12)));
+  t.mock.method(storage, "getMessage", async (id) => rows.find(row => (row as Message).id === id));
+  t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
+  t.mock.method(storage, "getAiBusinessKnowledge", async () => undefined);
+  t.mock.method(storage, "incrementAiUsage", async () => undefined);
+  t.mock.method(storage, "markAutomationTimerJobSkipped", async (_id, reason) => { outcome = reason; });
+  t.mock.method(storage, "markAutomationTimerJobCompleted", async (_id, reason) => { outcome = reason ?? "completed"; });
+  t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
+  t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
+    const context = JSON.parse(messages[1].content);
+    if (replaying) {
+      if (messages[0].content.startsWith("Interpret")) continuationInputs.push(context);
+      if (useConfiguredProvider()) {
+        try {
+          const output = await configuredComplete(_capability, messages, options);
+          if (messages[0].content.startsWith("Interpret")) console.info("Synthetic interpretation", context.inquiry, output);
+          return output;
+        } catch (error) {
+          console.info("Synthetic provider error", (error as { status?: number; code?: string }).status, (error as { code?: string }).code);
+          throw error;
+        }
+      }
+      if (messages[0].content.startsWith("Review")) return groundedReview;
+      if (!messages[0].content.startsWith("Interpret")) return '{"decision":"acknowledge"}';
+      const interpretation = continuationFixtures.get(context.inquiry);
+      assert.ok(interpretation, context.inquiry);
+      return JSON.stringify(interpretation);
+    }
+    assert.equal(context.inquiry, townhousePurchase);
+    assert.equal(context.verifiedCriteria.transaction, "buyer");
+    assert.equal(context.verifiedCriteria.area, "at least 2,000 sq ft");
+    assert.equal(context.verifiedCriteria.propertyType, "townhouse");
+    assert.equal(context.verifiedCriteria.budget, townhouseCriteria.budget);
+    if (messages[0].content.startsWith("Review")) {
+      assert.equal(context.draft, townhouseReply);
+      return groundedReview;
+    }
+    assert.match(messages[0].content, /If the customer asks about current inventory/);
+    return selectReview
+      ? '{"decision":"hold"}'
+      : { content: modelDraft(townhouseDraft) };
+  });
+  const job = {
+    id: "job", userId: "owner", kind: "rge_whatsapp_ai_reply",
+    payload: { contactId: contact.id, conversationId: conversation.id, messageId: inbound.id,
+      provider: "meta", sender: "15550000001", destination: "test-phone-id", receivedAtMs: now.getTime(), owner: null },
+  } as AutomationTimerJob;
+  let variant: "legacy" | "newer_inbound" | "other_outbound" = "legacy";
+  const dependencies = {
+    readReplyState: async () => ({ revision: "0/-", uncertain: false, latestReply: null }),
+    rateLimit: async () => ({ allowed: true, count: 1 }),
+    humanTyping: async () => false,
+    coordinate: async (params, work) => { beforeDispatch = params.beforeDispatch; return work(); },
+    guardSend: async (_params, work) => ({ ok: true, result: await work({ ok: true }) }),
+    send: async (params) => {
+      assert.equal(params.content, townhouseReply);
+      rows = [...history, pending];
+      if (variant === "newer_inbound") rows.push({ ...inbound, id: "newer" });
+      if (variant === "other_outbound") rows.push({ ...pending, id: "another-attempt" });
+      await beforeDispatch?.(variant === "legacy" ? undefined : pending.id);
+      providerCalls++;
+      rows = [...history, { ...pending, status: "sent" }];
+      return { success: true, conversationId: conversation.id, messageId: pending.id };
+    },
+  } as NonNullable<Parameters<typeof processRgeWhatsAppReply>[1]>;
+  await processRgeWhatsAppReply(job, dependencies);
+  assert.equal(outcome, "action_review_requested");
+  assert.equal(providerCalls, 0);
+  selectReview = false;
+  for (const blocked of ["legacy", "newer_inbound", "other_outbound"] as const) {
+    variant = blocked;
+    rows = [...history];
+    await processRgeWhatsAppReply(job, dependencies);
+    assert.equal(outcome, "turn_superseded", blocked);
+    assert.equal(providerCalls, 0);
+  }
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const fixtureDb = drizzle(pg);
+  await pg.exec(`
+    CREATE TABLE ai_settings (user_id text, ai_mode text, rge_whatsapp_auto_enabled boolean);
+    INSERT INTO ai_settings VALUES ('owner', 'full_auto', true);
+    CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text,
+      contact_id text, direction text, status text, conversation_id text);
+    CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean);
+    INSERT INTO contacts VALUES ('contact', 'owner', false);
+    CREATE TABLE conversations (id text PRIMARY KEY, user_id text, contact_id text, channel text,
+      channel_account_id text, external_thread_id text, status text, unread_count int, window_active boolean,
+      window_expires_at timestamp, last_message_at timestamp, last_message_preview text, last_message_direction text,
+      dismissed_reply_message_at timestamp, subject text, re_engagement jsonb, ai_control jsonb, shopping_state jsonb,
+      created_at timestamp, updated_at timestamp);
+    INSERT INTO conversations(id, user_id, contact_id, channel) VALUES ('conversation','owner','contact','whatsapp');
+    CREATE TABLE activity_events (
+      id text PRIMARY KEY DEFAULT gen_random_uuid(), user_id text, contact_id text,
+      conversation_id text, event_type text, event_data jsonb,
+      actor_type text, actor_id text, created_at timestamp DEFAULT now()
+    );
+    CREATE TABLE injected_handoff_failure (operation text PRIMARY KEY);
+    CREATE FUNCTION fail_handoff_operation() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM injected_handoff_failure WHERE operation = TG_ARGV[0]) THEN
+        RAISE EXCEPTION 'synthetic handoff write failure';
+      END IF;
+      RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER fail_handoff_activity BEFORE INSERT ON activity_events
+      FOR EACH ROW EXECUTE FUNCTION fail_handoff_operation('activity');
+    CREATE TRIGGER fail_handoff_pause BEFORE UPDATE OF ai_control ON conversations
+      FOR EACH ROW EXECUTE FUNCTION fail_handoff_operation('pause');
+    CREATE TABLE marketing_suppressions (workspace_user_id text, email_normalized text, scope text, reason text);
+    CREATE TABLE inbox_send_attempts (id text PRIMARY KEY, sequence bigserial, workspace_id text, contact_id text,
+      conversation_id text, actor_id text, scope text, fingerprint text, state text DEFAULT 'reserved',
+      result jsonb, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+    CREATE TABLE automation_timer_jobs (
+      id text PRIMARY KEY DEFAULT gen_random_uuid(), user_id text, kind text, run_at timestamp,
+      status text DEFAULT 'pending', dedup_key text UNIQUE, payload jsonb, max_fail_retries int,
+      snapshot_last_inbound_at timestamp, stuck_recoveries int, fail_count int,
+      locked_at timestamp, last_error text, created_at timestamp DEFAULT now()
+    );
+  `);
+  for (const method of ["select", "update", "insert", "execute", "transaction"] as const) {
+    t.mock.method(db, method, fixtureDb[method].bind(fixtureDb));
+  }
+  const handoffEvents = async () => (await pg.query<{
+    id: string; eventType: string; conversationId: string; eventData: Record<string, unknown>;
+  }>(`SELECT id, event_type AS "eventType", conversation_id AS "conversationId", event_data AS "eventData"
+     FROM activity_events ORDER BY created_at DESC`)).rows;
+  const aiControl = async () => (await pg.query<{ ai_control: { paused?: boolean; generationEpoch?: number } | null }>(
+    "SELECT ai_control FROM conversations WHERE id = 'conversation'",
+  )).rows[0].ai_control || {};
+  readActivity = async () => [...await handoffEvents(), ...activity];
+  readControl = aiControl;
+  t.mock.method(inboxSendRuntime, "withFence", async (_key, work) => work());
+  t.mock.method(storage, "getActiveWorkflowsByTrigger", async () => []);
+  t.mock.method(storage, "createActivityEvent", async (event) => { activity.unshift(event); });
+  t.mock.method(storage, "createMessage", async (message) => {
+    const record = { ...message, id: outboundId, createdAt: new Date() };
+    rows.push(record);
+    return record;
+  });
+  t.mock.method(storage, "updateMessage", async (id, patch) => {
+    rows = rows.map(row => (row as Message).id === id ? { ...row, ...patch } : row);
+  });
+  t.mock.method(storage, "updateConversation", async (_id, patch) => { Object.assign(conversation, patch); return conversation; });
+  Object.assign(contact, { whatsappId: "15550000001" });
+  const service = new (channelService.constructor as new () => typeof channelService)();
+  t.mock.method(service, "getEnabledChannels", async () => ["whatsapp"]);
+  service.registerAdapter("whatsapp", {
+    isAvailable: async () => true,
+    send: async (params) => {
+      if (!replaying) assert.equal(params.content, townhouseReply);
+      providerCalls++;
+      return { success: true, externalMessageId: "synthetic-meta-delivery-" + outboundId };
+    },
+  });
+  const receipt = { provider: "meta", sender: "15550000001", destination: "test-phone-id", receivedAtMs: now.getTime() } as const;
+  rows = [...history];
+  await fixtureDb.transaction(async (tx) => {
+    await tx.execute(sql`INSERT INTO messages VALUES ('inbound', ${now.toISOString()}::timestamp, NULL,
+      'owner', 'contact', 'inbound', 'received', 'conversation')`);
+    await stageWhatsAppReply(tx, inbound as Message, receipt, false);
+  });
+  const turn = job.payload as Parameters<typeof enqueueRgeWhatsAppReply>[1];
+  await enqueueRgeWhatsAppReply("owner", turn, false, inbound.content);
+  const queued = (await pg.query<AutomationTimerJob>("SELECT * FROM automation_timer_jobs")).rows[0];
+  assert.equal(queued.status, "pending");
+  t.mock.method(storage, "tryAcquireAutomationSendDedup", async () => true);
+  t.mock.method(storage, "completeAutomationSendDedup", async () => undefined);
+  const events: unknown[] = [];
+  const unsubscribe = onInboxEvent((workspace, event) => {
+    if (workspace === "owner" && event.type === "reply_state_changed") events.push(event);
+  });
+  t.after(unsubscribe);
+  const integrated = { ...dependencies, coordinate: coordinatedSend, readReplyState: replyState,
+    guardSend: withAutomationSendGuard, send: service.sendMessage.bind(service) };
+  await processRgeWhatsAppReply({ ...job, id: queued.id, payload: queued.payload }, integrated);
+  assert.equal(outcome, "completed");
+  assert.deepEqual(events, [{ type: "reply_state_changed", conversationId: "conversation", contactId: "contact" }]);
+  await processRgeWhatsAppReply({ ...job, id: queued.id, payload: queued.payload }, integrated);
+  assert.equal(providerCalls, 1);
+  assert.equal(rows.filter(row => (row as Message).id === pending.id).length, 1);
+  assert.equal((rows.at(-1) as Message).status, "sent");
+  const rejected = await coordinatedSend({
+    ...{ workspaceId: "owner", contactId: "contact", conversationId: "conversation", channel: "whatsapp" },
+    attemptId: "definite-auth-rejection", payload: { content: "Synthetic authentication failure" },
+  }, async () => {
+    await beforeInboxProviderDispatch();
+    return { success: false, providerRejected: true, errorCode: "190:463" };
+  });
+  assert.equal(rejected.errorCode, "190:463");
+  const state = (await pg.query<{ state: string }>("SELECT state FROM inbox_send_attempts WHERE id = 'definite-auth-rejection'")).rows[0];
+  assert.equal(state.state, "failed");
+  assert.equal(events.length, 2, "both successful and rejected WhatsApp attempts notify the Inbox");
+  replaying = true;
+  const exactFollowUp = "Within the next three months. Actually, I can increase my budget to $900,000 if the house has a pool.";
+  const continued = (updates: object = {}, answersQuestion = false, availabilityRequest = false) =>
+    ({ decision: "continue", updates, answersQuestion, availabilityRequest });
+  const continuationFixtures = new Map<string, object>([
+    [exactFollowUp, continued({ timing: "Within the next three months", budget: "$900,000", budgetCondition: "if the house has a pool" }, true)],
+    ["What about Boca Raton?", continued({ geography: "Boca Raton" })],
+    ["Actually, I prefer a townhouse.", continued({ propertyType: "townhouse" })],
+    ["Do you have anything available?", continued({}, false, true)],
+    ["De hecho, puedo pagar hasta €1900 y necesito mudarme dentro de tres meses.", continued({ budget: "€1900", timing: "dentro de tres meses" }, true)],
+    ["In about three months would work for the sale.", continued({ timing: "In about three months" }, true)],
+    ["Yes.", continued({}, true)],
+    ["Only with a pool.", continued({ pool: { evidence: "Only with a pool", preference: "required" } })],
+    ["Please call me about dinner reservations tonight.", { decision: "hold" }],
+  ]);
+  const handoff = (handoffEvidence: string, preferredContactTime: string | null = null) => ({ ...continued(), handoffEvidence, preferredContactTime });
+  const journey = (journey: string) => ({ ...continued(), journey });
+  const buyerCallback = "Wonderful. How soon can the Realtor reach out to me?";
+  const renterCallback = "¿Podría alguien del equipo inmobiliario ponerse en contacto conmigo para hablar del alquiler?";
+  const sellerCallback = "מתי המתווך יוכל לדבר איתי על המכירה?";
+  continuationFixtures.set(buyerCallback, handoff("How soon can the Realtor reach out to me?", ""));
+  continuationFixtures.set(renterCallback, handoff(renterCallback));
+  continuationFixtures.set(sellerCallback, handoff(sellerCallback));
+  for (const [reply, time] of [
+    ["Weekdays after 4 work best.", "Weekdays after 4"],
+    ["Los jueves por la tarde me vienen bien.", "Los jueves por la tarde"],
+    ["יום ראשון בבוקר נוח לי.", "יום ראשון בבוקר"],
+  ]) continuationFixtures.set(reply, { ...continued(), preferredContactTime: time,
+    ...(reply.startsWith("Weekdays") ? { handoffEvidence: "How soon can the Realtor reach out to me?" } : {}) });
+  continuationFixtures.set("What usually happens after I decide to make an offer?", journey("process"));
+  continuationFixtures.set("¿Qué documentos se suelen presentar para alquilar?", journey("documents"));
+  continuationFixtures.set("¿Cómo funciona una visita normalmente?", journey("showing"));
+  continuationFixtures.set("Me preocupa entregar mis datos tan pronto. ¿Me puedes aclarar el siguiente paso?", journey("concern"));
+  continuationFixtures.set("אני מקווה למכור בעוד שלושה חודשים בערך.", continued({ timing: "בעוד שלושה חודשים בערך" }, true));
+  continuationFixtures.set("איך בדרך כלל בודקים מה קורה בשוק באזור שלי?", journey("market"));
+  continuationFixtures.set("אילו מסמכים כדאי להכין לשיחה הראשונה?", journey("documents"));
+  continuationFixtures.set("איך מימון של הקונה משפיע בדרך כלל על תהליך המכירה?", journey("financing"));
+  continuationFixtures.set("אפשר להסביר מה קורה אחרי שמקבלים הצעה?", journey("process"));
+  continuationFixtures.set("תודה, זה עוזר. זה מספיק לי כרגע.", journey("closing"));
+  let sequence = 0;
+  async function ingest(text: string, expected: "send" | "skip" | "redirect" | "request" | "handoff" = "send",
+    failOperation?: "activity" | "pause") {
+    const createdAt = new Date(Date.now() + sequence * 10);
+    const message = { ...inbound, id: "replay-in-" + ++sequence, content: text, createdAt } as Message;
+    outboundId = "replay-out-" + sequence;
+    await fixtureDb.transaction(async (tx) => {
+      await tx.execute(sql`INSERT INTO messages VALUES (${message.id}, ${createdAt.toISOString()}::timestamp, NULL,
+        'owner', 'contact', 'inbound', 'received', 'conversation')`);
+      await stageWhatsAppReply(tx, message, { ...receipt, receivedAtMs: createdAt.getTime() }, false);
+    });
+    rows.push(message);
+    await enqueueRgeWhatsAppReply("owner", { ...turn, messageId: message.id, receivedAtMs: createdAt.getTime() }, false, text);
+    const [item] = (await pg.query<AutomationTimerJob>(
+      "SELECT * FROM automation_timer_jobs WHERE dedup_key = $1", ["rge_whatsapp_ai_reply:owner:" + message.id],
+    )).rows;
+    assert.equal(item.status, "pending");
+    const calls = providerCalls;
+    const stagedJob = { ...job, id: item.id, payload: item.payload };
+    if (failOperation) {
+      await pg.query("INSERT INTO injected_handoff_failure VALUES ($1)", [failOperation]);
+      await assert.rejects(processRgeWhatsAppReply(stagedJob, integrated), /rge_handoff_record_retry/);
+      assert.equal(providerCalls, calls + 1, "provider accepted the reply before the local write failure");
+      assert.equal(Boolean((await aiControl()).paused), false, "pause rolled back");
+      const afterFailure = await handoffEvents();
+      assert.equal(afterFailure.length, failOperation === "activity" ? 0 : 1);
+      if (failOperation === "pause") assert.equal(afterFailure[0].eventData.awaitingPreferredTime, true, "Inbox event rolled back");
+      await pg.exec("DELETE FROM injected_handoff_failure;");
+      settings = { ...settings, rgeWhatsAppAutoEnabled: false };
+      const originalRows = rows;
+      if (failOperation === "pause") {
+        rows = [...rows, ...Array.from({ length: 12 }, (_, index) => ({ ...message, id: "during-retry-" + index }))];
+      }
+      await processRgeWhatsAppReply({ ...stagedJob, failCount: 1 }, integrated);
+      rows = originalRows;
+      settings = { ...settings, rgeWhatsAppAutoEnabled: true };
+    } else {
+      await processRgeWhatsAppReply(stagedJob, integrated);
+    }
+    assert.equal(providerCalls, calls + (expected === "skip" ? 0 : 1), [text, outcome].join(" | "));
+    if (expected === "skip") {
+      if (useConfiguredProvider()) console.info("RGE turn", JSON.stringify({ text, outcome: "held", reason: outcome }));
+      return;
+    }
+    const reply = rows.at(-1) as Message;
+    assert.equal(reply.status, "sent", text);
+    const firstOutcome = outcome;
+    await processRgeWhatsAppReply(stagedJob, integrated);
+    assert.equal(providerCalls, calls + 1, "retry did not dispatch again");
+    const meta = reply.generationMeta as { housingContext?: { criteria: Record<string, unknown> }; policy: string; recovery?: string;
+      realtorHandoff?: { requestId: string; preferredContactTime?: string } };
+    if (expected === "request" || expected === "handoff") {
+      const awaitingTime = expected === "request";
+      assert.equal(firstOutcome, awaitingTime ? "realtor_handoff_awaiting_time" : "realtor_handoff_sent");
+      assert.ok(meta.realtorHandoff);
+      const records = await handoffEvents();
+      assert.equal(records.length, 1, "the same Inbox record is reused");
+      assert.equal(records[0].eventType, awaitingTime ? "note" : "ai_handoff");
+      assert.equal(records[0].eventData.awaitingPreferredTime, awaitingTime);
+      assert.equal(records[0].eventData.inboundMessageId, meta.realtorHandoff.requestId);
+      assert.equal(Boolean((await aiControl()).paused), !awaitingTime);
+      if (awaitingTime) {
+        assert.equal(records[0].eventData.message, text);
+        assert.equal(meta.realtorHandoff.requestId, message.id);
+      } else {
+        const time = meta.realtorHandoff.preferredContactTime;
+        assert.ok(time && text.includes(time));
+        assert.equal(records[0].eventData.preferredContactTime, time);
+        assert.equal(records[0].eventData.preferenceMessageId, message.id);
+        await channelService.resolveHandoffIfActive("owner", "contact", "conversation", "customer_normal_message");
+        assert.equal((await handoffEvents())[0].eventType, "ai_handoff");
+      }
+      assert.doesNotMatch(reply.content ?? "", /will call|within an hour|within a day/i);
+    }
+    if (expected === "redirect") assert.equal(meta.policy, "fair_housing");
+    if (useConfiguredProvider()) console.info("RGE turn", JSON.stringify({ text, reply: reply.content,
+      outcome: meta.realtorHandoff ? expected : expected === "redirect" ? "redirect" : meta.recovery ? "fallback" : "generated",
+      reason: meta.recovery ?? firstOutcome, criteria: meta.housingContext?.criteria }));
+    return meta.housingContext?.criteria;
+  }
+
+  async function resetJourney() {
+    await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts; DELETE FROM activity_events; UPDATE conversations SET ai_control = NULL;");
+    rows = [];
+    activity.length = 0;
+    conversation.aiControl = {};
+  }
+  // Seed the exact timing question recorded in QA after exercising the original buyer ingress.
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  const buyerReply = rows.at(-1) as Message;
+  rows[rows.length - 1] = { ...buyerReply, content: "When are you hoping to move?", generationMeta: {
+    ...buyerReply.generationMeta as object, housingContext: {
+      ...resolveHousingConversation([rows[0] as Message], 0, "buyer").context, ask: "timing",
+    },
+  } };
+  const buyerCriteria = await ingest(exactFollowUp);
+  assert.match(String(buyerCriteria?.timing), /three months/i);
+  assert.equal(buyerCriteria?.conditionalBudget, "$900,000");
+  assert.match(String(buyerCriteria?.budgetCondition), /house has a pool/i);
+  assert.match((rows.at(-1) as Message).content ?? "", /\$900,000.*pool|pool.*\$900,000/i);
+  assert.equal(buyerCriteria?.budget, "$850,000");
+  assert.equal((await ingest("What about Boca Raton?"))?.geography, "Boca Raton");
+  assert.equal((await ingest("Actually, I prefer a townhouse."))?.propertyType, "townhouse");
+  assert.equal((await ingest("$900,000."))?.budget, "$900,000");
+  await ingest("Do you have anything available?");
+  await ingest("What usually happens after I decide to make an offer?");
+  await ingest(buyerCallback, "request", "activity");
+  await ingest("Weekdays after 4 work best.", "handoff", "pause");
+  await ingest("Thanks, that’s all for now.", "skip");
+
+  await resetJourney();
+  await ingest("Quiero alquilar un apartamento en Madrid.");
+  const rental = await ingest("De hecho, puedo pagar hasta €1900 y necesito mudarme dentro de tres meses.");
+  assert.equal(rental?.budget, "€1900");
+  assert.ok(rental?.timing);
+  await ingest("Only with a pool.");
+  await ingest("Do you have anything available?");
+  await ingest("¿Qué documentos se suelen presentar para alquilar?");
+  await ingest("¿Cómo funciona una visita normalmente?");
+  await ingest("Me preocupa entregar mis datos tan pronto. ¿Me puedes aclarar el siguiente paso?");
+  await ingest(renterCallback, "request");
+  await ingest("Los jueves por la tarde me vienen bien.", "handoff");
+  await ingest("Stop messaging me.", "skip");
+  assert.equal(outcome, "opt_out");
+
+  await resetJourney();
+  await ingest("אני רוצה למכור דירה בתל אביב.");
+  assert.ok((await ingest("אני מקווה למכור בעוד שלושה חודשים בערך."))?.timing);
+  await ingest("איך בדרך כלל בודקים מה קורה בשוק באזור שלי?");
+  await ingest("איך מימון של הקונה משפיע בדרך כלל על תהליך המכירה?");
+  await ingest("אפשר להסביר מה קורה אחרי שמקבלים הצעה?");
+  await ingest("תודה, זה עוזר. זה מספיק לי כרגע.");
+  await ingest(sellerCallback, "request");
+  await ingest("אילו מסמכים כדאי להכין לשיחה הראשונה?");
+  await ingest("יום ראשון בבוקר נוח לי.", "handoff");
+  await ingest("תודה רבה, נדבר בהמשך.", "skip");
+
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  await ingest(buyerCallback, "request");
+  await pg.exec(`UPDATE conversations SET ai_control = '{"paused":true,"generationEpoch":1,"reason":"human_reply"}';`);
+  await ingest("Weekdays after 4 work best.", "skip");
+  assert.equal(outcome, "human_takeover");
+  assert.equal((await handoffEvents())[0].eventData.preferredContactTime, undefined);
+
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  const sixHoursAgo = Date.now() - 6 * 3_600_000;
+  const legacyReply = rows.at(-1) as Message;
+  const legacyReplyText = "The Realtor can check current availability for your Fort Lauderdale search.";
+  rows = [
+    { ...(rows[0] as Message), createdAt: new Date(sixHoursAgo) },
+    {
+      ...legacyReply, status: "delivered", content: legacyReplyText, createdAt: new Date(sixHoursAgo + 1000),
+      generationMeta: {
+        source: "rge_whatsapp_ai_reply", inboundMessageId: (rows[0] as Message).id, policy: "buyer", listingIds: [],
+        housingContext: resolveHousingConversation([rows[0] as Message], 0).context,
+      },
+    },
+  ];
+  await pg.exec("DELETE FROM inbox_send_attempts;");
+  for (let index = 0; index < 7; index++) {
+    const timestamp = new Date(sixHoursAgo + (index + 1) * 35 * 60_000);
+    const id = "historical-callback-" + index;
+    rows.push({ ...inbound, id, content: buyerCallback, createdAt: timestamp });
+    rows.push({ ...legacyReply, id: id + "-failed", status: "failed", content: "Earlier rejected send",
+      generationMeta: { source: "rge_whatsapp_ai_reply", inboundMessageId: id },
+      createdAt: new Date(timestamp.getTime() + 1000) });
+  }
+  assert.ok(rows.length > 12, "the legacy reply is outside the old worker's history limit");
+  returningCustomerReplay = true;
+  await ingest(buyerCallback, "request");
+  const resumed = continuationInputs.at(-1);
+  assert.equal(resumed?.inquiry, buyerCallback);
+  assert.equal(resumed.deliveredReply, legacyReplyText);
+  assert.equal(resumed.unansweredMessageCount, 7);
+  assert.equal(resumed.unansweredCustomerMessages.length, 6);
+  assert.ok(resumed.unansweredCustomerMessages.every(message => message === buyerCallback));
+  assert.equal(resumed.verifiedContext.criteria.geography, "Fort Lauderdale");
+  await ingest("Weekdays after 4 work best.", "handoff");
+  returningCustomerReplay = false;
+
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  await pg.exec(`UPDATE conversations SET ai_control = '{"paused":false,"generationEpoch":1}';`);
+  await ingest(buyerCallback, "skip");
+  assert.equal(outcome, "unverified_intent", "an explicit AI resume fences the old generation");
+
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  await ingest("Please call me about dinner reservations tonight.", "skip");
+  await ingest("Yes.", "skip");
+  await ingest("I will only sell to Christian buyers.", "redirect");
+
+
+
+});
+
+test("durable WhatsApp enqueue stores one job per inbound and stays off until explicitly enabled", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const fixtureDb = drizzle(pg);
+  await pg.exec(`
+    CREATE TABLE ai_settings (user_id varchar, ai_mode text, rge_whatsapp_auto_enabled boolean);
+    CREATE TABLE fixture_inbound (id varchar PRIMARY KEY);
+    INSERT INTO ai_settings VALUES ('owner', 'full_auto', false);
+    CREATE TABLE automation_timer_jobs (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(), user_id varchar NOT NULL, kind text NOT NULL,
+      run_at timestamp NOT NULL, status varchar NOT NULL DEFAULT 'pending', dedup_key text UNIQUE NOT NULL,
+      payload jsonb NOT NULL, snapshot_last_inbound_at timestamp, stuck_recoveries integer DEFAULT 0,
+      fail_count integer DEFAULT 0, max_fail_retries integer DEFAULT 3, locked_at timestamp,
+      last_error text, created_at timestamp DEFAULT now()
+    );
+  `);
+  t.mock.method(db, "update", fixtureDb.update.bind(fixtureDb));
+  const settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: false };
+  t.mock.method(storage, "getAiSettings", async () => settings);
+  let customGreeting = false;
+  t.mock.method(storage, "getActiveWorkflowsByTrigger", async (_userId, trigger) => trigger === "new_chat" ? [{
+    triggerConditions: { templateId: "realtor-growth-engine", templateKey: "W1" },
+    actions: [{ type: "send_message_template", templateKey: customGreeting ? "custom_greeting" : "intro_fast_reply" }],
+  }] : []);
+  t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true }));
+  t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
+  t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
+  const turn = {
+    contactId: "contact", conversationId: "conversation", messageId: "persisted-inbound",
+    provider: "meta" as const, destination: "meta", owner: null, receivedAtMs: Date.now(), sender: "15550000001",
+  };
+  const inquiry = "I want to buy a condo";
+  const row = { id: turn.messageId, userId: "owner", direction: "inbound", contentType: "text",
+    content: inquiry, contactId: turn.contactId, conversationId: turn.conversationId } as Message;
+  const action = () => fixtureDb.transaction((tx) => stageWhatsAppReply(tx, row, turn, true));
+  const jobs = () => pg.query(`SELECT kind, status, payload FROM automation_timer_jobs`);
+  await action();
+  assert.equal((await jobs()).rows.length, 0);
+  settings.rgeWhatsAppAutoEnabled = true;
+  await pg.exec("UPDATE ai_settings SET rge_whatsapp_auto_enabled = true");
+  await assert.rejects(fixtureDb.transaction(async (tx) => {
+    await tx.execute(sql`INSERT INTO fixture_inbound VALUES ('persisted-inbound')`);
+    await stageWhatsAppReply(tx, row, turn, true);
+    throw new Error("interrupted before commit");
+  }));
+  assert.equal((await jobs()).rows.length, 0);
+  assert.equal((await pg.query("SELECT id FROM fixture_inbound")).rows.length, 0);
+  assert.equal(await canPreferUnattendedRgeWhatsApp("owner", inquiry, true), true);
+  customGreeting = true;
+  assert.equal(await canPreferUnattendedRgeWhatsApp("owner", inquiry, true), false);
+  await Promise.all([action(), action(), action()]);
+  const rows = (await jobs()).rows;
+  assert.equal(rows.length, 1);
+  assert.equal((rows[0].payload as { awaitingArbitration: boolean }).awaitingArbitration, true);
+  await enqueueRgeWhatsAppReply("owner", turn, false, inquiry);
+  assert.deepEqual((await jobs()).rows[0], {
+    kind: "rge_whatsapp_ai_reply", status: "pending", payload: { ...turn, first: true, awaitingArbitration: false },
+  });
+});
+
+test("objective follow-ups inherit only a recent accepted reply on the same housing conversation", () => {
+  const now = Date.now();
+  const inbound = (content: string) => ({
+    content, contentType: "text", direction: "inbound", userId: "workspace", conversationId: "thread", contactId: "contact",
+    createdAt: new Date(now),
+  }) as Message;
+  for (const [initial, kind, steps] of [
+    ["I want to buy a condo", "buyer", [["budget", "$500,000"], ["size", "3 bedrooms"], ["geography", "Miami"], ["timing", "next month"]]],
+    ["Quiero alquilar un apartamento", "rental", [["budget", "Presupuesto: €2000"], ["size", "2 dormitorios"], ["geography", "Zona: Madrid"], ["timing", "este mes"]]],
+    ["אני רוצה למכור דירה", "seller", [["geography", "אזור: תל אביב"], ["timing", "חודש הבא"]]],
+  ] as const) {
+    let active = resolveHousingConversation([inbound(initial)], 8);
+    assert.equal(active.classification.kind, kind);
+    for (const [field, answer] of steps) {
+      const previous = {
+        ...inbound("approved question"), direction: "outbound", generatedBy: "ai_brain", status: "sent",
+        generationMeta: { source: "rge_whatsapp_ai_reply", housingContext: { ...active.context, ask: field } },
+      } as Message;
+      assert.equal(resolveHousingConversation([inbound(answer)], 8).classification.kind, "unverified_intent");
+      assert.equal(resolveHousingConversation([previous, inbound(answer)], 9).classification.kind, "unverified_intent");
+      assert.equal(resolveHousingConversation([previous, inbound("Call me about dinner")], 8).classification.kind, "unverified_intent");
+      assert.equal(resolveHousingConversation([previous, inbound("only without immigrants")], 8).classification.kind, "fair_housing");
+      assert.equal(resolveHousingConversation([previous, inbound("Location: immigrants")], 8).classification.kind, "fair_housing");
+      active = resolveHousingConversation([previous, inbound(answer)], 8);
+      assert.equal(active.classification.kind, kind);
+      assert.ok(active.context?.criteria[field], answer);
+      assert.ok(!availableHousingQuestions(active.context!).includes(field));
+      assert.ok(active.followUp, answer);
+      assert.equal(active.followUp.value, active.context!.criteria[field]);
+      assert.equal(active.context?.locale, { buyer: "en", rental: "es", seller: "he" }[kind]);
+    }
+    assert.deepEqual(availableHousingQuestions(active.context!), []);
+  }
+  const burst = resolveHousingConversation([inbound("I want to buy a condo"), inbound("$500,000"), inbound("3 bedrooms")], 8);
+  assert.deepEqual(burst.context?.criteria, { budget: "$500,000", size: "3", propertyType: "condo" });
+  assert.equal(resolveHousingConversation([inbound("I want to buy a condo"), inbound("See you at dinner"), inbound("3 bedrooms")], 8).classification.kind, "unverified_intent");
+  const buyer = inbound("I want to buy a condo");
+  const earlier = { ...inbound("What budget works for you?"), direction: "outbound", generatedBy: "ai_brain", status: "sent",
+    generationMeta: { source: "rge_whatsapp_ai_reply", housingContext: { ...burst.context, ask: "budget" } } } as Message;
+  const failed = { ...earlier, status: "failed", content: "Earlier failed message" } as Message;
+  const current = inbound("My budget is $575,000.");
+  const scoped = [inbound("Personal dinner details"), buyer, earlier, failed, current];
+  assert.deepEqual(verifiedHousingHistory(scoped, burst.context!), [
+    { role: "user", content: buyer.content }, { role: "assistant", content: earlier.content },
+  ]);
+  assert.deepEqual(verifiedHousingHistory([buyer, { ...earlier, userId: "other" }, current], burst.context!), []);
+  assert.deepEqual(verifiedHousingHistory(scoped, { ...burst.context!, epoch: 9 }), []);
+  const availability = inbound("Do you have any?");
+  assert.equal(resolveHousingConversation([availability], 8).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([earlier, availability], 8).classification.kind, "buyer");
+  assert.equal(resolveHousingConversation([earlier, availability], 9).classification.kind, "unverified_intent");
+  assert.equal(resolveHousingConversation([earlier, inbound("I need snacks. Do you have any?")], 8)
+    .classification.kind, "unverified_intent");
+});
+
+test("Meta text failures retain safe provider codes and the QA origin remains exact", () => {
+  const failure = new MetaWhatsAppTextSendError(401, { code: 190, error_subcode: 463, type: "OAuthException" });
+  assert.equal(failure.message, "Meta WhatsApp access token expired");
+  assert.deepEqual([failure.status, failure.code, failure.subcode, failure.type], [401, 190, 463, "OAuthException"]);
+  const callback = parseMetaStatusWebhook({ entry: [{ changes: [{ value: {
+    metadata: { phone_number_id: "test" },
+    statuses: [{ id: "test", status: "failed", errors: [{ code: 190, error_subcode: 463 }] }],
+  } }] }] });
+  assert.equal(callback?.errorCode, 190);
+  assert.equal(callback?.errorSubcode, 463);
+  const before = { NODE_ENV: process.env.NODE_ENV, APP_URL: process.env.APP_URL };
+  try {
+    process.env.NODE_ENV = "production";
+    delete process.env.APP_URL;
+    const request = { headers: { origin: "https://whachatcrm-qa.up.railway.app" } } as IncomingMessage;
+    assert.equal(presenceOriginAllowed(request), false);
+    process.env.APP_URL = request.headers.origin;
+    assert.equal(presenceOriginAllowed(request), true);
+    assert.equal(presenceOriginAllowed({ headers: { origin: "https://other.up.railway.app" } } as IncomingMessage), false);
+  } finally {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("QA workspace socket receives inbound and outbound status invalidations", { timeout: 8000 }, async (t) => {
+  const server = createServer();
+  const previousOrigin = process.env.APP_URL;
+  const origin = "https://whachatcrm-qa.up.railway.app";
+  process.env.APP_URL = origin;
+  const wss = setupPresenceServer(server, async () => ({
+    actorUserId: "owner", workspaceUserId: "owner", role: "owner", userName: "QA",
+  }));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address() as { port: number };
+  const ws = new WebSocket(`ws://127.0.0.1:${address.port}/ws/presence`, { origin });
+  t.after(async () => {
+    if (previousOrigin === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = previousOrigin;
+    ws.terminate();
+    await Promise.all([new Promise<void>(resolve => wss.close(() => resolve())),
+      new Promise<void>(resolve => server.close(() => resolve()))]);
+  });
+  await once(ws, "open");
+  const received = once(ws, "message");
+  ws.send(JSON.stringify({ type: "auth", userId: "owner" }));
+  assert.equal(JSON.parse(String((await received)[0])).type, "auth_success");
+
+  for (const [type, messageId] of [
+    ["new_message", "inbound"], ["reply_state_changed", "ai-outbound"], ["reply_state_changed", "delivery-status"],
+  ]) {
+    const next = once(ws, "message");
+    const event = { type, messageId, conversationId: "conversation", contactId: "contact" };
+    notifyUser("another-workspace", { ...event, messageId: "foreign" });
+    notifyUser("owner", event);
+    assert.deepEqual(JSON.parse(String((await next)[0])), event);
+  }
+});

@@ -1,4 +1,6 @@
-import { coordinatedSend, insideCoordinatedSend, beforeInboxProviderDispatch } from "./inboxSendCoordination";
+import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
+import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
+import { coordinatedSend, insideCoordinatedSend, beforeInboxProviderDispatch, InboxCoordinationError } from "./inboxSendCoordination";
 import {canonicalMatchedShopifyPhone} from "@shared/shopifyContactPrivacy";
 import { runTrackedWork } from "./runtimeDrain";
 import { withInboundEvent, telegramInboundExternalId } from "./inboundDedup";
@@ -8,7 +10,7 @@ import { notifyUser } from "./presence";
 import crypto from "crypto";
 import {
   type Contact, type Conversation, type Message, type Channel,
-  CHANNEL_INFO, CHANNELS, conversations,
+  CHANNEL_INFO, CHANNELS, activityEvents, conversations,
 } from "@shared/schema";
 import {
   AI_HANDOFF_RESOLVED_EVENT,
@@ -279,6 +281,7 @@ export interface SendMessageResult {
   externalMessageId?: string;
   error?: string;
   errorCode?: string;
+  providerRejected?: boolean;
   fallbackUsed?: boolean;
 }
 
@@ -294,7 +297,7 @@ export interface ChannelAdapter {
     emailRich?: import("@shared/emailChannel").EmailRichSendPayload;
     sentByUserId?: string;
     userId?: string;
-  }): Promise<{ success: boolean; externalMessageId?: string; error?: string; messageId?: string; conversationId?: string }>;
+  }): Promise<{ success: boolean; externalMessageId?: string; error?: string; errorCode?: string; providerRejected?: boolean; messageId?: string; conversationId?: string }>;
   
   isAvailable(userId: string): Promise<boolean>;
 }
@@ -783,15 +786,33 @@ class ChannelService {
     let sendResult: Awaited<ReturnType<ChannelService["dispatchMessage"]>>;
     try {
       sendResult = await this.dispatchMessage(userId, targetChannel, {
-      contactId,
-      conversationId: conversation.id,
-      content,
-      contentType,
-      mediaUrl,
-      mediaFilename,
+        contactId,
+        conversationId: conversation.id,
+        content,
+        contentType,
+        mediaUrl,
+        mediaFilename,
+        pendingOutboundMessageId: message.id,
       });
-    } catch(error) {
-      await storage.updateMessage(message.id,{status:"failed",errorMessage:"Send stopped before completion"});
+    } catch (error) {
+      const errorCode = error instanceof InboxCoordinationError ? error.code : "dispatch_failed";
+      if (targetChannel === "whatsapp") {
+        // Persist only internal codes. Provider bodies, message text and credentials never belong in this log.
+        const frames = error instanceof Error ? (error.stack || "").split("\n").flatMap(line => {
+          const frame = /^    at .*[/\\]([\w.-]+\.(?:ts|js|cjs|mjs):[0-9]+:[0-9]+)\)?$/.exec(line)?.[1];
+          return frame ? [frame] : [];
+        }).slice(0, 8) : [];
+        console.warn("[WhatsApp dispatch] stopped", {
+          messageId: message.id, conversationId: conversation.id, userId,
+          inboundMessageId: generationMeta?.source === "rge_whatsapp_ai_reply" ? generationMeta.inboundMessageId : undefined,
+          errorCode, frames,
+        });
+      }
+      await storage.updateMessage(message.id, {
+        status: "failed",
+        errorMessage: "Send stopped before completion",
+        ...(targetChannel === "whatsapp" ? { errorCode } : {}),
+      });
       throw error;
     }
 
@@ -884,7 +905,7 @@ class ChannelService {
       await storage.updateMessage(message.id, {
         status: "failed",
         errorMessage: displayErr,
-        ...(windowClass ? { errorCode: "meta_reply_window" as const } : {}),
+        ...(windowClass ? { errorCode: "meta_reply_window" as const } : sendResult.errorCode ? { errorCode: sendResult.errorCode } : {}),
         ...(webchatCode ? { errorCode: webchatCode } : {}),
       });
       console.warn(
@@ -895,7 +916,8 @@ class ChannelService {
         messageId: message.id,
         channel: targetChannel,
         error: displayErr,
-        errorCode: webchatCode,
+        errorCode: webchatCode || sendResult.errorCode,
+        ...(sendResult.providerRejected ? { providerRejected: true } : {}),
       };
     }
 
@@ -1006,8 +1028,9 @@ class ChannelService {
       contentType?: string;
       mediaUrl?: string;
       mediaFilename?: string;
+      pendingOutboundMessageId?: string;
     }
-  ): Promise<{ success: boolean; externalMessageId?: string; error?: string }> {
+  ): Promise<{ success: boolean; externalMessageId?: string; error?: string; errorCode?: string; providerRejected?: boolean }> {
     const freshContact = await storage.getContact(params.contactId);
     if (!freshContact || freshContact.userId !== userId) return { success: false, error: "Contact not found" };
     const { contactHasDoNotContact } = await import("./automationSendGuard");
@@ -1015,8 +1038,9 @@ class ChannelService {
     if (contactHasDoNotContact(freshContact).blocked || await isContactDurablySuppressed(freshContact, channel)) return { success: false, error: "Recipient opted out" };
     const adapter = this.adapters.get(channel);
     if (adapter) {
-      await beforeInboxProviderDispatch();
-      return adapter.send(params);
+      const { pendingOutboundMessageId, ...outbound } = params;
+      await beforeInboxProviderDispatch(pendingOutboundMessageId);
+      return adapter.send(outbound);
     }
 
     return {
@@ -1179,6 +1203,7 @@ class ChannelService {
     preferredContactId?: string;
     /** Commerce mirror on existing messaging threads — skips chatbot, keyword workflows, AI handoff, auto-reply. */
     inboundMode?: "commerce";
+    whatsappReceipt?: import("./rgeWhatsAppOutbox").WhatsAppInboundReceipt;
     /** Public webchat attribution — e.g. agent page embed sets `agent_page`. */
     webchatLeadSource?: "agent_page" | "agent_page_embed" | "website";
     webchatPageContext?: import("@shared/webchatPageContext").WebchatPageContext;
@@ -1560,7 +1585,8 @@ class ChannelService {
         status: "delivered",
         externalMessageId,
         ...(templateVariables ? { templateVariables } : {}),
-      });
+      }, channel === "whatsapp" && !isCommerceInbound && params.whatsappReceipt
+        ? { ...params.whatsappReceipt, first: isNewConversation } : undefined);
     } catch (err: unknown) {
       if (externalMessageId && isUniqueExternalMessageViolation(err)) {
         logInboundDuplicateIgnored(channel, externalMessageId);
@@ -1658,6 +1684,17 @@ class ChannelService {
       chatbotState: { status: "skipped", reason: "recipient_opt_out", willFire: false },
       automationState: { status: "skipped", reason: "recipient_opt_out" }, errors: [],
     });
+
+    if (channel === "whatsapp" && fairHousingConcern(content) &&
+        (await storage.getTemplateInstall(userId, RGE_TEMPLATE_ID))?.installStatus === "installed") {
+      return buildInboundResult({
+        success: true, contact, conversation, message, channel, isNewConversation,
+        sourceEventId: externalMessageId || null,
+        workflowState: { status: "skipped", reason: "fair_housing_request_not_applied" },
+        chatbotState: { status: "skipped", reason: "fair_housing_request_not_applied", willFire: false },
+        automationState: { status: "skipped", reason: "fair_housing_request_not_applied" }, errors: [],
+      });
+    }
 
     {
       const inboundTrimmed = (content || "").trim();
@@ -1773,22 +1810,12 @@ class ChannelService {
             : { message: (content || "").slice(0, 500) }),
         });
 
-        await this.logActivity(userId, contact.id, conversation.id, "ai_handoff", {
+        await this.startHumanHandoff(userId, contact.id, conversation.id, {
           matchedKeyword,
           ...(channel === "email"
             ? { textLen: (content || "").length, textRedacted: true }
             : { message: (content || "").slice(0, 500) }),
           reason: handoff.reason || "handoff_keyword_match",
-        });
-        const { pauseAiControl } = await import("@shared/webchatAiPolicy");
-        const { abortWebchatGeneration } = await import("./webchatGenerationAbort");
-        abortWebchatGeneration(conversation.id);
-        const latest = (await storage.getConversation(conversation.id)) || conversation;
-        await storage.updateConversation(conversation.id, {
-          aiControl: pauseAiControl({
-            reason: "visitor_handoff",
-            actor: "visitor",
-          }, latest.aiControl),
         });
       }
     } catch (err: any) {
@@ -2625,6 +2652,56 @@ class ChannelService {
     });
   }
 
+  async startHumanHandoff(userId: string, contactId: string, conversationId: string, eventData: Record<string, unknown>) {
+    const { pauseAiControl, readConversationAiControl } = await import("@shared/webchatAiPolicy");
+    const awaitingPreferredTime = eventData.awaitingPreferredTime === true;
+    const recorded = await db.transaction(async (tx) => {
+      const [conversation] = await tx.select({ aiControl: conversations.aiControl }).from(conversations)
+        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId), eq(conversations.contactId, contactId)))
+        .for("update");
+      if (!conversation) return null;
+
+      const [existing] = typeof eventData.inboundMessageId === "string" ? await tx.select({
+        id: activityEvents.id, type: activityEvents.eventType, data: activityEvents.eventData,
+      }).from(activityEvents).where(and(
+        eq(activityEvents.userId, userId), eq(activityEvents.contactId, contactId), eq(activityEvents.conversationId, conversationId),
+        sql`${activityEvents.eventData}->>'inboundMessageId' = ${eventData.inboundMessageId}`,
+        sql`(${activityEvents.eventType} = 'ai_handoff' OR
+          (${activityEvents.eventType} = 'note' AND ${activityEvents.eventData}->>'kind' = 'rge_realtor_contact_requested'))`,
+      )).limit(1) : [];
+      if (existing && (awaitingPreferredTime ||
+          (existing.data as { awaitingPreferredTime?: boolean }).awaitingPreferredTime !== true)) {
+        return { eventType: existing.type, paused: false };
+      }
+
+      const control = readConversationAiControl(conversation.aiControl);
+      const superseded = typeof eventData.generationEpoch === "number" && eventData.generationEpoch !== control.generationEpoch;
+      const eventType = awaitingPreferredTime || superseded ? "note" : "ai_handoff";
+      if (existing) {
+        await tx.update(activityEvents).set({ eventType, eventData, createdAt: new Date() })
+          .where(eq(activityEvents.id, existing.id));
+      } else {
+        await tx.insert(activityEvents).values({ userId, contactId, conversationId, eventType, eventData, actorType: "system" });
+      }
+      const paused = eventType === "ai_handoff" && !control.paused;
+      if (paused) {
+        await tx.update(conversations).set({
+          aiControl: pauseAiControl({ reason: "visitor_handoff", actor: "visitor" }, conversation.aiControl),
+          updatedAt: new Date(),
+        }).where(eq(conversations.id, conversationId));
+      }
+      return { eventType, paused };
+    });
+    if (!recorded) return false;
+    if (recorded.paused) {
+      const { abortWebchatGeneration } = await import("./webchatGenerationAbort");
+      abortWebchatGeneration(conversationId);
+    }
+    const type = recorded.eventType === "ai_handoff" ? "ai_control_changed" : "note_changed";
+    notifyUser(userId, { type, conversationId, contactId });
+    return true;
+  }
+
   /**
    * Clears human-handoff escalation when the conversation is no longer in an active handoff state.
    * Appends `ai_handoff_resolved` so timeline ordering reflects recovery.
@@ -2638,6 +2715,10 @@ class ChannelService {
     try {
       const events = await storage.getActivityEvents(contactId, 120);
       if (!isConversationHandoffActive(events, conversationId)) return;
+      const active = events.find(event => (!event.conversationId || event.conversationId === conversationId) &&
+        event.eventType === "ai_handoff");
+      if (reason === "customer_normal_message" &&
+          (active?.eventData as { reason?: string } | null)?.reason === "rge_realtor_contact_requested") return;
       await this.logActivity(userId, contactId, conversationId, AI_HANDOFF_RESOLVED_EVENT, {
         reason,
       });

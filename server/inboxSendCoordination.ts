@@ -36,6 +36,7 @@ interface Context extends SendTarget {
   ai: boolean;
   leaseId?: string;
   aiEpoch?: number;
+  beforeDispatch?: (pendingOutboundMessageId?: string) => Promise<void>;
 }
 const sending = new AsyncLocalStorage<Context>();
 function stable(value: unknown): unknown {
@@ -128,7 +129,7 @@ async function aiAllowed(ctx: Context) {
     .where(eq(contacts.id, ctx.contactId));
   if (contact?.paused) throw new InboxCoordinationError("automations_paused");
 }
-export async function beforeInboxProviderDispatch() {
+export async function beforeInboxProviderDispatch(pendingOutboundMessageId?: string) {
   const ctx = sending.getStore();
   if (!ctx) return;
   assertInboxFence();
@@ -139,6 +140,8 @@ export async function beforeInboxProviderDispatch() {
   )
     throw new InboxCoordinationError("workspace_access_revoked", 403);
   if (ctx.ai) await aiAllowed(ctx);
+  await ctx.beforeDispatch?.(pendingOutboundMessageId);
+  assertInboxFence();
   await db
     .update(inboxSendAttempts)
     .set({ state: "dispatching", updatedAt: new Date() })
@@ -146,7 +149,7 @@ export async function beforeInboxProviderDispatch() {
   ctx.dispatched = true;
 }
 export async function coordinatedSend<
-  T extends { success?: boolean; conversationId?: string; messageId?: string },
+  T extends { success?: boolean; conversationId?: string; messageId?: string; providerRejected?: boolean },
 >(
   input: SendTarget & {
     actorId?: string;
@@ -157,6 +160,7 @@ export async function coordinatedSend<
     leaseId?: string;
     aiEpoch?: number;
     reviewedRevision?: string;
+    beforeDispatch?: (pendingOutboundMessageId?: string) => Promise<void>;
   },
   work: () => Promise<T>,
 ): Promise<T> {
@@ -329,7 +333,7 @@ export async function coordinatedSend<
         const result = await sending.run(ctx, work);
         const state = result.success
           ? "sent"
-          : ctx.dispatched
+          : ctx.dispatched && !(input.channel === "whatsapp" && result.providerRejected)
             ? "unknown"
             : "failed";
         await db
@@ -345,18 +349,22 @@ export async function coordinatedSend<
           throw new InboxCoordinationError("delivery_unknown", 409, {
             attemptId,
           });
-        notifyUser(input.workspaceId, {
-          type: "reply_state_changed",
-          conversationId: result.conversationId || input.conversationId,
-          contactId: input.contactId,
-        });
+        if (input.channel !== "whatsapp") {
+          notifyUser(input.workspaceId, {
+            type: "reply_state_changed",
+            conversationId: result.conversationId || input.conversationId,
+            contactId: input.contactId,
+          });
+        }
         return result;
       } catch (error) {
         await db
           .update(inboxSendAttempts)
           .set({
             state: ctx.dispatched ? "unknown" : "failed",
-            result: { success: false, error: "send_failed" },
+            result: { success: false, error: "send_failed",
+              ...(error instanceof InboxCoordinationError ? { errorCode: error.code } : {}),
+            },
             updatedAt: new Date(),
           })
           .where(
@@ -370,6 +378,10 @@ export async function coordinatedSend<
             attemptId,
           });
         throw error;
+      } finally {
+        if (input.channel === "whatsapp") notifyUser(input.workspaceId, {
+          type: "reply_state_changed", conversationId: input.conversationId, contactId: input.contactId,
+        });
       }
     })
     .catch(async (error) => {

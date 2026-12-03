@@ -802,6 +802,18 @@ function formatContactActivity(event: TimelineEventLike): { title: string; detai
     }
   }
 
+  if (kind === "rge_realtor_contact_requested" || data.reason === "rge_realtor_contact_requested") {
+    const request = typeof data.message === "string" ? formatActivityDetailText(data.message) : "";
+    const timing = typeof data.preferredContactTime === "string" ? formatActivityDetailText(data.preferredContactTime) : "";
+    const status = timing ? i18n.t("inboxUi.realtorPreferredTime", { timing }) :
+      data.awaitingPreferredTime === true ? i18n.t("inboxUi.realtorAwaitingTime") : "";
+    return {
+      title: i18n.t("inboxUi.realtorContactRequested"),
+      detail: [request, status].filter(Boolean).join(" · "),
+      tone: "amber",
+    };
+  }
+
   if (event.eventType === "ai_handoff") {
     return {
       title: i18n.t("inboxUi.followUpNeeded"),

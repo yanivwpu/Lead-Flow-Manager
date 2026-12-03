@@ -2779,6 +2779,9 @@ export function RealtorGrowthEngine() {
           data-testid="rge-dashboard-top-grid"
         >
           <div className="min-w-0 space-y-4" data-testid="rge-dashboard-main">
+            <Link href="/app/ai-brain" className="inline-block text-sm font-medium underline">
+              {t("brain3d.whatsappUnattendedOptIn")}
+            </Link>
             <Card className="min-w-0">
               <CardHeader className="p-4 pb-3">
                 <CardTitle className="flex items-center gap-2 text-lg">

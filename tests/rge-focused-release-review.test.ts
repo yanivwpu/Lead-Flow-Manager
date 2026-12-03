@@ -87,15 +87,16 @@ try {
   // Delayed property qualification rechecks current data even with an eligible snapshot.
   const staleEligibleContact = {...contact(), buyerPreferenceProfile: {...profile, agentConfirmedAt: "2026-01-01"}};
   assert.equal((await executeWorkflowActions(workflow("W4"), null, {}, staleEligibleContact)).blockedReason, "contact_intent_ineligible");
+  (storage as any).getAiSettings = async () => ({ aiMode: "suggest_only", rgeWhatsAppAutoEnabled: false });
   let skipped = "";
   (storage as any).markAutomationTimerJobSkipped = async (_id: string, reason: string) => {skipped = reason;};
   await processAutomationTimerJob({id: "queued-property", userId: "tenant", kind: "w2_qualification", payload: {userId: "tenant", contactId: "contact", text: "Should never send"}} as any);
-  assert.equal(skipped, "contact_intent_ineligible");
+  assert.equal(skipped, "w2_send_not_authorized");
   const queued: any[] = [];
   (storage as any).cancelPendingAutomationTimerJobsForUserContactKinds = async () => {};
   (storage as any).createAutomationTimerJob = async (job: any) => {queued.push(job); return job;};
   await scheduleW2FollowUpTimers({userId: "tenant", contactId: "contact", qualificationText: "property qualification", routingText: "agent-configured referral", snapshotInboundAt: null});
-  assert.deepEqual(queued.map(job => job.kind), ["w2_routing"], "referral routing is independent of property matching");
+  assert.deepEqual(queued, [], "routing without an authorized WhatsApp turn is not queued");
 
   // Explicit confirmation is usable from the existing editor and cannot be stamped by automatic merges.
   const client = new QueryClient({defaultOptions: {queries: {queryFn: async () => ({})}}});
