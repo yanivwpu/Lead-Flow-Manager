@@ -14,7 +14,10 @@ const bedroomWords: Readonly<Record<string, number>> = {
 export function normalizeHousingBedroomCounts(text: string) {
   return text.replace(
     /(?<![\p{L}\p{N}])([\p{L}]{2,8})(?=[-‐‑ ](?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים|חדרי שינה)(?![\p{L}\p{N}]))/giu,
-    (word) => Object.hasOwn(bedroomWords, word.toLowerCase()) ? String(bedroomWords[word.toLowerCase()]) : word,
+    (word) => {
+      const key = word.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(bedroomWords, key) ? String(bedroomWords[key]) : word;
+    },
   );
 }
 export function normalizeHousingMinimumArea(text: string) {
