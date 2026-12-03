@@ -107,7 +107,7 @@ const qaReasons = new Set([
   "action_invalid_output", "action_not_available", "action_low_confidence", "action_review_requested",
   "reply_context_changed", "draft_fair_housing", "business_hours_policy", "canned_reply_configured",
   "draft_ungrounded", "draft_repeats_context", "draft_out_of_scope", "draft_verification_unavailable",
-  "reply_conflict", "automations_paused", "duplicate", "do_not_contact", "fair_housing_redirect_sent", "realtor_handoff_sent",
+  "reply_conflict", "automations_paused", "duplicate", "do_not_contact", "fair_housing_redirect_sent", "realtor_handoff_sent", "realtor_handoff_awaiting_time",
 ]);
 
 function isDedicatedQa() {
