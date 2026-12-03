@@ -570,6 +570,10 @@ export function UnifiedInbox() {
           if (msg.type === "inbox_resync" || msg.type === "auth_success") {
             queryClient.invalidateQueries({queryKey:["/api/inbox"]});queryClient.invalidateQueries({queryKey:["/api/conversations"]});queryClient.invalidateQueries({queryKey:["/api/contacts"]});
           }
+          if (["note_changed", "ai_control_changed"].includes(msg.type) && typeof msg.contactId === "string") {
+            queryClient.invalidateQueries({ queryKey: [`/api/contacts/${msg.contactId}/timeline?limit=60`] });
+            queryClient.invalidateQueries({ queryKey: ["/api/contacts", msg.contactId, "timeline"] });
+          }
           if(["note_changed","ai_control_changed","reply_state_changed"].includes(msg.type)){
             if(typeof msg.contactId==="string")queryClient.invalidateQueries({queryKey:["/api/contacts",msg.contactId]});
             if(typeof msg.conversationId==="string")queryClient.invalidateQueries({queryKey:["/api/conversations",msg.conversationId]});

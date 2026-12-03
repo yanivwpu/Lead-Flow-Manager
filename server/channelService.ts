@@ -10,7 +10,7 @@ import { notifyUser } from "./presence";
 import crypto from "crypto";
 import {
   type Contact, type Conversation, type Message, type Channel,
-  CHANNEL_INFO, CHANNELS, conversations,
+  CHANNEL_INFO, CHANNELS, activityEvents, conversations,
 } from "@shared/schema";
 import {
   AI_HANDOFF_RESOLVED_EVENT,
@@ -2653,23 +2653,52 @@ class ChannelService {
   }
 
   async startHumanHandoff(userId: string, contactId: string, conversationId: string, eventData: Record<string, unknown>) {
-    const conversation = await storage.getConversation(conversationId);
-    if (conversation?.userId !== userId || conversation.contactId !== contactId) return false;
-    if (eventData.inboundMessageId) {
-      const events = await storage.getActivityEvents(contactId, 80);
-      if (events.some(event => event.conversationId === conversationId && event.eventType === "ai_handoff" &&
-          (event.eventData as { inboundMessageId?: string } | null)?.inboundMessageId === eventData.inboundMessageId)) return true;
-    }
-    await this.logActivity(userId, contactId, conversationId, "ai_handoff", eventData);
     const { pauseAiControl, readConversationAiControl } = await import("@shared/webchatAiPolicy");
-    const { abortWebchatGeneration } = await import("./webchatGenerationAbort");
-    abortWebchatGeneration(conversationId);
-    if (!readConversationAiControl(conversation.aiControl).paused) {
-      await storage.updateConversation(conversationId, {
-        aiControl: pauseAiControl({ reason: "visitor_handoff", actor: "visitor" }, conversation.aiControl),
-      });
+    const awaitingPreferredTime = eventData.awaitingPreferredTime === true;
+    const recorded = await db.transaction(async (tx) => {
+      const [conversation] = await tx.select({ aiControl: conversations.aiControl }).from(conversations)
+        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId), eq(conversations.contactId, contactId)))
+        .for("update");
+      if (!conversation) return null;
+
+      const [existing] = typeof eventData.inboundMessageId === "string" ? await tx.select({
+        id: activityEvents.id, type: activityEvents.eventType, data: activityEvents.eventData,
+      }).from(activityEvents).where(and(
+        eq(activityEvents.userId, userId), eq(activityEvents.contactId, contactId), eq(activityEvents.conversationId, conversationId),
+        sql`${activityEvents.eventData}->>'inboundMessageId' = ${eventData.inboundMessageId}`,
+        sql`(${activityEvents.eventType} = 'ai_handoff' OR
+          (${activityEvents.eventType} = 'note' AND ${activityEvents.eventData}->>'kind' = 'rge_realtor_contact_requested'))`,
+      )).limit(1) : [];
+      if (existing && (awaitingPreferredTime ||
+          (existing.data as { awaitingPreferredTime?: boolean }).awaitingPreferredTime !== true)) {
+        return { eventType: existing.type, paused: false };
+      }
+
+      const control = readConversationAiControl(conversation.aiControl);
+      const superseded = typeof eventData.generationEpoch === "number" && eventData.generationEpoch !== control.generationEpoch;
+      const eventType = awaitingPreferredTime || superseded ? "note" : "ai_handoff";
+      if (existing) {
+        await tx.update(activityEvents).set({ eventType, eventData, createdAt: new Date() })
+          .where(eq(activityEvents.id, existing.id));
+      } else {
+        await tx.insert(activityEvents).values({ userId, contactId, conversationId, eventType, eventData, actorType: "system" });
+      }
+      const paused = eventType === "ai_handoff" && !control.paused;
+      if (paused) {
+        await tx.update(conversations).set({
+          aiControl: pauseAiControl({ reason: "visitor_handoff", actor: "visitor" }, conversation.aiControl),
+          updatedAt: new Date(),
+        }).where(eq(conversations.id, conversationId));
+      }
+      return { eventType, paused };
+    });
+    if (!recorded) return false;
+    if (recorded.paused) {
+      const { abortWebchatGeneration } = await import("./webchatGenerationAbort");
+      abortWebchatGeneration(conversationId);
     }
-    notifyUser(userId, { type: "ai_control_changed", conversationId, contactId });
+    const type = recorded.eventType === "ai_handoff" ? "ai_control_changed" : "note_changed";
+    notifyUser(userId, { type, conversationId, contactId });
     return true;
   }
 

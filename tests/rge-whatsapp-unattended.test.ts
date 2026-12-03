@@ -580,6 +580,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const history = [prior, failed, delivered, inbound];
   let rows: object[] = [...history];
   let outcome = "";
+  let settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: true };
   const activity: Array<{ eventType: string; conversationId: string; eventData: unknown }> = [];
   let providerCalls = 0;
   let selectReview = true;
@@ -588,13 +589,16 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const configuredComplete = aiProvider.complete.bind(aiProvider);
   let beforeDispatch: ((pendingOutboundMessageId?: string) => Promise<void>) | undefined;
   t.mock.method(storage, "getContact", async () => contact);
-  t.mock.method(storage, "getConversation", async () => conversation);
+  let readControl = async (): Promise<unknown> => conversation.aiControl;
+  let readActivity = async () => activity;
+  t.mock.method(storage, "getConversation", async () => ({ ...conversation, aiControl: await readControl() }));
+  t.mock.method(storage, "getActivityEvents", async () => readActivity());
   t.mock.method(storage, "getConversationByContactAndChannel", async () => conversation);
-  t.mock.method(storage, "getAiSettings", async () => ({ aiMode: "full_auto", rgeWhatsAppAutoEnabled: true }));
+  t.mock.method(storage, "getAiSettings", async () => settings);
   t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
   t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true, metaPhoneNumberId: "test-phone-id" }));
-  t.mock.method(storage, "getMessages", async () => rows);
-  t.mock.method(storage, "getActivityEvents", async () => activity);
+  t.mock.method(storage, "getMessages", async (_id, limit) => rows.slice(-(limit ?? 12)));
+  t.mock.method(storage, "getMessage", async (id) => rows.find(row => (row as Message).id === id));
   t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
   t.mock.method(storage, "getAiBusinessKnowledge", async () => undefined);
   t.mock.method(storage, "incrementAiUsage", async () => undefined);
@@ -684,6 +688,24 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       dismissed_reply_message_at timestamp, subject text, re_engagement jsonb, ai_control jsonb, shopping_state jsonb,
       created_at timestamp, updated_at timestamp);
     INSERT INTO conversations(id, user_id, contact_id, channel) VALUES ('conversation','owner','contact','whatsapp');
+    CREATE TABLE activity_events (
+      id text PRIMARY KEY DEFAULT gen_random_uuid(), user_id text, contact_id text,
+      conversation_id text, event_type text, event_data jsonb,
+      actor_type text, actor_id text, created_at timestamp DEFAULT now()
+    );
+    CREATE TABLE injected_handoff_failure (operation text PRIMARY KEY);
+    CREATE FUNCTION fail_handoff_operation() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM injected_handoff_failure WHERE operation = TG_ARGV[0]) THEN
+        RAISE EXCEPTION 'synthetic handoff write failure';
+      END IF;
+      RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER fail_handoff_activity BEFORE INSERT ON activity_events
+      FOR EACH ROW EXECUTE FUNCTION fail_handoff_operation('activity');
+    CREATE TRIGGER fail_handoff_pause BEFORE UPDATE OF ai_control ON conversations
+      FOR EACH ROW EXECUTE FUNCTION fail_handoff_operation('pause');
     CREATE TABLE marketing_suppressions (workspace_user_id text, email_normalized text, scope text, reason text);
     CREATE TABLE inbox_send_attempts (id text PRIMARY KEY, sequence bigserial, workspace_id text, contact_id text,
       conversation_id text, actor_id text, scope text, fingerprint text, state text DEFAULT 'reserved',
@@ -698,6 +720,15 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   for (const method of ["select", "update", "insert", "execute", "transaction"] as const) {
     t.mock.method(db, method, fixtureDb[method].bind(fixtureDb));
   }
+  const handoffEvents = async () => (await pg.query<{
+    id: string; eventType: string; conversationId: string; eventData: Record<string, unknown>;
+  }>(`SELECT id, event_type AS "eventType", conversation_id AS "conversationId", event_data AS "eventData"
+     FROM activity_events ORDER BY created_at DESC`)).rows;
+  const aiControl = async () => (await pg.query<{ ai_control: { paused?: boolean; generationEpoch?: number } | null }>(
+    "SELECT ai_control FROM conversations WHERE id = 'conversation'",
+  )).rows[0].ai_control || {};
+  readActivity = async () => [...await handoffEvents(), ...activity];
+  readControl = aiControl;
   t.mock.method(inboxSendRuntime, "withFence", async (_key, work) => work());
   t.mock.method(storage, "getActiveWorkflowsByTrigger", async () => []);
   t.mock.method(storage, "createActivityEvent", async (event) => { activity.unshift(event); });
@@ -774,7 +805,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     ["Only with a pool.", continued({ pool: { evidence: "Only with a pool", preference: "required" } })],
     ["Please call me about dinner reservations tonight.", { decision: "hold" }],
   ]);
-  const handoff = (handoffEvidence: string) => ({ ...continued(), handoffEvidence });
+  const handoff = (handoffEvidence: string) => ({ ...continued(), handoffEvidence, preferredContactTime: null });
   const journey = (journey: string) => ({ ...continued(), journey });
   const buyerCallback = "Wonderful. How soon can the Realtor reach out to me?";
   const renterCallback = "¿Podría alguien del equipo inmobiliario ponerse en contacto conmigo para hablar del alquiler?";
@@ -782,6 +813,12 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   continuationFixtures.set(buyerCallback, handoff("How soon can the Realtor reach out to me?"));
   continuationFixtures.set(renterCallback, handoff(renterCallback));
   continuationFixtures.set(sellerCallback, handoff(sellerCallback));
+  for (const [reply, time] of [
+    ["Weekdays after 4 work best.", "Weekdays after 4"],
+    ["Los jueves por la tarde me vienen bien.", "Los jueves por la tarde"],
+    ["יום ראשון בבוקר נוח לי.", "יום ראשון בבוקר"],
+  ]) continuationFixtures.set(reply, { ...continued(), preferredContactTime: time,
+    ...(reply.startsWith("Weekdays") ? { handoffEvidence: "How soon can the Realtor reach out to me?" } : {}) });
   continuationFixtures.set("What usually happens after I decide to make an offer?", journey("process"));
   continuationFixtures.set("¿Qué documentos se suelen presentar para alquilar?", journey("documents"));
   continuationFixtures.set("¿Cómo funciona una visita normalmente?", journey("showing"));
@@ -794,7 +831,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   continuationFixtures.set("תודה, זה עוזר. זה מספיק לי כרגע.", journey("closing"));
   const liveJourney = process.env.RGE_LIVE_PROVIDER_REGRESSION === "1";
   let sequence = 0;
-  async function ingest(text: string, expected: "send" | "skip" | "redirect" | "handoff" = "send") {
+  async function ingest(text: string, expected: "send" | "skip" | "redirect" | "request" | "handoff" = "send",
+    failOperation?: "activity" | "pause") {
     const createdAt = new Date(Date.now() + sequence * 10);
     const message = { ...inbound, id: "replay-in-" + ++sequence, content: text, createdAt } as Message;
     outboundId = "replay-out-" + sequence;
@@ -811,7 +849,26 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     assert.equal(item.status, "pending");
     const calls = providerCalls;
     const stagedJob = { ...job, id: item.id, payload: item.payload };
-    await processRgeWhatsAppReply(stagedJob, integrated);
+    if (failOperation) {
+      await pg.query("INSERT INTO injected_handoff_failure VALUES ($1)", [failOperation]);
+      await assert.rejects(processRgeWhatsAppReply(stagedJob, integrated), /rge_handoff_record_retry/);
+      assert.equal(providerCalls, calls + 1, "provider accepted the reply before the local write failure");
+      assert.equal(Boolean((await aiControl()).paused), false, "pause rolled back");
+      const afterFailure = await handoffEvents();
+      assert.equal(afterFailure.length, failOperation === "activity" ? 0 : 1);
+      if (failOperation === "pause") assert.equal(afterFailure[0].eventData.awaitingPreferredTime, true, "Inbox event rolled back");
+      await pg.exec("DELETE FROM injected_handoff_failure;");
+      settings = { ...settings, rgeWhatsAppAutoEnabled: false };
+      const originalRows = rows;
+      if (failOperation === "pause") {
+        rows = [...rows, ...Array.from({ length: 12 }, (_, index) => ({ ...message, id: "during-retry-" + index }))];
+      }
+      await processRgeWhatsAppReply({ ...stagedJob, failCount: 1 }, integrated);
+      rows = originalRows;
+      settings = { ...settings, rgeWhatsAppAutoEnabled: true };
+    } else {
+      await processRgeWhatsAppReply(stagedJob, integrated);
+    }
     assert.equal(providerCalls, calls + (expected === "skip" ? 0 : 1), [text, outcome].join(" | "));
     if (expected === "skip") {
       if (liveJourney) console.info("RGE turn", JSON.stringify({ text, outcome: "held", reason: outcome }));
@@ -822,25 +879,40 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     const firstOutcome = outcome;
     await processRgeWhatsAppReply(stagedJob, integrated);
     assert.equal(providerCalls, calls + 1, "retry did not dispatch again");
-    const meta = reply.generationMeta as { housingContext?: { criteria: Record<string, unknown> }; policy: string; recovery?: string; realtorHandoff?: boolean };
-    if (expected === "handoff") {
-      assert.equal(firstOutcome, "realtor_handoff_sent");
-      assert.equal(meta.realtorHandoff, true);
-      assert.equal(activity.filter(event => event.eventType === "ai_handoff").length, 1);
-      assert.equal((activity[0].eventData as { inboundMessageId: string }).inboundMessageId, message.id);
+    const meta = reply.generationMeta as { housingContext?: { criteria: Record<string, unknown> }; policy: string; recovery?: string;
+      realtorHandoff?: { requestId: string; preferredContactTime?: string } };
+    if (expected === "request" || expected === "handoff") {
+      const awaitingTime = expected === "request";
+      assert.equal(firstOutcome, awaitingTime ? "realtor_handoff_awaiting_time" : "realtor_handoff_sent");
+      assert.ok(meta.realtorHandoff);
+      const records = await handoffEvents();
+      assert.equal(records.length, 1, "the same Inbox record is reused");
+      assert.equal(records[0].eventType, awaitingTime ? "note" : "ai_handoff");
+      assert.equal(records[0].eventData.awaitingPreferredTime, awaitingTime);
+      assert.equal(records[0].eventData.inboundMessageId, meta.realtorHandoff.requestId);
+      assert.equal(Boolean((await aiControl()).paused), !awaitingTime);
+      if (awaitingTime) {
+        assert.equal(records[0].eventData.message, text);
+        assert.equal(meta.realtorHandoff.requestId, message.id);
+      } else {
+        const time = meta.realtorHandoff.preferredContactTime;
+        assert.ok(time && text.includes(time));
+        assert.equal(records[0].eventData.preferredContactTime, time);
+        assert.equal(records[0].eventData.preferenceMessageId, message.id);
+        await channelService.resolveHandoffIfActive("owner", "contact", "conversation", "customer_normal_message");
+        assert.equal((await handoffEvents())[0].eventType, "ai_handoff");
+      }
       assert.doesNotMatch(reply.content ?? "", /will call|within an hour|within a day/i);
-      await channelService.resolveHandoffIfActive("owner", "contact", "conversation", "customer_normal_message");
-      assert.equal(activity[0].eventType, "ai_handoff");
     }
     if (expected === "redirect") assert.equal(meta.policy, "fair_housing");
     if (liveJourney) console.info("RGE turn", JSON.stringify({ text, reply: reply.content,
-      outcome: meta.realtorHandoff ? "handoff" : expected === "redirect" ? "redirect" : meta.recovery ? "fallback" : "generated",
+      outcome: meta.realtorHandoff ? expected : expected === "redirect" ? "redirect" : meta.recovery ? "fallback" : "generated",
       reason: meta.recovery ?? firstOutcome, criteria: meta.housingContext?.criteria }));
     return meta.housingContext?.criteria;
   }
 
   async function resetJourney() {
-    await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts;");
+    await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts; DELETE FROM activity_events; UPDATE conversations SET ai_control = NULL;");
     rows = [];
     activity.length = 0;
     conversation.aiControl = {};
@@ -865,8 +937,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.equal((await ingest("$900,000."))?.budget, "$900,000");
   await ingest("Do you have anything available?");
   await ingest("What usually happens after I decide to make an offer?");
-  await ingest(buyerCallback, "handoff");
-  await ingest("Weekdays after 4 work best.", "skip");
+  await ingest(buyerCallback, "request", "activity");
+  await ingest("Weekdays after 4 work best.", "handoff", "pause");
   await ingest("Thanks, that’s all for now.", "skip");
 
   await resetJourney();
@@ -879,21 +951,30 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   await ingest("¿Qué documentos se suelen presentar para alquilar?");
   await ingest("¿Cómo funciona una visita normalmente?");
   await ingest("Me preocupa entregar mis datos tan pronto. ¿Me puedes aclarar el siguiente paso?");
-  await ingest(renterCallback, "handoff");
-  await ingest("Los jueves por la tarde me vienen bien.", "skip");
+  await ingest(renterCallback, "request");
+  await ingest("Los jueves por la tarde me vienen bien.", "handoff");
   await ingest("Stop messaging me.", "skip");
+  assert.equal(outcome, "opt_out");
 
   await resetJourney();
   await ingest("אני רוצה למכור דירה בתל אביב.");
   assert.ok((await ingest("אני מקווה למכור בעוד שלושה חודשים בערך."))?.timing);
   await ingest("איך בדרך כלל בודקים מה קורה בשוק באזור שלי?");
-  await ingest("אילו מסמכים כדאי להכין לשיחה הראשונה?");
   await ingest("איך מימון של הקונה משפיע בדרך כלל על תהליך המכירה?");
   await ingest("אפשר להסביר מה קורה אחרי שמקבלים הצעה?");
   await ingest("תודה, זה עוזר. זה מספיק לי כרגע.");
-  await ingest(sellerCallback, "handoff");
-  await ingest("יום ראשון בבוקר נוח לי.", "skip");
+  await ingest(sellerCallback, "request");
+  await ingest("אילו מסמכים כדאי להכין לשיחה הראשונה?");
+  await ingest("יום ראשון בבוקר נוח לי.", "handoff");
   await ingest("תודה רבה, נדבר בהמשך.", "skip");
+
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  await ingest(buyerCallback, "request");
+  await pg.exec(`UPDATE conversations SET ai_control = '{"paused":true,"generationEpoch":1,"reason":"human_reply"}';`);
+  await ingest("Weekdays after 4 work best.", "skip");
+  assert.equal(outcome, "human_takeover");
+  assert.equal((await handoffEvents())[0].eventData.preferredContactTime, undefined);
 
   await resetJourney();
   await ingest(revisedFortLauderdaleBuyer);

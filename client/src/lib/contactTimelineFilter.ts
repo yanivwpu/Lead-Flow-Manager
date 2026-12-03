@@ -103,6 +103,7 @@ export function isMeaningfulTimelineEvent(event: TimelineEventLike): boolean {
     if (kind === "workflow_task" && !isBookingRelatedNote(data)) return false;
     return (
       isBookingRelatedNote(data) ||
+      kind === "rge_realtor_contact_requested" ||
       kind === "lead_score_changed" ||
       kind === "qualification_changed" ||
       kind === "tag_changed" ||
