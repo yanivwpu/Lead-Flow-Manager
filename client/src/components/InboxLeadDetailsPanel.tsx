@@ -316,10 +316,8 @@ interface InboxLeadDetailsPanelProps {
   currentUserId?: string;
   /** Derived from activityEvents: eventType === "ai_handoff" */
   handoffActive?: boolean;
-  /** Timeline row id for the active ai_handoff event — used so Unsnooze can dismiss snooze UI per event */
-  handoffEventId?: string | null;
-  /** Human-readable reason (e.g. "Customer requested: \"human\"") */
-  handoffMessage?: string;
+  callbackRequested?: boolean;
+  callbackTime?: string;
   onUpdateContact: (fields: Record<string, unknown>) => void;
   contactUpdatePending?: boolean;
   onUpdateConversationStatus: (status: string) => void;
@@ -808,7 +806,7 @@ function formatContactActivity(event: TimelineEventLike): { title: string; detai
     const status = timing ? i18n.t("inboxUi.realtorPreferredTime", { timing }) :
       data.awaitingPreferredTime === true ? i18n.t("inboxUi.realtorAwaitingTime") : "";
     return {
-      title: i18n.t("inboxUi.realtorContactRequested"),
+      title: i18n.t("inboxUi.callbackRequested"),
       detail: [request, status].filter(Boolean).join(" · "),
       tone: "amber",
     };
@@ -904,8 +902,8 @@ export function InboxLeadDetailsPanel({
   capabilities,
   currentUserId,
   handoffActive = false,
-  handoffEventId = null,
-  handoffMessage,
+  callbackRequested = false,
+  callbackTime,
   onUpdateContact,
   contactUpdatePending,
   onUpdateConversationStatus,
@@ -956,15 +954,6 @@ export function InboxLeadDetailsPanel({
   const hasAIBrain       = capabilities?.hasAIBrain ?? false;
   const copilotUpgradeTo = capabilities?.upgradePlan ?? "Starter";
   const workflowUpgradeTo = capabilities?.upgradePlan ?? "Pro";
-  const [aiPaused, setAiPaused] = useState(false);
-  /** User chose Unsnooze for this handoff timeline row — stops handoff from driving the Copilot header pill only */
-  const [dismissedHandoffSnoozeId, setDismissedHandoffSnoozeId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setAiPaused(false);
-    setDismissedHandoffSnoozeId(null);
-  }, [contact.id]);
-
   const isProspectAiContact = useMemo(
     () => isProspectAiAttributedContact(contact),
     [contact],
@@ -994,48 +983,32 @@ export function InboxLeadDetailsPanel({
   const currentProspectOutcome =
     prospectOutcomeQuery.data?.outcome?.prospectOutcome || null;
 
-  useEffect(() => {
-    if (!handoffEventId) {
-      setDismissedHandoffSnoozeId(null);
-      return;
-    }
-    setDismissedHandoffSnoozeId((prev) => (prev === handoffEventId ? prev : null));
-  }, [handoffEventId]);
-
-  const effectiveAiPaused = aiPaused || handoffActive;
-  const headerHandoffSnoozes =
-    handoffActive &&
-    (handoffEventId == null || dismissedHandoffSnoozeId !== handoffEventId);
-  const headerShowsSnoozed = aiPaused || headerHandoffSnoozes;
-
-  const toggleCopilotSnooze = async () => {
-    if (headerShowsSnoozed) {
-      setAiPaused(false);
-      if (handoffActive && primaryConversation?.id) {
-        try {
-          await apiRequest("POST", `/api/contacts/${contact.id}/handoff-resolve`, {
-            conversationId: primaryConversation.id,
-            reason: "user_unsnooze",
-          });
-          await queryClient.invalidateQueries({
-            queryKey: [`/api/contacts/${contact.id}/timeline?limit=60`],
-          });
-        } catch {
-          toast({
-            title: inboxText("inboxUi.couldNotResumeAi"),
-            description: inboxText("inboxUi.tryAgainInAMoment"),
-            variant: "destructive",
-          });
-        }
-        if (handoffEventId) {
-          setDismissedHandoffSnoozeId(handoffEventId);
-        }
-      } else {
-        setDismissedHandoffSnoozeId(null);
-      }
-    } else {
-      setAiPaused(true);
-    }
+  const effectiveAiPaused = !!primaryConversation?.aiControl?.paused || handoffActive;
+  const headerShowsSnoozed = effectiveAiPaused;
+  const aiControlMutation = useMutation({
+    mutationFn: async ({ conversationId, action }: { conversationId: string; action: "pause" | "resume" }) => {
+      await apiRequest("POST", `/api/conversations/${conversationId}/ai-control`, { action });
+    },
+    onSuccess: async (_, { conversationId }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/inbox"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/conversations", conversationId] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id] }),
+        queryClient.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}/timeline?limit=60`] }),
+      ]);
+    },
+    onError: (_, { action }) => toast({
+      title: inboxText(action === "resume" ? "inboxUi.couldNotResumeAi" : "inboxUi.tryAgainInAMoment"),
+      description: inboxText("inboxUi.tryAgainInAMoment"),
+      variant: "destructive",
+    }),
+  });
+  const toggleCopilotSnooze = () => {
+    if (!primaryConversation || aiControlMutation.isPending) return;
+    aiControlMutation.mutate({
+      conversationId: primaryConversation.id,
+      action: effectiveAiPaused ? "resume" : "pause",
+    });
   };
 
   // Team Notes
@@ -2350,6 +2323,7 @@ export function InboxLeadDetailsPanel({
                     ? "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
                     : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50",
                 )}
+                disabled={!primaryConversation || aiControlMutation.isPending}
                 data-testid="button-ai-toggle"
               >
                 {headerShowsSnoozed ? inboxText("inboxUi.snoozed") : inboxText("inboxUi.active")}
@@ -2394,7 +2368,7 @@ export function InboxLeadDetailsPanel({
           <Popover open={bookOpen} onOpenChange={(open) => handleCopilotPopoverOpenChange("book", open)}>
             <PopoverTrigger asChild>
               <button
-                className="flex flex-col items-center gap-0.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 transition-colors"
+                className="flex flex-col items-center gap-0.5 py-1 rounded-md hover:bg-gray-100 transition-colors"
                 data-testid="button-ai-book"
               >
                 <CalendarIcon className="w-3 h-3 text-gray-500" />
@@ -2566,10 +2540,10 @@ export function InboxLeadDetailsPanel({
             <PopoverTrigger asChild>
               <button
                 className={cn(
-                  "flex flex-col items-center gap-0.5 py-1.5 rounded-lg border transition-colors",
+                  "flex flex-col items-center gap-0.5 py-1 rounded-md transition-colors",
                   contact.followUpDate
                     ? "border-amber-200 bg-amber-50 hover:bg-amber-100"
-                    : "border-gray-200 bg-white hover:bg-gray-50"
+                    : "hover:bg-gray-100"
                 )}
                 data-testid="button-ai-followup"
                 title={inboxText("inboxUi.scheduleFollowUp")}
@@ -2699,11 +2673,12 @@ export function InboxLeadDetailsPanel({
             <PopoverTrigger asChild>
               <button
                 className={cn(
-                  "flex flex-col items-center gap-0.5 py-1.5 rounded-lg border transition-colors",
+                  "flex flex-col items-center gap-0.5 py-1 rounded-md transition-colors",
                   headerShowsSnoozed
-                    ? "border-gray-200 bg-gray-100 hover:bg-gray-200"
-                    : "border-gray-200 bg-white hover:bg-gray-50"
+                    ? "bg-gray-100 hover:bg-gray-200"
+                    : "hover:bg-gray-100"
                 )}
+                disabled={!primaryConversation || aiControlMutation.isPending}
                 data-testid="button-ai-pause"
                 title={inboxText("inboxUi.temporarilyPauseAiForThisConversation")}
               >
@@ -2758,62 +2733,23 @@ export function InboxLeadDetailsPanel({
                 />
               ) : (
                 <>
-                  {!primaryConversation || messages.length === 0 ? (
-                    <div
-                      className="mb-3 rounded-lg border border-dashed border-gray-200 bg-gray-50/80 px-3 py-2.5"
-                      data-testid="copilot-no-conversation-context"
-                    >
-                      <p className="text-[12px] font-medium text-gray-700">{inboxText("inboxUi.noConversationContextYet")}</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{inboxText("inboxUi.conversationBasedInsightsAppearAfterTheFirstMessage")}</p>
-                    </div>
-                  ) : null}
-                  {/* A. Lead score + insights (action-oriented; criteria live in Buyer Preferences) */}
-                  <div className="space-y-3">
-                    {intel.leadScoreDetails && messages.length > 0 ? (
-                      <div className="flex items-end justify-between gap-2">
-                        <div className="space-y-0.5 min-w-0">
-                          <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400">{inboxText("inboxUi.leadScore")}</p>
-                          <p className="text-[22px] font-bold text-gray-900 tabular-nums leading-none">
-                            {intel.leadScoreDetails.score}
-                          </p>
-                          <div className="flex items-center gap-1.5 pt-0.5">
-                            <span className={cn("w-2 h-2 rounded-full shrink-0", intel.leadScore.dot)} />
-                            <span className={cn("text-[11px] font-semibold truncate", intel.leadScore.color)}>
-                              {leadLabel}</span>
-                          </div>
-                        </div>
-                      </div>
-                    ) : messages.length > 0 ? (
-                      <div className="flex items-center gap-2">
-                        <span className={cn("w-2.5 h-2.5 rounded-full shrink-0", intel.leadScore.dot)} />
-                        <span className={cn("text-[13px] font-bold", intel.leadScore.color)}>
-                          {leadLabel}</span>
-                      </div>
-                    ) : null}
-
-                    {customerInsights.length > 0 ? (
-                      <div className="space-y-1">
-                        <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400">{inboxText("inboxUi.customerInsights")}</p>
-                        {customerInsights.length === 1 ? (
-                          <p className="text-[12px] font-medium text-gray-800 leading-snug">
-                            {customerInsights[0]}
-                          </p>
-                        ) : (
-                          <ul className="space-y-0.5">
-                            {customerInsights.map((insight) => (
-                              <li
-                                key={insight}
-                                className="text-[12px] font-medium text-gray-800 leading-snug flex gap-1.5"
-                              >
-                                <span className="text-gray-400 shrink-0">•</span>
-                                <span>{insight}</span>
-                              </li>
-                            ))}
-                          </ul>
+                  <div className="space-y-1.5">
+                    {!!messages.length && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className={cn("size-2 rounded-full", intel.leadScore.dot)} />
+                        <span className={cn("font-medium", intel.leadScore.color)}>{leadLabel}</span>
+                        {intel.leadScoreDetails && (
+                          <span className="text-gray-500 tabular-nums">
+                            {inboxText("inboxUi.leadScore")} {intel.leadScoreDetails.score}
+                          </span>
                         )}
                       </div>
-                    ) : null}
-
+                    )}
+                    {customerInsights.length > 0 && (
+                      <ul className="space-y-0.5 text-xs text-gray-700" aria-label={inboxText("inboxUi.customerInsights")}>
+                        {customerInsights.map(insight => <li key={insight}>{insight}</li>)}
+                      </ul>
+                    )}
                     {qualifyingCriteria.length > 0 && !buyerPrefsHasCriteria ? (
                       <div className="flex flex-col gap-1">
                         {qualifyingCriteria.map((criterion) => {
@@ -2847,89 +2783,31 @@ export function InboxLeadDetailsPanel({
                     ) : null}
                   </div>
 
-                  {/* B. Primary recommendation (focused) + secondary suggestions */}
-                  {canSeeWorkflow && (() => {
-                    const actionRows = nextBestActions;
-                    const primary = actionRows[0];
-                    const secondary = actionRows.slice(1, 3).filter((r) => !r.informational);
-                    if (!primary && !handoffActive) return null;
-
-                    return (
-                      <div className="rounded-xl border border-gray-200 bg-white px-3 py-3 shadow-md shadow-gray-900/[0.06] ring-1 ring-gray-100/80">
-                        <p className="text-[9px] uppercase tracking-widest font-bold text-gray-500">
-                          {primary?.informational ? inboxText("inboxUi.status") : inboxText("inboxUi.primaryRecommendation")}
-                        </p>
-
-                        {handoffActive && (
-                          <div className="mt-2 rounded-lg border border-amber-200/70 bg-amber-50/60 px-2.5 py-2">
-                            <p className="text-[11px] font-semibold text-gray-900 leading-snug">{inboxText("inboxUi.customerRequestedHumanAssistance")}</p>
-                            {handoffMessage ? (
-                              <p className="text-[10px] text-gray-600 mt-0.5 leading-snug">
-                                {handoffMessage}
-                              </p>
-                            ) : null}
+                  {canSeeWorkflow && (handoffActive || callbackRequested ||
+                    nextBestActions.some(row => ["qualify", "campaign", "info"].includes(row.id))) && (
+                    <div className="mt-2 border-t border-gray-100 pt-2 space-y-1">
+                      {(handoffActive || callbackRequested) && (
+                        <div className="flex items-start justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <p className="font-medium">{inboxText(callbackRequested ? "inboxUi.callbackRequested" : "inboxUi.followUpNeeded")}</p>
+                            {callbackTime && <p className="text-gray-600 break-words" dir="auto">
+                              {inboxText("inboxUi.realtorPreferredTime", { timing: callbackTime })}
+                            </p>}
                           </div>
-                        )}
-
-                        {primary?.informational ? (
-                          <div
-                            className="mt-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2"
-                            data-testid="next-best-action-primary-info"
-                          >
-                            <p className="text-[12px] font-semibold text-gray-800 leading-snug">
-                              {primary.label}
-                            </p>
-                            <p className="text-[10px] text-gray-500 mt-0.5 leading-snug">{inboxText("inboxUi.automatedOrSystemNotificationNoLeadFollowUp")}</p>
-                          </div>
-                        ) : primary ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              primary.onClick();
-                            }}
-                            className="mt-2 w-full text-start rounded-lg border border-gray-200 bg-gray-50 hover:bg-white transition-colors px-2.5 py-2"
-                            data-testid={`next-best-action-primary-${primary.id}`}
-                            title={primary.title ?? primary.label}
-                          >
-                            <p className="text-[12px] font-semibold text-gray-900 leading-snug flex gap-1.5 items-start">
-                              <span className="text-gray-700 shrink-0 font-bold">→</span>
-                              <span>{primary.label}</span>
-                            </p>
+                        </div>
+                      )}
+                      {nextBestActions.filter(row => ["qualify", "campaign", "info"].includes(row.id)).slice(0, 2).map(row =>
+                        row.informational ? <p className="text-xs text-gray-600" key={row.id}>{row.label}</p> :
+                          <button type="button" key={row.id} onClick={row.onClick}
+                            className="text-start text-xs font-medium text-gray-700 underline underline-offset-2">
+                            {row.label}
                           </button>
-                        ) : null}
+                      )}
+                    </div>
+                  )}
 
-                        {secondary.length > 0 ? (
-                          <div className="mt-2">
-                            <p className="text-[9px] uppercase tracking-wide font-semibold text-gray-400">{inboxText("inboxUi.alsoConsider")}</p>
-                            <div className="mt-1 space-y-1">
-                              {secondary.map((row) => (
-                                <button
-                                  key={`${row.id}-${row.label}`}
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    row.onClick();
-                                  }}
-                                  className="w-full text-start text-[11px] text-gray-600 hover:text-gray-900 rounded-md px-1.5 py-1 hover:bg-gray-50 transition-colors"
-                                  data-testid={`next-best-action-secondary-${row.id}`}
-                                  title={row.title ?? row.label}
-                                >
-                                  {row.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })()}
-
-                  {/* C. Buyer preferences — RGE / real-estate workspace only */}
                   {(showCopilotBuyerPreferences || (!hideGrowthEngine && inventoryStatus?.canUse)) && (
-                    <div className="rounded-lg border border-violet-100 bg-violet-50/40 px-2.5 py-2">
+                    <div className="mt-2 border-t border-gray-100 pt-2">
                       <BuyerPreferencesPanel
                         contactId={contact.id}
                         initialProfile={persistedBuyerProfile}
@@ -2969,9 +2847,9 @@ export function InboxLeadDetailsPanel({
                   )}
 
                   {/* D. Short narrative summary — action/context only; no duplicate criteria */}
-                  {(customerSummaryBullets.length > 0 || aiMemoryLoading) && (
+                  {customerSummaryBullets.length > 0 && (
                     <div className="pt-2 border-t border-gray-100" data-testid="copilot-summary-section">
-                      <p className="text-[9px] uppercase tracking-wide font-medium text-gray-400 mb-1">{inboxText("inboxUi.summary")}</p>
+                      <p className="text-xs font-medium text-gray-600 mb-1">{inboxText("inboxUi.summary")}</p>
                       {aiMemoryLoading ? (
                         <div className="flex items-center gap-1.5">
                           <div className="w-1.5 h-1.5 rounded-full bg-gray-200 animate-pulse" />
@@ -3012,7 +2890,7 @@ export function InboxLeadDetailsPanel({
 
                   {/* Safe AI stage suggestion — click to apply (never auto-moves) */}
                   {stageSuggestion && !completedActions.has("stage") && (
-                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-2.5 py-2">
+                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-gray-100 py-2">
                       <div className="min-w-0">
                         <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">{inboxText("inboxUi.suggestedStage")}</div>
                         <div className="text-[12px] font-semibold text-gray-800 truncate">
@@ -3177,36 +3055,27 @@ export function InboxLeadDetailsPanel({
                 <span
                   className={cn(
                     "text-[11px] font-medium",
-                    primaryConversation.aiControl?.paused ? "text-amber-800" : "text-emerald-700",
+                    effectiveAiPaused ? "text-amber-800" : "text-emerald-700",
                   )}
                   data-testid="text-ai-control-state"
                 >
-                  {primaryConversation.aiControl?.paused
+                  {effectiveAiPaused
                     ? inboxText("inboxUi.aiPaused")
                     : inboxText("inboxUi.aiAutomationAvailable")}
                 </span>
                 <button
                   type="button"
-                  onClick={async () => {
-                    const action = primaryConversation.aiControl?.paused ? "resume" : "pause";
-                    await fetch(`/api/conversations/${primaryConversation.id}/ai-control`, {
-                      method: "POST",
-                      credentials: "include",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ action }),
-                    });
-                    queryClient.invalidateQueries({ queryKey: ["/api/inbox"] });
-                    queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-                  }}
+                  onClick={toggleCopilotSnooze}
+                  disabled={aiControlMutation.isPending}
                   className={cn(
                     "shrink-0 rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors",
-                    primaryConversation.aiControl?.paused
+                    effectiveAiPaused
                       ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                       : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50",
                   )}
                   data-testid="button-toggle-ai-control"
                 >
-                  {primaryConversation.aiControl?.paused ? inboxText("inboxUi.resumeAi") : inboxText("inboxUi.takeOver")}
+                  {effectiveAiPaused ? inboxText("inboxUi.resumeAi") : inboxText("inboxUi.takeOver")}
                 </button>
               </div>
             </div>

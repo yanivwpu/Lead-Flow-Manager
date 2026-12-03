@@ -1823,6 +1823,15 @@ export function UnifiedInbox() {
     return match || null;
   }, [handoffTimeline, primaryConversation?.id]);
 
+  const callbackActivity = activeHandoff ?? handoffTimeline.find(event =>
+    event.conversationId === primaryConversation?.id &&
+    (["ai_resumed", "ai_handoff_resolved"].includes(event.eventType) ||
+      (event.eventType === "note" && event.eventData?.kind === "rge_realtor_contact_requested" &&
+        event.eventData?.awaitingPreferredTime === true)));
+  const callbackRequested = callbackActivity?.eventData?.kind === "rge_realtor_contact_requested";
+  const callbackTime = callbackRequested && typeof callbackActivity?.eventData?.preferredContactTime === "string"
+    ? callbackActivity.eventData.preferredContactTime : undefined;
+
   /** Stable while polls return new array refs — avoids invalidating timeline every messages refetch. */
   const tailInboundMessageId = useMemo(() => {
     if (!messages.length) return "";
@@ -4935,12 +4944,8 @@ export function UnifiedInbox() {
               capabilities={capabilities}
               currentUserId={user?.id}
               handoffActive={!!activeHandoff && hasConversation}
-              handoffEventId={hasConversation ? (activeHandoff?.id ?? null) : null}
-              handoffMessage={
-                hasConversation && activeHandoff
-                  ? String((activeHandoff.eventData as any)?.reason || "Customer requested human assistance")
-                  : undefined
-              }
+              callbackRequested={hasConversation && callbackRequested}
+              callbackTime={hasConversation ? callbackTime : undefined}
               composerDraftPreview={
                 !inquiryThread && hasFullAIBrain && messageInput.trim()
                   ? `${messageInput.slice(0, 100)}${messageInput.length > 100 ? "…" : ""}`
@@ -4988,12 +4993,8 @@ export function UnifiedInbox() {
                   currentUserId={user?.id}
                   panelClassName="flex flex-col w-full bg-white"
                   handoffActive={!!activeHandoff && hasConversation}
-                  handoffEventId={hasConversation ? (activeHandoff?.id ?? null) : null}
-                  handoffMessage={
-                    hasConversation && activeHandoff
-                      ? String((activeHandoff.eventData as any)?.reason || "Customer requested human assistance")
-                      : undefined
-                  }
+                  callbackRequested={hasConversation && callbackRequested}
+              callbackTime={hasConversation ? callbackTime : undefined}
                   composerDraftPreview={
                     !inquiryThread && hasFullAIBrain && messageInput.trim()
                       ? `${messageInput.slice(0, 100)}${messageInput.length > 100 ? "…" : ""}`

@@ -6112,6 +6112,8 @@
     "realtorContactRequested": "Realtor contact requested",
     "realtorAwaitingTime": "Waiting for the customer’s preferred contact time",
     "realtorPreferredTime": "Preferred contact time · {{timing}}",
+    "callbackRequested": "Callback requested",
+    "rentalApartment": "Apartment",
     "followUpNeeded": "Follow-up needed",
     "appointmentCanceled": "Appointment canceled",
     "appointmentRemoved": "Appointment removed",

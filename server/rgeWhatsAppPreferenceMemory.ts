@@ -5,11 +5,12 @@ import {
   type BuyerPreferenceExtractionPatch,
   type BuyerPreferenceProfile,
 } from "@shared/buyerPreferenceSchema";
-import { budgetIsConditional } from "@shared/buyerPreferenceExtractionNormalize";
+import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
 import { sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
 import { fairHousingConcern, normalizeHousingBedroomCounts } from "@shared/rgeWhatsAppReplyPolicy";
 import { aiProvider } from "./aiProvider";
 import { mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile } from "./buyerPreferenceService";
+import { supersedesBuyerSearch } from "@shared/buyerSearchCommand";
 import type { HousingContext } from "./rgeWhatsAppConversation";
 
 export function useSavedHousingPreferences(
@@ -116,6 +117,13 @@ export async function saveVerifiedHousingPreferences(
   }
   const intent = context.kind === "buyer" ? "buy" : context.kind === "rental" ? "rent" : undefined;
   if (patch.transactionIntent?.value !== intent) delete patch.transactionIntent;
+  const currentSearch = heuristicPatchFromInboundText(inquiry);
+  if (intent && currentSearch.transactionIntent?.value === intent &&
+      supersedesBuyerSearch(inquiry, currentSearch, current)) {
+    for (const key of ["targetAreas", "propertyTypes", "bedsMin", "bedsMax", "bathsMin"] as const) {
+      if (currentSearch[key]) Object.assign(patch, { [key]: currentSearch[key] });
+    }
+  }
   if (intent && !patch.transactionIntent) {
     const intentQuote = intent === "buy"
       ? inquiry.match(/\b(?:buy(?:ing)?|purchase|for sale|comprar|compra)\b|לקנות|לרכוש/iu)?.[0]
@@ -190,7 +198,7 @@ export async function saveVerifiedHousingPreferences(
   await mergeAndPersistBuyerPreferences(contact, patch, {
     conversationId: inbound.conversationId,
     messageId: inbound.id,
-    verifiedInbound: { id: inbound.id, at },
+    verifiedInbound: { id: inbound.id, at, text: inquiry },
     logActivity: true,
   });
 }

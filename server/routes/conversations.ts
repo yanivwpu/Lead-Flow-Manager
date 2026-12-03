@@ -10,7 +10,7 @@ import { waMetaWebhookFailureHint } from "../waMetaDeliveryHints";
 import { deleteAnonymousInboxConversationSafely } from "../conversationDeleteService";
 import { storage } from "../storage";
 import { db } from "../../drizzle/db";
-import { conversations } from "@shared/schema";
+import { activityEvents, conversations } from "@shared/schema";
 import { and, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
 
@@ -316,21 +316,26 @@ export function registerConversationRoutes(app: Express): void {
       if (action === "resume") {
         const { abortWebchatGeneration } = await import("../webchatGenerationAbort");
         abortWebchatGeneration(conversation.id);
-        const updated = await inboxSendRuntime.withFence(`${inboxWorkspaceId(req)}:${inboxScope({contactId:conversation.contactId,channel:conversation.channel,conversationId:conversation.id})}`,async()=>{
-          const fresh=await storage.getConversation(conversation.id);
-          return storage.updateConversation(conversation.id,{aiControl:resumeAiControl(fresh?.aiControl)});
-        });
-        if(!updated)throw new InboxCoordinationError("conversation_unavailable",404);
-        notifyUser(inboxWorkspaceId(req),{type:"ai_control_changed",conversationId:conversation.id,contactId:conversation.contactId});
-        await storage.createActivityEvent({
-          userId: inboxWorkspaceId(req),
-          contactId: conversation.contactId,
-          conversationId: conversation.id,
-          eventType: "ai_resumed",
-          eventData: { resumedByUserId: req.user.id },
-          actorType: "user",
-          actorId: req.user.id,
-        });
+        const workspaceId = inboxWorkspaceId(req);
+        const actorId = req.user.id;
+        const updated = await inboxSendRuntime.withFence(
+          `${workspaceId}:${inboxScope({ contactId: conversation.contactId, channel: conversation.channel, conversationId: conversation.id })}`,
+          () => db.transaction(async tx => {
+            const scope = and(eq(conversations.id, conversation.id), eq(conversations.userId, workspaceId));
+            const [fresh] = await tx.select({ aiControl: conversations.aiControl })
+              .from(conversations).where(scope).for("update");
+            if (!fresh) throw new InboxCoordinationError("conversation_unavailable", 404);
+            const [result] = await tx.update(conversations)
+              .set({ aiControl: resumeAiControl(fresh.aiControl), updatedAt: new Date() })
+              .where(scope).returning({ aiControl: conversations.aiControl });
+            await tx.insert(activityEvents).values({
+              userId: workspaceId, contactId: conversation.contactId, conversationId: conversation.id,
+              eventType: "ai_resumed", eventData: { resumedByUserId: actorId }, actorType: "user", actorId,
+            });
+            return result;
+          }),
+        );
+        notifyUser(workspaceId, { type: "ai_control_changed", conversationId: conversation.id, contactId: conversation.contactId });
         return res.json({ aiControl: updated.aiControl });
       }
       return res.json({ aiControl: readConversationAiControl(conversation.aiControl) });

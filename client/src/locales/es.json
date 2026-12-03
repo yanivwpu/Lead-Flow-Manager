@@ -6139,6 +6139,8 @@
     "realtorContactRequested": "Contacto con el agente solicitado",
     "realtorAwaitingTime": "Pendiente del horario preferido del cliente",
     "realtorPreferredTime": "Horario de contacto preferido · {{timing}}",
+    "callbackRequested": "Solicitud de llamada",
+    "rentalApartment": "Apartamento",
     "followUpNeeded": "Requiere seguimiento",
     "appointmentCanceled": "Se canceló la cita",
     "appointmentRemoved": "Se quitó la cita",

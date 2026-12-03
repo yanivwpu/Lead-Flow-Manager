@@ -72,6 +72,7 @@ export const buyerPreferenceProfileSchema = z
     agentConfirmedAt: z.string().optional(),
     lastExtractedAt: z.string().optional(),
     lastInboundAt: z.string().optional(),
+    activeSearchStartedAt: z.string().optional(),
     targetAreas: preferenceFieldSchema(z.array(z.string())).optional(),
     priceMin: preferenceFieldSchema(z.number()).optional(),
     priceMax: preferenceFieldSchema(z.number()).optional(),
@@ -126,6 +127,7 @@ export const buyerPreferenceExtractionPatchSchema = buyerPreferenceProfileSchema
     profileStatus: true,
     lastExtractedAt: true,
     lastInboundAt: true,
+    activeSearchStartedAt: true,
     lastMemoryMessageId: true,
     lastMemoryAt: true,
   })

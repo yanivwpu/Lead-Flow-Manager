@@ -287,7 +287,10 @@ export function buildBuyerPreferenceChips(
   }
 
   if (profile.propertyTypes && profile.propertyTypes.confidence >= 0.45) {
-    const types = (profile.propertyTypes.value || []).map((t) => formatPropertyType(String(t)));
+    const rentalApartment = profile.transactionIntent?.value === "rent" &&
+      /\b(?:apartments?|apartamentos?|pisos?)\b|דירה/iu.test(profile.propertyTypes.evidence ?? "");
+    const types = profile.propertyTypes.value.map(type =>
+      rentalApartment && type === "condo" ? "Apartment" : formatPropertyType(type));
     const unique = [...new Set(types)].filter(Boolean);
     if (unique.length === 1) {
       chips.push({
@@ -353,6 +356,8 @@ export function buildBuyerPreferenceChips(
       const lower = item.toLowerCase();
       if (MUST_HAVE_FEATURE_ALIASES[lower]) continue;
       if (isAreaSpecificSoftArea(item)) continue;
+      if (profile.propertyTypes?.value.length && /^(?:single[- ]family(?: home)?|sfh|condo|apartment|house|townhouse)$/i.test(item)) continue;
+      if (profile.bedsMin && /^\d+\s*(?:beds?|bedrooms?)$/i.test(item)) continue;
       chips.push({
         id: `mh:${lower}`,
         label: "Must-have",
