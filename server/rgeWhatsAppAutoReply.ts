@@ -139,6 +139,7 @@ const housingIntentResponse = z.object({
 }).strict();
 
 const evidenceSpan = z.string().trim().min(1).max(120);
+const optionalHandoffEvidence = z.string().trim().max(120).nullish().transform(value => value || undefined);
 const continuationResponse = z.discriminatedUnion("decision", [
   z.object({ decision: z.literal("hold") }).strict(),
   z.object({
@@ -146,8 +147,8 @@ const continuationResponse = z.discriminatedUnion("decision", [
     answersQuestion: z.boolean().default(false),
     availabilityRequest: z.boolean().default(false),
     journey: z.enum(["market", "showing", "financing", "process", "documents", "concern", "closing"]).optional(),
-    handoffEvidence: evidenceSpan.nullish(),
-    preferredContactTime: evidenceSpan.nullish(),
+    handoffEvidence: optionalHandoffEvidence,
+    preferredContactTime: optionalHandoffEvidence,
     updates: z.object({
       geography: evidenceSpan.optional(), budget: evidenceSpan.optional(), timing: evidenceSpan.optional(),
       size: evidenceSpan.optional(), propertyType: evidenceSpan.optional(), budgetCondition: evidenceSpan.optional(),
@@ -404,7 +405,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   if (handoffEvidence && !inquiry.normalize("NFKC").toLowerCase().includes(handoffEvidence.normalize("NFKC").toLowerCase())) {
     return hold("draft_ungrounded", "handoff_evidence_invalid");
   }
-  const preferredContactTime = continuation?.preferredContactTime ?? undefined;
+  const preferredContactTime = continuation?.preferredContactTime;
   const requestId = awaitingRequestId ?? (handoffEvidence ? turn.messageId : undefined);
   if (requestId && preferredContactTime && !inquiry.includes(preferredContactTime)) {
     return hold("draft_ungrounded", "contact_time_evidence_invalid");

@@ -805,12 +805,12 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     ["Only with a pool.", continued({ pool: { evidence: "Only with a pool", preference: "required" } })],
     ["Please call me about dinner reservations tonight.", { decision: "hold" }],
   ]);
-  const handoff = (handoffEvidence: string) => ({ ...continued(), handoffEvidence, preferredContactTime: null });
+  const handoff = (handoffEvidence: string, preferredContactTime: string | null = null) => ({ ...continued(), handoffEvidence, preferredContactTime });
   const journey = (journey: string) => ({ ...continued(), journey });
   const buyerCallback = "Wonderful. How soon can the Realtor reach out to me?";
   const renterCallback = "¿Podría alguien del equipo inmobiliario ponerse en contacto conmigo para hablar del alquiler?";
   const sellerCallback = "מתי המתווך יוכל לדבר איתי על המכירה?";
-  continuationFixtures.set(buyerCallback, handoff("How soon can the Realtor reach out to me?"));
+  continuationFixtures.set(buyerCallback, handoff("How soon can the Realtor reach out to me?", ""));
   continuationFixtures.set(renterCallback, handoff(renterCallback));
   continuationFixtures.set(sellerCallback, handoff(sellerCallback));
   for (const [reply, time] of [
