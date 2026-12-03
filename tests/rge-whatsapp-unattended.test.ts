@@ -585,6 +585,11 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   let providerCalls = 0;
   let selectReview = true;
   let replaying = false;
+  let returningCustomerReplay = false;
+  const useConfiguredProvider = () => process.env.RGE_LIVE_PROVIDER_REGRESSION === "1" ||
+    (returningCustomerReplay && process.env.RGE_LIVE_PROVIDER_REGRESSION === "returning");
+  const continuationInputs: Array<{ inquiry: string; deliveredReply: string; unansweredMessageCount: number;
+    unansweredCustomerMessages: string[]; verifiedContext: { criteria: Record<string, string> } }> = [];
   let outboundId = pending.id;
   const configuredComplete = aiProvider.complete.bind(aiProvider);
   let beforeDispatch: ((pendingOutboundMessageId?: string) => Promise<void>) | undefined;
@@ -608,7 +613,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
     if (replaying) {
-      if (process.env.RGE_LIVE_PROVIDER_REGRESSION === "1") {
+      if (messages[0].content.startsWith("Interpret")) continuationInputs.push(context);
+      if (useConfiguredProvider()) {
         try {
           const output = await configuredComplete(_capability, messages, options);
           if (messages[0].content.startsWith("Interpret")) console.info("Synthetic interpretation", context.inquiry, output);
@@ -829,7 +835,6 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   continuationFixtures.set("איך מימון של הקונה משפיע בדרך כלל על תהליך המכירה?", journey("financing"));
   continuationFixtures.set("אפשר להסביר מה קורה אחרי שמקבלים הצעה?", journey("process"));
   continuationFixtures.set("תודה, זה עוזר. זה מספיק לי כרגע.", journey("closing"));
-  const liveJourney = process.env.RGE_LIVE_PROVIDER_REGRESSION === "1";
   let sequence = 0;
   async function ingest(text: string, expected: "send" | "skip" | "redirect" | "request" | "handoff" = "send",
     failOperation?: "activity" | "pause") {
@@ -871,7 +876,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     }
     assert.equal(providerCalls, calls + (expected === "skip" ? 0 : 1), [text, outcome].join(" | "));
     if (expected === "skip") {
-      if (liveJourney) console.info("RGE turn", JSON.stringify({ text, outcome: "held", reason: outcome }));
+      if (useConfiguredProvider()) console.info("RGE turn", JSON.stringify({ text, outcome: "held", reason: outcome }));
       return;
     }
     const reply = rows.at(-1) as Message;
@@ -905,7 +910,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       assert.doesNotMatch(reply.content ?? "", /will call|within an hour|within a day/i);
     }
     if (expected === "redirect") assert.equal(meta.policy, "fair_housing");
-    if (liveJourney) console.info("RGE turn", JSON.stringify({ text, reply: reply.content,
+    if (useConfiguredProvider()) console.info("RGE turn", JSON.stringify({ text, reply: reply.content,
       outcome: meta.realtorHandoff ? expected : expected === "redirect" ? "redirect" : meta.recovery ? "fallback" : "generated",
       reason: meta.recovery ?? firstOutcome, criteria: meta.housingContext?.criteria }));
     return meta.housingContext?.criteria;
@@ -975,6 +980,49 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   await ingest("Weekdays after 4 work best.", "skip");
   assert.equal(outcome, "human_takeover");
   assert.equal((await handoffEvents())[0].eventData.preferredContactTime, undefined);
+
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  const sixHoursAgo = Date.now() - 6 * 3_600_000;
+  const legacyReply = rows.at(-1) as Message;
+  const legacyReplyText = "The Realtor can check current availability for your Fort Lauderdale search.";
+  rows = [
+    { ...(rows[0] as Message), createdAt: new Date(sixHoursAgo) },
+    {
+      ...legacyReply, status: "delivered", content: legacyReplyText, createdAt: new Date(sixHoursAgo + 1000),
+      generationMeta: {
+        source: "rge_whatsapp_ai_reply", inboundMessageId: (rows[0] as Message).id, policy: "buyer", listingIds: [],
+        housingContext: resolveHousingConversation([rows[0] as Message], 0).context,
+      },
+    },
+  ];
+  await pg.exec("DELETE FROM inbox_send_attempts;");
+  for (let index = 0; index < 7; index++) {
+    const timestamp = new Date(sixHoursAgo + (index + 1) * 35 * 60_000);
+    const id = "historical-callback-" + index;
+    rows.push({ ...inbound, id, content: buyerCallback, createdAt: timestamp });
+    rows.push({ ...legacyReply, id: id + "-failed", status: "failed", content: "Earlier rejected send",
+      generationMeta: { source: "rge_whatsapp_ai_reply", inboundMessageId: id },
+      createdAt: new Date(timestamp.getTime() + 1000) });
+  }
+  assert.ok(rows.length > 12, "the legacy reply is outside the old worker's history limit");
+  returningCustomerReplay = true;
+  await ingest(buyerCallback, "request");
+  const resumed = continuationInputs.at(-1);
+  assert.equal(resumed?.inquiry, buyerCallback);
+  assert.equal(resumed.deliveredReply, legacyReplyText);
+  assert.equal(resumed.unansweredMessageCount, 7);
+  assert.equal(resumed.unansweredCustomerMessages.length, 6);
+  assert.ok(resumed.unansweredCustomerMessages.every(message => message === buyerCallback));
+  assert.equal(resumed.verifiedContext.criteria.geography, "Fort Lauderdale");
+  await ingest("Weekdays after 4 work best.", "handoff");
+  returningCustomerReplay = false;
+
+  await resetJourney();
+  await ingest(revisedFortLauderdaleBuyer);
+  await pg.exec(`UPDATE conversations SET ai_control = '{"paused":false,"generationEpoch":1}';`);
+  await ingest(buyerCallback, "skip");
+  assert.equal(outcome, "unverified_intent", "an explicit AI resume fences the old generation");
 
   await resetJourney();
   await ingest(revisedFortLauderdaleBuyer);
