@@ -1323,7 +1323,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const flyer = await resolveSheetsPublicFlyer(publicSlug, "https://app.example.com");
   assert.ok(flyer);
   const flyerPayload = JSON.stringify(flyer.listing);
-  assert.doesNotMatch(flyerPayload, /private-sheet|private-inventory|private-token|docs.google.com/);
+  assert.doesNotMatch(flyerPayload, /private-sheet|private-inventory|private-token|docs[.]google[.]com/);
   assert.deepEqual(flyer.listing.photos, [{ url: "https://images.example.org/fixture.jpg", order: 0 }]);
   assert.equal(flyer.listing.rentalPeriod, "month");
   settings = { ...settings, rgePropertyAutoSend: true };
