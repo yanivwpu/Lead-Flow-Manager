@@ -113,3 +113,19 @@ export function statedBudgetAmounts(evidence: string): number[] {
       return Number(amount) * multiplier;
     }).filter(amount => Number.isFinite(amount) && amount > 0);
 }
+
+/** A literal base budget and pool-contingent increase stated together. */
+export function readExplicitPoolBudget(text: string) {
+  const match = /^(?:just to clarify,[ \t]{1,4})?(?:my )?budget is ([^\r\n]{1,50}?),?[ \t]{1,4}or[ \t]{1,4}(?:up to[ \t]{1,4})?([^\r\n]{1,50}?)[ \t]{1,4}(if[ \t]{1,4}(?:it|the house|the property)[ \t]{1,4}has[ \t]{1,4}(?:a[ \t]{1,4})?pool)\b/iu.exec(text);
+  if (!match) return;
+  const [, baseQuote, stretchQuote, condition] = match;
+  const isMoney = (quote: string) => {
+    const token = findExplicitBudgetAmount(quote);
+    return token && (quote.trim() === token || quote.trim().toLowerCase() === token.toLowerCase() + " us");
+  };
+  if (!isMoney(baseQuote) || !isMoney(stretchQuote)) return;
+  const [base] = statedBudgetAmounts(baseQuote);
+  const [stretch] = statedBudgetAmounts(stretchQuote);
+  if (!(base > 0 && stretch > base)) return;
+  return { baseQuote, stretchQuote, condition, base, stretch, remainder: text.slice(match[0].length).trim() };
+}

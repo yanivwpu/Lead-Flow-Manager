@@ -1,4 +1,4 @@
-import { resolveHousingBudgetCurrency } from "@shared/inventory/sheetsMatchPrice";
+import { readExplicitPoolBudget, resolveHousingBudgetCurrency } from "@shared/inventory/sheetsMatchPrice";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import { activityEvents, automationTimerJobs, inboxSendAttempts, type AutomationTimerJob } from "@shared/schema";
@@ -435,6 +435,19 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       interpreted = await interpretHousingContinuation(inquiry, anchor, !!awaitingRequestId, true).catch(() => null);
       if (interpreted?.decision === "continue") {
         continuingContext = applyHousingContinuation(anchor.context, inquiry, interpreted.updates, interpreted.answersQuestion);
+      }
+    }
+    if ((!interpreted || (interpreted.decision === "continue" && !continuingContext)) &&
+        anchor.context.kind === "buyer" && !anchor.unansweredCount && !awaitingRequestId) {
+      const budget = readExplicitPoolBudget(inquiry);
+      if (budget && /^[,.]?[ \t]*(?:can|could) you show me (?:some )?(?:matching properties|matching listings)[?]?$/iu.test(budget.remainder)) {
+        const updates = { budget: budget.stretchQuote, budgetCondition: budget.condition };
+        continuingContext = applyHousingContinuation(anchor.context, inquiry, updates, false);
+        if (continuingContext) {
+          interpreted = { decision: "continue", answersQuestion: false, availabilityRequest: true,
+            handoffEvidence: undefined, preferredContactTime: undefined, updates };
+          console.info("[RGE WhatsApp AI] Recovered explicit property availability request", { jobId: job.id });
+        }
       }
     }
     if (!interpreted) return hold("action_invalid_output");
