@@ -3687,7 +3687,10 @@ export async function registerRoutes(
               }
 
               if (Object.keys(patch).length > 0) {
-                await storage.updateMessage(row.id, patch as Partial<Message>);
+                const mode = (row.generationMeta as { propertyDeliveryMode?: string } | null)?.propertyDeliveryMode;
+                const recorded = (incoming === "delivered" || incoming === "read") && (mode === "auto" || mode === "approved") &&
+                  await (await import("./rgePropertyFollowUp")).recordConfirmedPropertyDelivery(row, patch as Partial<Message>);
+                if (!recorded) await storage.updateMessage(row.id, patch as Partial<Message>);
                 notifyStatus();
               }
             } catch (e) {
@@ -11037,6 +11040,21 @@ export async function registerRoutes(
         updates.rgeWhatsAppAutoEnabled = rgeWhatsAppAutoEnabled;
       }
 
+      const { rgePropertyAutoSend, rgePropertyFollowUpMinutes } = req.body;
+      if (rgePropertyFollowUpMinutes !== undefined) {
+        if (![0, 5, 10, 15, 30].includes(rgePropertyFollowUpMinutes)) {
+          return res.status(400).json({ error: "Invalid property follow-up delay" });
+        }
+        if (!(await rgeWhatsAppAutoStatus(userId)).installed) return res.status(403).json({ error: "RGE is required" });
+        updates.rgePropertyFollowUpMinutes = rgePropertyFollowUpMinutes;
+      }
+      if (rgePropertyAutoSend !== undefined) {
+        if (typeof rgePropertyAutoSend !== "boolean") return res.status(400).json({ error: "Invalid property sending mode" });
+        if (rgePropertyAutoSend && !(await rgeWhatsAppAutoStatus(userId)).available) {
+          return res.status(403).json({ error: "Automatic property sending requires eligible RGE WhatsApp AI" });
+        }
+        updates.rgePropertyAutoSend = rgePropertyAutoSend;
+      }
       const settings = await storage.upsertAiSettings(userId, updates);
       res.json(settings);
     } catch (error) {

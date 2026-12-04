@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { findMatchingListingsForContact } from "../server/inventory/inventoryMatchingService";
+import { resolveSheetsPublicFlyer } from "../server/inventory/googleSheetsPublicShare";
 import { MetaWhatsAppTextSendError, parseMetaStatusWebhook } from "../server/userMeta";
 import { onInboxEvent } from "../server/inboxRealtimeBus";
 import { notifyUser, presenceOriginAllowed, setupPresenceServer } from "../server/presence";
@@ -10,6 +13,8 @@ import { beforeInboxProviderDispatch, coordinatedSend, replyState } from "../ser
 import { inboxSendRuntime } from "../server/inboxDispatchFence";
 import { aiProvider } from "../server/aiProvider";
 import { sql } from "drizzle-orm";
+import { approvePropertyReview, getPropertyReview } from "../server/rgePropertyRecommendations";
+import { processPropertyFollowUp, recordConfirmedPropertyDelivery } from "../server/rgePropertyFollowUp";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
 import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
 import { normalizeBuyerPreferenceProfile, type BuyerPreferenceProfile } from "../shared/buyerPreferenceSchema";
@@ -588,13 +593,15 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const history = [prior, failed, delivered, inbound];
   let rows: object[] = [...history];
   let outcome = "";
-  let settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: true };
+  let settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: true, rgePropertyAutoSend: false };
   const activity: Array<{ eventType: string; conversationId: string; eventData: unknown }> = [];
   let providerCalls = 0;
   let selectReview = true;
   let replaying = false;
   let returningCustomerReplay = false;
   let memoryReplay = false;
+  const livePropertyTurns = new Set<string>();
+  const interpretedLivePropertyTurns = new Set<string>();
   const useMemoryProvider = () => memoryReplay && process.env.RGE_LIVE_MEMORY_REGRESSION === "1";
   const useConfiguredProvider = () => process.env.RGE_LIVE_PROVIDER_REGRESSION === "1" ||
     (returningCustomerReplay && process.env.RGE_LIVE_PROVIDER_REGRESSION === "returning");
@@ -624,6 +631,13 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1" && livePropertyTurns.has(context.inquiry) &&
+        (_capability === "extraction" || messages[0].content.startsWith("Interpret"))) {
+      const output = await configuredComplete(_capability, messages, options);
+      interpretedLivePropertyTurns.add(context.inquiry);
+      console.info("Configured provider processed a synthetic availability request");
+      return output;
+    }
     if (_capability === "extraction") {
       if (useMemoryProvider()) {
         try {
@@ -705,10 +719,12 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.after(() => pg.close());
   const fixtureDb = drizzle(pg);
   await pg.exec(`
+    CREATE TABLE users (id text primary key, deletion_requested_at timestamp);
+    INSERT INTO users VALUES ('owner', NULL);
     CREATE TABLE ai_settings (user_id text, ai_mode text, rge_whatsapp_auto_enabled boolean);
     INSERT INTO ai_settings VALUES ('owner', 'full_auto', true);
     CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text,
-      contact_id text, direction text, status text, conversation_id text);
+      contact_id text, direction text, status text, conversation_id text, generation_meta jsonb, delivered_at timestamp, read_at timestamp);
     CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean, buyer_preference_profile jsonb);
     INSERT INTO contacts (id, user_id, automations_paused) VALUES ('contact', 'owner', false);
     CREATE TABLE conversations (id text PRIMARY KEY, user_id text, contact_id text, channel text,
@@ -736,6 +752,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     CREATE TRIGGER fail_handoff_pause BEFORE UPDATE OF ai_control ON conversations
       FOR EACH ROW EXECUTE FUNCTION fail_handoff_operation('pause');
     CREATE TABLE marketing_suppressions (workspace_user_id text, email_normalized text, scope text, reason text);
+    CREATE TABLE inbox_presence_sessions (workspace_id text, room_id text, expires_at timestamp, typing_until timestamp);
     CREATE TABLE inbox_send_attempts (id text PRIMARY KEY, sequence bigserial, workspace_id text, contact_id text,
       conversation_id text, actor_id text, scope text, fingerprint text, state text DEFAULT 'reserved',
       result jsonb, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
@@ -795,7 +812,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const receipt = { provider: "meta", sender: "15550000001", destination: "test-phone-id", receivedAtMs: now.getTime() } as const;
   rows = [...history];
   await fixtureDb.transaction(async (tx) => {
-    await tx.execute(sql`INSERT INTO messages VALUES ('inbound', ${now.toISOString()}::timestamp, NULL,
+    await tx.execute(sql`INSERT INTO messages (id,created_at,generated_by,user_id,contact_id,direction,status,conversation_id) VALUES ('inbound', ${now.toISOString()}::timestamp, NULL,
       'owner', 'contact', 'inbound', 'received', 'conversation')`);
     await stageWhatsAppReply(tx, inbound as Message, receipt, false);
   });
@@ -876,7 +893,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     const message = { ...inbound, id: "replay-in-" + ++sequence, content: text, createdAt } as Message;
     outboundId = "replay-out-" + sequence;
     await fixtureDb.transaction(async (tx) => {
-      await tx.execute(sql`INSERT INTO messages VALUES (${message.id}, ${createdAt.toISOString()}::timestamp, NULL,
+      await tx.execute(sql`INSERT INTO messages (id,created_at,generated_by,user_id,contact_id,direction,status,conversation_id) VALUES (${message.id}, ${createdAt.toISOString()}::timestamp, NULL,
         'owner', 'contact', 'inbound', 'received', 'conversation')`);
       await stageWhatsAppReply(tx, message, { ...receipt, receivedAtMs: createdAt.getTime() }, false);
     });
@@ -1234,21 +1251,173 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     if (previousInventoryFlag === undefined) delete process.env.INVENTORY_CONNECTOR_ENABLED;
     else process.env.INVENTORY_CONNECTOR_ENABLED = previousInventoryFlag;
   });
+  const reviewedId = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const automatedId = "22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const publicSlug = "sheet-" + "a".repeat(43);
+  for (const key of ["RGE_GOOGLE_SHEETS_CLIENT_ID", "RGE_GOOGLE_SHEETS_CLIENT_SECRET", "TWILIO_ENCRYPTION_KEY",
+      "RGE_GOOGLE_SHEETS_PILOT_WORKSPACE_IDS"] as const) {
+    const previous = process.env[key];
+    if (key === "RGE_GOOGLE_SHEETS_PILOT_WORKSPACE_IDS") delete process.env[key];
+    else process.env[key] = "synthetic-fixture";
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  await pg.exec("CREATE TABLE integrations(id varchar primary key); CREATE TABLE ai_business_knowledge(user_id varchar primary key, publish_listings_publicly boolean);");
+  for (const name of ["0031_inventory_sources", "0032_inventory_listings", "0033_contact_inventory_saved_matches",
+    "0038_inventory_listing_flyer_fields", "0041_inventory_listing_public_slug",
+    "0045_inventory_listing_compliance", "0046_inventory_publication_controls"]) {
+    await pg.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
+  }
+  await pg.exec(`ALTER TABLE inventory_listings ALTER COLUMN price_cents TYPE bigint, ADD COLUMN previous_price_cents bigint,
+    ADD COLUMN last_price_change_at timestamp, ADD COLUMN sync_alert_status text NOT NULL DEFAULT 'existing';`);
+  const syncedAt = new Date().toISOString();
+  await pg.query("INSERT INTO inventory_sources (id,user_id,provider,connection_status,last_sync_at,last_sync_status,config) VALUES ('mls','owner','mls_grid','connected',$1,'success','{}'), ('sheet','owner','google_sheets','connected',$1,'success',$2)",
+    [syncedAt, JSON.stringify({ grant: "test-grant", attestation: { actor: "owner", version: 1 }, datasetGeneration: "fixture",
+      dataset: { version: 1, mappedHeaders: {}, mapping: {} }, sync: { mode: "active", lastSuccess: syncedAt } })]);
+  const compliance = { provider: "mls_grid", mlgCanView: true, internetDisplay: true,
+    listOfficeName: "Fixture office", mlsSourceName: "Fixture feed", mlsListingId: "AB123" };
+  await pg.query(`INSERT INTO inventory_listings(id,user_id,source_id,provider,provider_listing_id,status,price_cents,
+    currency,city,country,beds,baths,property_type,listing_details,listing_compliance,synced_at)
+    VALUES ($1,'owner','mls','mls_grid','AB123','active',100000,'EUR','Barcelona','ES',2,1,'condo',$2,$3,$4)`,
+    [reviewedId, JSON.stringify({ listingTransactionType: "rent", pool: true }), JSON.stringify(compliance), syncedAt]);
+  // Keep the Sheets listing unavailable until the first approval succeeds.
+  await pg.query(`INSERT INTO inventory_listings(id,user_id,source_id,provider,provider_listing_id,status,
+    currency,city,country,beds,baths,property_type,listing_details,synced_at,public_slug,description,listing_url,features,photos)
+    VALUES ($1,'owner','sheet','google_sheets','fixture:private-sheet-id','inactive',
+      'EUR','Barcelona','ES',2,1,'condo',$2,$3,$4,'private-inventory-description','https://docs.google.com/spreadsheets/d/private-sheet','["pool"]',$5)`,
+    [automatedId, JSON.stringify({ listingTransactionType: "rent", sheets: { originalPropertyId: "private-sheet-id",
+      originalPrice: { amount: "1040", currency: "EUR", rentalPeriod: "month" }, publicShare: true, publicPhotos: true } }), syncedAt, publicSlug,
+      JSON.stringify([{ url: "https://images.example.org/fixture.jpg", order: 0 },
+        { url: "https://docs.google.com/spreadsheets/d/private-sheet.jpg", order: 1 },
+        { url: "https://images.example.org/private.jpg?token=private-token", order: 2 }])]);
   let matchRequests = 0;
-  Object.assign(integrated, { matchProperties: async (contactId: string, workspace: string, options: { includeSheets?: boolean }) => {
+  const matchProperties: typeof findMatchingListingsForContact = (contactId, workspace, options) => {
     matchRequests++;
-    assert.deepEqual([contactId, workspace, options.includeSheets], ["contact", "owner", true]);
-    return { matches: [{ listingId: "private-listing-id", score: 90, reasons: ["Matches preferred area"],
-      listing: { city: "Barcelona", propertyType: "condo" } }] };
-  } });
+    return findMatchingListingsForContact(contactId, workspace, options);
+  };
+  Object.assign(integrated, { matchProperties });
+  livePropertyTurns.add("Do you have anything available?");
   await ingest("Do you have anything available?");
   assert.equal(matchRequests, 1, "retry does not invoke matching again after acceptance");
   assert.match((rows.at(-1) as Message).content ?? "", /flagged.*review|marqué.*revise|בדיקת/iu);
-  assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /private-listing-id/);
+  assert.ok(!(rows.at(-1) as Message).content?.includes(reviewedId));
   const reviews = await pg.query<{ event_data: { status: string } }>(
     "SELECT event_data FROM activity_events WHERE event_data->>'kind' = 'rge_property_recommendation_review'",
   );
   assert.deepEqual(reviews.rows.map(row => row.event_data.status), ["pending_approval"]);
+
+  const review = await getPropertyReview("owner", "contact");
+  assert.ok(review);
+  assert.equal(await getPropertyReview("other-workspace", "contact"), undefined);
+  const beforeApproval = providerCalls;
+  outboundId = "approved-batch";
+  const approvalDependencies = { match: matchProperties, send: integrated.send };
+  assert.equal((await approvePropertyReview("owner", "owner", "contact", review.id, [reviewedId], approvalDependencies)).success, true);
+  assert.equal((await approvePropertyReview("owner", "owner", "contact", review.id, [reviewedId], approvalDependencies)).success, true);
+  assert.equal(providerCalls, beforeApproval + 1, "review retry never sends a second batch");
+  assert.equal(((rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string }).propertyDeliveryMode, "approved");
+
+  await pg.query("UPDATE inventory_listings SET status = CASE WHEN id = $1 THEN 'active' ELSE 'inactive' END", [automatedId]);
+  const flyer = await resolveSheetsPublicFlyer(publicSlug, "https://app.example.com");
+  assert.ok(flyer);
+  const flyerPayload = JSON.stringify(flyer.listing);
+  assert.doesNotMatch(flyerPayload, /private-sheet|private-inventory|private-token|docs.google.com/);
+  assert.deepEqual(flyer.listing.photos, [{ url: "https://images.example.org/fixture.jpg", order: 0 }]);
+  assert.equal(flyer.listing.rentalPeriod, "month");
+  settings = { ...settings, rgePropertyAutoSend: true };
+  // Add a new verified rental request after the human-approved send.
+  const rentalAvailability = "¿Hay apartamentos disponibles?";
+  continuationFixtures.set(rentalAvailability, continued({}, false, true));
+  livePropertyTurns.add(rentalAvailability);
+  await ingest("Quiero alquilar un apartamento en Barcelona.");
+  await ingest(rentalAvailability);
+  const automatic = rows.at(-1) as Message;
+  assert.equal((automatic.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
+  assert.match(automatic.content ?? "", /1[.,\s]?040.*EUR|EUR.*1[.,\s]?040/iu);
+  assert.ok(!automatic.content?.includes(automatedId));
+  const confirmedAt = new Date(Date.now() - 5 * 60_000);
+  await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,generation_meta) VALUES ($1,now(),$2,$3,'outbound','sent',$4,$5::jsonb)",
+    [automatic.id, automatic.userId, automatic.contactId, automatic.conversationId, JSON.stringify(automatic.generationMeta)]);
+  assert.equal(await recordConfirmedPropertyDelivery(automatic, { status: "delivered", deliveredAt: confirmedAt }), true);
+  assert.equal(await recordConfirmedPropertyDelivery(automatic, { status: "read", readAt: new Date() }), true);
+  rows[rows.length - 1] = { ...automatic, status: "delivered", deliveredAt: confirmedAt };
+  const scheduled = (await pg.query<AutomationTimerJob & { runMs: string }>(
+    "SELECT id, user_id AS \"userId\", kind, extract(epoch FROM run_at)*1000 AS \"runMs\", dedup_key AS \"dedupKey\", payload FROM automation_timer_jobs WHERE kind = 'rge_property_follow_up'",
+  )).rows;
+  assert.equal(scheduled.length, 1, "duplicate Meta callbacks schedule one follow-up");
+  assert.equal(Number(scheduled[0].runMs), confirmedAt.getTime() + 5 * 60_000);
+  await ingest("Sí.");
+  assert.match((rows.at(-1) as Message).content ?? "", /qué propiedad|which property|איזה נכס/iu);
+  const callsAfterReaction = providerCalls;
+  await processPropertyFollowUp(scheduled[0]);
+  assert.equal(outcome, "property_follow_up_superseded");
+  assert.equal(providerCalls, callsAfterReaction);
+
+  await ingest("La primera.");
+  assert.match((rows.at(-1) as Message).content ?? "", /anoté qué propiedad/iu);
+  const selection = await pg.query<{ listing_id: string }>(
+    "SELECT event_data->>'selectedPropertyId' AS listing_id FROM activity_events WHERE event_data ? 'selectedPropertyId' AND event_data->>'selectedPropertyId' IS NOT NULL",
+  );
+  assert.deepEqual(selection.rows.map(row => row.listing_id), [automatedId]);
+
+  await pg.query("UPDATE inventory_listings SET features = '[]' WHERE id = $1", [automatedId]);
+  const missingPool = await findMatchingListingsForContact("contact", "owner", {
+    includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds: [automatedId],
+  });
+  assert.equal(missingPool.matches.length, 0, "the conditional EUR cap requires the property amenity");
+  await pg.query("UPDATE inventory_listings SET status = 'inactive' WHERE id = $1", [automatedId]);
+  assert.equal(await resolveSheetsPublicFlyer(publicSlug, "https://app.example.com"), undefined);
+  const currentProfile = await readProfile();
+
+  await resetJourney();
+  const hebrewRental = "אני רוצה לשכור דירה בברצלונה";
+  const hebrewAvailability = "יש לכם נכסים זמינים?";
+  assert.ok(currentProfile);
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb WHERE id = 'contact'", [JSON.stringify(currentProfile)]);
+  extractionFixtures.set(hebrewRental, {
+    transactionIntent: field("rent", "לשכור"),
+    targetAreas: field(["ברצלונה"], "ברצלונה"),
+  });
+  continuationFixtures.set(hebrewAvailability, continued({}, false, true));
+  livePropertyTurns.add(hebrewAvailability);
+  await ingest(hebrewRental);
+  await ingest(hebrewAvailability);
+  assert.match((rows.at(-1) as Message).content ?? "", /לא הצלחתי לאמת נכסים/);
+  await pg.query("UPDATE inventory_listings SET status = 'active', city = 'ברצלונה', features = '[\"pool\"]' WHERE id = $1",
+    [automatedId]);
+  await ingest(hebrewAvailability);
+  const hebrewBatch = rows.at(-1) as Message;
+  assert.match(hebrewBatch.content ?? "", /הנה כמה נכסים/);
+  assert.equal((hebrewBatch.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
+  await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,generation_meta) VALUES ($1,now(),$2,$3,'outbound','sent',$4,$5::jsonb)",
+    [hebrewBatch.id, hebrewBatch.userId, hebrewBatch.contactId, hebrewBatch.conversationId, JSON.stringify(hebrewBatch.generationMeta)]);
+  await recordConfirmedPropertyDelivery(hebrewBatch, { status: "delivered", deliveredAt: confirmedAt });
+  rows[rows.length - 1] = { ...hebrewBatch, status: "delivered", deliveredAt: confirmedAt };
+  const [hebrewJob] = (await pg.query<AutomationTimerJob>(
+    "SELECT id, user_id AS \"userId\", kind, dedup_key AS \"dedupKey\", payload FROM automation_timer_jobs WHERE payload->>'deliveredMessageId' = $1",
+    [hebrewBatch.id],
+  )).rows;
+  t.mock.method(channelService, "sendMessage", integrated.send);
+  outboundId = "hebrew-property-follow-up";
+  const beforeFollowUp = providerCalls;
+  await pg.exec("INSERT INTO inbox_presence_sessions VALUES ('owner', 'conversation', now()+interval '2 minutes', now()+interval '1 minute')");
+  await processPropertyFollowUp(hebrewJob);
+  assert.equal(outcome, "property_follow_up_blocked");
+  assert.equal(providerCalls, beforeFollowUp);
+  await pg.exec("DELETE FROM inbox_presence_sessions");
+  await processPropertyFollowUp(hebrewJob);
+  assert.equal(outcome, "completed");
+  assert.equal(providerCalls, beforeFollowUp + 1);
+  assert.match((rows.at(-1) as Message).content ?? "", /אחד מהנכסים מצא חן/);
+  await processPropertyFollowUp(hebrewJob);
+  assert.equal(providerCalls, beforeFollowUp + 1);
+  if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1") {
+    assert.deepEqual([...interpretedLivePropertyTurns].sort(), [...livePropertyTurns].sort());
+  }
+
+
 
 
   await applyManualBuyerPreferencePatch("owner", "contact", {

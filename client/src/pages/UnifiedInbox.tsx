@@ -5110,7 +5110,15 @@ export function UnifiedInbox() {
                     description = data?.content || inboxText("inboxUi.eventTask", { title: data?.title || inboxText("inboxUi.workflowTask") });
                   } else if (propertyReview) {
                     description = inboxText(data.status === "pending_approval"
-                      ? "inboxUi.propertyReviewReady" : "inboxUi.propertyReviewUnavailable");
+                      ? "inboxUi.propertyReviewReady" : data.status === "automatic_dispatch"
+                        ? "inboxUi.propertyAutomaticPrepared" : "inboxUi.propertyReviewUnavailable");
+                  } else if (data?.kind === "rge_property_delivery") {
+                    description = inboxText(data.deliveryMode === "approved"
+                      ? "inboxUi.propertyApprovedDelivered" : "inboxUi.propertyAutomaticDelivered");
+                  } else if (data?.kind === "rge_property_response") {
+                    description = inboxText(data.needsPropertyClarification
+                      ? "inboxUi.propertyInterestClarification" : data.selectedPropertyId
+                        ? "inboxUi.propertyCustomerSelected" : "inboxUi.propertyCustomerResponse");
                   } else if (data?.kind === "language_detected") {
                     description = data?.content || inboxText("inboxUi.eventLanguage", { language: data?.language || "" });
                   } else {

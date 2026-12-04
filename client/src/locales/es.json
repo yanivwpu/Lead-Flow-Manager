@@ -4888,6 +4888,12 @@
     "cardReady": "La diapositiva {{number}} está lista."
   },
   "brain3d": {
+    "propertyFollowUpDelay": "Seguimiento después de la entrega",
+    "propertyFollowUpOff": "Desactivado",
+    "propertyFollowUpMinutes": "{{minutes}} minutos",
+    "propertySendingMode": "Recomendaciones de propiedades",
+    "propertySendingReview": "Requerir aprobación del agente",
+    "propertySendingAuto": "Enviar automáticamente las propiedades coincidentes",
     "knowledgeTeaser": "Un perfil actualizado de lo que vendes, tu tono y lo que tus clientes deben saber para mantener tu estilo en las respuestas.",
     "knowledgePreview": "Servicios · tono · preguntas frecuentes · políticas",
     "questionTeaser": "Descubrimiento estructurado de la intención, la urgencia y el encaje antes de que tu equipo dedique tiempo.",
@@ -5772,6 +5778,15 @@
     "chooseYear": "Elegir año"
   },
   "inboxUi": {
+    "propertyCustomerSelected": "El cliente seleccionó una propiedad de su interés",
+    "propertyAutomaticPrepared": "Coincidencias preparadas para el envío automático",
+    "propertyApprovedDelivered": "Propiedades aprobadas por el agente entregadas",
+    "propertyAutomaticDelivered": "Propiedades seleccionadas automáticamente entregadas",
+    "propertyInterestClarification": "El cliente mostró interés sin indicar una propiedad",
+    "propertyCustomerResponse": "El cliente respondió tras recibir las propiedades",
+    "selectPropertyToSend": "Seleccionar para enviar por WhatsApp",
+    "approveSelectedProperties": "Aprobar y enviar selección",
+    "propertyApprovalFailed": "No se pudieron enviar estas propiedades. Revisa la conversación y las coincidencias actuales.",
     "propertyReviewReady": "Coincidencias de propiedades pendientes de revisión",
     "propertyReviewUnavailable": "Disponibilidad de propiedades pendiente de revisión",
     "addToPipeline": "Añadir al pipeline",
@@ -6944,7 +6959,9 @@
       "primaryImage": "URL de imagen principal",
       "images": "URLs de imágenes adicionales",
       "url": "URL del anuncio",
-      "updated": "Última actualización"
+      "updated": "Última actualización",
+      "publicShare": "Compartir públicamente (yes permite ciudad, tipo, precio y número de habitaciones)",
+      "publicPhotos": "Fotos públicas (yes permite las URL de imagen asignadas)"
     }
   }
 }

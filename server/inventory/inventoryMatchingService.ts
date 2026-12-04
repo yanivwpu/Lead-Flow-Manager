@@ -1,3 +1,6 @@
+import { listingHasPoolAttribute, verifiedMustHaveReason } from "@shared/inventory/listingVerifiedMatchReasons";
+import { projectSheetsPublicListing } from "./googleSheetsPublicShare";
+import { buildListingShareUrl } from "@shared/inventory/listingViewUrl";
 import { isInventoryContactEligible } from "./inventoryContactEligibility";
 import type { InventoryListing } from "@shared/schema";
 import type { InventoryMatchesResponse, InventoryMatchResult } from "@shared/inventory/inventoryMatchTypes";
@@ -141,6 +144,38 @@ function listingAddressKey(listing: MatchListingInput): string | null {
   ]);
 }
 
+const countryNames = ["en", "es", "he"].map(locale => new Intl.DisplayNames(locale, { type: "region", fallback: "none" }));
+const normalizeLocation = (text: string) => text.normalize("NFKC").trim().toLowerCase();
+
+function meetsDeliveryRequirements(
+  listing: MatchListingInput,
+  criteria: ReturnType<typeof extractBuyerMatchCriteria>,
+  country: string | undefined,
+) {
+  const transaction = listing.listingDetails?.listingTransactionType;
+  if (transaction !== (criteria.transactionIntent === "rent" ? "rent" : "sale") ||
+      !["buy", "rent"].includes(criteria.transactionIntent)) return false;
+  if ((criteria.bedsMin != null || criteria.bedsMax != null) && listing.beds == null ||
+      criteria.bathsMin != null && listing.baths == null ||
+      (criteria.sqftMin != null || criteria.sqftMax != null) && listing.squareFeet == null) return false;
+
+  if (country) {
+    const region = listing.country?.trim() ?? "";
+    const names = [region, ...(/^[A-Z]{2}$/i.test(region) ? countryNames.map(names => names.of(region.toUpperCase()) ?? "") : [])];
+    if (region.toUpperCase() === "US") names.push("USA", "United States of America");
+    if (!names.some(name => normalizeLocation(name) === normalizeLocation(country))) return false;
+  }
+
+  const features = listing.features.map(normalizeLocation);
+  if (criteria.mustHaves.some(requirement =>
+    !requirement.startsWith("sqft_") && !verifiedMustHaveReason(requirement, listing) &&
+      !features.includes(normalizeLocation(requirement)))) return false;
+  return !criteria.dealBreakers.some(exclusion =>
+    features.includes(normalizeLocation(exclusion)) ||
+      (/^(?:no |without (?:a )?|sin |ללא )?(?:pool|piscina|בריכה)$/iu.test(exclusion.trim()) && listingHasPoolAttribute(listing)),
+  );
+}
+
 function toMatchResult(
   scored: Awaited<ReturnType<typeof rankInventoryMatchesPage>>[number],
 ): InventoryMatchResult {
@@ -192,6 +227,9 @@ export async function findMatchingListingsForContact(
     agentInbox?: { includeMls: boolean };
     includeSheets?: boolean;
     requireCurrentInventory?: boolean;
+    listingIds?: string[];
+    excludeListingIds?: string[];
+    requireShareLinks?: boolean;
   },
 ): Promise<InventoryMatchesResponse & { httpStatus?: number; buyerMatchingTraceId?: string }> {
   const buyerMatchingTraceId =
@@ -236,6 +274,7 @@ export async function findMatchingListingsForContact(
     (await loadPersistedBuyerPreferenceProfile(contactId)) ??
     readBuyerPreferenceProfile(contact);
   const criteria = extractBuyerMatchCriteria(profile);
+  if (options?.requireShareLinks) criteria.features.schoolPriority = false;
   const activeFilterSummary = describeActiveSearchFilters(profile, criteria);
 
   const sheetsRows = options?.agentInbox || options?.includeSheets
@@ -371,7 +410,18 @@ export async function findMatchingListingsForContact(
     const key = listingAddressKey(listing);
     return key && scoreListingAgainstCriteria(listing, criteria) ? [key] : [];
   }) : []);
-  const matchingInputs = inputs.filter(listing => !listing.sheets || !mlsAddresses.has(listingAddressKey(listing) ?? ""));
+  const shareableSheets = new Map(sheetsRows.flatMap(row => {
+    const flyer = projectSheetsPublicListing(row);
+    return flyer ? [[row.id, flyer] as const] : [];
+  }));
+  const matchingInputs = inputs.filter(listing =>
+    (!options?.listingIds || options.listingIds.includes(listing.id)) &&
+    !options?.excludeListingIds?.includes(listing.id) &&
+    (!options?.requireShareLinks || meetsDeliveryRequirements(
+      listing, criteria, profile.country?.source !== "inferred" ? profile.country?.value : undefined,
+    )) &&
+    (!listing.sheets || ((!options?.requireShareLinks || shareableSheets.has(listing.id)) && !mlsAddresses.has(listingAddressKey(listing) ?? ""))),
+  );
   const totalMatchCount = countQualifyingInventoryMatches(matchingInputs, criteria);
   const pageLimit = Math.max(1, Math.min(options?.limit ?? 10, 50));
   const pageOffset = Math.max(0, options?.offset ?? 0);
@@ -385,7 +435,13 @@ export async function findMatchingListingsForContact(
     await Promise.all(
       ranked.map(async (scored) => {
         const base = toMatchResult(scored);
-        if (scored.listing.sheets) return { ...base, directShareAllowed: false };
+        if (scored.listing.sheets) {
+          const flyer = shareableSheets.get(base.listingId);
+          return flyer ? {
+            ...base, directShareAllowed: true, shareUrl: buildListingShareUrl(flyer.id, appOrigin),
+            ...(options?.requireShareLinks && { listing: { ...base.listing, city: flyer.city } }),
+          } : { ...base, directShareAllowed: false };
+        }
         try {
           const share = await createDirectShareLinkForUserListing(
             userId,

@@ -4888,6 +4888,12 @@
     "cardReady": "שקופית {{number}} מוכנה."
   },
   "brain3d": {
+    "propertyFollowUpDelay": "מעקב לאחר מסירה",
+    "propertyFollowUpOff": "כבוי",
+    "propertyFollowUpMinutes": "{{minutes}} דקות",
+    "propertySendingMode": "המלצות על נכסים",
+    "propertySendingReview": "נדרש אישור המתווך",
+    "propertySendingAuto": "שליחה אוטומטית של נכסים מתאימים",
     "knowledgeTeaser": "פרופיל עדכני של המוצרים, הסגנון והמידע החשוב ללקוחות, כדי שהתשובות ישקפו את העסק שלך.",
     "knowledgePreview": "שירותים · סגנון · שאלות נפוצות · מדיניות",
     "questionTeaser": "בירור מסודר של הכוונה, הדחיפות וההתאמה לפני שהצוות משקיע זמן.",
@@ -5772,6 +5778,15 @@
     "chooseYear": "בחירת שנה"
   },
   "inboxUi": {
+    "propertyCustomerSelected": "הלקוח בחר נכס שמעניין אותו",
+    "propertyAutomaticPrepared": "הוכנו נכסים תואמים לשליחה אוטומטית",
+    "propertyApprovedDelivered": "הנכסים שאישר המתווך נמסרו",
+    "propertyAutomaticDelivered": "הנכסים שנבחרו אוטומטית נמסרו",
+    "propertyInterestClarification": "הלקוח הביע עניין בלי לציין נכס",
+    "propertyCustomerResponse": "הלקוח השיב לאחר קבלת הנכסים",
+    "selectPropertyToSend": "בחירה לשליחה בוואטסאפ",
+    "approveSelectedProperties": "אישור ושליחת הנכסים שנבחרו",
+    "propertyApprovalFailed": "לא ניתן לשלוח את הנכסים. יש לבדוק את השיחה ואת ההתאמות העדכניות.",
     "propertyReviewReady": "נכסים תואמים ממתינים לבדיקת המתווך",
     "propertyReviewUnavailable": "זמינות הנכסים דורשת בדיקת מתווך",
     "addToPipeline": "הוספה לצינור המכירות",
@@ -6944,7 +6959,9 @@
       "primaryImage": "כתובת תמונה ראשית",
       "images": "כתובות תמונות נוספות",
       "url": "כתובת מודעה",
-      "updated": "עדכון אחרון"
+      "updated": "עדכון אחרון",
+      "publicShare": "שיתוף ציבורי (yes מתיר עיר, סוג, מחיר ומספר חדרים)",
+      "publicPhotos": "תמונות ציבוריות (yes מתיר את כתובות התמונות שמופו)"
     }
   }
 }

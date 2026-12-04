@@ -29,6 +29,7 @@ export type PublicListingFlyerListing = {
   id: string;
   priceCents: number | null;
   currency?: string | null;
+  rentalPeriod?: "day" | "week" | "month" | "year";
   beds: number | null;
   baths: number | null;
   squareFeet: number | null;
@@ -1038,6 +1039,16 @@ function flyerCurrency(listing: PublicListingFlyerListing): string {
 function localizedFlyerPrice(listing: PublicListingFlyerListing, language: string): string {
   if (listing.priceCents == null) return "";
   const currency = flyerCurrency(listing);
+  if (listing.rentalPeriod) {
+    const units = {
+      en: { day: "day", week: "week", month: "month", year: "year" },
+      es: { day: "día", week: "semana", month: "mes", year: "año" },
+      he: { day: "יום", week: "שבוע", month: "חודש", year: "שנה" },
+    };
+    const amount = new Intl.NumberFormat(publicRealEstateLocale(language), { style: "currency", currency })
+      .format(listing.priceCents / 100);
+    return `${amount} / ${units[publicRealEstateLanguage(language)][listing.rentalPeriod]}`;
+  }
   if (language === "en" && currency === "USD") return formatListingPriceForComposer(listing.priceCents) ?? "";
   const price = new Intl.NumberFormat(publicRealEstateLocale(language), { style: "currency", currency })
     .format(listing.priceCents / 100);

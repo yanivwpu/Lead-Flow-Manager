@@ -39,6 +39,8 @@ export const inventoryListingDetailsSchema = z.object({
   listingTransactionType: z.enum(["sale", "rent"]).optional(),
   sheets: z.object({
     originalPropertyId: z.string(),
+    publicShare: z.boolean().optional(),
+    publicPhotos: z.boolean().optional(),
     title: z.string().optional(),
     neighborhood: z.string().optional(),
     originalPrice: z.object({

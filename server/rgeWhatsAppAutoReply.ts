@@ -26,6 +26,7 @@ import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, available
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
+import { isUnspecifiedPropertyInterest, previouslySharedPropertyIds, propertyDeliveryText, propertyProfileFingerprint, propertyResponseAnchor, propertySelectionIndex } from "./rgePropertyRecommendations";
 import { isInventoryConnectorEnabled } from "./inventory/inventoryGate";
 import { findMatchingListingsForContact } from "./inventory/inventoryMatchingService";
 import { draftRgeWhatsAppReply } from "./rgeWhatsAppDraft";
@@ -354,7 +355,34 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   }
   const inboundText = state.inbound.content || "";
   const inquiry = customerAuthoredText(inboundText);
-  const resolved = resolveHousingConversation(state.rows, state.control.generationEpoch);
+  const deliveredProperties = propertyResponseAnchor(state.rows, state.inbound, state.control.generationEpoch);
+  const activeProfile = deliveredProperties ? readBuyerPreferenceProfile(state.contact) : undefined;
+  const canDiscussDelivered = deliveredProperties && activeProfile &&
+    deliveredProperties.profile === propertyProfileFingerprint(activeProfile) &&
+    (activeProfile.transactionIntent?.value === "buy" || activeProfile?.transactionIntent?.value === "rent");
+  const selectionIndex = canDiscussDelivered && deliveredProperties.awaitingSelection ? propertySelectionIndex(inquiry) : -1;
+  const selectedPropertyId = selectionIndex >= 0 ? deliveredProperties?.listingIds[selectionIndex] : undefined;
+  const ambiguousInterest = canDiscussDelivered && !selectedPropertyId &&
+    (selectionIndex >= 0 || isUnspecifiedPropertyInterest(inquiry));
+  const propertyResponse = ambiguousInterest || !!selectedPropertyId;
+  if (deliveredProperties) {
+    await db.insert(activityEvents).values({
+      id: `${attemptId}:property-response`, userId: job.userId, contactId: turn.contactId,
+      conversationId: turn.conversationId, actorType: "contact", eventType: "note",
+      eventData: {
+        kind: "rge_property_response", inboundMessageId: turn.messageId, deliveredMessageId: deliveredProperties.messageId,
+        listingIds: deliveredProperties.listingIds, needsPropertyClarification: !!ambiguousInterest, selectedPropertyId,
+      },
+    }).onConflictDoNothing({ target: activityEvents.id });
+  }
+
+  const resolved: ReturnType<typeof resolveHousingConversation> = propertyResponse && deliveredProperties ? {
+    classification: { kind: activeProfile?.transactionIntent?.value === "rent" ? "rental" as const : "buyer" as const,
+      locale: deliveredProperties.locale },
+    context: { kind: activeProfile?.transactionIntent?.value === "rent" ? "rental" as const : "buyer" as const,
+      locale: deliveredProperties.locale, criteria: {}, ask: null, epoch: state.control.generationEpoch },
+    captured: {}, followUp: undefined, verifiedContext: undefined,
+  } : resolveHousingConversation(state.rows, state.control.generationEpoch);
   const preceding = housingContinuationAnchor(state.rows, state.control.generationEpoch);
   const precedingMeta = preceding?.reply.generationMeta as { pendingRealtorRequestId?: string } | null;
   const awaitingRequestId = readRealtorHandoff(preceding?.reply)?.requestId ?? precedingMeta?.pendingRealtorRequestId;
@@ -450,7 +478,15 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       (handoffEvidence || preferredContactTime)
     ? { requestId, generationEpoch: state.control.generationEpoch, preferredContactTime }
     : undefined;
-  let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : "";
+  let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : ambiguousInterest ? {
+    en: "Which property caught your eye? You can reply with its number from the list.",
+    es: "¿Qué propiedad te interesó? Puedes responder con el número que aparece en la lista.",
+    he: "איזה נכס מצא חן בעיניך? אפשר להשיב עם המספר שלו ברשימה.",
+  }[classification.locale] : selectedPropertyId ? {
+    en: "Thanks, I’ve noted which property interests you. Your Realtor can confirm the next steps for a showing.",
+    es: "Gracias, anoté qué propiedad te interesa. Tu agente inmobiliario puede confirmar los siguientes pasos para una visita.",
+    he: "תודה, רשמתי איזה נכס מעניין אותך. המתווך יוכל לאשר את הצעדים הבאים לביקור.",
+  }[classification.locale] : "";
   let nextContext = context;
   let recovery: string | undefined;
   let confidence = 1;
@@ -494,6 +530,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     isInventoryConnectorEnabled() && (context?.kind === "buyer" || context?.kind === "rental") &&
     (continuation?.availabilityRequest || isHousingAvailabilityFollowUp(inquiry));
   let reviewedProfile: string | undefined;
+  let reviewedFingerprint: string | undefined;
+  let propertyListingIds: string[] = [];
   const inventoryPreferences = seeksInventory ? await persistPreferences() : undefined;
   if (inventoryPreferences?.superseded) return skip(inventoryPreferences.superseded);
   if (inventoryPreferences?.ok && context) {
@@ -505,14 +543,22 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (profile.transactionIntent?.source !== "inferred" && profile.transactionIntent?.value === intent &&
         profile.targetAreas?.source !== "inferred" && profile.targetAreas?.value.length &&
         !fairHousingConcern(JSON.stringify(profile))) {
-      const matches = await (dependencies.matchProperties ?? findMatchingListingsForContact)(turn.contactId, job.userId, {
-        includeSheets: true, requireCurrentInventory: true, limit: 3,
+      const matchProperties = dependencies.matchProperties ?? findMatchingListingsForContact;
+      const auto = live.settings.rgePropertyAutoSend === true;
+      const excludeListingIds = await previouslySharedPropertyIds(job.userId, turn.contactId);
+      const matchOptions = { includeSheets: true, requireCurrentInventory: true, limit: 3, excludeListingIds };
+      const matches = await matchProperties(turn.contactId, job.userId, {
+        ...matchOptions, requireShareLinks: auto,
       }).catch(() => undefined);
       const latest = await load();
       if (!latest.inbound || latest.inbound.content !== inboundText ||
           latest.control.generationEpoch !== state.control.generationEpoch ||
           JSON.stringify(readBuyerPreferenceProfile(latest.contact)) !== JSON.stringify(profile)) return skip("turn_superseded");
       reviewedProfile = JSON.stringify(profile);
+      reviewedFingerprint = propertyProfileFingerprint(profile);
+      const delivery = auto && matches?.matches.length
+        ? propertyDeliveryText(matches.matches, classification.locale, intent === "rent") : undefined;
+      if (delivery && matches) propertyListingIds = matches.matches.map(match => match.listingId);
       const recommendations = matches?.matches.map(({ listingId, score, reasons, listing }) => ({
         listingId, score, reasons, city: listing.city, propertyType: listing.propertyType,
       })) ?? [];
@@ -522,12 +568,13 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         eventData: {
           kind: "rge_property_recommendation_review", inboundMessageId: turn.messageId,
           title: recommendations.length ? "Property matches ready for Realtor review" : "Property availability needs Realtor review",
-          status: recommendations.length ? "pending_approval" : "needs_review",
+          status: delivery ? "automatic_dispatch" : recommendations.length ? "pending_approval" : "needs_review",
+          locale: classification.locale, profileFingerprint: reviewedFingerprint,
           reason: matches?.reason ?? (matches ? "no_verified_matches" : "inventory_unavailable"),
           recommendations,
         },
       }).onConflictDoNothing({ target: activityEvents.id });
-      draft = recommendations.length ? {
+      draft = delivery ?? (recommendations.length ? {
         en: "I found some potential matches and flagged them for your Realtor to review.",
         es: "Encontré algunas opciones que podrían encajar y las marqué para que tu agente inmobiliario las revise.",
         he: "מצאתי כמה נכסים שעשויים להתאים והעברתי אותם לבדיקת המתווך.",
@@ -535,7 +582,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         en: "I couldn’t verify any matches in the connected inventory. I’ve flagged your search for your Realtor to check.",
         es: "No pude verificar opciones que coincidan en el inventario conectado. He marcado tu búsqueda para que tu agente inmobiliario la revise.",
         he: "לא הצלחתי לאמת נכסים מתאימים במלאי המחובר. העברתי את החיפוש לבדיקה של המתווך.",
-      }[classification.locale];
+      }[classification.locale]);
       nextContext = { ...context, ask: null };
       recovery = undefined;
       confidence = 1;
@@ -581,7 +628,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (!gate.allowed) return hold("confidence_or_grounding", gate.reason);
   }
 
-  if (!seeksInventory) {
+
+  if (!seeksInventory && !propertyResponse) {
     const result = await persistPreferences();
     if (result.superseded) return skip(result.superseded);
   }
@@ -591,6 +639,27 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (!live.inbound || live.inbound.content !== inboundText) throw new InboxCoordinationError(live.reason || "turn_superseded");
     if (reviewedProfile && JSON.stringify(readBuyerPreferenceProfile(live.contact)) !== reviewedProfile) {
       throw new InboxCoordinationError("reply_context_changed");
+    }
+    if (propertyListingIds.length) {
+      if (!live.settings.rgePropertyAutoSend) throw new InboxCoordinationError("property_auto_disabled");
+      const previous = await previouslySharedPropertyIds(job.userId, turn.contactId, pendingOutboundMessageId);
+      if (propertyListingIds.some(id => previous.includes(id))) throw new InboxCoordinationError("properties_already_shared");
+      const matches = await (dependencies.matchProperties ?? findMatchingListingsForContact)(turn.contactId, job.userId, {
+        includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, limit: 3, listingIds: propertyListingIds,
+      });
+      const list = propertyListingIds.flatMap(id => matches.matches.filter(match => match.listingId === id));
+      if (list.length !== propertyListingIds.length ||
+          propertyDeliveryText(list, classification.locale, context?.kind === "rental") !== draft) {
+        throw new InboxCoordinationError("property_inventory_changed");
+      }
+    }
+    if (propertyResponse && deliveredProperties) {
+      if (live.control.generationEpoch !== state.control.generationEpoch ||
+          propertyResponseAnchor(live.rows, live.inbound, live.control.generationEpoch)?.messageId !== deliveredProperties.messageId ||
+          propertyProfileFingerprint(readBuyerPreferenceProfile(live.contact)) !== deliveredProperties.profile) {
+        throw new InboxCoordinationError("reply_context_changed");
+      }
+      return;
     }
     const latestAnchor = continuation && housingContinuationAnchor(live.rows, live.control.generationEpoch);
     const latestContext = latestAnchor && latestAnchor.reply.id === anchor?.reply.id && latestAnchor.reply.content === anchor.reply.content &&
@@ -623,7 +692,10 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         generationMeta: {
           inboundMessageId: turn.messageId, source: KIND, policy: classification.kind, housingContext: nextContext, recovery, realtorHandoff,
           pendingRealtorRequestId: !realtorHandoff && !safeRedirect && continuation ? awaitingRequestId : undefined,
-          listingIds: [],
+          listingIds: propertyListingIds,
+          ...(ambiguousInterest && { propertyClarificationFor: deliveredProperties?.messageId }),
+          ...(propertyListingIds.length && { propertyDeliveryMode: "auto", propertyLocale: classification.locale,
+            propertyProfile: reviewedFingerprint, propertyEpoch: state.control.generationEpoch }),
         },
       }));
       return guarded.ok ? { ...guarded.result, reason: guarded.result.providerRejected ? "provider_auth_rejected" : "provider_hold" } : { success: false, reason: guarded.reason };
