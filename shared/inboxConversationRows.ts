@@ -30,7 +30,9 @@ export function inboxConversationRowsPage(items: InboxItem[], after: ReturnType<
       contactId: item.contact.id,
       conversationId: item.conversation?.id ?? null,
       name: item.formIdentity?.displayName ?? item.contact.name,
-      avatar: item.contact.avatar,
+      // Some channel avatars are stored as inline base64 images. Keep those out of list JSON.
+      avatar: item.contact.avatar && item.contact.avatar.length <= 2048 &&
+        !item.contact.avatar.startsWith("data:") ? item.contact.avatar : null,
       channel: item.channel,
       status: item.conversation?.status ?? null,
       subject: item.formIdentity?.subjectLine ?? item.conversation?.subject ?? null,

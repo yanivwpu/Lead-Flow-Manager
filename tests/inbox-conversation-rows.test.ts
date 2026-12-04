@@ -5,7 +5,7 @@ import type { InboxItem } from "../shared/schema";
 
 test("Inbox row projection bounds previews and pages through equal timestamps without leaking details", () => {
   const source = Array.from({ length: 65 }, (_, i) => ({
-    contact: { id: `contact-${i}`, name: "Contact", notes: "private notes", customFields: { internal: "detail" } },
+    contact: { id: `contact-${i}`, name: "Contact", avatar: "data:image/jpeg;base64,large-inline-avatar", notes: "private notes", customFields: { internal: "detail" } },
     conversation: { id: `thread-${String(i).padStart(2, "0")}`, aiControl: { internal: "detail" } },
     channel: "email",
     lastMessage: "x".repeat(3000),
@@ -23,7 +23,7 @@ test("Inbox row projection bounds previews and pages through equal timestamps wi
   assert.equal(rows[0].lastMessage.length, 240);
   assert.equal(rows[0].unreadCount, 2);
   assert.equal(rows[0].contactUnreadTotal, 3);
-  assert.doesNotMatch(JSON.stringify(first), /private notes|aiControl|customFields/);
+  assert.doesNotMatch(JSON.stringify(first), /private notes|aiControl|customFields|large-inline-avatar/);
   assert.ok(JSON.stringify(first).length < JSON.stringify(source.slice(0, 30)).length / 4);
   assert.equal(parseInboxRowCursor("invalid"), null);
 });
