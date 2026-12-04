@@ -2865,13 +2865,13 @@ export function RealtorGrowthEngine() {
 
             <AgentPageSidebarSummary />
             <InventorySidebarSummary />
+            <RgeWhatsAppSettings />
           </aside>
         </div>
 
         <section className="mt-4 w-full scroll-mt-24" data-testid="rge-inventory-section">
           <p className="mb-3 text-sm text-muted-foreground">{t("rgeApp.setupExplanation")}</p>
           <InventorySourcesSection variant="compact" className="w-full" />
-          <div className="mt-4"><RgeWhatsAppSettings /></div>
         </section>
 
         <Dialog open={!!selectedWf} onOpenChange={(open) => { if (!open) setSelectedWf(null); }}>

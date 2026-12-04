@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { fetchInventorySourcesBundle, fetchInventoryStatus } from "@/lib/inventoryApi";
 import { inventorySourcesQueryKey, normalizeInventorySourcesQueryData } from "@/lib/inventorySourceFormState";
+import { fetchSheetsConnection } from "./GoogleSheetsInventoryCard";
+import { sheetsConnectionQueryKey, useInventoryWorkspaceRevision } from "@/lib/inventoryWorkspaceRevision";
 import { isWorkspaceInventoryConnected } from "@shared/inventory/inventoryWorkspaceConnected";
 
 export function InventorySidebarSummary() {
@@ -26,20 +28,33 @@ export function InventorySidebarSummary() {
     staleTime: 5_000,
   });
 
-  const isLoading = statusLoading || (status?.canUse && sourcesLoading);
-  const connected = isWorkspaceInventoryConnected(sources);
+  const workspaceRevision = useInventoryWorkspaceRevision();
+  const { data: sheets, isLoading: sheetsLoading, isError: sheetsError } = useQuery({
+    queryKey: sheetsConnectionQueryKey(user?.id, workspaceRevision),
+    queryFn: fetchSheetsConnection,
+    enabled: !!status?.canUse && !!user?.id,
+    staleTime: 5_000,
+    retry: 1,
+  });
+
+  const sheetsConnected = sheets?.status === "connected" &&
+    sheets.sync?.mode === "active" && !!sheets.sync.lastSuccessfulAt;
+  const connected = isWorkspaceInventoryConnected(sources) || sheetsConnected;
+  const hasSource = sources.length > 0 || (sheets != null && ["connected", "configuring", "error"].includes(sheets.status));
+  const isLoading = statusLoading || (status?.canUse && !connected && (sourcesLoading || sheetsLoading));
+  const hasError = statusError || (!connected && (sourcesError || sheetsError));
 
   const statusLabel = !status?.canUse
     ? t("rgeApp.inventoryUnavailable")
     : connected
       ? t("rgeApp.connected")
-      : sources.length > 0
+      : hasSource
         ? t("rgeApp.setup")
         : t("rgeApp.notConnected");
 
   const statusClass = connected
     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-    : sources.length > 0
+    : hasSource
       ? "bg-amber-50 text-amber-800 border-amber-200"
       : "bg-slate-50 text-slate-600 border-slate-200";
 
@@ -52,7 +67,7 @@ export function InventorySidebarSummary() {
         </CardTitle>
       </CardHeader>
       <CardContent className="px-4 pb-4 text-sm">
-        {statusError || sourcesError ? <p role="alert" className="text-slate-700">{t("rgeApp.statusUnavailable")}</p> : isLoading ? (
+        {hasError ? <p role="alert" className="text-slate-700">{t("rgeApp.statusUnavailable")}</p> : isLoading ? (
           <div className="flex items-center text-muted-foreground text-xs">
             <Loader2 className="h-3.5 w-3.5 animate-spin me-1.5" />
             {t("common.loading")}

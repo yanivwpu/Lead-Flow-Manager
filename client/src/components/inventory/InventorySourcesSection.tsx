@@ -1,11 +1,12 @@
 import type { SheetsSyncAction } from "@shared/inventory/googleSheetsSync";
 import { closeSheetsEditor, openSheetsEditor, useSheetsEditorScope } from "@/lib/rgeSheetsEditorSession";
 import { fetchSheetsConnection, GoogleSheetsInventoryCard, requestSheetsSync, type SheetsConnection } from "./GoogleSheetsInventoryCard";
+import { sheetsConnectionQueryKey, useInventoryWorkspaceRevision } from "@/lib/inventoryWorkspaceRevision";
 import { lastSuccessfulSyncIso } from "@/lib/inventorySourceConnectionUi";
 import type { TFunction } from "i18next";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useTranslation } from "react-i18next";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -160,22 +161,6 @@ function inventoryProviderError(raw: string, t: TFunction): string {
   return t("rgeMatching.providerUnknown");
 }
 
-// The workspace selector writes an opaque revision, with no account data, after a switch.
-const workspaceRevisionKey = "inbox-workspace-changed";
-
-function readWorkspaceRevision() {
-  try { return window.localStorage.getItem(workspaceRevisionKey); }
-  catch { return null; }
-}
-
-function subscribeToWorkspaceRevision(onChange: () => void) {
-  const listener = (event: StorageEvent) => {
-    if (event.key === workspaceRevisionKey || event.key === null) onChange();
-  };
-  window.addEventListener("storage", listener);
-  return () => window.removeEventListener("storage", listener);
-}
-
 export function InventorySourcesSection({ variant = "section", className }: Props) {
   const { t, i18n } = useTranslation();
   const number = (value: number) => formatRegionalNumber(value, i18n.language);
@@ -227,8 +212,8 @@ export function InventorySourcesSection({ variant = "section", className }: Prop
   });
 
   const sourcesEnabled = !!status?.canUse;
-  const workspaceRevision = useSyncExternalStore(subscribeToWorkspaceRevision, readWorkspaceRevision, () => null);
-  const sheetsKey = ["/api/inventory/google-sheets", user?.id, workspaceRevision] as const;
+  const workspaceRevision = useInventoryWorkspaceRevision();
+  const sheetsKey = sheetsConnectionQueryKey(user?.id, workspaceRevision);
   const { data: sheets, isFetchedAfterMount, isFetching, isSuccess } = useQuery({
     queryKey: sheetsKey,
     queryFn: fetchSheetsConnection,

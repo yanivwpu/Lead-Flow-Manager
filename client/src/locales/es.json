@@ -5596,6 +5596,7 @@
     "detectionKeywords": "Palabras clave para detección, separadas por comas",
     "activeAutomations": "Automatizaciones activas",
     "loadingWorkflows": "Cargando flujos de trabajo…",
+    "aiPropertyRecommendations": "IA y recomendaciones de propiedades",
     "aiQualification": "Calificación con IA",
     "realEstateRules": "Reglas inmobiliarias",
     "paused": "En pausa",

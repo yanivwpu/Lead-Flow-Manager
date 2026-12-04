@@ -5596,6 +5596,7 @@
     "detectionKeywords": "מילות מפתח לזיהוי, מופרדות בפסיקים",
     "activeAutomations": "אוטומציות פעילות",
     "loadingWorkflows": "טוען תהליכי עבודה…",
+    "aiPropertyRecommendations": "בינה מלאכותית והמלצות על נכסים",
     "aiQualification": "סינון בעזרת בינה מלאכותית",
     "realEstateRules": "כללי נדל״ן",
     "paused": "מושהה",

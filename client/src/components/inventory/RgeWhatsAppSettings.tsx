@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, Sparkles } from "lucide-react";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
 import { apiRequest } from "@/lib/queryClient";
 
 interface AISettings {
@@ -56,56 +60,78 @@ export function RgeWhatsAppSettings() {
     business_hours_policy: t("brain3d.whatsappHold.business_hours_policy"),
   };
   if (!whatsappAuto?.installed) return null;
+  const active = whatsappAuto.state === "enabled";
   return (
-    <div className="space-y-2 rounded-lg border border-slate-200 p-3">
-      <label className="flex items-center gap-2 text-sm font-medium">
-        <input
-          type="checkbox"
-          data-testid="rge-whatsapp-unattended-opt-in"
-          checked={whatsappAuto.enabled === true}
-          disabled={saveSettingsMutation.isPending || (!whatsappAuto.available &&
-            !whatsappAuto.enabled)}
-          onChange={(event) => saveSettingsMutation.mutate({ rgeWhatsAppAutoEnabled: event.target.checked })}
-        />
-        {t("brain3d.whatsappUnattendedOptIn")}
-      </label>
-      <p className="text-xs text-slate-600">{t("brain3d.whatsappUnattendedHelp")}</p>
-      <label className="block space-y-1 text-sm font-medium">
-        <span>{t("brain3d.propertySendingMode")}</span>
-        <select
-          className="block w-full rounded-md border border-slate-200 bg-white p-2 text-sm"
-          value={aiSettings?.rgePropertyAutoSend ? "auto" : "review"}
-          disabled={saveSettingsMutation.isPending || (!whatsappAuto.available &&
-            !aiSettings?.rgePropertyAutoSend)}
-          onChange={event => saveSettingsMutation.mutate({ rgePropertyAutoSend: event.target.value === "auto" })}
-        >
-          <option value="review">{t("brain3d.propertySendingReview")}</option>
-          <option value="auto">{t("brain3d.propertySendingAuto")}</option>
-        </select>
-      </label>
-      <label className="block space-y-1 text-sm font-medium">
-        <span>{t("brain3d.propertyFollowUpDelay")}</span>
-        <select
-          className="block w-full rounded-md border border-slate-200 bg-white p-2 text-sm"
-          value={aiSettings?.rgePropertyFollowUpMinutes ?? 5}
-          disabled={saveSettingsMutation.isPending}
-          onChange={event => saveSettingsMutation.mutate({ rgePropertyFollowUpMinutes: Number(event.target.value) })}
-        >
-          <option value={0}>{t("brain3d.propertyFollowUpOff")}</option>
-          {[5, 10, 15, 30].map(minutes => (
-            <option key={minutes} value={minutes}>{t("brain3d.propertyFollowUpMinutes", { minutes })}</option>
-          ))}
-        </select>
-      </label>
-      <p className="text-xs font-medium text-slate-700" role="status">
-        {whatsappAuto.state === "enabled"
-          ? t("brain3d.whatsappUnattendedEnabled")
-          : whatsappAuto.state === "unavailable"
-            ? t("brain3d.whatsappUnattendedUnavailable") : t("brain3d.whatsappUnattendedPaused")}
-        {whatsappAuto.reason && (
-          <> · {whatsappHoldLabels[whatsappAuto.reason] ?? t("brain3d.whatsappHold.other")}</>
-        )}
-      </p>
-    </div>
+    <Card className="min-w-0" data-testid="rge-ai-property-settings-card">
+      <Collapsible>
+        <CardHeader className="p-0">
+          <CollapsibleTrigger className="group w-full rounded-xl p-4 text-start hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-green">
+            <span className="block text-base font-semibold leading-none tracking-tight">
+              <span className="flex items-start gap-2">
+                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-brand-green" aria-hidden="true" />
+                <span className="min-w-0 flex-1 leading-tight">{t("rgeApp.aiPropertyRecommendations")}</span>
+                <ChevronDown className="h-4 w-4 shrink-0 text-slate-600 group-data-[state=open]:rotate-180" aria-hidden="true" />
+              </span>
+              <span className={cn("ms-6 mt-2 inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                active ? "border-emerald-200 text-emerald-800" : "border-slate-200 text-slate-600")}>
+                {active ? t("inboxUi.active") : t("rgeApp.disabled")}
+              </span>
+            </span>
+          </CollapsibleTrigger>
+        </CardHeader>
+        <CollapsibleContent>
+          <CardContent className="space-y-2 px-4 pb-4">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                data-testid="rge-whatsapp-unattended-opt-in"
+                checked={whatsappAuto.enabled === true}
+                disabled={saveSettingsMutation.isPending || (!whatsappAuto.available &&
+                  !whatsappAuto.enabled)}
+                onChange={(event) => saveSettingsMutation.mutate({ rgeWhatsAppAutoEnabled: event.target.checked })}
+              />
+              {t("brain3d.whatsappUnattendedOptIn")}
+            </label>
+            <p className="text-xs text-slate-600">{t("brain3d.whatsappUnattendedHelp")}</p>
+            <label className="block space-y-1 text-sm font-medium">
+              <span>{t("brain3d.propertySendingMode")}</span>
+              <select
+                className="block w-full min-w-0 rounded-md border border-slate-200 bg-white p-2 text-sm"
+                value={aiSettings?.rgePropertyAutoSend ? "auto" : "review"}
+                disabled={saveSettingsMutation.isPending || (!whatsappAuto.available &&
+                  !aiSettings?.rgePropertyAutoSend)}
+                onChange={event => saveSettingsMutation.mutate({ rgePropertyAutoSend: event.target.value === "auto" })}
+              >
+                <option value="review">{t("brain3d.propertySendingReview")}</option>
+                <option value="auto">{t("brain3d.propertySendingAuto")}</option>
+              </select>
+            </label>
+            <label className="block space-y-1 text-sm font-medium">
+              <span>{t("brain3d.propertyFollowUpDelay")}</span>
+              <select
+                className="block w-full min-w-0 rounded-md border border-slate-200 bg-white p-2 text-sm"
+                value={aiSettings?.rgePropertyFollowUpMinutes ?? 5}
+                disabled={saveSettingsMutation.isPending}
+                onChange={event => saveSettingsMutation.mutate({ rgePropertyFollowUpMinutes: Number(event.target.value) })}
+              >
+                <option value={0}>{t("brain3d.propertyFollowUpOff")}</option>
+                {[5, 10, 15, 30].map(minutes => (
+                  <option key={minutes} value={minutes}>{t("brain3d.propertyFollowUpMinutes", { minutes })}</option>
+                ))}
+              </select>
+            </label>
+            <p className="text-xs font-medium text-slate-700" role="status">
+              {active
+                ? t("brain3d.whatsappUnattendedEnabled")
+                : whatsappAuto.state === "unavailable"
+                  ? t("brain3d.whatsappUnattendedUnavailable") : t("brain3d.whatsappUnattendedPaused")}
+              {whatsappAuto.reason && (
+                <> · {whatsappHoldLabels[whatsappAuto.reason] ?? t("brain3d.whatsappHold.other")}</>
+              )}
+            </p>
+          </CardContent>
+        </CollapsibleContent>
+      </Collapsible>
+    </Card>
   );
 }
