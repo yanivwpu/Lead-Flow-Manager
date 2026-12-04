@@ -105,7 +105,7 @@ export function Sidebar() {
           "hidden md:flex h-full min-w-0 shrink-0 flex-col overflow-hidden bg-[#282c34] text-gray-100 border-gray-700 z-20 transition-[width]",
           sidebarMotion,
           isRTL ? "border-is" : "border-ie",
-          collapsed ? "w-16" : "w-[200px]",
+          collapsed ? "w-[72px]" : "w-[200px]",
         )}
         data-testid="sidebar"
       >
@@ -116,14 +116,14 @@ export function Sidebar() {
             collapsed ? "h-[78px]" : "h-14",
           )}
         >
-          <div className="absolute start-[21px] end-12 top-[18px] flex min-w-0 items-center gap-1.5">
+          <div className={cn("absolute top-[18px] flex min-w-0 items-center gap-1.5", collapsed ? "inset-x-0 justify-center" : "start-[21px] end-12")}>
             <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-green">
               <span className="text-[11px] font-bold leading-none text-white">W</span>
             </div>
             <span className={cn(
               "truncate font-display text-sm font-medium leading-tight tracking-tight text-gray-100 transition-opacity",
               sidebarMotion,
-              collapsed && "opacity-0",
+              collapsed && "hidden",
             )}>
               WhachatCRM
             </span>
@@ -136,9 +136,9 @@ export function Sidebar() {
                 onClick={toggleSidebar}
                 data-testid="button-toggle-sidebar"
                 className={cn(
-                  "absolute end-[15px] flex h-8 w-8 items-center justify-center rounded-md text-gray-300 transition-[top,background-color,color] hover:bg-white/10 hover:text-white",
+                  "absolute flex h-8 w-8 items-center justify-center rounded-md text-gray-300 transition-[top,background-color,color] hover:bg-white/10 hover:text-white",
                   sidebarMotion,
-                  collapsed ? "top-10" : "top-3",
+                  collapsed ? "top-10 inset-x-0 mx-auto" : "top-3 end-[15px]",
                 )}
                 aria-label={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
                 aria-expanded={!collapsed}
@@ -184,8 +184,8 @@ export function Sidebar() {
                     const isCommerce = item.id === "ecommerceGrowthEngine";
                     const isActive = item.active && (collapsed || !isCommerce);
                     const linkClasses = cn(
-                      "group my-0.5 flex h-10 min-w-0 items-center rounded-lg transition-colors",
-                      collapsed ? "mx-auto w-10 shrink-0 justify-center overflow-visible" : "w-full overflow-hidden border-s border-s-transparent ps-[9px] pe-1",
+                      "group flex min-w-0 items-center rounded-lg transition-colors",
+                      collapsed ? "mx-auto my-1 h-11 w-11 shrink-0 justify-center overflow-visible" : "my-0.5 h-10 w-full overflow-hidden border-s border-s-transparent ps-[9px] pe-1",
                       isActive
                         ? "border-s-gray-300 bg-white/15 font-medium text-white"
                         : "text-gray-200 hover:bg-white/10 hover:text-white",
@@ -287,7 +287,7 @@ export function Sidebar() {
                 onClick={logout}
                 data-testid="button-logout"
                 aria-label={t("common.logout", "Logout")}
-                className={cn("flex h-10 items-center overflow-hidden rounded-lg text-gray-300 transition-colors hover:bg-red-500/15 hover:text-red-200", collapsed ? "mx-auto w-10 justify-center" : "w-full ps-[10px]")}
+                className={cn("flex items-center overflow-hidden rounded-lg text-gray-300 transition-colors hover:bg-red-500/15 hover:text-red-200", collapsed ? "mx-auto h-11 w-11 justify-center" : "h-10 w-full ps-[10px]")}
               >
                 <LogOut className="h-5 w-5 shrink-0" />
                 <span className={cn("whitespace-nowrap font-medium transition-opacity", sidebarMotion, collapsed ? "hidden" : "ms-3")}>
