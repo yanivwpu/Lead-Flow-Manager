@@ -14,7 +14,7 @@ test("Inbox timing is bounded and only emitted for opted-in authorized responses
   const app = express();
   app.set("json replacer", (key: string, value: unknown) => key === "privateFixture" ? undefined : value);
   app.use(startInboxRequestTiming);
-  app.get("/api/inbox", rateLimit({ windowMs: 60_000, limit: 4, legacyHeaders: false }), async (req, res) => {
+  app.get("/api/inbox", rateLimit({ windowMs: 60_000, limit: 4, standardHeaders: "draft-7", legacyHeaders: false }), async (req, res) => {
     if (!req.get("X-Fixture-Auth")) return res.sendStatus(403);
     markInboxAuthorized();
     await timeInboxEnrichment(() => timeInboxSql(Promise.resolve().then(() => startInboxPoolWait()?.())));
