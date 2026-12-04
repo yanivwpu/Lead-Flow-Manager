@@ -1,3 +1,4 @@
+import type { BuyerPreferenceProfile } from "../buyerPreferenceSchema";
 import { z } from "zod";
 
 const rentalPeriodSchema = z.enum(["day", "week", "month", "year"]);
@@ -13,7 +14,7 @@ export const sheetsMatchPriceSchema = z.object({
 
 export type SheetsMatchPrice = z.infer<typeof sheetsMatchPriceSchema>;
 
-export function sheetsBudgetTerms(evidence: (string | undefined)[], requireExplicit = false) {
+export function sheetsBudgetTerms(evidence: (string | undefined)[], requireExplicit = false, verifiedUsSearch = false) {
   const text = evidence.filter(Boolean).join(" ");
   const codes = [...text.matchAll(/\b[A-Za-z]{3}\b/g)]
     .filter(match => match[0] === match[0].toUpperCase() ||
@@ -26,7 +27,7 @@ export function sheetsBudgetTerms(evidence: (string | undefined)[], requireExpli
     [/₹|\bIndian rupees?\b/i, "INR"],
     [/₩|\bKorean won\b/i, "KRW"],
     [/₪|\bshekels?\b|שקל|ש["״׳']?ח/i, "ILS"],
-    [/\bUS\$|\bUS dollars?\b/i, "USD"],
+    [/\bUS\$|\bUS dollars?\b|\$[0-9][0-9.,]{0,23}[ \t]{1,4}US\b/i, "USD"],
     [/\bCA?\$|\bCanadian dollars?\b/i, "CAD"],
     [/\bAU?\$|\bAustralian dollars?\b/i, "AUD"],
   ] as const;
@@ -42,9 +43,34 @@ export function sheetsBudgetTerms(evidence: (string | undefined)[], requireExpli
   ] as const;
   const matchedPeriods = periods.filter(([pattern]) => pattern.test(text));
   return {
-    currency: uniqueCodes.length > 1 ? null : uniqueCodes[0] ?? (requireExplicit ? null : "USD"),
+    currency: uniqueCodes.length > 1 ? null : uniqueCodes[0] ?? (requireExplicit && !(verifiedUsSearch && /\$[ 	]{0,4}\d/u.test(text)) ? null : "USD"),
     period: matchedPeriods.length > 1 ? null : matchedPeriods[0]?.[1] ?? (requireExplicit ? null : "month" as const),
   };
+}
+
+export function isVerifiedUsBudgetSearch(country?: string | null, geography?: string | null) {
+  if (country) return /^(?:US|USA|United States(?: of America)?)$/iu.test(country.trim());
+  return /^(?:United States(?: of America)?|[\p{L} .'-]{2,55},[ 	]{0,4}(?:Florida|FL))$/iu.test(geography?.trim() ?? "");
+}
+
+export function resolveHousingBudgetCurrency(profile: BuyerPreferenceProfile) {
+  const evidence = [profile.priceMin?.evidence, profile.priceMax?.evidence];
+  if (!profile.budgetCurrency) return sheetsBudgetTerms(evidence).currency;
+  if (profile.budgetCurrency.value || profile.budgetCurrency.source === "realtor") return profile.budgetCurrency.value;
+  return sheetsBudgetTerms([...evidence, profile.budgetCurrency.evidence], true,
+    profile.country?.source !== "inferred" && isVerifiedUsBudgetSearch(profile.country?.value)).currency;
+}
+
+export function resolveConditionalHousingBudgetCurrency(
+  profile: BuyerPreferenceProfile,
+  budget: NonNullable<BuyerPreferenceProfile["conditionalBudgets"]>["value"][number],
+) {
+  if (budget.currency || profile.conditionalBudgets?.source === "realtor") return budget.currency;
+  const evidence = profile.conditionalBudgets?.evidence;
+  if (!evidence || profile.conditionalBudgets?.value.length !== 1 ||
+      !statedBudgetAmounts(evidence).includes(budget.maximum)) return null;
+  return sheetsBudgetTerms([evidence], true,
+    profile.country?.source !== "inferred" && isVerifiedUsBudgetSearch(profile.country?.value)).currency;
 }
 
 export function usesNonDefaultBudgetUnits(evidence: unknown): boolean {
