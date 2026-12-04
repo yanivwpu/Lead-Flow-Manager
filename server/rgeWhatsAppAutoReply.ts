@@ -1,3 +1,4 @@
+import { resolveHousingBudgetCurrency } from "@shared/inventory/sheetsMatchPrice";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import { activityEvents, automationTimerJobs, inboxSendAttempts, type AutomationTimerJob } from "@shared/schema";
@@ -543,49 +544,60 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (profile.transactionIntent?.source !== "inferred" && profile.transactionIntent?.value === intent &&
         profile.targetAreas?.source !== "inferred" && profile.targetAreas?.value.length &&
         !fairHousingConcern(JSON.stringify(profile))) {
-      const matchProperties = dependencies.matchProperties ?? findMatchingListingsForContact;
-      const auto = live.settings.rgePropertyAutoSend === true;
-      const excludeListingIds = await previouslySharedPropertyIds(job.userId, turn.contactId);
-      const matchOptions = { includeSheets: true, requireCurrentInventory: true, limit: 3, excludeListingIds };
-      const matches = await matchProperties(turn.contactId, job.userId, {
-        ...matchOptions, requireShareLinks: auto,
-      }).catch(() => undefined);
-      const latest = await load();
-      if (!latest.inbound || latest.inbound.content !== inboundText ||
-          latest.control.generationEpoch !== state.control.generationEpoch ||
-          JSON.stringify(readBuyerPreferenceProfile(latest.contact)) !== JSON.stringify(profile)) return skip("turn_superseded");
-      reviewedProfile = JSON.stringify(profile);
-      reviewedFingerprint = propertyProfileFingerprint(profile);
-      const delivery = auto && matches?.matches.length
-        ? propertyDeliveryText(matches.matches, classification.locale, intent === "rent") : undefined;
-      if (delivery && matches) propertyListingIds = matches.matches.map(match => match.listingId);
-      const recommendations = matches?.matches.map(({ listingId, score, reasons, listing }) => ({
-        listingId, score, reasons, city: listing.city, propertyType: listing.propertyType,
-      })) ?? [];
-      await db.insert(activityEvents).values({
-        id: `${attemptId}:property-review`, userId: job.userId, contactId: turn.contactId,
-        conversationId: turn.conversationId, actorType: "ai", eventType: "note",
-        eventData: {
-          kind: "rge_property_recommendation_review", inboundMessageId: turn.messageId,
-          title: recommendations.length ? "Property matches ready for Realtor review" : "Property availability needs Realtor review",
-          status: delivery ? "automatic_dispatch" : recommendations.length ? "pending_approval" : "needs_review",
-          locale: classification.locale, profileFingerprint: reviewedFingerprint,
-          reason: matches?.reason ?? (matches ? "no_verified_matches" : "inventory_unavailable"),
-          recommendations,
-        },
-      }).onConflictDoNothing({ target: activityEvents.id });
-      draft = delivery ?? (recommendations.length ? {
-        en: "I found some potential matches and flagged them for your Realtor to review.",
-        es: "Encontré algunas opciones que podrían encajar y las marqué para que tu agente inmobiliario las revise.",
-        he: "מצאתי כמה נכסים שעשויים להתאים והעברתי אותם לבדיקת המתווך.",
-      }[classification.locale] : {
-        en: "I couldn’t verify any matches in the connected inventory. I’ve flagged your search for your Realtor to check.",
-        es: "No pude verificar opciones que coincidan en el inventario conectado. He marcado tu búsqueda para que tu agente inmobiliario la revise.",
-        he: "לא הצלחתי לאמת נכסים מתאימים במלאי המחובר. העברתי את החיפוש לבדיקה של המתווך.",
-      }[classification.locale]);
-      nextContext = { ...context, ask: null };
-      recovery = undefined;
-      confidence = 1;
+      const missingCurrency = (profile.priceMax || profile.priceMin) && !resolveHousingBudgetCurrency(profile);
+      if (missingCurrency) {
+        draft = {
+          en: "Which currency is your property budget in?",
+          es: "¿En qué moneda está tu presupuesto para la propiedad?",
+          he: "באיזה מטבע התקציב שלך לנכס?",
+        }[classification.locale];
+        reviewedProfile = JSON.stringify(profile);
+        nextContext = { ...context, ask: "budget" };
+      } else {
+        const matchProperties = dependencies.matchProperties ?? findMatchingListingsForContact;
+        const auto = live.settings.rgePropertyAutoSend === true;
+        const excludeListingIds = await previouslySharedPropertyIds(job.userId, turn.contactId);
+        const matchOptions = { includeSheets: true, requireCurrentInventory: true, limit: 3, excludeListingIds };
+        const matches = await matchProperties(turn.contactId, job.userId, {
+          ...matchOptions, requireShareLinks: auto,
+        }).catch(() => undefined);
+        const latest = await load();
+        if (!latest.inbound || latest.inbound.content !== inboundText ||
+            latest.control.generationEpoch !== state.control.generationEpoch ||
+            JSON.stringify(readBuyerPreferenceProfile(latest.contact)) !== JSON.stringify(profile)) return skip("turn_superseded");
+        reviewedProfile = JSON.stringify(profile);
+        reviewedFingerprint = propertyProfileFingerprint(profile);
+        const delivery = auto && matches?.matches.length
+          ? propertyDeliveryText(matches.matches, classification.locale, intent === "rent") : undefined;
+        if (delivery && matches) propertyListingIds = matches.matches.map(match => match.listingId);
+        const recommendations = matches?.matches.map(({ listingId, score, reasons, listing }) => ({
+          listingId, score, reasons, city: listing.city, propertyType: listing.propertyType,
+        })) ?? [];
+        await db.insert(activityEvents).values({
+          id: `${attemptId}:property-review`, userId: job.userId, contactId: turn.contactId,
+          conversationId: turn.conversationId, actorType: "ai", eventType: "note",
+          eventData: {
+            kind: "rge_property_recommendation_review", inboundMessageId: turn.messageId,
+            title: recommendations.length ? "Property matches ready for Realtor review" : "Property availability needs Realtor review",
+            status: delivery ? "automatic_dispatch" : recommendations.length ? "pending_approval" : "needs_review",
+            locale: classification.locale, profileFingerprint: reviewedFingerprint,
+            reason: matches?.reason ?? (matches ? "no_verified_matches" : "inventory_unavailable"),
+            recommendations,
+          },
+        }).onConflictDoNothing({ target: activityEvents.id });
+        draft = delivery ?? (recommendations.length ? {
+          en: "I found some potential matches and flagged them for your Realtor to review.",
+          es: "Encontré algunas opciones que podrían encajar y las marqué para que tu agente inmobiliario las revise.",
+          he: "מצאתי כמה נכסים שעשויים להתאים והעברתי אותם לבדיקת המתווך.",
+        }[classification.locale] : {
+          en: "I couldn’t verify any matches in the connected inventory. I’ve flagged your search for your Realtor to check.",
+          es: "No pude verificar opciones que coincidan en el inventario conectado. He marcado tu búsqueda para que tu agente inmobiliario la revise.",
+          he: "לא הצלחתי לאמת נכסים מתאימים במלאי המחובר. העברתי את החיפוש לבדיקה של המתווך.",
+        }[classification.locale]);
+        nextContext = { ...context, ask: null };
+        recovery = undefined;
+        confidence = 1;
+      }
     }
   }
 
@@ -600,9 +612,12 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     const confirmSavedCriteria = !!lastPreferenceAt &&
       turn.receivedAtMs - Date.parse(lastPreferenceAt) >= 7 * 86_400_000 &&
       JSON.stringify(draftContext.criteria) !== JSON.stringify(context.criteria);
+    const sameSavedMarket = !context.criteria.geography || savedPreferences.targetAreas?.value.some(area =>
+      area.toLowerCase() === context.criteria.geography?.toLowerCase());
     const questions = availableHousingQuestions(draftContext).filter(question => (!followUp && !continuation) || question !== context.ask);
     const result = await draftRgeWhatsAppReply({
       context: draftContext, inquiry, history, questions, followUp, confirmSavedCriteria,
+      verifiedCountry: sameSavedMarket && savedPreferences.country?.source !== "inferred" ? savedPreferences.country?.value : undefined,
       availabilityRequest: continuation?.availabilityRequest,
       journey: continuation?.journey,
       conditionalBudgetChanged: Boolean(context.criteria.budgetCondition &&

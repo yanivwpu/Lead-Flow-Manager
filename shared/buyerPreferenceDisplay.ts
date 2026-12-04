@@ -1,4 +1,4 @@
-import { sheetsBudgetTerms } from "./inventory/sheetsMatchPrice";
+import { resolveHousingBudgetCurrency, sheetsBudgetTerms } from "./inventory/sheetsMatchPrice";
 import type { BuyerPreferenceProfile, PreferenceField } from "./buyerPreferenceSchema";
 import { normalizeBuyerPreferenceProfile } from "./buyerPreferenceSchema";
 import { formatGeoConstraintLabel } from "./inventory/buyerGeoConstraints";
@@ -264,7 +264,7 @@ export function buildBuyerPreferenceChips(
     const { priceMin: minN, priceMax: maxN } = resolveMatchingBudgetBounds(profile);
     const isRent = profile.transactionIntent?.value === "rent";
     const legacyTerms = sheetsBudgetTerms([profile.priceMin?.evidence, profile.priceMax?.evidence]);
-    const currency = profile.budgetCurrency ? profile.budgetCurrency.value : legacyTerms.currency;
+    const currency = resolveHousingBudgetCurrency(profile);
     const period = profile.budgetPeriod ? profile.budgetPeriod.value : legacyTerms.period;
     const rentSuffix = isRent && period ? { day: "/day", week: "/wk", month: "/mo", year: "/yr" }[period] : "";
     const formatMoney = (amount: number) => currency === "USD" ? formatMoneyShort(amount) :

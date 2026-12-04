@@ -1,3 +1,4 @@
+import { resolveHousingBudgetCurrency, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
 import { readFileSync } from "node:fs";
 import { findMatchingListingsForContact } from "../server/inventory/inventoryMatchingService";
 import { resolveSheetsPublicFlyer } from "../server/inventory/googleSheetsPublicShare";
@@ -60,6 +61,23 @@ test("natural buyer inquiries yield grounded drafts without changing their locat
   assert.match(groundedBuyerSuggestion("Busco una casa unifamiliar en Miami con 3 dormitorios.") ?? "", /zona: Miami, dormitorios: 3/);
   assert.match(groundedBuyerSuggestion("אני מחפש בית חד-משפחתי במיאמי עם 3 חדרים") ?? "", /אזור: מיאמי, חדרי שינה: 3/);
   assert.equal(groundedBuyerSuggestion("I only want a single-family house in Miami without children nearby"), null);
+});
+
+test("US dollar forms, explicit US searches and international ambiguity retain distinct meanings", () => {
+  for (const evidence of ["$850,000 US", "850,000 US dollars", "USD 850,000"]) {
+    assert.deepEqual(sheetsBudgetTerms([evidence], true), { currency: "USD", period: null });
+  }
+  assert.equal(sheetsBudgetTerms(["$850,000"], true, true).currency, "USD");
+  assert.equal(sheetsBudgetTerms(["$850,000"], true).currency, null);
+  assert.equal(sheetsBudgetTerms(["$850,000 US or CAD 900,000"], true, true).currency, null);
+  assert.equal(sheetsBudgetTerms(["€900 per month"], true, true).currency, "EUR");
+  const field = <T>(value: T) => ({ value, source: "explicit" as const, confidence: 1, updatedAt: "2026-12-04" });
+  const profile = normalizeBuyerPreferenceProfile({
+    schemaVersion: 1, country: field("United States"), priceMax: { ...field(850000), evidence: "$850,000" },
+    budgetCurrency: field(null),
+  });
+  assert.equal(resolveHousingBudgetCurrency(profile), "USD");
+  assert.equal(resolveHousingBudgetCurrency({ ...profile, country: field("Canada") }), null);
 });
 
 test("current-turn real estate intent, neutrality and accessibility in three languages", () => {
@@ -1424,6 +1442,55 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     bedsMin: { ...field(2, "manual correction"), source: "explicit" },
   });
   assert.equal((await readProfile())?.bedsMin?.source, "realtor");
+
+  await resetJourney();
+  const purchase = "I want to buy a three-bedroom house in Fort Lauderdale, Florida. My budget is $850,000. I hope to move in three months.";
+  extractionFixtures.set(purchase, {
+    country: field("United States", "Fort Lauderdale, Florida"),
+    targetAreas: field(["Fort Lauderdale"], "Fort Lauderdale"),
+  });
+  await ingest(purchase);
+  const initialUs = await readProfile();
+  assert.equal(initialUs?.budgetCurrency?.value, "USD");
+  assert.equal(initialUs?.budgetPeriod?.value, null);
+  assert.equal(initialUs?.moveTimeline?.value, "three months");
+  assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /when are you hoping to move/i);
+
+  await pg.query(`UPDATE inventory_listings SET status = 'active', city = 'Fort Lauderdale',
+    country = 'US', beds = 3, property_type = 'house', currency = 'USD', features = '["pool"]', listing_details = $1::jsonb
+    WHERE id = $2`, [JSON.stringify({ listingTransactionType: "sale", sheets: {
+    originalPropertyId: "fixture-conditional", originalPrice: { amount: "875000", currency: "USD" }, publicShare: true,
+  } }), automatedId]);
+  const combined = "Just to clarify, my budget is $850,000 US, or up to $900,000 US if the house has a pool can you show me matching properties?";
+  continuationFixtures.set(combined, continued({ budget: "$900,000 US", budgetCondition: "if the house has a pool" }, false, true));
+  livePropertyTurns.add(combined);
+  await ingest(combined);
+  if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1") assert.ok(interpretedLivePropertyTurns.has(combined));
+  const confirmedBudgets = await readProfile();
+  assert.equal(confirmedBudgets?.priceMax?.value, 850000);
+  assert.equal(confirmedBudgets?.budgetCurrency?.value, "USD");
+  assert.deepEqual(confirmedBudgets?.conditionalBudgets?.value, [
+    { maximum: 900000, condition: "if the house has a pool", currency: "USD", period: null },
+  ]);
+  assert.equal(confirmedBudgets?.pool?.value, undefined);
+  assert.equal(extractBuyerMatchCriteria(normalizeBuyerPreferenceProfile(confirmedBudgets)).poolBudgetMax, 900000);
+  const sentProperty = (rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string; listingIds: string[] };
+  assert.equal(sentProperty.propertyDeliveryMode, "auto");
+  assert.deepEqual(sentProperty.listingIds, [automatedId]);
+  assert.match((rows.at(-1) as Message).content ?? "", /875,000/);
+
+  await resetJourney();
+  const ambiguousPurchase = "I want to buy a three-bedroom house in Toronto. My budget is $850,000.";
+  extractionFixtures.set(ambiguousPurchase, {
+    country: field("Canada", "Toronto"),
+    targetAreas: field(["Toronto"], "Toronto"),
+  });
+  await ingest(ambiguousPurchase);
+  assert.equal((await readProfile())?.budgetCurrency?.value, null);
+  const requestsBeforeClarification = matchRequests;
+  await ingest("Any matches?");
+  assert.match((rows.at(-1) as Message).content ?? "", /Which currency is your property budget in/);
+  assert.equal(matchRequests, requestsBeforeClarification);
 
 });
 

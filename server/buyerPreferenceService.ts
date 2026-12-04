@@ -1,5 +1,5 @@
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
-import { sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
+import { isVerifiedUsBudgetSearch, sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { budgetIsConditional } from "@shared/buyerPreferenceExtractionNormalize";
 import { buyerPreferenceEvidenceTranscript } from "@shared/buyerPreferenceEvidence";
 import { isInventoryContactEligible } from "./inventory/inventoryContactEligibility";
@@ -445,7 +445,9 @@ export async function mergeAndPersistBuyerPreferences(
   const restart = !!searchText && supersedesBuyerSearch(searchText, patch, current);
   if (event && "content" in event && (patch.priceMin || patch.priceMax)) {
     const money = patch.priceMax ?? patch.priceMin!;
-    const terms = sheetsBudgetTerms([event.content ?? ""], true);
+    const country = patch.country ?? (!restart ? current.country : undefined);
+    const terms = sheetsBudgetTerms([event.content ?? ""], true,
+      country?.source !== "inferred" && isVerifiedUsBudgetSearch(country?.value));
     if (!restart && (current.priceMin?.source === "realtor" || current.priceMax?.source === "realtor" ||
         current.budgetCurrency?.source === "realtor" || current.budgetPeriod?.source === "realtor")) {
       delete patch.priceMin;

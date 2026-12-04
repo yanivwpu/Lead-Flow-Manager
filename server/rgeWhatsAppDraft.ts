@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { languageInstructionForConversation } from "@shared/conversationLanguage";
-import { sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
+import { isVerifiedUsBudgetSearch, sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { aiProvider } from "./aiProvider";
 import { housingFallback, isHousingAvailabilityFollowUp, type CriteriaFollowUp, type HousingContext, type HousingQuestion, type verifiedHousingHistory } from "./rgeWhatsAppConversation";
@@ -51,6 +51,7 @@ type DraftInput = {
   journey?: "market" | "showing" | "financing" | "process" | "documents" | "concern" | "closing";
   conditionalBudgetChanged?: boolean;
   confirmSavedCriteria?: boolean;
+  verifiedCountry?: string;
 };
 
 function literalFacts({ criteria, locale }: HousingContext): Record<string, string | undefined> {
@@ -82,14 +83,14 @@ function parseCompletion<T>(output: string | { content: string }, schema: z.ZodT
   return null;
 }
 
-async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey, confirmSavedCriteria }: DraftInput) {
+async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey, confirmSavedCriteria, verifiedCountry }: DraftInput) {
   const facts = literalFacts(context);
   if (followUp && !followUp.alreadyKnown && !conditionalBudgetChanged) {
     delete facts.conditionalbudget;
     delete facts.budgetcondition;
   }
   const mentionsBudget = facts.budget && inquiry.toLowerCase().includes(facts.budget.toLowerCase());
-  const budgetTerms = mentionsBudget ? sheetsBudgetTerms([inquiry], true) : undefined;
+  const budgetTerms = mentionsBudget ? sheetsBudgetTerms([inquiry], true, isVerifiedUsBudgetSearch(verifiedCountry, context.criteria.geography)) : undefined;
   const missingBudgetUnits = budgetTerms && (context.kind === "buyer" || context.kind === "rental")
     ? [...(!budgetTerms.currency ? ["currency"] : []),
       ...(context.kind === "rental" && !budgetTerms.period ? ["rental period"] : [])]

@@ -1,4 +1,4 @@
-import { sheetsBudgetTerms, sheetsPriceInBudgetUnits, type SheetsMatchPrice } from "./sheetsMatchPrice";
+import { resolveConditionalHousingBudgetCurrency, resolveHousingBudgetCurrency, sheetsBudgetTerms, sheetsPriceInBudgetUnits, type SheetsMatchPrice } from "./sheetsMatchPrice";
 import type { BuyerGeoConstraint, BuyerPreferenceProfile } from "../buyerPreferenceSchema";
 import { isAreaSpecificSoftArea } from "../buyerPreferenceFieldClassification";
 import type { InventoryListingDetails } from "./inventoryListingSchema";
@@ -260,7 +260,7 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
   );
 
   const sheetsBudget = {
-    currency: profile.budgetCurrency ? profile.budgetCurrency.value : legacyTerms.currency,
+    currency: resolveHousingBudgetCurrency(profile),
     period: profile.budgetPeriod ? profile.budgetPeriod.value : legacyTerms.period,
   };
   let poolBudgetMax: number | undefined;
@@ -269,9 +269,10 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     for (const budget of fieldValue<NonNullable<BuyerPreferenceProfile["conditionalBudgets"]>["value"]>(profile, "conditionalBudgets") ?? []) {
       const condition = normalizeText(budget.condition).replace(/[.!?]+$/u, "");
       if (!/^(?:pool|(?:if (?:it|the (?:property|house|home|listing|unit|condo|apartment)) has (?:a )?|with (?:a )?)pool|(?:si (?:tiene|hay) (?:una )?|con (?:una )?)?piscina|(?:אם יש |עם )?בריכה)$/iu.test(condition)) continue;
-      if (!budget.currency) continue;
+      const currency = resolveConditionalHousingBudgetCurrency(profile, budget);
+      if (!currency) continue;
       const maximum = sheetsPriceInBudgetUnits({
-        amount: String(budget.maximum), currency: budget.currency, rentalPeriod: budget.period ?? undefined,
+        amount: String(budget.maximum), currency, rentalPeriod: budget.period ?? undefined,
       }, transactionIntent === "rent", sheetsBudget);
       if (maximum != null && maximum > (poolBudgetMax ?? priceMax)) poolBudgetMax = maximum;
     }

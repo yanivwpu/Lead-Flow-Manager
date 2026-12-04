@@ -6,7 +6,7 @@ import {
   type BuyerPreferenceProfile,
 } from "@shared/buyerPreferenceSchema";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
-import { sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
+import { findExplicitBudgetAmount, isVerifiedUsBudgetSearch, resolveConditionalHousingBudgetCurrency, resolveHousingBudgetCurrency, sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
 import { fairHousingConcern, normalizeHousingBedroomCounts } from "@shared/rgeWhatsAppReplyPolicy";
 import { aiProvider } from "./aiProvider";
 import { mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile } from "./buyerPreferenceService";
@@ -24,7 +24,7 @@ export function useSavedHousingPreferences(
   if (!intent || profile.transactionIntent?.value !== intent) return context;
   const confirmed = <T>(field?: { value: T; source: string }) =>
     field?.source !== "inferred" ? field?.value : undefined;
-  const currency = confirmed(profile.budgetCurrency);
+  const currency = confirmed(profile.budgetCurrency) ?? (profile.budgetCurrency ? resolveHousingBudgetCurrency(profile) : undefined);
   const period = confirmed(profile.budgetPeriod);
   const maximum = confirmed(profile.priceMax);
   const budget = currency && maximum && (intent === "buy" || period)
@@ -38,11 +38,12 @@ export function useSavedHousingPreferences(
     timing: confirmed(profile.moveTimeline),
     bathrooms: confirmed(profile.bathsMin)?.toString(),
     propertyType: confirmed(profile.propertyTypes)?.[0],
-    ...context.criteria,
+    ...Object.fromEntries(Object.entries(context.criteria).filter(([, value]) => value !== undefined)),
   };
   const conditional = confirmed(profile.conditionalBudgets)?.at(-1);
-  if (!criteria.conditionalBudget && conditional?.currency && (intent === "buy" || conditional.period)) {
-    criteria.conditionalBudget = [conditional.currency, conditional.maximum.toLocaleString("en-US"), conditional.period && `/ ${conditional.period}`].filter(Boolean).join(" ");
+  const stretchCurrency = conditional && resolveConditionalHousingBudgetCurrency(profile, conditional);
+  if (!criteria.conditionalBudget && conditional && stretchCurrency && (intent === "buy" || conditional.period)) {
+    criteria.conditionalBudget = [stretchCurrency, conditional.maximum.toLocaleString("en-US"), conditional.period && `/ ${conditional.period}`].filter(Boolean).join(" ");
     criteria.budgetCondition = conditional.condition;
   }
   return { ...context, criteria };
@@ -131,30 +132,49 @@ export async function saveVerifiedHousingPreferences(
     if (intentQuote) patch.transactionIntent = confirmed(intent, intentQuote);
   }
 
-  const conditional = !!conditionalPhrase || budgetIsConditional(inquiry);
+  if (!patch.moveTimeline && context.criteria.timing && literal(context.criteria.timing)) {
+    patch.moveTimeline = confirmed(context.criteria.timing, context.criteria.timing);
+  }
+  const restart = supersedesBuyerSearch(inquiry, patch, current);
+  const changesArea = patch.targetAreas?.value.some(area =>
+    !current.targetAreas?.value.some(saved => saved.toLowerCase() === area.toLowerCase()));
+  const confirmedCountry = patch.country?.value ??
+    (!restart && !changesArea && current.country?.source !== "inferred" ? current.country?.value : undefined);
+  const usSearch = isVerifiedUsBudgetSearch(confirmedCountry) ||
+    (!confirmedCountry && /\b(?:in|en) Fort Lauderdale,[ \t]{0,4}(?:Florida|FL)\b/iu.test(inquiry));
+  const combinedBudget = /\b(?:my )?budget is ([^\r\n]{1,50}?),?[ \t]{1,4}or[ \t]{1,4}(?:up to[ \t]{1,4})?([^\r\n]{1,50}?)[ \t]{1,4}(if[ \t]{1,4}(?:it|the house|the property)[ \t]{1,4}has[ \t]{1,4}(?:a[ \t]{1,4})?pool)\b/iu.exec(inquiry);
+  const baseQuote = combinedBudget && findExplicitBudgetAmount(combinedBudget[1]) ? combinedBudget[1] : undefined;
+  const stretchQuote = combinedBudget && findExplicitBudgetAmount(combinedBudget[2]) ? combinedBudget[2] : undefined;
+  const conditional = !!conditionalPhrase || !!(baseQuote && stretchQuote) || budgetIsConditional(inquiry);
   if (conditional) {
     delete patch.pool;
     delete patch.priceMin;
     delete patch.priceMax;
+    if (baseQuote && stretchQuote) {
+      const base = statedBudgetAmounts(baseQuote)[0];
+      const stretch = statedBudgetAmounts(stretchQuote)[0];
+      if (base && stretch && base < stretch) patch.priceMax = confirmed(base, baseQuote);
+    }
     for (const key of ["mustHaves", "preferredAmenities", "dealBreakers"] as const) {
       const quote = patch[key]?.evidence?.toLowerCase();
       const clause = conditionalPhrase?.toLowerCase();
       if (!quote || !clause || clause.includes(quote) || quote.includes(clause)) delete patch[key];
     }
   }
-  const verifiedConditionalAmount = context.criteria.conditionalBudget;
-  if (conditionalPhrase && verifiedConditionalAmount && literal(conditionalPhrase) && literal(verifiedConditionalAmount)) {
+  const verifiedConditionalAmount = stretchQuote ?? context.criteria.conditionalBudget;
+  const verifiedCondition = (stretchQuote && combinedBudget?.[3]) || conditionalPhrase;
+  if (verifiedCondition && verifiedConditionalAmount && literal(verifiedCondition) && literal(verifiedConditionalAmount)) {
     const maximum = statedBudgetAmounts(verifiedConditionalAmount)[0];
     if (maximum) {
       patch.conditionalBudgets = {
-        value: [{ maximum, condition: conditionalPhrase, currency: null, period: null }],
+        value: [{ maximum, condition: verifiedCondition, currency: null, period: null }],
         evidence: verifiedConditionalAmount,
         source: "explicit", confidence: 1, updatedAt: at,
       };
     }
   }
   if (patch.conditionalBudgets) {
-    const terms = sheetsBudgetTerms([inquiry], true);
+    const terms = sheetsBudgetTerms([stretchQuote ?? inquiry], true, usSearch);
     const additions = patch.conditionalBudgets.value
       .filter(budget => literal(budget.condition) && !fairHousingConcern(budget.condition) &&
         statedBudgetAmounts(patch.conditionalBudgets!.evidence ?? "").includes(budget.maximum))
@@ -175,7 +195,7 @@ export async function saveVerifiedHousingPreferences(
   }
   if (patch.priceMin || patch.priceMax) {
     const money = patch.priceMax ?? patch.priceMin!;
-    const terms = sheetsBudgetTerms([inquiry], true);
+    const terms = sheetsBudgetTerms([baseQuote ?? inquiry], true, usSearch);
     if (patch.priceMin && patch.priceMax && patch.priceMin.value > patch.priceMax.value) return;
     patch.budgetCurrency = { ...money, value: terms.currency };
     patch.budgetPeriod = { ...money, value: terms.period };

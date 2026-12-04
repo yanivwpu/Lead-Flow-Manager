@@ -29,7 +29,7 @@ function mergeHousingCriteria(previous: Criteria | undefined, captured: Criteria
     ? { geography: previous.geography, budget: previous.budget, timing: previous.timing }
     : previous;
   const criteria = { ...base, ...captured };
-  if (captured.budget) {
+  if (captured.budget && !captured.conditionalBudget) {
     delete criteria.conditionalBudget;
     delete criteria.budgetCondition;
   }
@@ -192,6 +192,7 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
   const internationalAmount = propertyFacts.priceMax && findExplicitBudgetAmount(text);
   const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text)) || internationalAmount ||
     numericBudget(bareBudgetCue.exec(text)?.[1]);
+  const timing = /(?:\b(?:mov(?:e|ing)(?: in)?|relocat(?:e|ing)|mud(?:arme|arnos|anza))\b|לעבור|מעבר)[ \t]{0,4}(?:(?:in|within|in about|en|dentro de|בעוד|תוך)[ \t]{1,4})?(?:the next[ \t]{1,4})?((?:[1-9][0-9]?|one|two|three|four|five|six|un|dos|tres|cuatro|cinco|seis|אחד|שני|שלושה|שלוש)[ \t-]{1,4}(?:days?|weeks?|months?|días?|semanas?|mes(?:es)?|ימים|שבועות|חודשים))(?![\p{L}\p{N}])/iu.exec(text)?.[1];
   const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalized)?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
   const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool| [1-9][0-9]?[-‐‑ ]+bedrooms?(?: (?:[1-9][0-9]?|one|two|three|four|five) baths?)?(?: [0-9]{3,5} (?:sq[ .]?ft\.?|ft\.?[²2]|square feet))?)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|up to|for|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)/u.exec(normalized)?.[1];
@@ -208,6 +209,7 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
   return {
     ...criteriaIn(text, null, locale),
     ...(amount && !budgetIsConditional(text) ? { budget: amount } : {}),
+    ...(timing ? { timing } : {}),
     ...(bedrooms || shortBeds ? { size: bedrooms || shortBeds } : {}),
     ...(bathrooms ? { bathrooms } : {}),
     ...(floorArea ? { squareFeet: floorArea[2], squareFeetMinimum: floorArea[1].toLowerCase() === "at least" } : {}),
