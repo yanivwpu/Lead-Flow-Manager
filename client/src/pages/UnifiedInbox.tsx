@@ -3389,7 +3389,7 @@ export function UnifiedInbox() {
 
       {/* ── LEFT COLUMN: Conversation List ── */}
       <div className={cn(
-        "w-full md:w-72 md:min-w-[18rem] lg:w-80 lg:min-w-[20rem] border-e flex flex-col flex-shrink-0 bg-gray-50",
+        "w-full md:w-72 md:min-w-[18rem] lg:w-80 lg:min-w-[20rem] border-e flex flex-col flex-shrink-0 bg-white dark:bg-gray-900",
         selectedContactId ? "hidden md:flex" : "flex"
       )}>
         {/* Header */}
