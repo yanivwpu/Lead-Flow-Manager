@@ -6,7 +6,9 @@ import { Switch, Route, Redirect, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Sidebar } from "@/components/Sidebar";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileNav } from "@/components/MobileNav";
+import { useAppNavCategories } from "@/lib/useAppNav";
 import { UsageWarningBanner } from "@/components/UsageWarningBanner";
 import { TrialModal } from "@/components/TrialModal";
 import { TrialSetupCluster } from "@/components/TrialSetupCluster";
@@ -67,8 +69,16 @@ function PageLoader() {
   );
 }
 
+function AppNavigation({ isMobile }: { isMobile: boolean }) {
+  const { categories, mobilePrimaryItems, mobileMoreCategories } = useAppNavCategories();
+  return isMobile
+    ? <MobileNav primaryItems={mobilePrimaryItems} moreCategories={mobileMoreCategories} />
+    : <Sidebar categories={categories} />;
+}
+
 function AppContent() {
   const [location, setLocation] = useLocation();
+  const isMobile = useIsMobile();
   const { user, sessionAligned } = useAuth();
   const { data: subscription, isLoading } = useSubscription();
   const [trialModalOpen, setTrialModalOpen] = useState(false);
@@ -183,8 +193,8 @@ function AppContent() {
       dir={isRTL ? "rtl" : "ltr"}
     >
       <TrialModalOpenProvider openTrialModal={() => setTrialModalOpen(true)}>
-        <Sidebar />
-        <main className="flex-1 flex flex-col min-w-0 bg-white md:mx-3 md:rounded-2xl md:shadow-sm border-gray-200 md:border overflow-hidden relative pb-14 md:pb-0">
+        <AppNavigation isMobile={isMobile} />
+        <main className="flex-1 flex flex-col min-w-0 bg-white md:mx-3 md:rounded-2xl md:shadow-sm border-gray-200 md:border overflow-hidden relative pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0">
           {location.startsWith("/app/inbox") && <InboxWorkspaceSelector />}
           {subscription?.subscription?.isShopify && <div className="shrink-0 px-3 pt-3"><ShopifySupportContact /></div>}
           {showTrialEndingSoon && (
@@ -278,8 +288,6 @@ function AppContent() {
         </div>
       </main>
       </TrialModalOpenProvider>
-
-      <MobileNav />
     </div>
   );
 }

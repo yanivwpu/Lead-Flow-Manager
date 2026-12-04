@@ -150,7 +150,7 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useIsMobile, useMediaQuery } from "@/hooks/use-mobile";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { decideEmailTrashSelectionCleanup } from "@/lib/emailTrashSelectionCleanup";
@@ -781,6 +781,11 @@ export function UnifiedInbox() {
   messageInputRef.current = messageInput;
   const prevComposerScopeRef = useRef<string | null>(null);
   const isMobile = useIsMobile();
+  const showDetailsColumn = useMediaQuery("(width >= 64rem)");
+  const conversationListScrollTop = useRef(0);
+  const restoreConversationListScroll = useCallback((node: HTMLDivElement | null) => {
+    if (node) node.scrollTop = conversationListScrollTop.current;
+  }, []);
   const [showEditContact, setShowEditContact] = useState(false);
   const [showSaveToContacts, setShowSaveToContacts] = useState(false);
   const [showTimeline, setShowTimeline] = useState(false);
@@ -874,6 +879,10 @@ export function UnifiedInbox() {
     match && params?.contactId != null && String(params.contactId).length > 0
       ? String(params.contactId)
       : null;
+
+  useEffect(() => {
+    if (showDetailsColumn || !selectedContactId) setShowDetailsSheet(false);
+  }, [showDetailsColumn, selectedContactId]);
 
   /**
    * Email thread identity from `?conversation=`.
@@ -3388,10 +3397,7 @@ export function UnifiedInbox() {
     <div className="flex h-full bg-white overflow-hidden w-full max-w-full" data-testid="unified-inbox">
 
       {/* ── LEFT COLUMN: Conversation List ── */}
-      <div className={cn(
-        "w-full md:w-72 md:min-w-[18rem] lg:w-80 lg:min-w-[20rem] border-e flex flex-col flex-shrink-0 bg-white dark:bg-gray-900",
-        selectedContactId ? "hidden md:flex" : "flex"
-      )}>
+      {!(isMobile && selectedContactId) && <div className="w-full md:w-72 md:min-w-[18rem] lg:w-80 lg:min-w-[20rem] border-e flex flex-col flex-shrink-0 bg-white dark:bg-gray-900">
         {/* Header */}
         <div className="p-3 border-b border-gray-200">
           <div className="flex items-center gap-2 mb-2">
@@ -3632,7 +3638,12 @@ export function UnifiedInbox() {
         )}
 
         {/* List */}
-        <div className="flex-1 overflow-y-auto">
+        <div
+          ref={restoreConversationListScroll}
+          onScroll={(event) => { conversationListScrollTop.current = event.currentTarget.scrollTop; }}
+          className="flex-1 overflow-y-auto"
+          data-testid="inbox-conversation-list"
+        >
           {showListError ? (
             <div className="p-6 text-center" data-testid="inbox-list-error">
               <AlertCircle className="w-10 h-10 mx-auto mb-3 text-red-400" aria-hidden />
@@ -3892,7 +3903,7 @@ export function UnifiedInbox() {
             })
           )}
         </div>
-      </div>
+      </div>}
 
       {/* ── CENTER COLUMN: Conversation View ── */}
       <div className={cn(
@@ -3903,8 +3914,8 @@ export function UnifiedInbox() {
           <>
             {/* Conversation Header */}
             <div className="p-3 border-b border-gray-200 flex flex-wrap items-center gap-2 flex-shrink-0 bg-white">
-              <button onClick={() => setLocation('/app/inbox')} className="md:hidden p-1 text-gray-500" data-testid="button-back-inbox">
-                <ChevronDown className="w-5 h-5 rotate-90" />
+              <button onClick={() => setLocation('/app/inbox')} className="md:hidden size-11 shrink-0 inline-flex items-center justify-center text-gray-500" aria-label={inboxText("inboxUi.inbox")} data-testid="button-back-inbox">
+                <ChevronDown className="w-5 h-5 rotate-90 rtl:-rotate-90" />
               </button>
               <ChatAvatar
                 src={contact.avatar}
@@ -3970,7 +3981,7 @@ export function UnifiedInbox() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="md:hidden h-7 w-7 p-0"
+                  className="lg:hidden h-11 w-11 p-0"
                   onClick={() => setShowDetailsSheet(true)}
                   data-testid="button-mobile-crm-details"
                   title={inboxText("inboxUi.crmDetails")}
@@ -4922,7 +4933,7 @@ export function UnifiedInbox() {
       </div>
 
       {/* Keep column geometry independent of contact loading. The contact key resets CRM drafts and dialogs. */}
-      {!isMobile && (
+      {showDetailsColumn && (
         <aside
           className={cn(
             "hidden h-full min-h-0 w-[272px] shrink-0 flex-col border-s border-gray-100 bg-white min-[1200px]:w-[400px]",
@@ -4969,9 +4980,9 @@ export function UnifiedInbox() {
       )}
 
       {/* ── MOBILE CRM Sheet ── */}
-      {isMobile && (
+      {!showDetailsColumn && (
         <Sheet open={showDetailsSheet} onOpenChange={setShowDetailsSheet}>
-          <SheetContent side="right" className="w-full sm:w-96 p-0 flex flex-col" data-testid="mobile-crm-sheet">
+          <SheetContent aria-describedby={undefined} className="w-full sm:w-96 p-0 flex flex-col" data-testid="mobile-crm-sheet">
             <SheetHeader className="px-4 pt-4 pb-2 border-b flex-shrink-0">
               <SheetTitle className="text-sm font-semibold">
                 {formDisplayContact || contact
