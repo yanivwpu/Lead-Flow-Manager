@@ -111,6 +111,71 @@ async function fixture(
   });
 }
 
+async function verifyProgressiveContacts() {
+  const context = await browser.newContext(devices["iPhone 13"]);
+  let releasePage!: () => void;
+  const pagePending = new Promise<void>(resolve => { releasePage = resolve; });
+  try {
+    const page = await context.newPage();
+    await fixture(page, "en", []);
+    await page.route("**/api/contacts/activity**", async route => {
+      const second = new URL(route.request().url()).searchParams.has("afterId");
+      if (second) await pagePending;
+      await route.fulfill({ json: {
+        contacts: [rows[second ? 1 : 0].contact],
+        nextCursor: second ? null : { at: timestamp, id: rows[0].contact.id },
+      } });
+    });
+    await page.goto(origin + "/app/contacts");
+    await page.getByTestId("row-contact-fixture-contact-0").filter({ visible: true }).waitFor();
+    const selectAll = page.getByTestId("checkbox-select-all-contacts-mobile");
+    assert.equal(await selectAll.isDisabled(), true);
+    assert.equal(await page.getByTestId("row-contact-fixture-contact-1").count(), 0);
+    releasePage();
+    await page.getByTestId("row-contact-fixture-contact-1").filter({ visible: true }).waitFor();
+    await selectAll.tap();
+    await page.getByTestId("contacts-selected-count").filter({ hasText: "2" }).waitFor();
+    const desktop = await browser.newContext();
+    try {
+      const desktopPage = await desktop.newPage();
+      await fixture(desktopPage, "en", []);
+      await desktopPage.route("**/api/contacts/activity**", async route => {
+        const second = new URL(route.request().url()).searchParams.has("afterId");
+        await route.fulfill({ json: {
+          contacts: [rows[second ? 1 : 0].contact],
+          nextCursor: second ? null : { at: timestamp, id: rows[0].contact.id },
+        } });
+      });
+      await desktopPage.goto(origin + "/app/contacts");
+      const exportButton = desktopPage.getByTestId("button-export-contacts");
+      const downloading = desktopPage.waitForEvent("download");
+      await exportButton.click();
+      const download = await downloading;
+      const stream = await download.createReadStream();
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+      const csv = Buffer.concat(chunks).toString("utf8");
+      assert.match(csv, /^"Fixture Contact 0",/m);
+      assert.match(csv, /^"Fixture Contact 1",/m);
+    } finally {
+      await desktop.close();
+    }
+    console.log("Mobile Contacts renders page one while page two is pending, selects both when complete, and exports on desktop");
+  } finally {
+    releasePage();
+    await context.close();
+  }
+}
+
+if (process.env.MOBILE_AUDIT_CONTACTS_ONLY === "1") {
+  try {
+    await verifyProgressiveContacts();
+  } finally {
+    await browser.close();
+  }
+  process.exit(0);
+}
+
 const isBaseline = process.env.MOBILE_AUDIT_BASELINE === "1";
 const isThrottled = process.env.MOBILE_AUDIT_THROTTLE === "1";
 const metricsOnly = process.env.MOBILE_AUDIT_METRICS_ONLY === "1";

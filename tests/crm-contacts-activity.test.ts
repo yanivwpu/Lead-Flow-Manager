@@ -101,10 +101,11 @@ test("Contacts keeps URL-selected filters and alternate sorting while defaulting
   const mocks: Record<string, string> = {
     wouter: `export const useSearch = () => globalThis.crmActivityFixture.search;
       export const useLocation = () => ['/app/contacts', () => {}];`,
-    "@tanstack/react-query": `export const useQuery = ({queryKey}) => ({ data: queryKey[0] === '/api/contacts' ?
-      globalThis.crmActivityFixture.contacts : undefined }); export const useMutation = () => ({});
+    "@tanstack/react-query": `export const useQuery = () => ({});
+      export const useInfiniteQuery = () => ({ data: { pages: [{ contacts: globalThis.crmActivityFixture.contacts }] } });
+      export const useMutation = () => ({});
       export const useQueryClient = () => ({});`,
-    "@/lib/auth-context": `export const useAuth = () => ({ user: { id: 'owner' } });`,
+    "@/lib/auth-context": `export const useAuth = () => ({ user: { id: 'owner' }, sessionAligned: true });`,
     "@/hooks/use-toast": `export const useToast = () => ({ toast: () => {} });`,
   };
   await build({ entryPoints: ["client/src/pages/Contacts.tsx"], outfile, bundle: true, platform: "node",

@@ -2080,6 +2080,7 @@
     }
   },
   "contacts": {
+    "loadingRemaining": "Loading remaining contacts…",
     "contactType": "Contact type",
     "identifiedContacts": "Identified contacts",
     "websiteVisitors": "Website visitors",
