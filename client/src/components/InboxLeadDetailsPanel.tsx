@@ -2264,19 +2264,10 @@ export function InboxLeadDetailsPanel({
 
       {/* ══ COPILOT — distinct assistant region ═════════════════════════════════ */}
       <div
-        className={cn(
-          "mx-2 mt-2 mb-2 flex min-h-0 shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm shadow-gray-900/[0.06]",
-          copilotExpanded && "max-h-[min(72vh,720px)]",
-          copilotExpanded && !panelClassName && "h-[min(60%,560px)]",
-        )}
+        className="mx-2 mt-2 mb-2 flex min-h-0 shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm shadow-gray-900/[0.06] dark:border-gray-700 dark:bg-gray-900"
       >
       <div
-        className={cn(
-          "z-10 shrink-0 cursor-pointer border-b transition-colors",
-          copilotExpanded
-            ? "border-brand-green bg-brand-green text-white"
-            : "border-gray-200 bg-gray-50 text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100",
-        )}
+        className="z-10 shrink-0 cursor-pointer border-b border-brand-green bg-brand-green text-white"
         onClick={() => onCopilotExpandedChange(!copilotExpanded)}
       >
         <div className="flex items-start gap-2 px-3 pt-2.5 pb-2">
@@ -2292,22 +2283,20 @@ export function InboxLeadDetailsPanel({
                 <span className="text-sm font-bold tracking-tight">Copilot</span>
               </span>
               {hasAIBrain && (
-                <span className={cn("ms-[20px] mt-0.5 block text-[10px] leading-tight",
-                  !copilotExpanded && "text-gray-600 dark:text-gray-300")}>
+                <span className="ms-[20px] mt-0.5 block text-[10px] leading-tight text-white/90">
                   {headerShowsSnoozed ? inboxText("inboxUi.aiPausedForThisConversation") : "AI Brain"}
                 </span>
               )}
             </span>
             <span className="flex shrink-0 items-center gap-1 text-[10px] font-medium">
-              <ChevronDown className={cn("size-4 transition-transform", copilotExpanded && "rotate-180")} aria-hidden />
+              <ChevronDown className={cn("size-4 transition-transform duration-[250ms] ease-in-out motion-reduce:transition-none", copilotExpanded && "rotate-180")} aria-hidden />
               {copilotExpanded ? inboxText("inboxUi.collapse") : inboxText("inboxUi.expand")}
             </span>
           </button>
 
           {copilotEntitlementLoading ? (
             <span
-              className={cn("mt-0.5 h-4 w-12 rounded-full animate-pulse",
-                copilotExpanded ? "bg-white/20" : "bg-gray-200 dark:bg-gray-700")}
+              className="mt-0.5 h-4 w-12 rounded-full animate-pulse bg-white/20"
               data-testid="copilot-entitlement-loading-pill"
             />
           ) : canSeeCopilot ? (
@@ -2317,12 +2306,7 @@ export function InboxLeadDetailsPanel({
                 event.stopPropagation();
                 toggleCopilotSnooze();
               }}
-              className={cn(
-                "mt-0.5 shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current",
-                copilotExpanded
-                  ? "border-white/70 text-white hover:bg-white/15"
-                  : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700",
-              )}
+              className="mt-0.5 shrink-0 rounded-full border border-white/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
               disabled={!primaryConversation || aiControlMutation.isPending}
               data-testid="button-ai-toggle"
             >
@@ -2332,23 +2316,10 @@ export function InboxLeadDetailsPanel({
             <span className="text-[10px] font-medium">{copilotUpgradeTo}+</span>
           )}
         </div>
-        {!copilotExpanded && canSeeCopilot && (
-          <div className="flex items-center justify-between gap-2 border-t border-gray-200 px-3 py-1.5 dark:border-gray-700">
-            <p className="min-w-0 truncate text-[11px] font-medium leading-tight">
-              {copilotCollapsedSummary}
-            </p>
-            {activeSuggestionCount > 0 && (
-              <span className="shrink-0 text-[10px] font-medium">
-                {inboxText("inboxUi.suggestionCount", { count: activeSuggestionCount })}
-              </span>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Utilities (operational) — keep near top under header */}
-      {copilotExpanded && (
-      <div className="shrink-0 border-b border-gray-200 bg-gray-50/60 px-3 py-2">
+      <div className="shrink-0 border-b border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-800">
         <div className="grid grid-cols-4 gap-1">
 
           {/* ── BOOK ── */}
@@ -2696,13 +2667,20 @@ export function InboxLeadDetailsPanel({
 
         </div>
       </div>
-      )}
       {/* end Copilot header + quick actions tinted shell */}
+      <div className={cn("grid shrink-0 transition-[grid-template-rows,opacity] duration-[250ms] ease-in-out motion-reduce:transition-none", !copilotExpanded && canSeeCopilot ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")} aria-hidden={copilotExpanded || !canSeeCopilot}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-gray-700 dark:text-gray-200">
+            <p className="min-w-0 truncate text-[11px] font-medium leading-tight">{copilotCollapsedSummary}</p>
+            {activeSuggestionCount > 0 && <span className="shrink-0 text-[10px] font-medium">{inboxText("inboxUi.suggestionCount", { count: activeSuggestionCount })}</span>}
+          </div>
+        </div>
+      </div>
 
       {/* ══ Copilot scrollable body (header + utilities stay fixed above) ═ */}
-      {copilotExpanded && (
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-        <div className="px-3 py-3">
+      <div aria-hidden={!copilotExpanded} className={cn("grid min-h-0 shrink-0 bg-gray-50 transition-[grid-template-rows,opacity,visibility] duration-[250ms] ease-in-out motion-reduce:transition-none dark:bg-gray-800", copilotExpanded ? "visible grid-rows-[1fr] opacity-100" : "invisible grid-rows-[0fr] opacity-0 pointer-events-none")}>
+        <div className="min-h-0 overflow-hidden">
+        <div className="max-h-[min(48vh,520px)] overflow-x-hidden overflow-y-auto overscroll-y-contain px-3 py-3">
           <div className="min-w-0 pt-1 pb-2">
 
               {copilotEntitlementLoading ? (
@@ -2909,7 +2887,7 @@ export function InboxLeadDetailsPanel({
           </div>
         </div>
         </div>
-      )}
+      </div>
       </div>
 
       {/* ══ Body ════════════════════════════════════════════════════════════ */}
