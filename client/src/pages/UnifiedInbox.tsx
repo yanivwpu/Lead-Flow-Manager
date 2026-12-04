@@ -5109,16 +5109,18 @@ export function UnifiedInbox() {
                   if (data?.kind === "workflow_task") {
                     description = data?.content || inboxText("inboxUi.eventTask", { title: data?.title || inboxText("inboxUi.workflowTask") });
                   } else if (propertyReview) {
-                    description = inboxText(data.status === "pending_approval"
-                      ? "inboxUi.propertyReviewReady" : data.status === "automatic_dispatch"
-                        ? "inboxUi.propertyAutomaticPrepared" : "inboxUi.propertyReviewUnavailable");
+                    description = data.status === "pending_approval"
+                      ? inboxText("inboxUi.propertyReviewReady")
+                      : data.status === "automatic_dispatch"
+                        ? inboxText("inboxUi.propertyAutomaticPrepared") : inboxText("inboxUi.propertyReviewUnavailable");
                   } else if (data?.kind === "rge_property_delivery") {
-                    description = inboxText(data.deliveryMode === "approved"
-                      ? "inboxUi.propertyApprovedDelivered" : "inboxUi.propertyAutomaticDelivered");
+                    description = data.deliveryMode === "approved"
+                      ? inboxText("inboxUi.propertyApprovedDelivered") : inboxText("inboxUi.propertyAutomaticDelivered");
                   } else if (data?.kind === "rge_property_response") {
-                    description = inboxText(data.needsPropertyClarification
-                      ? "inboxUi.propertyInterestClarification" : data.selectedPropertyId
-                        ? "inboxUi.propertyCustomerSelected" : "inboxUi.propertyCustomerResponse");
+                    description = data.needsPropertyClarification
+                      ? inboxText("inboxUi.propertyInterestClarification")
+                      : data.selectedPropertyId
+                        ? inboxText("inboxUi.propertyCustomerSelected") : inboxText("inboxUi.propertyCustomerResponse");
                   } else if (data?.kind === "language_detected") {
                     description = data?.content || inboxText("inboxUi.eventLanguage", { language: data?.language || "" });
                   } else {
