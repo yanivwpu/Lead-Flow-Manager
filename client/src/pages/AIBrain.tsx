@@ -42,6 +42,8 @@ import {
 
 interface AISettings {
   rgeWhatsAppAutoEnabled?: boolean;
+  rgePropertyAutoSend?: boolean;
+  rgePropertyFollowUpMinutes?: number;
   rgeWhatsAppAuto?: { installed: boolean; available: boolean; enabled: boolean; state: string; reason: string | null };
   aiMode: string;
   handoffKeywords: string[];
@@ -840,6 +842,33 @@ function AIBrainContent() {
                       {t("brain3d.whatsappUnattendedOptIn")}
                     </label>
                     <p className="text-xs text-slate-600">{t("brain3d.whatsappUnattendedHelp")}</p>
+                    <label className="block space-y-1 text-sm font-medium">
+                      <span>{t("brain3d.propertySendingMode")}</span>
+                      <select
+                        className="block w-full rounded-md border border-slate-200 bg-white p-2 text-sm"
+                        value={(aiSettings as AISettings | undefined)?.rgePropertyAutoSend ? "auto" : "review"}
+                        disabled={saveSettingsMutation.isPending || (!whatsappAuto.available &&
+                          !(aiSettings as AISettings | undefined)?.rgePropertyAutoSend)}
+                        onChange={event => saveSettingsMutation.mutate({ rgePropertyAutoSend: event.target.value === "auto" })}
+                      >
+                        <option value="review">{t("brain3d.propertySendingReview")}</option>
+                        <option value="auto">{t("brain3d.propertySendingAuto")}</option>
+                      </select>
+                    </label>
+                    <label className="block space-y-1 text-sm font-medium">
+                      <span>{t("brain3d.propertyFollowUpDelay")}</span>
+                      <select
+                        className="block w-full rounded-md border border-slate-200 bg-white p-2 text-sm"
+                        value={(aiSettings as AISettings | undefined)?.rgePropertyFollowUpMinutes ?? 5}
+                        disabled={saveSettingsMutation.isPending}
+                        onChange={event => saveSettingsMutation.mutate({ rgePropertyFollowUpMinutes: Number(event.target.value) })}
+                      >
+                        <option value={0}>{t("brain3d.propertyFollowUpOff")}</option>
+                        {[5, 10, 15, 30].map(minutes => (
+                          <option key={minutes} value={minutes}>{t("brain3d.propertyFollowUpMinutes", { minutes })}</option>
+                        ))}
+                      </select>
+                    </label>
                     <p className="text-xs font-medium text-slate-700" role="status">
                       {whatsappAuto.state === "enabled"
                         ? t("brain3d.whatsappUnattendedEnabled")

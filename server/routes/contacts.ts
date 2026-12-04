@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { coordinatedSend, humanSendInput, InboxCoordinationError } from "../inboxSendCoordination";
 import { notifyUser } from "../presence";
 import { contactPatchSchema } from "../contactPatchSecurity";
@@ -374,6 +375,44 @@ export function registerContactRoutes(app: Express): void {
     } catch (error) {
       console.error("Error fetching inventory matches:", error);
       res.status(500).json({ error: "Failed to fetch inventory matches" });
+    }
+  });
+
+  app.get("/api/contacts/:id/inventory-matches/review", requireInboxWorkspace, async (req, res) => {
+    // MLS matches in the existing Inbox path are owner-scoped.
+    const workspace = inboxWorkspaceId(req);
+    if (!req.user || workspace !== req.user.id) return res.sendStatus(403);
+    try {
+      const { getPropertyReview, previouslySharedPropertyIds, propertyReviewAlreadySent } = await import("../rgePropertyRecommendations");
+      const review = await getPropertyReview(workspace, req.params.id);
+      if (!review || await propertyReviewAlreadySent(workspace, req.params.id, review.id)) {
+        return res.json({ review: null });
+      }
+      const shared = await previouslySharedPropertyIds(workspace, req.params.id);
+      const listingIds = review.recommendations.map(value => value.listingId).filter(id => !shared.includes(id));
+      res.json({ review: listingIds.length ? { id: review.id, listingIds } : null });
+    } catch {
+      res.sendStatus(500);
+    }
+  });
+
+  app.post("/api/contacts/:id/inventory-matches/review", requireInboxWorkspace, async (req, res) => {
+    const workspace = inboxWorkspaceId(req);
+    if (!req.user || workspace !== req.user.id) return res.sendStatus(403);
+    const selection = z.object({
+      reviewId: z.string().max(500), listingIds: z.array(z.string().uuid()).min(1).max(3),
+    }).safeParse(req.body);
+    if (!selection.success) return res.sendStatus(400);
+    const { reviewId, listingIds } = selection.data;
+    if (new Set(listingIds).size !== listingIds.length) return res.sendStatus(400);
+    try {
+      const { approvePropertyReview } = await import("../rgePropertyRecommendations");
+      const result = await approvePropertyReview(workspace, req.user.id, req.params.id, reviewId, listingIds);
+      res.status(result.success ? 200 : 409).json(result);
+    } catch (error) {
+      if (error instanceof InboxCoordinationError) return res.status(409).json({ error: error.code });
+      console.error("[property-review] send failed");
+      res.sendStatus(500);
     }
   });
 

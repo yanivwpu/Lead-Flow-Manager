@@ -223,7 +223,8 @@ async function commitSnapshot(original: InventorySource, snapshot: Snapshot) {
       if (!normalized) throw new SheetsError("ambiguousInventory");
       const row = listingRowFromNormalized(source.userId, source.id, normalized);
       return { ...row, providerListingId: config.datasetGeneration + ":" + normalized.providerListingId, syncedAt: timestamp,
-        syncAlertStatus: "existing", publishPublicly: false, publishedAt: null, publicSlug: null };
+        syncAlertStatus: "existing", publishPublicly: false, publishedAt: null,
+        publicSlug: normalized.listingDetails?.sheets?.publicShare ? "sheet-" + newSheetsSecret().toLowerCase() : null };
     });
     if (rows.length) {
       const columns = getTableColumns(inventoryListings);
@@ -231,6 +232,8 @@ async function commitSnapshot(original: InventorySource, snapshot: Snapshot) {
       const set = Object.fromEntries(Object.keys(rows[0]).filter(key => !immutable.has(key)).map(key => [
         key, sql`excluded.${sql.identifier(columns[key as keyof typeof columns].name)}`,
       ]));
+      set.publicSlug = sql`CASE WHEN excluded.public_slug IS NULL THEN NULL
+        ELSE coalesce(${inventoryListings.publicSlug}, excluded.public_slug) END`;
       for (let offset = 0; offset < rows.length; offset += 150) {
         await tx.insert(inventoryListings).values(rows.slice(offset, offset + 150)).onConflictDoUpdate({
           target: [inventoryListings.sourceId, inventoryListings.providerListingId], set,

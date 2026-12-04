@@ -160,6 +160,8 @@ export async function coordinatedSend<
     leaseId?: string;
     aiEpoch?: number;
     reviewedRevision?: string;
+    /** The scoped property approval action is an authorized automation decision. */
+    approvedPropertyBatch?: true;
     beforeDispatch?: (pendingOutboundMessageId?: string) => Promise<void>;
   },
   work: () => Promise<T>,
@@ -293,6 +295,7 @@ export async function coordinatedSend<
         });
 
       if (ctx.ai) await aiAllowed(ctx);
+      const pausesAi = !!input.actorId && !ctx.ai && !!input.conversationId && !input.approvedPropertyBatch;
       await db.transaction(async (tx) => {
         await tx.insert(inboxSendAttempts).values({
           id: attemptId,
@@ -303,7 +306,7 @@ export async function coordinatedSend<
           scope,
           fingerprint,
         });
-        if (input.actorId && !ctx.ai && input.conversationId) {
+        if (pausesAi && input.actorId && input.conversationId) {
           const [conv] = await tx
             .select()
             .from(conversations)
@@ -321,7 +324,7 @@ export async function coordinatedSend<
             .where(eq(conversations.id, conv.id));
         }
       });
-      if (input.actorId && !ctx.ai && input.conversationId) {
+      if (pausesAi && input.actorId && input.conversationId) {
         abortWebchatGeneration(input.conversationId);
         notifyUser(input.workspaceId, {
           type: "ai_control_changed",
