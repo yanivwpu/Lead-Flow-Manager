@@ -2290,7 +2290,7 @@ export function InboxLeadDetailsPanel({
             </span>
             <span className="flex shrink-0 items-center gap-1 text-[10px] font-medium">
               <ChevronDown className={cn("size-4 transition-transform duration-[250ms] ease-in-out motion-reduce:transition-none", copilotExpanded && "rotate-180")} aria-hidden />
-              {copilotExpanded ? inboxText("inboxUi.collapse") : inboxText("inboxUi.expand")}
+              {copilotExpanded ? inboxText("inboxUi.close") : inboxText("inboxUi.open")}
             </span>
           </button>
 
