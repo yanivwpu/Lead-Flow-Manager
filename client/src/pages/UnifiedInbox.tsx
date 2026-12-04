@@ -9,7 +9,7 @@ import { InboxReplyAttribution, InboxReplyAvatar } from "@/components/InboxReply
 import { belongsInInboxTab, inboxEmptyKind, type ReplySender } from "@shared/inboxTeam";
 import { SafeMessageText } from "@/components/SafeMessageText";
 import { ShoppingActivity } from "@/components/inbox/ShoppingActivity";
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, type ComponentProps } from "react";
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, type ComponentProps } from "react";
 import { apiRequest } from "@/lib/queryClient";
 import { WHATSAPP_FREE_FORM_BUFFER_MS } from "@shared/conversationReplyWindow";
 import {
@@ -67,7 +67,7 @@ import {
   type ProspectOutreachComposePayload,
 } from "@shared/prospectContactEnrichment";
 import { useSubscription } from "@/lib/subscription-context";
-import { AIComposer, type AIComposerHandle, type ContactContext } from "@/components/AIComposer";
+import type { AIComposerHandle, ContactContext } from "@/components/AIComposer";
 import { WhatsAppTemplateRichPreview } from "@/components/WhatsAppTemplateRichPreview";
 import {
   CalendlyAppointmentChip,
@@ -358,6 +358,8 @@ interface InboxFormIdentity {
   sourcePageUrl: string | null;
   notificationFromEmail: string | null;
 }
+
+const AIComposer = lazy(() => import("@/components/AIComposer").then(module => ({ default: module.AIComposer })));
 
 interface InboxItem {
   contact: Contact;
@@ -4877,7 +4879,8 @@ export function UnifiedInbox() {
               {teammateActivity.length>0&&<div className="flex flex-wrap items-center gap-2 py-1 text-xs text-slate-500" data-testid="inbox-teammate-activity">{teammateActivity.map(v=><span key={v.userId} className="inline-flex items-center gap-1"><ChatAvatar src={v.avatarUrl} name={v.userName} size="sm" className="h-5 w-5 text-[9px]" />{inboxText(v.isTyping?"inboxCollaboration.replying":"inboxCollaboration.viewing",{name:v.userName})}</span>)}</div>}
               <InboxReplyConflict code={collaboration.conflict} latestReply={collaboration.latestReply} onReview={()=>void reviewLatestReply()} />
             </div>
-            {inquiryThread ? <p className="border-t bg-white px-4 py-3 text-sm text-muted-foreground" data-testid="rge-inquiry-reply-notice">{inboxText("inboxUi.thisInquiryCameThroughAContactFormFollow")}</p> : <AIComposer
+            {inquiryThread ? <p className="border-t bg-white px-4 py-3 text-sm text-muted-foreground" data-testid="rge-inquiry-reply-notice">{inboxText("inboxUi.thisInquiryCameThroughAContactFormFollow")}</p> : <Suspense fallback={<div className="min-h-16 shrink-0 border-t" aria-busy="true" />}>
+            <AIComposer
               key={
                 hasConversation && primaryConversation?.id
                   ? `conv-${primaryConversation.id}`
@@ -4919,7 +4922,8 @@ export function UnifiedInbox() {
               onAttachPendingMedia={isEmailChannel ? undefined : attachComposerPendingMedia}
               forceManualMode={forceNewEmailCompose}
               serverHeldDraft={serverHeldDraft}
-            />}
+            />
+            </Suspense>}
           </>
         ) : selectedContactId ? (
           /* Contact selected but detail still loading (and not yet in inbox list cache) */
