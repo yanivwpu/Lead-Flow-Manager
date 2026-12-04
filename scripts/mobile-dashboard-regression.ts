@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium, webkit, devices, type CDPSession, type Locator, type Page } from "playwright";
+import { chromium, webkit, devices, type CDPSession, type Locator, type Page, type WebSocketRoute } from "playwright";
 
 const origin = new URL(process.env.MOBILE_AUDIT_URL ?? "http://127.0.0.1:4173").origin;
 assert.ok(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin), "Requires a loopback static build");
@@ -10,7 +10,8 @@ const browser = await engine.launch({
 const userId = "audit-user";
 const timestamp = new Date().toISOString();
 const fixtureReply = "Unsent fixture draft";
-const rows = Array.from({ length: 60 }, (_, i) => ({
+const dashboardBenchmark = process.env.MOBILE_AUDIT_DASHBOARD_BENCHMARK === "1";
+const rows = Array.from({ length: dashboardBenchmark ? 350 : 60 }, (_, i) => ({
   contact: { id: `fixture-contact-${i}`, name: `Fixture Contact ${i}`, phone: "+15550100000", createdAt: timestamp, pipelineStage: "Lead", tag: "Lead", source: "whatsapp", tags: [] },
   conversation: { id: `fixture-thread-${i}`, contactId: `fixture-contact-${i}`, channel: "whatsapp", status: "open", lastMessageAt: timestamp },
   channel: "whatsapp",
@@ -23,14 +24,25 @@ async function fixture(
   page: Page,
   language: string,
   requests: string[],
-  { signedIn = true, allowReply = false } = {},
+  { signedIn = true, allowReply = false, onSocket }: {
+    signedIn?: boolean;
+    allowReply?: boolean;
+    onSocket?: (socket: WebSocketRoute) => void;
+  } = {},
 ) {
   const fixtureRows = allowReply ? rows.map(row => ({
     ...row,
     contact: { ...row.contact, whatsappId: row.contact.phone },
   })) : rows;
+  const contacts = dashboardBenchmark
+    ? Array.from({ length: 1500 }, (_, index) => ({
+        ...rows[index % rows.length].contact,
+        id: `fixture-contact-${index}`,
+        name: `Fixture Contact ${index}`,
+      }))
+    : fixtureRows.map(row => row.contact);
   let sentFixtureReply = false;
-  await page.routeWebSocket("**/*", () => { /* Keep fixture sockets local and inert. */ });
+  await page.routeWebSocket("**/*", socket => onSocket?.(socket));
   await page.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -54,6 +66,14 @@ async function fixture(
     }
     if (request.method() !== "GET") return route.fulfill({ status: 405, json: {} });
     const contact = fixtureRows.find(row => url.pathname === `/api/contacts/${row.contact.id}`);
+    if (dashboardBenchmark && url.pathname === "/api/contacts/activity") {
+      const start = Number(url.searchParams.get("afterId")?.replace("fixture-contact-", "")) + 1 || 0;
+      const end = start + 500;
+      return route.fulfill({ json: {
+        contacts: contacts.slice(start, end),
+        nextCursor: end < contacts.length ? { at: timestamp, id: contacts[end - 1].id } : null,
+      } });
+    }
     const responses: Record<string, unknown> = {
       "/api/auth/me": { id: userId, name: "Mobile Fixture", email: "fixture@example.test", language, emailVerifiedAt: timestamp },
       "/api/subscription": { subscription: { plan: "pro", status: "active", isPaidSubscriber: true }, limits: { conversationsLimit: 1000, conversationsUsed: 1, canSendMessages: false, workflowsEnabled: true, integrationsEnabled: true } },
@@ -239,7 +259,15 @@ async function runMobileRegression() {
         app.on("console", message => {
           if (message.text().startsWith("[AuthenticatedApp] render error")) runtimeErrors.push(message.text());
         });
-        await fixture(app, language, matrixRequests, { signedIn: width !== 320, allowReply: width === 390 });
+        const activeSockets = new Set<WebSocketRoute>();
+        await fixture(app, language, matrixRequests, {
+          signedIn: width !== 320,
+          allowReply: width === 390,
+          onSocket(socket) {
+            activeSockets.add(socket);
+            socket.onClose(() => { activeSockets.delete(socket); });
+          },
+        });
         await app.goto(origin + "/app/inbox", { waitUntil: "domcontentloaded" });
         if (width === 320) {
           await app.waitForURL("**/auth?redirect=*");
@@ -367,6 +395,15 @@ async function runMobileRegression() {
           await firstRow.waitFor();
           await app.getByTestId("mobile-nav-followups").tap();
           await app.waitForURL("**/app/followups");
+          await app.getByTestId("toggle-calendar-view").waitFor();
+          if (width === 390) {
+            assert.equal(activeSockets.size, 1, "Follow-ups reuses the authenticated shell socket");
+            const title = "Fixture Calendly booking";
+            const appointments = app.waitForResponse(response => response.url() === origin + "/api/appointments");
+            for (const socket of activeSockets) socket.send(JSON.stringify({ type: "calendly_booking_confirmed", title }));
+            await appointments;
+            await app.getByText(title, { exact: true }).waitFor();
+          }
           await app.getByTestId("toggle-calendar-view").tap();
           await app.getByTestId("calendar-view").waitFor();
           await app.getByTestId("toggle-pipeline-view").tap();
@@ -376,6 +413,13 @@ async function runMobileRegression() {
           if (width === 390) {
             await app.getByTestId("mobile-nav-contacts").tap();
             await app.getByTestId("contacts-title").waitFor();
+            const contacts = app.locator('[data-testid^="row-contact-"]');
+            await contacts.first().waitFor();
+            assert.equal(await contacts.count(), rows.length);
+            await app.setViewportSize({ width: 1024, height: 844 });
+            await app.getByTestId("checkbox-select-all-contacts").waitFor();
+            assert.equal(await contacts.count(), rows.length);
+            await app.setViewportSize({ width, height: 844 });
             await app.getByTestId("button-add-contact").tap();
             await app.getByRole("dialog").waitFor();
             await app.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).tap();
@@ -469,10 +513,118 @@ async function runDesktopRegression() {
   }
 }
 
+async function benchmarkDashboard() {
+  assert.equal(engine, chromium, "Dashboard benchmark requires Chromium CDP");
+  const context = await browser.newContext({ ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(120000);
+    const requests: string[] = [];
+    const sockets: string[] = [];
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => {
+      if (message.text().startsWith("[AuthenticatedApp] render error")) errors.push(message.text());
+    });
+    await fixture(page, process.env.MOBILE_AUDIT_LOCALE ?? "en", requests, {
+      onSocket: socket => sockets.push(socket.url()),
+    });
+    await page.addInitScript(() => {
+      localStorage.setItem("whachat_cookie_consent", JSON.stringify({
+        v: 1, analytics: false, decidedAt: "2026-01-01T00:00:00.000Z", basis: "explicit",
+      }));
+    });
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Performance.enable");
+    if (isThrottled) {
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      await cdp.send("Network.emulateNetworkConditions", {
+        offline: false, latency: 150, downloadThroughput: 200_000, uploadThroughput: 93_750,
+      });
+    }
+    if (process.env.MOBILE_AUDIT_TRACE) await context.tracing.start({ snapshots: true });
+    const start = performance.now();
+    await page.goto(origin + "/app/inbox", { waitUntil: "domcontentloaded", timeout: 45000 });
+    await page.locator('[data-testid^="inbox-item-"]').first().waitFor();
+    const startupMs = Math.round(performance.now() - start);
+    const startup = await page.evaluate(() => performance.getEntriesByType("resource")
+      .filter(entry => entry.name.includes("/assets/") && entry.name.endsWith(".js"))
+      .map(entry => {
+        const resource = entry as PerformanceResourceTiming;
+        return { file: new URL(entry.name).pathname.split("/").at(-1), bytes: resource.encodedBodySize };
+      }));
+    const routeTimings: Array<{ pass: string; id: string; ms: number; unlockedMs: number }> = [];
+    const passes = process.env.MOBILE_AUDIT_COLD_ONLY ? [] : ["first", "warm", "repeat"];
+    for (const pass of passes) {
+      for (const [id, path, marker, inMore] of [
+        ["followups", "/app/followups", page.getByTestId("view-toggle"), false],
+        ["contacts", "/app/contacts", page.getByTestId("row-contact-fixture-contact-0").first(), false],
+        ["automation", "/app/workflows", page.getByTestId("button-create-workflow"), true],
+        ["ai-brain", "/app/ai-brain", page.getByRole("heading", { level: 1 }), true],
+        ["integrations", "/app/integrations", page.getByTestId("tab-native"), true],
+        ["settings", "/app/settings", page.getByRole("heading", { level: 1 }), true],
+        ["realtor-growth-engine", "/app/templates/realtor-growth-engine",
+          page.getByRole("heading", { level: 1 }).or(page.getByRole("heading", { name: "Guided launch" })).first(), true],
+        ["ecommerce-growth-engine", "/app/ecommerce-growth-engine", page.getByTestId("ecommerce-growth-engine-dashboard"), true],
+        ["inbox", "/app/inbox", page.locator('[data-testid^="inbox-item-"]').first(), false],
+      ] as const) {
+        if (inMore) await page.getByTestId("mobile-nav-more").tap();
+        const target = page.getByTestId(`mobile-${inMore ? "menu" : "nav"}-${id}`);
+        const started = performance.now();
+        await target.tap();
+        await page.waitForURL(url => url.pathname.startsWith(path));
+        await marker.waitFor().catch(async error => {
+          console.error({ pass, id, errors, content: (await page.locator("body").innerText()).slice(0, 500) });
+          throw error;
+        });
+        const ms = Math.round(performance.now() - started);
+        if (inMore) await assertUnlocked(page);
+        console.log(JSON.stringify({ pass, route: id, ms }));
+        routeTimings.push({ pass, id, ms, unlockedMs: Math.round(performance.now() - started) });
+        if (id === "contacts") {
+          // Alternate back and forth at the same breakpoint with the full list mounted.
+          const mountedRows = await page.locator('[data-testid^="row-contact-"]').count();
+          const counters = await cdp.send("Memory.getDOMCounters");
+          console.log(JSON.stringify({ pass, contactsMounted: mountedRows, counters }));
+        }
+      }
+    }
+    const { metrics } = await cdp.send("Performance.getMetrics");
+    const longTasks = await page.evaluate(() => {
+      const list = (window as unknown as { mobileAuditEntries: PerformanceEntry[] }).mobileAuditEntries
+        .filter(entry => entry.entryType === "longtask");
+      return { count: list.length, duration: Math.round(list.reduce((sum, entry) => sum + entry.duration, 0)) };
+    });
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({ startupMs, startup, routeTimings, requests, sockets: sockets.length, longTasks,
+      performance: metrics.filter(metric => ["LayoutDuration", "RecalcStyleDuration", "ScriptDuration", "JSHeapUsedSize", "JSEventListeners"].includes(metric.name)),
+    }));
+    if (process.env.MOBILE_AUDIT_TRACE) await context.tracing.stop({ path: process.env.MOBILE_AUDIT_TRACE });
+    if (!isBaseline && passes.length > 0) {
+      await page.getByTestId("mobile-nav-contacts").tap();
+      const contactRows = page.locator('[data-testid^="row-contact-"]');
+      await contactRows.first().waitFor();
+      assert.equal(await contactRows.count(), 100);
+      await page.getByTestId("button-load-more-contacts").scrollIntoViewIfNeeded();
+      await page.waitForFunction(() =>
+        document.querySelectorAll('[data-testid^="row-contact-"]').length > 100,
+      );
+      assert.ok(!requests.some(request => request === "PATCH /api/users/auto-reply-settings"),
+        "Reading Settings must not write business hours");
+    }
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   const desktopOnly = process.env.MOBILE_AUDIT_DESKTOP_ONLY === "1";
-  if (!desktopOnly) await runMobileRegression();
-  if (desktopOnly || (!isBaseline && !metricsOnly)) await runDesktopRegression();
+  if (dashboardBenchmark) {
+    await benchmarkDashboard();
+  } else {
+    if (!desktopOnly) await runMobileRegression();
+    if (desktopOnly || (!isBaseline && !metricsOnly)) await runDesktopRegression();
+  }
 } finally {
   await browser.close();
 }

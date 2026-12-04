@@ -56,6 +56,7 @@ export function CookieConsentRoot({ children }: { children: ReactNode }) {
 
   const { data: geoData, isFetched: geoFetched, isError: geoError } = useQuery({
     queryKey: ["/api/geo"],
+    enabled: hydrated && stored === null,
     queryFn: async (): Promise<GeoResponse> => {
       const res = await fetch("/api/geo", { credentials: "include" });
       if (!res.ok) return { country: null, source: "error" };

@@ -94,10 +94,8 @@ import {
   RGE_TEMPLATE_ONBOARDING_PATH,
   RGE_TEMPLATE_ID,
 } from "@shared/rgePaths";
-import {
-  getSubscriptionApiUrl,
-  useShopifyShopHint,
-} from "@/lib/shopifyBillingHint";
+import { useShopifyShopHint } from "@/lib/shopifyBillingHint";
+import { useDashboardSubscription } from "@/lib/useDashboardSubscription";
 import { mustUseShopifyBilling } from "@/lib/shopifyBillingContext";
 import { InAppProUpgradeButton } from "@/components/InAppProUpgradeButton";
 import { toast, useToast } from "@/hooks/use-toast";
@@ -1057,18 +1055,9 @@ export function RealtorGrowthEngine() {
   const totalSteps = 5;
   const [checkingSubscription, setCheckingSubscription] = useState(false);
   const shopHint = useShopifyShopHint();
-  const { data: billingAccount } = useQuery<{
+  const { data: billingAccount } = useDashboardSubscription<{
     subscription?: { isShopify?: boolean; canStartInternalTrial?: boolean };
-  }>({
-    queryKey: ["/api/subscription", shopHint ?? ""],
-    queryFn: async () => {
-      const res = await fetch(getSubscriptionApiUrl(), { credentials: "include" });
-      if (res.status === 401) throw new Error("401");
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
-    staleTime: 60_000,
-  });
+  }>();
   const isShopify = mustUseShopifyBilling(billingAccount?.subscription, shopHint);
 
   const isOnboardingPath = location.includes("/realtor-growth-engine/onboarding");

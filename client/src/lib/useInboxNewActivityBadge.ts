@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { apiRequest } from "@/lib/queryClient";
+import { publishCalendlyBooking } from "./calendlyBookingEvents";
 import {
   INBOX_ACTIVITY_QUERY_KEY,
   formatInboxActivityBadge,
@@ -106,6 +107,10 @@ export function useInboxNewActivityRealtime() {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
+          if (msg.type === "calendly_booking_confirmed") {
+            publishCalendlyBooking(typeof msg.title === "string" && msg.title ? msg.title : undefined);
+            return;
+          }
           if (msg.type !== "new_message") return;
           if (typeof msg.inboxNewActivityCount === "number") {
             if (contactsRefreshTimer) clearTimeout(contactsRefreshTimer);

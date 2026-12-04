@@ -24,7 +24,8 @@ import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "@/hooks/use-toast";
 import { getCheckoutReturnPaths } from "@/lib/checkoutReturnPaths";
-import { getSubscriptionApiUrl, useShopifyShopHint } from "@/lib/shopifyBillingHint";
+import { useShopifyShopHint } from "@/lib/shopifyBillingHint";
+import { useDashboardSubscription } from "@/lib/useDashboardSubscription";
 import { useHideGrowthEngineForShopify } from "@/lib/shopifyMerchantExperience";
 import { mustUseShopifyBilling } from "@/lib/shopifyBillingContext";
 import {
@@ -209,15 +210,7 @@ function AIBrainContent() {
   const lastKnowledgeSentRef = useRef<string | null>(null);
   const knowledgeHydratedRef = useRef(false);
   
-  const { data: subscription, isLoading: subscriptionLoading } = useQuery<SubscriptionData>({
-    queryKey: ["/api/subscription", shopHint ?? ""],
-    queryFn: async () => {
-      const res = await fetch(getSubscriptionApiUrl(), { credentials: "include" });
-      if (res.status === 401) throw new Error("401");
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
-  });
+  const { data: subscription, isLoading: subscriptionLoading } = useDashboardSubscription<SubscriptionData>();
 
   const limits = subscription?.limits;
   const plan = (limits?.plan || limits?.effectivePlan || "free") as string;

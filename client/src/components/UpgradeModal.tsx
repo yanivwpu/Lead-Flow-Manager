@@ -2,8 +2,8 @@ import type { TFunction } from "i18next";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { getSubscriptionApiUrl, useShopifyShopHint } from "@/lib/shopifyBillingHint";
+import { useShopifyShopHint } from "@/lib/shopifyBillingHint";
+import { useDashboardSubscription } from "@/lib/useDashboardSubscription";
 import { mustUseShopifyBilling } from "@/lib/shopifyBillingContext";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
@@ -223,17 +223,9 @@ export function UpgradeModal({ open, onOpenChange, reason, currentPlan, limitInf
   const isConversationLimit = reason === "conversation_limit";
   const isAutomationsPaidPlan = reason === "automations_paid_plan";
 
-  const { data: subscription } = useQuery<{
+  const { data: subscription } = useDashboardSubscription<{
     subscription: { plan: string; isShopify?: boolean; canStartInternalTrial?: boolean } | null;
-  }>({
-    queryKey: ["/api/subscription", shopHint ?? ""],
-    queryFn: async () => {
-      const res = await fetch(getSubscriptionApiUrl(), { credentials: "include" });
-      if (res.status === 401) throw new Error("401");
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
-  });
+  }>(open);
 
   const isShopify = mustUseShopifyBilling(subscription?.subscription, shopHint);
   const canStartInternalTrial = !!subscription?.subscription?.canStartInternalTrial;

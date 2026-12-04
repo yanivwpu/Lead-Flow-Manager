@@ -6,6 +6,7 @@ import { useState, useMemo, useEffect } from "react";
 import { useLocation } from "wouter";
 import { ArrowRight, CheckCircle2, Calendar as CalendarIcon, List, Sparkles, ChevronLeft, ChevronRight, Kanban, AlertCircle, Clock, CalendarCheck, MessageSquare, CheckCheck, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { subscribeToCalendlyBooking } from "@/lib/calendlyBookingEvents";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -670,40 +671,16 @@ export function FollowUps() {
   });
 
   useEffect(() => {
-    if (!user) return;
-    let ws: WebSocket | null = null;
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
-    ws.onopen = () => {
-      ws?.send(JSON.stringify({ type: "auth", userId: user.id, userName: user.name || "Agent" }));
-      heartbeat = setInterval(() => {
-        if (ws?.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "heartbeat" }));
-        }
-      }, 25000);
-    };
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "calendly_booking_confirmed") {
-          queryClient.invalidateQueries({ queryKey: ["/api/appointments"] });
-          queryClient.invalidateQueries({ queryKey: ["/api/inbox"] });
-          toast({
-            title: t("inboxUi.bookingConfirmed"),
-            description:
-              typeof msg.title === "string" && msg.title ? msg.title : t("crmDetails.bookingSaved"),
-          });
-        }
-      } catch {
-        /* ignore malformed WS frames */
-      }
-    };
-    return () => {
-      if (heartbeat) clearInterval(heartbeat);
-      ws?.close();
-    };
-  }, [user, queryClient, toast, t]);
+    if (!user?.id) return;
+    return subscribeToCalendlyBooking(title => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/appointments"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/inbox"] });
+      toast({
+        title: t("inboxUi.bookingConfirmed"),
+        description: title ?? t("crmDetails.bookingSaved"),
+      });
+    });
+  }, [user?.id, queryClient, toast, t]);
 
   const chats = useMemo(() => buildFollowUpItems(inboxData), [inboxData]);
   const scheduledFollowUps = useMemo(() => chats.filter(hasScheduledFollowUp), [chats]);

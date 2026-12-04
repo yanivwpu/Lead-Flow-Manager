@@ -1,8 +1,5 @@
 import { createContext, useContext, ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { withUserQueryScope } from "./accountQueryScope";
-import { useAuth } from "./auth-context";
-import { getSubscriptionApiUrl, useShopifyShopHint } from "./shopifyBillingHint";
+import { useDashboardSubscription } from "./useDashboardSubscription";
 
 interface SubscriptionLimits {
   plan: string;
@@ -80,23 +77,7 @@ const SubscriptionContext = createContext<SubscriptionContextType>({
 });
 
 export function SubscriptionProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  const shopHint = useShopifyShopHint();
-  const { data, isLoading, refetch } = useQuery<SubscriptionData>({
-    queryKey: withUserQueryScope(["/api/subscription", shopHint ?? ""], user?.id),
-    queryFn: async () => {
-      const res = await fetch(getSubscriptionApiUrl(), { credentials: "include" });
-      if (res.status === 401) {
-        throw new Error("401");
-      }
-      if (!res.ok) {
-        const text = (await res.text()) || res.statusText;
-        throw new Error(`${res.status}: ${text}`);
-      }
-      return res.json();
-    },
-    staleTime: 60_000,
-  });
+  const { data, isLoading, refetch } = useDashboardSubscription<SubscriptionData>();
 
   return (
     <SubscriptionContext.Provider value={{ data: data || null, isLoading, refetch }}>

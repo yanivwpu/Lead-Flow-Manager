@@ -71,8 +71,9 @@ export function MobileNav({ primaryItems, moreCategories }: {
           <SheetContent
             aria-describedby={undefined}
             side="bottom"
+            overlayClassName="backdrop-blur-none data-[state=closed]:animate-none!"
             dir={isRTL ? "rtl" : "ltr"}
-            className="flex max-h-[70dvh] flex-col gap-0 overflow-hidden rounded-t-2xl pb-0"
+            className="flex max-h-[70dvh] flex-col gap-0 overflow-hidden rounded-t-2xl pb-0 data-[state=closed]:animate-none!"
           >
             <SheetHeader className="shrink-0 flex-row items-center justify-between space-y-0 pe-8 text-start">
               <SheetTitle className="flex items-center gap-2">
