@@ -3773,6 +3773,7 @@
     "successLabel": "Cómo saber que está listo"
 },
   "inboxTeam": {
+    "assignAction": "Asignar",
     "assignedTo": "Asignado a",
     "unassigned": "Sin asignar",
     "teammate": "Miembro del equipo",
