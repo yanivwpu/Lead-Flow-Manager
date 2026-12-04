@@ -1,4 +1,3 @@
-import { createInboxRefreshScheduler } from "@/lib/schedule-inbox-refresh";
 import { isMobileDiagnosticsActive, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { differenceInCalendarDays } from "date-fns";
 import { crmTagLabel } from "@/lib/crmPresentation";
@@ -153,6 +152,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile, useMediaQuery } from "@/hooks/use-mobile";
+import { createInboxRefreshScheduler } from "@/lib/schedule-inbox-refresh";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { decideEmailTrashSelectionCleanup } from "@/lib/emailTrashSelectionCleanup";
