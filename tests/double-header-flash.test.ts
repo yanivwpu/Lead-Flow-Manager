@@ -71,7 +71,7 @@ test("Router and MarketingRoutes hide the static shell on non-home paths", () =>
   assert.ok(app.includes("isMarketingHomepagePath"));
   const marketingFn = app.slice(app.indexOf("function MarketingRoutes()"));
   const hideInRender = marketingFn.indexOf("hideStaticMarketingShell()");
-  const welcomeReturn = marketingFn.indexOf("return <Welcome />");
+  const welcomeReturn = marketingFn.indexOf("<Welcome />");
   assert.ok(hideInRender > 0 && hideInRender < welcomeReturn);
 });
 

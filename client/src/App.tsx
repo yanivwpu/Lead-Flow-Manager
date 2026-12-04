@@ -152,7 +152,7 @@ import { ReferralCapture } from "@/components/ReferralCapture";
 import { CookieConsentRoot } from "@/components/CookieConsentRoot";
 import { GoogleAnalyticsRouteTracker } from "@/components/GoogleAnalyticsRouteTracker";
 import { MarketingWebsiteChatWidget } from "@/components/MarketingWebsiteChatWidget";
-import { Welcome } from "@/pages/Welcome";
+const Welcome = lazy(() => import("@/pages/Welcome").then((module) => ({ default: module.Welcome })));
 import { AuthenticatedAppErrorBoundary } from "@/components/AuthenticatedAppErrorBoundary";
 const ShopifyStart = lazy(() => import("@/pages/ShopifyStart").then(m => ({ default: m.ShopifyStart })));
 
@@ -207,7 +207,7 @@ function MarketingRoutes() {
   }
 
   if (location === "/" || location === "/es/" || location === "/he/") {
-    return <Welcome />;
+    return <Suspense fallback={null}><Welcome /></Suspense>;
   }
 
   // Unsupported locale-prefixed marketing paths → NotFound (server also 404s).

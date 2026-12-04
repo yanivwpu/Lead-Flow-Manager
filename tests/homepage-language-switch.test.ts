@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
 import { parseHTML } from "linkedom";
-import { syncStaticHomepageHero } from "../client/src/lib/marketingShell";
+import { syncStaticHomepageHero } from "../client/src/lib/homepageShell";
 import { syncDocumentLanguage } from "../client/src/lib/documentLanguage";
 import { getLocalizedHomepage } from "../shared/localizeMarketingContent";
 
