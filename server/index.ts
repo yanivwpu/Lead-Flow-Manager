@@ -1,4 +1,3 @@
-import { startInboxRequestTiming } from "./inboxRequestTiming";
 import { getTrustedLanguageCountry } from "./languageCountry";
 import { drainHttpGate, trackHttpHandlers, installDrainSignals, runtimeDrain, runScheduledWork } from "./runtimeDrain";
 import { ensureInboundDedupSchema } from "./inboundDedup";
@@ -12,6 +11,7 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { startNotificationScheduler } from "./notifications";
+import { startInboxRequestTiming } from "./inboxRequestTiming";
 import { setupAuth, registerAuthRoutes, authenticatePresenceRequest } from "./auth";
 import { startCronJobs } from "./cron";
 import { WebhookHandlers } from "./webhookHandlers";
