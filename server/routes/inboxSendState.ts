@@ -92,6 +92,8 @@ export function registerInboxSendStateRoutes(app: Express) {
                  current_attempt.state AS current_attempt_state,
                  current_attempt.result->'qaReviewedResolution'->>'mode' AS qa_reviewed_resolution,
                  outbound.id AS outbound_id, outbound.status AS outbound_status,
+                 COALESCE(outbound.validation_failures, held.validation_failures) AS model_validation,
+                 COALESCE(outbound.validation_outcome, held.validation_outcome) AS model_validation_outcome,
                  property.id AS property_message_id, property.status AS property_status,
                  property.delivery_mode, property.listing_count, property.delivered_at,
                  follow.status AS property_follow_up_status, follow.run_at AS property_follow_up_at,
@@ -119,13 +121,25 @@ export function registerInboxSendStateRoutes(app: Express) {
           LEFT JOIN inbox_send_attempts current_attempt ON current_attempt.workspace_id = m.user_id
             AND current_attempt.id = 'rge_whatsapp_ai_reply:' || m.user_id || ':' || m.id
           LEFT JOIN LATERAL (
-            SELECT o.id, o.status, o.error_code, o.generation_meta->>'recovery' AS recovery FROM messages o
+            SELECT o.id, o.status, o.error_code, o.generation_meta->>'recovery' AS recovery,
+              o.generation_meta->'validationFailures' AS validation_failures,
+              o.generation_meta->>'validationOutcome' AS validation_outcome
+            FROM messages o
             WHERE o.user_id = m.user_id AND o.conversation_id = m.conversation_id AND o.contact_id = m.contact_id
               AND o.direction = 'outbound' AND o.generated_by = 'ai_brain'
               AND o.generation_meta->>'source' = 'rge_whatsapp_ai_reply'
               AND o.generation_meta->>'inboundMessageId' = m.id
             ORDER BY o.created_at DESC NULLS LAST, o.id DESC LIMIT 1
           ) outbound ON true
+          LEFT JOIN LATERAL (
+            SELECT a.event_data->'validationFailures' AS validation_failures, 'held' AS validation_outcome
+            FROM activity_events a WHERE a.user_id = m.user_id AND a.contact_id = m.contact_id
+              AND a.conversation_id = m.conversation_id AND a.event_data->>'kind' = 'whatsapp_ai_held'
+              AND a.event_data->>'inboundMessageId' = m.id
+              AND jsonb_typeof(a.event_data->'validationFailures') = 'array'
+              AND a.event_data->'validationFailures' <> '[]'::jsonb
+            ORDER BY a.created_at DESC LIMIT 1
+          ) held ON true
           LEFT JOIN activity_events review ON review.user_id = m.user_id AND review.contact_id = m.contact_id
             AND review.conversation_id = m.conversation_id
             AND review.id = 'rge_whatsapp_ai_reply:' || m.user_id || ':' || m.id || ':property-review'
