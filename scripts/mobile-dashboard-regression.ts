@@ -9,6 +9,7 @@ const browser = await engine.launch({
 });
 const userId = "audit-user";
 const timestamp = new Date().toISOString();
+const fixtureReply = "Unsent fixture draft";
 const rows = Array.from({ length: 60 }, (_, i) => ({
   contact: { id: `fixture-contact-${i}`, name: `Fixture Contact ${i}`, phone: "+15550100000", createdAt: timestamp, pipelineStage: "Lead", tag: "Lead", source: "whatsapp", tags: [] },
   conversation: { id: `fixture-thread-${i}`, contactId: `fixture-contact-${i}`, channel: "whatsapp", status: "open", lastMessageAt: timestamp },
@@ -18,7 +19,17 @@ const rows = Array.from({ length: 60 }, (_, i) => ({
   lastMessageAt: timestamp,
 }));
 
-async function fixture(page: Page, language: string, requests: string[], signedIn = true) {
+async function fixture(
+  page: Page,
+  language: string,
+  requests: string[],
+  { signedIn = true, allowReply = false } = {},
+) {
+  const fixtureRows = allowReply ? rows.map(row => ({
+    ...row,
+    contact: { ...row.contact, whatsappId: row.contact.phone },
+  })) : rows;
+  let sentFixtureReply = false;
   await page.routeWebSocket("**/*", () => { /* Keep fixture sockets local and inert. */ });
   await page.route("**/*", async route => {
     const request = route.request();
@@ -36,8 +47,13 @@ async function fixture(page: Page, language: string, requests: string[], signedI
     }
     if (url.pathname === "/api/auth/me" && !signedIn) return route.fulfill({ status: 401, json: {} });
     if (request.method() === "POST" && url.pathname === "/api/inbox/activity/ack") return route.fulfill({ json: { count: 0 } });
+    if (allowReply && request.method() === "POST" && url.pathname === "/api/contacts/fixture-contact-0/send" &&
+        request.postDataJSON().content === fixtureReply && request.postDataJSON().channel === "whatsapp") {
+      sentFixtureReply = true;
+      return route.fulfill({ json: { success: true } });
+    }
     if (request.method() !== "GET") return route.fulfill({ status: 405, json: {} });
-    const contact = rows.find(row => url.pathname === `/api/contacts/${row.contact.id}`);
+    const contact = fixtureRows.find(row => url.pathname === `/api/contacts/${row.contact.id}`);
     const responses: Record<string, unknown> = {
       "/api/auth/me": { id: userId, name: "Mobile Fixture", email: "fixture@example.test", language, emailVerifiedAt: timestamp },
       "/api/subscription": { subscription: { plan: "pro", status: "active", isPaidSubscriber: true }, limits: { conversationsLimit: 1000, conversationsUsed: 1, canSendMessages: false, workflowsEnabled: true, integrationsEnabled: true } },
@@ -45,16 +61,20 @@ async function fixture(page: Page, language: string, requests: string[], signedI
       "/api/inbox/channel-status": { workspaceId: userId, hasAnyMessagingChannel: true },
       "/api/inbox/activity": { count: 0 },
       "/api/inbox/workspaces": { currentWorkspaceId: userId, workspaces: [{ id: userId, name: "Fixture", role: "owner" }] },
-      "/api/inbox": rows,
-      "/api/contacts": rows.map(row => row.contact),
-      "/api/contacts/activity": { contacts: rows.map(row => row.contact), nextCursor: null },
+      "/api/inbox": fixtureRows,
+      "/api/contacts": fixtureRows.map(row => row.contact),
+      "/api/contacts/activity": { contacts: fixtureRows.map(row => row.contact), nextCursor: null },
       "/api/templates/realtor-growth-engine": { entitlement: { status: "purchased" } },
       "/api/shopify/merchant-engine/status": { connected: true, eligible: true, activated: true, outboundMessagingEnabled: false },
       "/api/shopify/connection-status": { connected: true, shop: "fixture.myshopify.com" },
       "/api/inbox/whatsapp-availability": { available: true },
     };
     if (/^\/api\/conversations\/[^/]+\/messages$/.test(url.pathname)) {
-      return route.fulfill({ headers: { "X-Inbox-Reply-Revision": "fixture-revision", "X-Inbox-Ai-Epoch": "0" }, json: [] });
+      const messages = sentFixtureReply && url.pathname.includes("/fixture-thread-0/") ? [{
+        id: "fixture-reply", direction: "outbound", content: fixtureReply, contentType: "text",
+        status: "sent", createdAt: timestamp,
+      }] : [];
+      return route.fulfill({ headers: { "X-Inbox-Reply-Revision": "fixture-revision", "X-Inbox-Ai-Epoch": "0" }, json: messages });
     }
     return route.fulfill({ json: contact ? { contact: contact.contact, conversations: [contact.conversation] } :
       responses[url.pathname] ?? [] });
@@ -219,7 +239,7 @@ try {
         app.on("console", message => {
           if (message.text().startsWith("[AuthenticatedApp] render error")) runtimeErrors.push(message.text());
         });
-        await fixture(app, language, matrixRequests, width !== 320);
+        await fixture(app, language, matrixRequests, { signedIn: width !== 320, allowReply: width === 390 });
         await app.goto(origin + "/app/inbox", { waitUntil: "domcontentloaded" });
         if (width === 320) {
           await app.waitForURL("**/auth?redirect=*");
@@ -321,10 +341,19 @@ try {
         await assertUnlocked(app);
         const composer = app.getByTestId("input-message");
         await composer.tap();
-        await composer.fill("Unsent fixture draft");
+        await composer.fill(fixtureReply);
         await app.setViewportSize({ width, height: 410 });
-        assert.equal(await composer.inputValue(), "Unsent fixture draft");
+        assert.equal(await composer.inputValue(), fixtureReply);
         await composer.blur();
+        if (width === 390) {
+          await app.setViewportSize({ width, height: 844 });
+          const [sent] = await Promise.all([
+            app.waitForResponse(response => response.url() === origin + "/api/contacts/fixture-contact-0/send"),
+            app.getByTestId("button-send-message").tap(),
+          ]);
+          assert.ok(sent.ok());
+          await app.getByText(fixtureReply, { exact: true }).waitFor();
+        }
         await app.setViewportSize({ width: 844, height: width });
         await app.getByTestId("button-mobile-crm-details").tap();
         await details.waitFor();
