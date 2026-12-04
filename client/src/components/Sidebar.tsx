@@ -102,7 +102,7 @@ export function Sidebar() {
     <TooltipProvider delayDuration={200}>
       <div
         className={cn(
-          "hidden md:flex h-full min-w-0 shrink-0 flex-col overflow-hidden bg-gray-50 z-20 transition-[width]",
+          "hidden md:flex h-full min-w-0 shrink-0 flex-col overflow-hidden bg-[#282c34] text-gray-100 border-gray-700 z-20 transition-[width]",
           sidebarMotion,
           isRTL ? "border-is" : "border-ie",
           collapsed ? "w-16" : "w-[200px]",
@@ -121,7 +121,7 @@ export function Sidebar() {
               <span className="text-[11px] font-bold leading-none text-white">W</span>
             </div>
             <span className={cn(
-              "truncate font-display text-sm font-medium leading-tight tracking-tight text-gray-900 transition-opacity",
+              "truncate font-display text-sm font-medium leading-tight tracking-tight text-gray-100 transition-opacity",
               sidebarMotion,
               collapsed && "opacity-0",
             )}>
@@ -136,7 +136,7 @@ export function Sidebar() {
                 onClick={toggleSidebar}
                 data-testid="button-toggle-sidebar"
                 className={cn(
-                  "absolute end-[15px] flex h-8 w-8 items-center justify-center rounded-md text-gray-400 transition-[top,background-color,color] hover:bg-gray-100 hover:text-gray-700",
+                  "absolute end-[15px] flex h-8 w-8 items-center justify-center rounded-md text-gray-300 transition-[top,background-color,color] hover:bg-white/10 hover:text-white",
                   sidebarMotion,
                   collapsed ? "top-10" : "top-3",
                 )}
@@ -171,7 +171,7 @@ export function Sidebar() {
                     type="button"
                     onClick={() => toggleCategory(category.id)}
                     aria-expanded={!isCategoryCollapsed}
-                    className="flex w-full items-center justify-between gap-2 px-2 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-gray-400 transition-colors hover:text-gray-600"
+                    className="flex w-full items-center justify-between gap-2 px-2 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-gray-400 transition-colors hover:text-gray-100"
                     data-testid={`sidebar-section-${category.id}`}
                   >
                     <span className="truncate">{category.label}</span>
@@ -186,13 +186,13 @@ export function Sidebar() {
                     const linkClasses = cn(
                       "group my-0.5 flex h-10 w-full min-w-0 items-center overflow-hidden rounded-lg border-s border-s-transparent ps-[9px] pe-1 transition-colors",
                       isActive
-                        ? "border-s-gray-300 bg-gray-100 font-medium text-gray-900"
-                        : "text-gray-600 hover:bg-gray-100/90 hover:text-gray-900",
+                        ? "border-s-gray-300 bg-white/15 font-medium text-white"
+                        : "text-gray-200 hover:bg-white/10 hover:text-white",
                     );
                     const inner = (
                       <>
                         <span className="relative inline-flex shrink-0">
-                          <item.icon className={cn("h-5 w-5", isActive ? "text-gray-900" : "text-gray-400 group-hover:text-gray-600")} />
+                          <item.icon className={cn("h-5 w-5", isActive ? "text-white" : "text-gray-300 group-hover:text-white")} />
                           {item.href === "/app/inbox" ? (
                             <InboxActivityNavBadge testId="sidebar-inbox-activity-badge" />
                           ) : null}
@@ -231,13 +231,13 @@ export function Sidebar() {
                               aria-label={commerceExpanded ? t("nav.collapseCommerce") : t("nav.expandCommerce")}
                               aria-expanded={commerceExpanded}
                               onClick={() => setCommerceExpanded(v => !v)}
-                              className="ms-9 mb-1 mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold text-blue-600 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+                              className="ms-9 mb-1 mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold text-blue-300 hover:bg-white/10 hover:text-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-300"
                             >
                               {commerceExpanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" />}
                               <span>{commerceExpanded ? t("commerceEngine.hideModules") : t("commerceEngine.showModules")}</span>
                             </button>
                             {commerceExpanded && (
-                              <div className="ms-4 border-s border-slate-200 ps-3" data-testid="ecommerce-sidebar-modules">
+                              <div className="ms-4 border-s border-gray-600 ps-3" data-testid="ecommerce-sidebar-modules">
                                 {commerceSubnav.map(module => {
                                   const isSelected = item.active && selectedCommerceView === module.id;
                                   return (
@@ -245,7 +245,7 @@ export function Sidebar() {
                                       <a data-testid={`ecommerce-sidebar-${module.id}`}
                                         aria-current={isSelected ? "page" : undefined}
                                         className={cn("block truncate rounded-md px-2 py-1.5 text-xs transition-colors",
-                                          isSelected ? "bg-blue-50 font-semibold text-blue-800" : "text-slate-600 hover:text-blue-700 hover:bg-slate-100")}>
+                                          isSelected ? "bg-white/15 font-semibold text-blue-200" : "text-gray-300 hover:text-white hover:bg-white/10")}>
                                         {module.label}
                                       </a>
                                     </Link>
@@ -264,17 +264,17 @@ export function Sidebar() {
           })}
         </nav>
 
-        <div className="shrink-0 border-t px-3 pb-3 pt-3">
+        <div className="shrink-0 border-t border-gray-700 px-3 pb-3 pt-3">
           <SidebarSection visible={!collapsed}>
             <div className="w-[175px]">
               {user && (
                 <div className="mb-1 px-2">
                   <div className="text-[10px] font-medium text-gray-400">{t("common.signedInAs", "Signed in as")}</div>
-                  <div className="truncate text-xs font-medium text-gray-700">{user.name}</div>
+                  <div className="truncate text-xs font-medium text-gray-100">{user.name}</div>
                 </div>
               )}
               <div className="mb-2 px-2">
-                <LanguageSelector variant="default" className="w-full justify-start" />
+                <LanguageSelector variant="default" className="w-full justify-start text-gray-200 hover:bg-white/10 hover:text-white" />
               </div>
             </div>
           </SidebarSection>
@@ -286,7 +286,7 @@ export function Sidebar() {
                 onClick={logout}
                 data-testid="button-logout"
                 aria-label={t("common.logout", "Logout")}
-                className="flex h-10 w-full items-center overflow-hidden rounded-lg ps-[10px] text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600"
+                className="flex h-10 w-full items-center overflow-hidden rounded-lg ps-[10px] text-gray-300 transition-colors hover:bg-red-500/15 hover:text-red-200"
               >
                 <LogOut className="h-5 w-5 shrink-0" />
                 <span className={cn("ms-3 whitespace-nowrap font-medium transition-opacity", sidebarMotion, collapsed && "opacity-0")}>
