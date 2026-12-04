@@ -1,9 +1,9 @@
-import type { ZodType } from "zod";
+import type { ZodType, ZodTypeDef } from "zod";
 
 export type RgeModelFailure = "provider_unavailable" | "malformed_json" | "schema_mismatch" | "unsupported_evidence";
 export type RgeModelStage = "contextual_intent" | "continuation" | "draft" | "review";
 
-export function validateRgeModelOutput<T>(output: string | { content: string } | null, schema: ZodType<T>) {
+export function validateRgeModelOutput<T>(output: string | { content: string } | null, schema: ZodType<T, ZodTypeDef, unknown>) {
   if (output === null) return { failure: "provider_unavailable" } as const;
   let data: unknown;
   try {
