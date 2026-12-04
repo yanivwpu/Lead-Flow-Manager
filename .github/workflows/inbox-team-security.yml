@@ -57,6 +57,8 @@ on:
       - 'tests/csrf-protection.test.ts'
       - 'shared/schema.ts'
       - 'tests/inbox-team-security.test.ts'
+      - 'tests/inbox-channel-adaptive-conversation.test.ts'
+      - 'scripts/mobile-dashboard-regression.ts'
       - 'tests/inbox-content-rate-limit.test.ts'
       - 'package*.json'
       - '.github/workflows/inbox-team-security.yml'
@@ -122,4 +124,14 @@ jobs:
           TYPECHECK_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/check-types-against-base.mjs
       - run: npm run build
+      - name: Desktop Inbox and Copilot browser regression
+        env:
+          MOBILE_AUDIT_DESKTOP_ONLY: "1"
+        run: |
+          export MOBILE_AUDIT_CHROMIUM="$(command -v google-chrome)"
+          npx --no-install vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:4173/app/inbox >/dev/null
+          npx --no-install tsx scripts/mobile-dashboard-regression.ts
       - run: git diff --check

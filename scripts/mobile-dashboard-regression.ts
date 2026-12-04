@@ -123,7 +123,7 @@ async function swipeList(cdp: CDPSession, list: Locator) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
-try {
+async function runMobileRegression() {
   const context = await browser.newContext({ ...devices[engine === webkit ? "iPhone 13" : "Pixel 7"], viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
   const requests: string[] = [];
@@ -427,24 +427,52 @@ try {
       }
     }
 
-    const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  }
+}
+
+async function runDesktopRegression() {
+  for (const width of [1024, 1280]) {
+    const desktop = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: "block" });
     try {
       desktop.setDefaultTimeout(8000);
       await fixture(desktop, "en", []);
       await desktop.goto(origin + "/app/inbox", { waitUntil: "domcontentloaded" });
       await desktop.locator("#desktop-sidebar-navigation").waitFor();
       assert.equal(await desktop.getByTestId("mobile-nav-more").count(), 0);
-      const firstRow = desktop.locator('[data-testid^="inbox-item-"]').first();
-      await firstRow.click();
-      await firstRow.waitFor();
-      await desktop.getByTestId("inbox-copilot-column").getByTestId("inbox-lead-details-panel").waitFor();
+
+      const rows = desktop.getByTestId("inbox-conversation-list").locator('[data-testid^="inbox-item-"]');
+      const column = desktop.getByTestId("inbox-copilot-column");
+      await rows.first().click();
+      await column.getByTestId("inbox-lead-details-panel").waitFor();
+      const before = await column.boundingBox();
+      const conversation = await desktop.getByTestId("inbox-chat-composer").boundingBox();
+      assert.ok(before && conversation);
+      assert.ok(before.x >= conversation.x + conversation.width - 2, "Copilot sits beside the conversation");
+      assert.equal(await desktop.getByTestId("button-mobile-crm-details").isVisible(), false);
+
+      const mountedColumn = await column.elementHandle();
+      await rows.nth(1).click();
+      await desktop.waitForFunction(() =>
+        document.querySelector('[data-testid="inbox-selected-contact-name"]')?.textContent === "Fixture Contact 1",
+      );
+      await column.getByTestId("inbox-lead-details-panel").waitFor();
+      assert.ok(await column.evaluate((element, original) => element === original, mountedColumn));
+      assert.deepEqual(await column.boundingBox(), before);
+      await rows.first().waitFor();
+
       await desktop.getByTestId("sidebar-followups").click();
       await desktop.getByTestId("view-toggle").waitFor();
-      console.log("Passed desktop inbox, Copilot panel, and sidebar navigation at 1280px");
+      console.log(`Passed desktop Copilot position, conversation switching and navigation at ${width}px`);
     } finally {
       await desktop.close();
     }
   }
+}
+
+try {
+  const desktopOnly = process.env.MOBILE_AUDIT_DESKTOP_ONLY === "1";
+  if (!desktopOnly) await runMobileRegression();
+  if (desktopOnly || (!isBaseline && !metricsOnly)) await runDesktopRegression();
 } finally {
   await browser.close();
 }
