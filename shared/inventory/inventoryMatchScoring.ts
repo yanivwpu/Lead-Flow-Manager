@@ -43,6 +43,7 @@ export type BuyerMatchCriteria = {
   priceMin: number | null;
   priceMax: number | null;
   sheetsBudget?: ReturnType<typeof sheetsBudgetTerms>;
+  poolBudgetMax?: number;
   bedsMin: number | null;
   bedsMax: number | null;
   bathsMin: number | null;
@@ -258,6 +259,24 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     fieldValue<BuyerTransactionIntent>(profile, "transactionIntent"),
   );
 
+  const sheetsBudget = {
+    currency: profile.budgetCurrency ? profile.budgetCurrency.value : legacyTerms.currency,
+    period: profile.budgetPeriod ? profile.budgetPeriod.value : legacyTerms.period,
+  };
+  let poolBudgetMax: number | undefined;
+  if (priceMax != null && (transactionIntent === "buy" || transactionIntent === "rent") &&
+      profile.conditionalBudgets?.source !== "inferred") {
+    for (const budget of fieldValue<NonNullable<BuyerPreferenceProfile["conditionalBudgets"]>["value"]>(profile, "conditionalBudgets") ?? []) {
+      const condition = normalizeText(budget.condition).replace(/[.!?]+$/u, "");
+      if (!/^(?:pool|(?:if (?:it|the (?:property|house|home|listing|unit|condo|apartment)) has (?:a )?|with (?:a )?)pool|(?:si (?:tiene|hay) (?:una )?|con (?:una )?)?piscina|(?:אם יש |עם )?בריכה)$/iu.test(condition)) continue;
+      if (!budget.currency) continue;
+      const maximum = sheetsPriceInBudgetUnits({
+        amount: String(budget.maximum), currency: budget.currency, rentalPeriod: budget.period ?? undefined,
+      }, transactionIntent === "rent", sheetsBudget);
+      if (maximum != null && maximum > (poolBudgetMax ?? priceMax)) poolBudgetMax = maximum;
+    }
+  }
+
   const preferred = fieldValue<string[]>(profile, "preferredAmenities") ?? [];
   const requiredPool = fieldValue<boolean>(profile, "pool") === true;
   const features = {
@@ -299,14 +318,8 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     areas,
     priceMin,
     priceMax,
-    sheetsBudget: {
-      currency: profile.budgetCurrency
-        ? profile.budgetCurrency.value
-        : legacyTerms.currency,
-      period: profile.budgetPeriod
-        ? profile.budgetPeriod.value
-        : legacyTerms.period,
-    },
+    sheetsBudget,
+    poolBudgetMax,
     bedsMin,
     bedsMax,
     bathsMin,
@@ -402,6 +415,19 @@ function priceForMatching(listing: MatchListingInput, criteria: BuyerMatchCriter
   return sheetsPriceInBudgetUnits(listing.sheets.price, isRental, criteria.sheetsBudget);
 }
 
+function listingBudgetMax(listing: MatchListingInput, criteria: BuyerMatchCriteria): number | null {
+  if (criteria.poolBudgetMax == null) return criteria.priceMax;
+  // Conditional spending requires affirmative inventory data. Descriptions can
+  // mention room for a future pool or an amenity at a neighboring property.
+  const features = listingFeatureTerms(listing);
+  const pool = listing.listingDetails?.pool ?? (
+    features.some(feature =>
+      /^(?:(?:private |heated |swimming |inground |community )?pool|piscina|בריכה)$/iu.test(feature.trim()),
+    ) && !features.some(feature => /^(?:no pool|without (?:a )?pool|sin piscina|ללא בריכה)$/iu.test(feature.trim()))
+  );
+  return pool ? criteria.poolBudgetMax : criteria.priceMax;
+}
+
 function requiresComparablePrice(listing: MatchListingInput, criteria: BuyerMatchCriteria): boolean {
   return !!listing.sheets || !!criteria.sheetsBudget &&
     (criteria.sheetsBudget.currency !== (listing.currency ?? "USD") ||
@@ -461,7 +487,8 @@ function passesHardGates(listing: MatchListingInput, criteria: BuyerMatchCriteri
 
   const price = priceForMatching(listing, criteria);
   if (requiresComparablePrice(listing, criteria) && price == null && (criteria.priceMin != null || criteria.priceMax != null)) return false;
-  if (price != null && criteria.priceMax != null && price > criteria.priceMax) return false;
+  const priceMax = listingBudgetMax(listing, criteria);
+  if (price != null && priceMax != null && price > priceMax) return false;
   if (price != null && criteria.priceMin != null && price < criteria.priceMin) return false;
 
   if (criteria.bedsMin != null && listing.beds != null && listing.beds < criteria.bedsMin) {
@@ -743,9 +770,14 @@ export function scoreListingAgainstCriteria(
 
   const area = areaMatchScore(listing, criteria.areas);
   const softGeo = softGeoPreferenceScore(listing, criteria.softGeoPreferences);
-  const comparablePrice = listing.sheets ? priceForMatching(listing, criteria) : null;
-  const cents = listing.sheets ? (comparablePrice == null ? null : comparablePrice * 100) : listing.priceCents;
-  const price = priceMatchScore(cents, criteria.priceMin, criteria.priceMax);
+  const comparablePrice = priceForMatching(listing, criteria);
+  const cents = comparablePrice == null ? null : comparablePrice * 100;
+  const effectiveMax = listingBudgetMax(listing, criteria);
+  const price = priceMatchScore(cents, criteria.priceMin, effectiveMax);
+  if (effectiveMax !== criteria.priceMax && comparablePrice != null &&
+      criteria.priceMax != null && comparablePrice > criteria.priceMax) {
+    price.reasons = ["Within conditional budget with a verified pool"];
+  }
   const pType = propertyTypeScore(listing, criteria.propertyTypes);
   const bedsBaths = bedsBathsScore(listing, criteria.bedsMin, criteria.bedsMax, criteria.bathsMin);
   const sqft = sqftScore(listing, criteria.sqftMin, criteria.sqftMax);
@@ -979,7 +1011,8 @@ export function getListingExclusionReason(
   if (requiresComparablePrice(listing, criteria) && price == null && (criteria.priceMin != null || criteria.priceMax != null)) {
     return "price, currency or rental period cannot be compared to budget";
   }
-  if (price != null && criteria.priceMax != null && price > criteria.priceMax) {
+  const priceMax = listingBudgetMax(listing, criteria);
+  if (price != null && priceMax != null && price > priceMax) {
     return criteria.transactionIntent === "rent" ? "over rent budget" : "over budget";
   }
   if (price != null && criteria.priceMin != null && price < criteria.priceMin) return "under budget floor";
@@ -1440,7 +1473,8 @@ export function auditBuySearchMatchFunnel(
     nType += 1;
 
     const comparablePrice = priceForMatching(listing, criteria);
-    if (priceMax != null && (comparablePrice == null ? requiresComparablePrice(listing, criteria) : comparablePrice > priceMax)) continue;
+    const effectiveMax = listingBudgetMax(listing, criteria);
+    if (effectiveMax != null && (comparablePrice == null ? requiresComparablePrice(listing, criteria) : comparablePrice > effectiveMax)) continue;
     nPrice += 1;
 
     if (bedsMin != null && listing.beds != null && listing.beds < bedsMin) continue;

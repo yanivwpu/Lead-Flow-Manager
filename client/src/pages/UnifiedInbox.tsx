@@ -5099,6 +5099,7 @@ export function UnifiedInbox() {
             ) : (
               timeline.map(event => {
                 const data = event.eventData as any;
+                const propertyReview = data?.kind === "rge_property_recommendation_review";
                 let description = "";
                 if (event.eventType === "message") description = `${event.actorType === 'contact' ? 'Received' : 'Sent'}: "${data?.preview || data?.content || ''}"`;
                 else if (event.eventType === "tag_change") description = inboxText("inboxUi.eventTag", { tag: data?.to || data?.tag });
@@ -5107,6 +5108,9 @@ export function UnifiedInbox() {
                 else if (event.eventType === "note") {
                   if (data?.kind === "workflow_task") {
                     description = data?.content || inboxText("inboxUi.eventTask", { title: data?.title || inboxText("inboxUi.workflowTask") });
+                  } else if (propertyReview) {
+                    description = inboxText(data.status === "pending_approval"
+                      ? "inboxUi.propertyReviewReady" : "inboxUi.propertyReviewUnavailable");
                   } else if (data?.kind === "language_detected") {
                     description = data?.content || inboxText("inboxUi.eventLanguage", { language: data?.language || "" });
                   } else {
@@ -5123,6 +5127,13 @@ export function UnifiedInbox() {
                     <div className="flex-1">
                       <p className="text-xs font-medium">{event.eventType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</p>
                       <p className="text-xs text-muted-foreground">{description}</p>
+                      {propertyReview && Array.isArray(data.recommendations) && data.recommendations.length > 0 && (
+                        <ul className="mt-1 list-disc ps-4 text-xs text-muted-foreground">
+                          {data.recommendations.map((item: { listingId: string; city?: string; reasons: string[] }) => (
+                            <li key={item.listingId}>{[item.city, ...item.reasons].filter(Boolean).join(" · ")}</li>
+                          ))}
+                        </ul>
+                      )}
                       <p className="text-[10px] text-muted-foreground mt-0.5">{formatRegionalDate(new Date(event.createdAt), i18n.language, { dateStyle: "medium", timeStyle: "short" })}</p>
                     </div>
                   </div>

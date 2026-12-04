@@ -262,7 +262,9 @@ export type ContextualHousingKind = "buyer" | "seller" | "rental" | "housing_sea
 
 const standaloneAvailabilityQuestion = /^(?:do you have any(?: available)?|any (?:available|matches|listings)|can you show me (?:some|any)|what(?:'s| is) available|¿(?:tienen algun[oa]s?|hay (?:alg[oú]n|alguna|algo)(?: disponible)?)|יש לכם משהו פנוי|יש לכם נכסים זמינים|יש משהו זמין)\??$/iu;
 export function isHousingAvailabilityFollowUp(text: string) {
-  return standaloneAvailabilityQuestion.test(text.trim());
+  const inquiry = text.trim();
+  return standaloneAvailabilityQuestion.test(inquiry) ||
+    /^(?:do you have (?:anything|any (?:matching )?(?:properties|listings|homes|apartments))(?: available| that (?:match|fit)(?: my criteria)?)?|¿(?:tienen|hay) (?:propiedades|inmuebles|pisos) (?:disponibles|que encajen)|(?:האם )?יש(?: לכם)? נכסים (?:שמתאימים|מתאימים|זמינים))[?？]?$/iu.test(inquiry);
 }
 
 const availabilityQuestion = /(?:^(?:do you have any(?: available)?|any (?:available|matches|listings)|can you show me (?:some|any))\??$|\b(?:do you have any\?|can you show me (?:some|any)\??|what(?:'s| is) available\??)$|(?:¿tienen algun[oa]s?\?|¿hay (?:alg[oú]n|alguna|algo)(?: disponible)?\?)$|(?:יש לכם משהו פנוי|יש לכם נכסים זמינים|יש משהו זמין)\??$)/iu;

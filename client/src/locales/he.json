@@ -5772,6 +5772,8 @@
     "chooseYear": "בחירת שנה"
   },
   "inboxUi": {
+    "propertyReviewReady": "נכסים תואמים ממתינים לבדיקת המתווך",
+    "propertyReviewUnavailable": "זמינות הנכסים דורשת בדיקת מתווך",
     "addToPipeline": "הוספה לצינור המכירות",
     "whatsappSetupIncomplete": "ההגדרה של WhatsApp לא הושלמה. כדי לשלוח הודעות, יש להשלים אותה במסך ההגדרות.",
     "conversationOpen": "פתוחה",

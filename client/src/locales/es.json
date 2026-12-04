@@ -5772,6 +5772,8 @@
     "chooseYear": "Elegir año"
   },
   "inboxUi": {
+    "propertyReviewReady": "Coincidencias de propiedades pendientes de revisión",
+    "propertyReviewUnavailable": "Disponibilidad de propiedades pendiente de revisión",
     "addToPipeline": "Añadir al pipeline",
     "whatsappSetupIncomplete": "La configuración de WhatsApp está incompleta. Complétala en Configuración para poder enviar mensajes.",
     "conversationOpen": "Abierta",
