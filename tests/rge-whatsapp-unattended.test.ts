@@ -620,6 +620,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   let returningCustomerReplay = false;
   let memoryReplay = false;
   const livePropertyTurns = new Set<string>();
+  const liveJourneyTurns = new Set<string>();
+  const validatedJourneyTurns = new Set<string>();
   let malformedPropertyTurn: string | undefined;
   let malformedPropertyAttempts = 0;
   const interpretedLivePropertyTurns = new Set<string>();
@@ -652,6 +654,11 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (process.env.RGE_LIVE_QA_JOURNEY === "1" && liveJourneyTurns.has(context.inquiry)) {
+      const output = await configuredComplete(_capability, messages, options);
+      validatedJourneyTurns.add(context.inquiry);
+      return output;
+    }
     if (malformedPropertyTurn === context.inquiry && messages[0].content.startsWith("Interpret")) {
       malformedPropertyAttempts++;
       return "{";
@@ -1456,12 +1463,13 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     country: field("United States", "Fort Lauderdale, Florida"),
     targetAreas: field(["Fort Lauderdale"], "Fort Lauderdale"),
   });
+  liveJourneyTurns.add(purchase);
   await ingest(purchase);
   const initialUs = await readProfile();
   assert.equal(initialUs?.budgetCurrency?.value, "USD");
   assert.equal(initialUs?.budgetPeriod?.value, null);
   assert.equal(initialUs?.moveTimeline?.value, "three months");
-  assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /when are you hoping to move/i);
+  assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /when are you hoping to move|\bcurrency\b/i);
 
   await pg.query(`UPDATE inventory_listings SET status = 'active', city = 'Fort Lauderdale',
     country = 'US', beds = 3, property_type = 'house', currency = 'USD', features = '["pool"]', listing_details = $1::jsonb
@@ -1470,11 +1478,13 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   } }), automatedId]);
   const combined = "Just to clarify, my budget is $850,000 US, or up to $900,000 US if the house has a pool can you show me matching properties?";
   continuationFixtures.set(combined, continued({ budget: "$900,000 US", budgetCondition: "if the house has a pool" }, false, true));
+  settings = { ...settings, rgePropertyAutoSend: false };
   livePropertyTurns.add(combined);
-  if (process.env.RGE_LIVE_PROPERTY_REGRESSION !== "1") malformedPropertyTurn = combined;
+  liveJourneyTurns.add(combined);
+  if (process.env.RGE_LIVE_PROPERTY_REGRESSION !== "1" && process.env.RGE_LIVE_QA_JOURNEY !== "1") malformedPropertyTurn = combined;
   await ingest(combined);
   if (malformedPropertyTurn) assert.equal(malformedPropertyAttempts, 2);
-  if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1") assert.ok(interpretedLivePropertyTurns.has(combined));
+  if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1" && process.env.RGE_LIVE_QA_JOURNEY !== "1") assert.ok(interpretedLivePropertyTurns.has(combined));
   const confirmedBudgets = await readProfile();
   assert.equal(confirmedBudgets?.priceMax?.value, 850000);
   assert.equal(confirmedBudgets?.budgetCurrency?.value, "USD");
@@ -1483,10 +1493,28 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   ]);
   assert.equal(confirmedBudgets?.pool?.value, undefined);
   assert.equal(extractBuyerMatchCriteria(normalizeBuyerPreferenceProfile(confirmedBudgets)).poolBudgetMax, 900000);
+  const reviewReply = rows.at(-1) as Message;
+  const reviewMeta = reviewReply.generationMeta as { propertyDeliveryMode?: string; listingIds: string[]; validationFailures?: unknown[] };
+  assert.equal(reviewMeta.propertyDeliveryMode, undefined);
+  assert.deepEqual(reviewMeta.listingIds, []);
+  assert.doesNotMatch(reviewReply.content ?? "", /\/share\/listings/);
+  const manualReview = await getPropertyReview("owner", "contact");
+  assert.ok(manualReview?.recommendations.some(match => match.listingId === automatedId));
+  if (malformedPropertyTurn && process.env.RGE_LIVE_QA_JOURNEY !== "1") assert.ok(reviewMeta.validationFailures?.length);
+
+  settings = { ...settings, rgePropertyAutoSend: true };
+  const variation = "Could you send me matching listings?";
+  liveJourneyTurns.add(variation);
+  continuationFixtures.set(variation, continued({}, false, true));
+  if (process.env.RGE_LIVE_QA_JOURNEY !== "1") malformedPropertyTurn = variation;
+  await ingest(variation);
   const sentProperty = (rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string; listingIds: string[] };
   assert.equal(sentProperty.propertyDeliveryMode, "auto");
   assert.deepEqual(sentProperty.listingIds, [automatedId]);
   assert.match((rows.at(-1) as Message).content ?? "", /875,000/);
+  if (process.env.RGE_LIVE_QA_JOURNEY === "1") {
+    assert.deepEqual([...validatedJourneyTurns].sort(), [...liveJourneyTurns].sort());
+  }
 
   await resetJourney();
   const ambiguousPurchase = "I want to buy a three-bedroom house in Toronto. My budget is $850,000.";

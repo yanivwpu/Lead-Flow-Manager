@@ -5778,6 +5778,7 @@
     "chooseYear": "בחירת שנה"
   },
   "inboxUi": {
+    "currentPropertyShowingRequested": "ביקש לתאם ביקור בנכס",
     "propertyCustomerSelected": "הלקוח בחר נכס שמעניין אותו",
     "propertyAutomaticPrepared": "הוכנו נכסים תואמים לשליחה אוטומטית",
     "propertyApprovedDelivered": "הנכסים שאישר המתווך נמסרו",

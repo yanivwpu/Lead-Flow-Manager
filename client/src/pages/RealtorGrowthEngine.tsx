@@ -71,6 +71,7 @@ import { useQuery, useMutation, type UseMutationResult } from "@tanstack/react-q
 import { useAuth } from "@/lib/auth-context";
 import { withUserQueryScope } from "@/lib/accountQueryScope";
 import { settingsChannelsHref } from "@/lib/settingsChannelsNavigation";
+import { RgeWhatsAppSettings } from "@/components/inventory/RgeWhatsAppSettings";
 import { InventorySourcesSection } from "@/components/inventory/InventorySourcesSection";
 import { InventorySidebarSummary } from "@/components/inventory/InventorySidebarSummary";
 import { AgentNetworkCard } from "@/components/agentNetwork/AgentNetworkCard";
@@ -2870,6 +2871,7 @@ export function RealtorGrowthEngine() {
         <section className="mt-4 w-full scroll-mt-24" data-testid="rge-inventory-section">
           <p className="mb-3 text-sm text-muted-foreground">{t("rgeApp.setupExplanation")}</p>
           <InventorySourcesSection variant="compact" className="w-full" />
+          <div className="mt-4"><RgeWhatsAppSettings /></div>
         </section>
 
         <Dialog open={!!selectedWf} onOpenChange={(open) => { if (!open) setSelectedWf(null); }}>

@@ -48,9 +48,10 @@ export function sheetsBudgetTerms(evidence: (string | undefined)[], requireExpli
   };
 }
 
-export function isVerifiedUsBudgetSearch(country?: string | null, geography?: string | null) {
+export function isVerifiedUsBudgetSearch(country?: string | null, geography?: string | null, inquiry?: string) {
   if (country) return /^(?:US|USA|United States(?: of America)?)$/iu.test(country.trim());
-  return /^(?:United States(?: of America)?|[\p{L} .'-]{2,55},[ 	]{0,4}(?:Florida|FL))$/iu.test(geography?.trim() ?? "");
+  return /^(?:United States(?: of America)?|[\p{L} .'-]{2,55},[ 	]{0,4}(?:Florida|FL))$/iu.test(geography?.trim() ?? "") ||
+    /\b(?:in|en) Fort Lauderdale,[ \t]{0,4}(?:Florida|FL)\b/iu.test(inquiry ?? "");
 }
 
 export function resolveHousingBudgetCurrency(profile: BuyerPreferenceProfile) {

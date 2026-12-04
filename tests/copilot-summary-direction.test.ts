@@ -1,3 +1,4 @@
+import { currentHousingSummary } from "../shared/customerInsights";
 /**
  * Copilot Summary directionality regressions.
  * Run: npx tsx tests/copilot-summary-direction.test.ts
@@ -129,3 +130,9 @@ if (failed) {
   process.exit(1);
 }
 console.log(`\nAll ${tests.length} copilot-summary-direction tests passed.`);
+
+assert.equal(currentHousingSummary("Could the Realtor call me?"), "callback");
+assert.equal(currentHousingSummary("Could I see the condo?"), "showing");
+assert.equal(currentHousingSummary("Is the property still available?"), null);
+assert.equal(currentHousingSummary("Actually, I am looking in Madrid now."), null);
+assert.equal(currentHousingSummary("I no longer want to schedule a showing."), null);

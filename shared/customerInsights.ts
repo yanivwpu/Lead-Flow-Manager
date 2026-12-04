@@ -1176,6 +1176,15 @@ function paragraphToBullets(paragraph: string, suppressCriteria = false): string
   return out;
 }
 
+/** Current inbound only. A callback and a request to see a property are different actions. */
+export function currentHousingSummary(inbound: string): "callback" | "showing" | null {
+  const text = inbound.trim();
+  if (!text || /\b(?:no longer|not interested|don't want|do not want|cancel|not ready|ya no|cancelar)\b|לא מעוניי|לבטל/iu.test(text)) return null;
+  if (/\b(?:(?:schedule|book|arrange|request)[ \t]{1,4}(?:a[ \t]{1,4})?(?:showing|viewing|tour)|(?:can|could|may) I (?:see|tour|visit) (?:the |this |that )?(?:property|home|house|condo|listing|apartment|unit))\b|(?:agendar|programar|coordinar) una visita|(?:לקבוע|לתאם) (?:סיור|ביקור)/iu.test(text)) return "showing";
+  if (/\b(?:call me|call us|give me a call|request a callback|speak with (?:the |a )?(?:realtor|agent))\b|ll[aá]mame|que me llame|תתקשרו אליי|שהמתווך יתקשר/iu.test(text)) return "callback";
+  return null;
+}
+
 /** Compact Customer Summary bullets for sidebar (2+ facts → bullets). */
 export function buildCustomerSummaryBullets(ctx: CustomerSummaryContext): string[] {
   const inbound = (ctx.inboundText ?? "").toLowerCase();

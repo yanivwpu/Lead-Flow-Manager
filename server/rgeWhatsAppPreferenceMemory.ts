@@ -140,8 +140,7 @@ export async function saveVerifiedHousingPreferences(
     !current.targetAreas?.value.some(saved => saved.toLowerCase() === area.toLowerCase()));
   const confirmedCountry = patch.country?.value ??
     (!restart && !changesArea && current.country?.source !== "inferred" ? current.country?.value : undefined);
-  const usSearch = isVerifiedUsBudgetSearch(confirmedCountry) ||
-    (!confirmedCountry && /\b(?:in|en) Fort Lauderdale,[ \t]{0,4}(?:Florida|FL)\b/iu.test(inquiry));
+  const usSearch = isVerifiedUsBudgetSearch(confirmedCountry, context.criteria.geography, inquiry);
   const combinedBudget = readExplicitPoolBudget(inquiry);
   const { baseQuote, stretchQuote } = combinedBudget ?? {};
   const conditional = !!conditionalPhrase || !!(baseQuote && stretchQuote) || budgetIsConditional(inquiry);
