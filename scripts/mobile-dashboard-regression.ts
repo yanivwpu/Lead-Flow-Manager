@@ -682,9 +682,52 @@ async function benchmarkDashboard() {
   }
 }
 
+async function runDiagnosticsRegression() {
+  const context = await browser.newContext({
+    ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, serviceWorkers: "block",
+  });
+  try {
+    const page = await context.newPage();
+    const requests: string[] = [];
+    await fixture(page, "en", requests);
+    const diagnosticHeaders: string[] = [];
+    page.on("request", request => {
+      if (new URL(request.url()).pathname === "/api/inbox") {
+        diagnosticHeaders.push(request.headers()["x-crm-diagnostics"] ?? "");
+      }
+    });
+    await page.goto(origin + "/app/settings", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Start and open Inbox" }).tap();
+    await page.waitForURL("**/app/inbox");
+    await page.locator('[data-testid^="inbox-item-"]').first().waitFor();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("vite:preloadError"));
+    });
+    await page.getByTestId("mobile-nav-more").tap();
+    await page.getByTestId("mobile-menu-settings").tap();
+    await page.getByRole("button", { name: "View timing report" }).tap();
+    const report = await page.getByRole("textbox", { name: "View timing report" }).inputValue();
+    const parsed = JSON.parse(report);
+    const eventNames = parsed.events.map((item: { event: string }) => item.event);
+    for (const event of ["auth-ready", "shell-ready", "route-commit", "first-actionable", "chunk-failed"]) {
+      assert.ok(eventNames.includes(event), event);
+    }
+    assert.ok(parsed.resources.some((resource: { kind: string }) => resource.kind === "inbox"));
+    assert.ok(diagnosticHeaders.includes("1"));
+    assert.doesNotMatch(report, /fixture-contact|fixture-thread|audit-user|localhost|127\.0\.0\.1|Fixture Contact/);
+    await page.getByRole("button", { name: "Stop and clear" }).tap();
+    await page.getByRole("textbox", { name: "View timing report" }).waitFor({ state: "detached" });
+    console.log("Mobile diagnostics opt-in, report privacy, phase capture, and stop passed");
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   const desktopOnly = process.env.MOBILE_AUDIT_DESKTOP_ONLY === "1";
-  if (dashboardBenchmark) {
+  if (process.env.MOBILE_AUDIT_DIAGNOSTICS_ONLY === "1") {
+    await runDiagnosticsRegression();
+  } else if (dashboardBenchmark) {
     await benchmarkDashboard();
   } else {
     if (!desktopOnly) await runMobileRegression();

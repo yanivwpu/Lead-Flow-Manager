@@ -1,3 +1,4 @@
+import { recordMobileTiming } from "./mobileDiagnostics";
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
@@ -37,8 +38,10 @@ i18n
 
 export async function loadLocale(lng: string): Promise<void> {
   if (lng === 'en' || i18n.hasResourceBundle(lng, 'translation')) return;
+  const startedAt = performance.now();
   const mod = await import(`../locales/${lng}.json`);
   i18n.addResourceBundle(lng, 'translation', mod.default, true, true);
+  recordMobileTiming("locale-loaded", startedAt);
 }
 
 let languageRequest = 0;
