@@ -544,6 +544,27 @@ export function UnifiedInbox() {
     let reconnectTimer: ReturnType<typeof setTimeout>;
     let destroyed = false;
 
+    // Cluster socket notifications without canceling an in-flight list refresh.
+    // A notification received during the fetch requests one trailing refresh.
+    let listRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let listRefreshRunning = false;
+    let listRefreshPending = false;
+    const scheduleListRefresh = () => {
+      listRefreshPending = true;
+      if (destroyed || listRefreshRunning || listRefreshTimer) return;
+      listRefreshTimer = setTimeout(async () => {
+        listRefreshTimer = undefined;
+        listRefreshPending = false;
+        listRefreshRunning = true;
+        try {
+          await queryClient.invalidateQueries({ queryKey: ["/api/inbox"] }, { cancelRefetch: false });
+        } finally {
+          listRefreshRunning = false;
+          if (listRefreshPending) scheduleListRefresh();
+        }
+      }, 150);
+    };
+
     let attempts = 0;
     const connect = () => {
       if (destroyed) return;
@@ -590,11 +611,11 @@ export function UnifiedInbox() {
           if(["note_changed","ai_control_changed","reply_state_changed"].includes(msg.type)){
             if(typeof msg.contactId==="string")queryClient.invalidateQueries({queryKey:["/api/contacts",msg.contactId]});
             if(typeof msg.conversationId==="string")queryClient.invalidateQueries({queryKey:["/api/conversations",msg.conversationId]});
-            queryClient.invalidateQueries({queryKey:["/api/inbox"]});
+            scheduleListRefresh();
           }
           if (msg.type === "contact_updated") {
             // Refresh the Inbox after shared contact changes, including stage moves.
-            queryClient.refetchQueries({ queryKey: ["/api/inbox"], type: "active" });
+            scheduleListRefresh();
             if (typeof msg.contactId === "string" && msg.contactId) {
               queryClient.invalidateQueries({
                 queryKey: ["/api/contacts", msg.contactId],
@@ -610,7 +631,7 @@ export function UnifiedInbox() {
               });
             }
           } else if (msg.type === "new_message") {
-            queryClient.refetchQueries({ queryKey: ["/api/inbox"], type: "active" });
+            scheduleListRefresh();
             ackIfVisibleRef.current();
             if (typeof msg.contactId === "string" && msg.contactId) {
               queryClient.invalidateQueries({
@@ -636,7 +657,7 @@ export function UnifiedInbox() {
             }
           } else if (msg.type === "calendly_booking_confirmed") {
             queryClient.invalidateQueries({ queryKey: ["/api/appointments"] });
-            queryClient.refetchQueries({ queryKey: ["/api/inbox"], type: "active" });
+            scheduleListRefresh();
             if (msg.conversationId) {
               queryClient.invalidateQueries({
                 queryKey: ["/api/conversations", msg.conversationId, "messages"],
@@ -689,6 +710,7 @@ export function UnifiedInbox() {
       destroyed = true;
       clearInterval(heartbeat);
       clearTimeout(reconnectTimer);
+      clearTimeout(listRefreshTimer);
       ws?.close();
     };
   }, [user, sessionAligned, queryClient, toast]);
