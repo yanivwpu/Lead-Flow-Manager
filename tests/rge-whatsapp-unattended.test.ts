@@ -1,4 +1,4 @@
-import { resolveHousingBudgetCurrency, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
+import { findExplicitBudgetAmount, resolveHousingBudgetCurrency, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
 import { readFileSync } from "node:fs";
 import { findMatchingListingsForContact } from "../server/inventory/inventoryMatchingService";
 import { resolveSheetsPublicFlyer } from "../server/inventory/googleSheetsPublicShare";
@@ -67,6 +67,7 @@ test("US dollar forms, explicit US searches and international ambiguity retain d
   for (const evidence of ["$850,000 US", "850,000 US dollars", "USD 850,000"]) {
     assert.deepEqual(sheetsBudgetTerms([evidence], true), { currency: "USD", period: null });
   }
+  assert.equal(findExplicitBudgetAmount("My budget is 850,000 US dollars"), "850,000 US dollars");
   assert.equal(sheetsBudgetTerms(["$850,000"], true, true).currency, "USD");
   assert.equal(sheetsBudgetTerms(["$850,000"], true).currency, null);
   assert.equal(sheetsBudgetTerms(["$850,000 US or CAD 900,000"], true, true).currency, null);

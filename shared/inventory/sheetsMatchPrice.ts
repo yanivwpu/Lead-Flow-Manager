@@ -95,7 +95,7 @@ export function sheetsPriceInBudgetUnits(
 
 /** Copy a bounded currency-and-amount token from customer evidence. */
 export function findExplicitBudgetAmount(text: string): string | undefined {
-  return text.match(/(?:[$€£₪]|\b(?:USD|EUR|ILS|GBP|CAD|AUD)\b)[ \t]{0,8}[0-9][0-9.,]{0,23}(?![0-9.,])(?:[ \t]{0,4}(?:k|m|mil|million)\b)?|(?<![0-9.,])[0-9][0-9.,]{0,23}[ \t]{0,8}(?:[€£₪]|euros?\b|\b(?:USD|EUR|ILS|GBP|CAD|AUD)\b|שקל(?:ים)?)/iu)?.[0].replace(/[.,]$/u, "");
+  return text.match(/(?:[$€£₪]|\b(?:USD|EUR|ILS|GBP|CAD|AUD|US dollars?)\b)[ \t]{0,8}[0-9][0-9.,]{0,23}(?![0-9.,])(?:[ \t]{0,4}(?:k|m|mil|million)\b)?|(?<![0-9.,])[0-9][0-9.,]{0,23}[ \t]{0,8}(?:[€£₪]|euros?\b|\b(?:USD|EUR|ILS|GBP|CAD|AUD|US dollars?)\b|שקל(?:ים)?)/iu)?.[0].replace(/[.,]$/u, "");
 }
 
 /** Amounts in literal customer evidence, including international grouping and decimals. */
