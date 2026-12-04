@@ -1,3 +1,4 @@
+import { recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { crmChannelLabel, crmInquiryLabel, crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
 import { formatRegionalDate, formatRegionalRelativeTime } from "@/lib/regionalFormatting";
@@ -369,6 +370,10 @@ export function Contacts() {
       return [...contactsById.values()];
     },
   });
+
+  useEffect(() => {
+    if (!isLoading && !isError) recordMobileTiming("first-actionable");
+  }, [isLoading, isError]);
 
   const { data: contactAppointments = [] } = useQuery<Array<{
     id: string;

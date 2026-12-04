@@ -1,3 +1,4 @@
+import { startInboxRequestTiming } from "./inboxRequestTiming";
 import { getTrustedLanguageCountry } from "./languageCountry";
 import { drainHttpGate, trackHttpHandlers, installDrainSignals, runtimeDrain, runScheduledWork } from "./runtimeDrain";
 import { ensureInboundDedupSchema } from "./inboundDedup";
@@ -340,6 +341,7 @@ app.use(csrfProtection);
 app.use(oidcRouter);
 
 // Setup authentication
+app.use(startInboxRequestTiming);
 setupAuth(app);
 const presenceServer = setupPresenceServer(httpServer, authenticatePresenceRequest);
 runtimeDrain.register('presence', async () => {

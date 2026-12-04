@@ -1,3 +1,4 @@
+import { recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { CommerceWelcome } from "@/components/ecommerce/CommerceWelcome";
 import { InboxWorkspaceSelector } from "@/components/InboxWorkspaceSelector";
 import { ShopifySupportContact } from "@/components/ShopifySupportContact";
@@ -78,6 +79,7 @@ function AppNavigation({ isMobile }: { isMobile: boolean }) {
 
 function AppContent() {
   const [location, setLocation] = useLocation();
+  useEffect(() => { recordMobileTiming("shell-ready"); }, []);
   const isMobile = useIsMobile();
   const { user, sessionAligned } = useAuth();
   const { data: subscription, isLoading } = useSubscription();
@@ -236,6 +238,7 @@ function AppContent() {
         <div className="flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable]">
           <Suspense fallback={<PageLoader />}>
             <AuthenticatedAppErrorBoundary>
+            <ReportRouteCommit location={location} />
             <Switch>
               {/* One route w/ optional param so UnifiedInbox is not remounted when opening a thread (was causing list flash / state reset). */}
               <Route path="/app/inbox/:contactId?" component={UnifiedInbox} />
@@ -290,6 +293,11 @@ function AppContent() {
       </TrialModalOpenProvider>
     </div>
   );
+}
+
+function ReportRouteCommit({ location }: { location: string }) {
+  useEffect(() => { recordMobileTiming("route-commit"); }, [location]);
+  return null;
 }
 
 export function AppLayout() {
