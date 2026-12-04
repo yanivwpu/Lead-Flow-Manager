@@ -1,6 +1,6 @@
 import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
-import { coordinatedSend, insideCoordinatedSend, beforeInboxProviderDispatch, InboxCoordinationError } from "./inboxSendCoordination";
+import { coordinatedSend, insideCoordinatedSend, isCoordinatedPropertyApproval, beforeInboxProviderDispatch, InboxCoordinationError } from "./inboxSendCoordination";
 import {canonicalMatchedShopifyPhone} from "@shared/shopifyContactPrivacy";
 import { runTrackedWork } from "./runtimeDrain";
 import { withInboundEvent, telegramInboundExternalId } from "./inboundDedup";
@@ -846,9 +846,14 @@ class ChannelService {
         preview: content.substring(0, 100),
       });
 
-      await this.resolveHandoffIfActive(userId, contactId, conversation.id, "agent_outbound_message");
+      const propertyApproval = isCoordinatedPropertyApproval({
+        workspaceId: userId, contactId, conversationId: conversation.id, channel: targetChannel,
+      }, sentByUserId);
+      if (!propertyApproval) {
+        await this.resolveHandoffIfActive(userId, contactId, conversation.id, "agent_outbound_message");
+      }
 
-      if (sentByUserId) {
+      if (sentByUserId && !propertyApproval) {
         const { pauseAiControl } = await import("@shared/webchatAiPolicy");
         const { abortWebchatGeneration } = await import("./webchatGenerationAbort");
         abortWebchatGeneration(conversation.id);

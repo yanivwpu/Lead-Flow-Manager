@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { activityEvents, automationTimerJobs, messages, type AutomationTimerJob, type Message } from "@shared/schema";
 import { contactHasAutomationsPaused } from "@shared/contactAutomationsPause";
 import { isConversationHandoffActive } from "@shared/handoffActivity";
@@ -42,6 +42,15 @@ export async function recordConfirmedPropertyDelivery(row: Message, patch: Parti
         propertyReviewId: meta.propertyReviewId, messageId: row.id,
       },
     }).onConflictDoNothing({ target: activityEvents.id });
+    if (meta.propertyReviewId) {
+      await tx.update(activityEvents).set({
+        eventData: sql`${activityEvents.eventData} || ${JSON.stringify({ status: "delivered", deliveredMessageId: row.id })}::jsonb`,
+      }).where(and(
+        eq(activityEvents.id, meta.propertyReviewId), eq(activityEvents.userId, row.userId),
+        eq(activityEvents.contactId, row.contactId), eq(activityEvents.conversationId, row.conversationId),
+        sql`${activityEvents.eventData}->>'kind' = 'rge_property_recommendation_review'`,
+      ));
+    }
     if (delayMinutes === 0) return;
     const received = current.deliveredAt ?? current.readAt ?? patch.deliveredAt ?? patch.readAt ?? new Date();
     await tx.insert(automationTimerJobs).values({

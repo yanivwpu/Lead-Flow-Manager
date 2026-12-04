@@ -1,3 +1,4 @@
+import { customerAuthoredText } from "@shared/buyerPreferenceEvidence";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { storage } from "./storage";
 import { channelService } from "./channelService";
@@ -8,7 +9,7 @@ import { coordinatedSend, InboxCoordinationError, replyState } from "./inboxSend
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { activityEvents, messages, type Message } from "@shared/schema";
-import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
+import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import type { InventoryMatchResult } from "@shared/inventory/inventoryMatchTypes";
 import { db } from "../drizzle/db";
 
@@ -85,9 +86,10 @@ export async function getPropertyReview(userId: string, contactId: string) {
   return { id: review.id, conversationId: review.conversationId, ...data };
 }
 
-export function propertyResponseAnchor(rows: Message[], inbound: Message, epoch: number) {
+export function propertyResponseAnchor(rows: Message[], inbound: Message, epoch?: number) {
   const preceding = rows.at(-2);
-  if (!preceding || preceding.direction !== "outbound" || !["sent", "delivered", "read"].includes(preceding.status)) return;
+  if (!preceding || preceding.userId !== inbound.userId || preceding.contactId !== inbound.contactId ||
+      preceding.conversationId !== inbound.conversationId || preceding.direction !== "outbound" || !["sent", "delivered", "read"].includes(preceding.status)) return;
   const precedingMeta = preceding.generationMeta as {
     source?: string; deliveredMessageId?: string; propertyClarificationFor?: string;
   } | null;
@@ -101,11 +103,28 @@ export function propertyResponseAnchor(rows: Message[], inbound: Message, epoch:
   const meta = batch.generationMeta as {
     listingIds: string[]; propertyEpoch?: number; propertyLocale?: PropertyLocale; propertyProfile?: string;
   };
-  if (meta.propertyEpoch !== epoch) return;
+  if (epoch !== undefined && meta.propertyEpoch !== epoch) return;
   return {
-    messageId: batch.id, listingIds: meta.listingIds, locale: meta.propertyLocale ?? "en", profile: meta.propertyProfile,
+    messageId: batch.id, reply: preceding, batch, listingIds: meta.listingIds, locale: meta.propertyLocale ?? "en", profile: meta.propertyProfile,
     awaitingSelection: precedingMeta?.propertyClarificationFor === batch.id,
   };
+}
+
+export function propertyContinuationAnchor(rows: Message[], inbound: Message) {
+  const unanswered: Array<{ id: string; content: string }> = [];
+  let index = rows.length - 2;
+  for (; index >= 0 && rows[index].direction === "inbound"; index--) {
+    const row = rows[index];
+    const content = customerAuthoredText(row.content ?? "");
+    if (unanswered.length === 6 || row.userId !== inbound.userId || row.contactId !== inbound.contactId ||
+        row.conversationId !== inbound.conversationId || row.contentType !== "text" ||
+        !row.createdAt || !inbound.createdAt || row.createdAt > inbound.createdAt ||
+        (row.generatedBy && row.generatedBy !== "human") || !canInterpretHousingContinuation(content) ||
+        classifyRgeWhatsAppTurn(content).kind === "human_review" || fairHousingConcern(content)) return;
+    unanswered.unshift({ id: row.id, content: content.slice(0, 600) });
+  }
+  const delivery = propertyResponseAnchor([...rows.slice(0, index + 1), inbound], inbound);
+  if (delivery) return { ...delivery, unanswered, unansweredCount: unanswered.length };
 }
 
 export function isUnspecifiedPropertyInterest(inquiry: string) {
