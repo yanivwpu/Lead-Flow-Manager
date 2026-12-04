@@ -39,6 +39,35 @@ function isDedicatedQa() {
 
 export function registerInboxSendStateRoutes(app: Express) {
   if (isDedicatedQa()) {
+    app.get("/api/qa/rge-inventory-diagnostic", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      if (!canReadQaDiagnostics(req)) return res.sendStatus(404);
+      try {
+        const inventory = await db.execute(sql`
+          SELECT l.provider, count(*)::int AS stored,
+            count(*) FILTER (WHERE l.status = 'active')::int AS active,
+            count(*) FILTER (WHERE l.status = 'coming_soon')::int AS coming_soon,
+            max(l.synced_at) AS newest_stored_sync
+          FROM inventory_listings l WHERE l.user_id = ${qaOwner} GROUP BY l.provider ORDER BY l.provider
+        `);
+        const sources = await db.execute(sql`
+          SELECT provider, connection_status, last_sync_at, last_sync_status,
+            last_sync_stats->>'lastSuccessfulSyncAt' AS last_successful_sync
+          FROM inventory_sources WHERE user_id = ${qaOwner} ORDER BY provider
+        `);
+        const { getAgentShareExclusionCountsForUser } = await import("../inventory/inventoryDb");
+        const { loadSheetsListingsForAgentMatching } = await import("../inventory/googleSheetsSync");
+        const { projectSheetsPublicListing } = await import("../inventory/googleSheetsPublicShare");
+        const [mls, sheets] = await Promise.all([
+          getAgentShareExclusionCountsForUser(qaOwner), loadSheetsListingsForAgentMatching(qaOwner),
+        ]);
+        return res.json({ inventory: inventory.rows, sources: sources.rows, mls,
+          sheets: { currentMatchesPool: sheets.length, authorizedFlyers: sheets.filter(projectSheetsPublicListing).length } });
+      } catch {
+        return res.status(500).json({ error: "QA inventory diagnostic unavailable" });
+      }
+    });
+
     app.get("/api/qa/rge-inbound-diagnostic", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       if (!canReadQaDiagnostics(req)) {
@@ -63,6 +92,10 @@ export function registerInboxSendStateRoutes(app: Express) {
                  current_attempt.state AS current_attempt_state,
                  current_attempt.result->'qaReviewedResolution'->>'mode' AS qa_reviewed_resolution,
                  outbound.id AS outbound_id, outbound.status AS outbound_status,
+                 property.id AS property_message_id, property.status AS property_status,
+                 property.delivery_mode, property.listing_count, property.delivered_at,
+                 follow.status AS property_follow_up_status, follow.run_at AS property_follow_up_at,
+                 review.event_data->>'status' AS property_review_status,
                  CASE WHEN outbound.recovery ~ '^reply_fallback_[a-z_]{1,35}$'
                       THEN outbound.recovery END AS draft_recovery,
                  CASE WHEN outbound.error_code ~ '^[0-9]{1,9}(:[0-9]{1,9})?$'
@@ -93,6 +126,21 @@ export function registerInboxSendStateRoutes(app: Express) {
               AND o.generation_meta->>'inboundMessageId' = m.id
             ORDER BY o.created_at DESC NULLS LAST, o.id DESC LIMIT 1
           ) outbound ON true
+          LEFT JOIN activity_events review ON review.user_id = m.user_id AND review.contact_id = m.contact_id
+            AND review.conversation_id = m.conversation_id
+            AND review.id = 'rge_whatsapp_ai_reply:' || m.user_id || ':' || m.id || ':property-review'
+          LEFT JOIN LATERAL (
+            SELECT o.id, o.status, o.delivered_at, o.generation_meta->>'propertyDeliveryMode' AS delivery_mode,
+              CASE WHEN jsonb_typeof(o.generation_meta->'listingIds') = 'array'
+                THEN jsonb_array_length(o.generation_meta->'listingIds') END AS listing_count
+            FROM messages o WHERE o.user_id = m.user_id AND o.contact_id = m.contact_id
+              AND o.conversation_id = m.conversation_id AND o.direction = 'outbound'
+              AND ((o.generation_meta->>'propertyDeliveryMode' = 'auto' AND o.generation_meta->>'inboundMessageId' = m.id)
+                OR (o.generation_meta->>'propertyDeliveryMode' = 'approved' AND o.generation_meta->>'propertyReviewId' = review.id))
+            ORDER BY o.created_at DESC NULLS LAST, o.id DESC LIMIT 1
+          ) property ON true
+          LEFT JOIN automation_timer_jobs follow ON follow.user_id = m.user_id
+            AND follow.dedup_key = 'rge_property_follow_up:' || m.user_id || ':' || property.id
           ORDER BY m.created_at DESC NULLS LAST, m.id DESC
         `);
         const matches = result.rows.map(({ last_error, ...row }) => ({

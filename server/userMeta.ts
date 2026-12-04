@@ -1,3 +1,4 @@
+import { assertQaPhoneRecipient } from "./rgeQaRecipientGuard";
 import { recordWhatsAppSendError } from "./whatsappAccountHealth";
 import { assertInboxFence } from "./inboxDispatchFence";
 import { beforeInboxProviderDispatch } from "./inboxSendCoordination";
@@ -511,6 +512,7 @@ export async function sendMetaWhatsAppMessage(
   message: string
 ): Promise<{ messageId: string; status: string }> {
  return runTrackedWork("server/userMeta.ts:sendMetaWhatsAppMessage", async () => {
+  assertQaPhoneRecipient(toPhone);
   const { accessToken, phoneNumberId } = await getWhatsAppSendCredentials(userId);
 
   if (!accessToken || !phoneNumberId) {
@@ -570,6 +572,7 @@ export async function sendMetaWhatsAppMedia(
   filename?: string
 ): Promise<{ messageId: string; status: string }> {
  return runTrackedWork("server/userMeta.ts:sendMetaWhatsAppMedia", async () => {
+  assertQaPhoneRecipient(toPhone);
   const { accessToken, phoneNumberId } = await getWhatsAppSendCredentials(userId);
 
   if (!accessToken || !phoneNumberId) {
@@ -655,6 +658,7 @@ export async function sendMetaWhatsAppTemplate(
   options?: { signal?: AbortSignal; suppressionExecutor?: import("./marketingCompliance/store").MarketingBoundaryExecutor; authorizeDispatch?: () => boolean }
 ): Promise<{ messageId: string; status: string; httpStatus: number }> {
  return runTrackedWork("server/userMeta.ts:sendMetaWhatsAppTemplate", async () => {
+  assertQaPhoneRecipient(toPhone);
   const { accessToken, phoneNumberId } = await getWhatsAppSendCredentials(userId);
 
   if (!accessToken || !phoneNumberId) {
@@ -836,6 +840,7 @@ export async function sendMetaInteractiveMessage(
   interactive: any
 ): Promise<{ messageId: string; status: string }> {
  return runTrackedWork("server/userMeta.ts:sendMetaInteractiveMessage", async () => {
+  assertQaPhoneRecipient(toPhone);
   const { accessToken, phoneNumberId } = await getWhatsAppSendCredentials(userId);
 
   if (!accessToken || !phoneNumberId) {
