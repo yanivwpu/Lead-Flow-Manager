@@ -1,6 +1,7 @@
+import { useIsMobile } from "@/hooks/use-mobile";
 import { crmChannelLabel, crmInquiryLabel, crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
 import { formatRegionalDate, formatRegionalRelativeTime } from "@/lib/regionalFormatting";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { agentInquiryLabel } from "@shared/agent/agentPageInquiry";
 import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -260,7 +261,12 @@ function contactRowPhone(contact: Contact): string | null {
   return webchatPublicPhone(contact);
 }
 
+const CONTACTS_RENDER_BATCH = 100;
+
 export function Contacts() {
+  const isMobile = useIsMobile();
+  const [renderLimit, setRenderLimit] = useState(CONTACTS_RENDER_BATCH);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const { t, i18n } = useTranslation();
   const [, navigate] = useLocation();
   const { user } = useAuth();
@@ -517,6 +523,21 @@ export function Contacts() {
 
     return list;
   }, [contacts, listTab, search, filterTag, filterStage, filterChannel, sortField, sortDir]);
+
+  const renderedContacts = filtered.slice(0, renderLimit);
+  const hasMoreContacts = filtered.length > renderLimit;
+
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      setRenderLimit(limit => limit + CONTACTS_RENDER_BATCH);
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMoreContacts, renderLimit]);
 
   useEffect(() => {
     const visible = new Set(filtered.map((c) => c.id));
@@ -845,7 +866,7 @@ export function Contacts() {
           )}
 
           {/* ── MOBILE card list (< md) ── */}
-          <div className="md:hidden bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+          {isMobile && <div className="md:hidden bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
             {isLoading ? (
               <div className="py-16 text-center text-gray-400">
                 <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2" />
@@ -887,7 +908,7 @@ export function Contacts() {
                     {t("contacts.selectAllFiltered", "Select all")}
                   </span>
                 </div>
-                {filtered.map((contact) => {
+                {renderedContacts.map((contact) => {
                   const ch = contactDisplayChannelKey(contact);
                   const inquirySource = agentInquiryLabel(contact);
                   const crmTag = displayCrmTag(contact.tag);
@@ -1016,10 +1037,10 @@ export function Contacts() {
                 })}
               </div>
             )}
-          </div>
+          </div>}
 
           {/* ── DESKTOP table (md+) ── */}
-          <div className="hidden md:block bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+          {!isMobile && <div className="hidden md:block bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
             {/* Table header */}
             <div className={cn("grid gap-4 px-4 py-2.5 border-b border-gray-100 bg-gray-50", CONTACTS_TABLE_COLS)}>
               <div className="flex items-center">
@@ -1073,7 +1094,7 @@ export function Contacts() {
               </div>
             ) : (
               <div className="divide-y divide-gray-50">
-                {filtered.map((contact) => {
+                {renderedContacts.map((contact) => {
                   const ch = contactDisplayChannelKey(contact);
                   const inquirySource = agentInquiryLabel(contact);
                   const crmTag = displayCrmTag(contact.tag);
@@ -1215,7 +1236,18 @@ export function Contacts() {
                 })}
               </div>
             )}
-          </div>
+          </div>}
+          {hasMoreContacts && (
+            <div ref={loadMoreRef} className="flex justify-center py-3">
+              <Button
+                variant="ghost"
+                data-testid="button-load-more-contacts"
+                onClick={() => setRenderLimit(limit => limit + CONTACTS_RENDER_BATCH)}
+              >
+                {t("common.loadMore")}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 

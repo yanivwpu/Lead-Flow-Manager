@@ -56,17 +56,19 @@ const sheetVariants = cva(
 
 interface SheetContentProps
   extends ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
-    VariantProps<typeof sheetVariants> {}
+    VariantProps<typeof sheetVariants> {
+  overlayClassName?: string;
+}
 
 const SheetContent = forwardRef<
   ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side, className, children, dir, ...props }, ref) => {
+>(({ side, className, overlayClassName, children, dir, ...props }, ref) => {
   const { t } = useTranslation()
   const direction = useDirection(dir === "ltr" || dir === "rtl" ? dir : undefined)
   return (
     <SheetPortal>
-      <SheetOverlay />
+      <SheetOverlay className={overlayClassName} />
       <SheetPrimitive.Content
         dir={dir ?? direction}
         ref={ref}

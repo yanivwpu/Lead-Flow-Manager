@@ -1159,6 +1159,7 @@
     "remove": "Quitar"
   },
   "common": {
+    "loadMore": "Cargar más",
     "pageError": "No se pudo cargar esta página. Actualiza la página o vuelve a intentarlo.",
     "tryAgain": "Volver a intentar",
     "previousPage": "Anterior",
