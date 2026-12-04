@@ -445,7 +445,7 @@ async function runMobileRegression() {
             app.getByTestId("button-send-message").tap(),
           ]);
           assert.ok(sent.ok());
-          await app.getByText(fixtureReply, { exact: true }).waitFor();
+          await app.getByTestId("chat-bubble-fixture-reply").getByText(fixtureReply, { exact: true }).waitFor();
         }
         await app.setViewportSize({ width: 844, height: width });
         await app.getByTestId("button-mobile-crm-details").tap();
