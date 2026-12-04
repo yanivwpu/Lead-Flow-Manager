@@ -5570,6 +5570,7 @@
     "detectionKeywords": "Comma-separated keywords used for detection",
     "activeAutomations": "Active Automations",
     "loadingWorkflows": "Loading workflows…",
+    "aiPropertyRecommendations": "AI & Property Recommendations",
     "aiQualification": "AI Qualification",
     "realEstateRules": "Real estate rules",
     "paused": "Paused",
