@@ -35,6 +35,7 @@ export const inventoryMatchResultSchema = z.object({
   /** Verified direct-share URL — present on shareable MLS matches. */
   shareUrl: z.string().url().optional(),
   directShareAllowed: z.boolean().optional(),
+  verifiedPool: z.boolean().optional(),
 });
 
 export type InventoryMatchResult = z.infer<typeof inventoryMatchResultSchema>;

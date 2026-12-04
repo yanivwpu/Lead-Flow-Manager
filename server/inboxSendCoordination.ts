@@ -34,6 +34,7 @@ interface Context extends SendTarget {
   actorId?: string;
   dispatched: boolean;
   ai: boolean;
+  approvedPropertyBatch?: true;
   leaseId?: string;
   aiEpoch?: number;
   beforeDispatch?: (pendingOutboundMessageId?: string) => Promise<void>;
@@ -411,6 +412,12 @@ export async function coordinatedSend<
 }
 export function insideCoordinatedSend() {
   return !!sending.getStore();
+}
+export function isCoordinatedPropertyApproval(target: SendTarget, actorId: string | undefined) {
+  const context = sending.getStore();
+  return !!context?.approvedPropertyBatch && !!actorId && context.actorId === actorId &&
+    context.workspaceId === target.workspaceId && context.contactId === target.contactId &&
+    context.conversationId === target.conversationId && context.channel === target.channel;
 }
 export function humanSendInput(body: any) {
   if (

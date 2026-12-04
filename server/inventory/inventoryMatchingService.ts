@@ -434,7 +434,10 @@ export async function findMatchingListingsForContact(
   const matches = (
     await Promise.all(
       ranked.map(async (scored) => {
-        const base = toMatchResult(scored);
+        const base = {
+          ...toMatchResult(scored),
+          ...(options?.requireShareLinks && { verifiedPool: listingHasPoolAttribute(scored.listing) }),
+        };
         if (scored.listing.sheets) {
           const flyer = shareableSheets.get(base.listingId);
           return flyer ? {

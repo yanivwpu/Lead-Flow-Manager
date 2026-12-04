@@ -1,3 +1,4 @@
+import { resumeAiControl } from "../shared/webchatAiPolicy";
 import { findExplicitBudgetAmount, resolveHousingBudgetCurrency, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
 import { readFileSync } from "node:fs";
 import { findMatchingListingsForContact } from "../server/inventory/inventoryMatchingService";
@@ -15,6 +16,7 @@ import { inboxSendRuntime } from "../server/inboxDispatchFence";
 import { aiProvider } from "../server/aiProvider";
 import { sql } from "drizzle-orm";
 import { approvePropertyReview, getPropertyReview } from "../server/rgePropertyRecommendations";
+import { processAutomationTimerJob } from "../server/automationTimerHandlers";
 import { processPropertyFollowUp, recordConfirmedPropertyDelivery } from "../server/rgePropertyFollowUp";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
 import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
@@ -751,6 +753,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.after(() => pg.close());
   const fixtureDb = drizzle(pg);
   await pg.exec(`
+    SET TIME ZONE 'UTC';
     CREATE TABLE users (id text primary key, deletion_requested_at timestamp);
     INSERT INTO users VALUES ('owner', NULL);
     CREATE TABLE ai_settings (user_id text, ai_mode text, rge_whatsapp_auto_enabled boolean);
@@ -829,7 +832,13 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "updateMessage", async (id, patch) => {
     rows = rows.map(row => (row as Message).id === id ? { ...row, ...patch } : row);
   });
-  t.mock.method(storage, "updateConversation", async (_id, patch) => { Object.assign(conversation, patch); return conversation; });
+  t.mock.method(storage, "updateConversation", async (id, patch) => {
+    if ("aiControl" in patch) {
+      await pg.query("UPDATE conversations SET ai_control = $1::jsonb WHERE id = $2", [JSON.stringify(patch.aiControl), id]);
+    }
+    Object.assign(conversation, patch);
+    return conversation;
+  });
   Object.assign(contact, { whatsappId: "15550000001" });
   const service = new (channelService.constructor as new () => typeof channelService)();
   t.mock.method(service, "getEnabledChannels", async () => ["whatsapp"]);
@@ -1283,6 +1292,27 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     if (previousInventoryFlag === undefined) delete process.env.INVENTORY_CONNECTOR_ENABLED;
     else process.env.INVENTORY_CONNECTOR_ENABLED = previousInventoryFlag;
   });
+  const confirmProperty = async (batch: Message) => {
+    const deliveredAt = new Date(Date.now() - 5 * 60_000);
+    await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,generation_meta) VALUES ($1,now(),$2,$3,'outbound','sent',$4,$5::jsonb)",
+      [batch.id, batch.userId, batch.contactId, batch.conversationId, JSON.stringify(batch.generationMeta)]);
+    assert.equal(await recordConfirmedPropertyDelivery(batch, { status: "delivered", deliveredAt }), true);
+    assert.equal(await recordConfirmedPropertyDelivery(batch, { status: "read", readAt: new Date() }), true);
+    rows[rows.length - 1] = { ...batch, status: "read", deliveredAt };
+    const jobs = (await pg.query<AutomationTimerJob & { runMs: string }>(
+      `SELECT id, user_id AS "userId", kind, extract(epoch FROM run_at)*1000 AS "runMs", dedup_key AS "dedupKey", payload
+       FROM automation_timer_jobs WHERE kind = 'rge_property_follow_up' AND payload->>'deliveredMessageId' = $1`, [batch.id],
+    )).rows;
+    assert.equal(jobs.length, 1, "delivery and read receipts create a single follow-up");
+    assert.equal(Number(jobs[0].runMs), deliveredAt.getTime() + 5 * 60_000);
+    const reviewId = (batch.generationMeta as { propertyReviewId: string }).propertyReviewId;
+    const [review] = (await pg.query<{ status: string; message_id: string }>(
+      "SELECT event_data->>'status' AS status, event_data->>'deliveredMessageId' AS message_id FROM activity_events WHERE id = $1", [reviewId],
+    )).rows;
+    assert.deepEqual(review, { status: "delivered", message_id: batch.id });
+    return jobs[0];
+  };
+  t.mock.method(channelService, "sendMessage", integrated.send);
   const reviewedId = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const automatedId = "22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const publicSlug = "sheet-" + "a".repeat(43);
@@ -1350,6 +1380,14 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.equal((await approvePropertyReview("owner", "owner", "contact", review.id, [reviewedId], approvalDependencies)).success, true);
   assert.equal(providerCalls, beforeApproval + 1, "review retry never sends a second batch");
   assert.equal(((rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string }).propertyDeliveryMode, "approved");
+  assert.equal(Boolean((await aiControl()).paused), false, "approval does not take over the conversation");
+  const approvedTimer = await confirmProperty(rows.at(-1) as Message);
+  assert.equal(await getPropertyReview("owner", "contact"), undefined);
+  outboundId = "approved-property-follow-up";
+  await processAutomationTimerJob(approvedTimer);
+  assert.equal(outcome, "completed");
+  assert.equal(providerCalls, beforeApproval + 2, "approved recommendations get a follow-up in review mode");
+
 
   await pg.query("UPDATE inventory_listings SET status = CASE WHEN id = $1 THEN 'active' ELSE 'inactive' END", [automatedId]);
   const flyer = await resolveSheetsPublicFlyer(publicSlug, "https://app.example.com");
@@ -1369,21 +1407,11 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.equal((automatic.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
   assert.match(automatic.content ?? "", /1[.,\s]?040.*EUR|EUR.*1[.,\s]?040/iu);
   assert.ok(!automatic.content?.includes(automatedId));
-  const confirmedAt = new Date(Date.now() - 5 * 60_000);
-  await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,generation_meta) VALUES ($1,now(),$2,$3,'outbound','sent',$4,$5::jsonb)",
-    [automatic.id, automatic.userId, automatic.contactId, automatic.conversationId, JSON.stringify(automatic.generationMeta)]);
-  assert.equal(await recordConfirmedPropertyDelivery(automatic, { status: "delivered", deliveredAt: confirmedAt }), true);
-  assert.equal(await recordConfirmedPropertyDelivery(automatic, { status: "read", readAt: new Date() }), true);
-  rows[rows.length - 1] = { ...automatic, status: "delivered", deliveredAt: confirmedAt };
-  const scheduled = (await pg.query<AutomationTimerJob & { runMs: string }>(
-    "SELECT id, user_id AS \"userId\", kind, extract(epoch FROM run_at)*1000 AS \"runMs\", dedup_key AS \"dedupKey\", payload FROM automation_timer_jobs WHERE kind = 'rge_property_follow_up'",
-  )).rows;
-  assert.equal(scheduled.length, 1, "duplicate Meta callbacks schedule one follow-up");
-  assert.equal(Number(scheduled[0].runMs), confirmedAt.getTime() + 5 * 60_000);
+  const scheduled = await confirmProperty(automatic);
   await ingest("Sí.");
   assert.match((rows.at(-1) as Message).content ?? "", /qué propiedad|which property|איזה נכס/iu);
   const callsAfterReaction = providerCalls;
-  await processPropertyFollowUp(scheduled[0]);
+  await processPropertyFollowUp(scheduled);
   assert.equal(outcome, "property_follow_up_superseded");
   assert.equal(providerCalls, callsAfterReaction);
 
@@ -1423,15 +1451,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const hebrewBatch = rows.at(-1) as Message;
   assert.match(hebrewBatch.content ?? "", /הנה כמה נכסים/);
   assert.equal((hebrewBatch.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
-  await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,generation_meta) VALUES ($1,now(),$2,$3,'outbound','sent',$4,$5::jsonb)",
-    [hebrewBatch.id, hebrewBatch.userId, hebrewBatch.contactId, hebrewBatch.conversationId, JSON.stringify(hebrewBatch.generationMeta)]);
-  await recordConfirmedPropertyDelivery(hebrewBatch, { status: "delivered", deliveredAt: confirmedAt });
-  rows[rows.length - 1] = { ...hebrewBatch, status: "delivered", deliveredAt: confirmedAt };
-  const [hebrewJob] = (await pg.query<AutomationTimerJob>(
-    "SELECT id, user_id AS \"userId\", kind, dedup_key AS \"dedupKey\", payload FROM automation_timer_jobs WHERE payload->>'deliveredMessageId' = $1",
-    [hebrewBatch.id],
-  )).rows;
-  t.mock.method(channelService, "sendMessage", integrated.send);
+  const hebrewJob = await confirmProperty(hebrewBatch);
   outboundId = "hebrew-property-follow-up";
   const beforeFollowUp = providerCalls;
   await pg.exec("INSERT INTO inbox_presence_sessions VALUES ('owner', 'conversation', now()+interval '2 minutes', now()+interval '1 minute')");
@@ -1471,11 +1491,24 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.match(String(initialUs?.moveTimeline?.value), /^(?:in )?three months$/i);
   assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /when are you hoping to move|\b(?:what|which) currency\b/i);
 
-  await pg.query(`UPDATE inventory_listings SET status = 'active', city = 'Fort Lauderdale',
-    country = 'US', beds = 3, property_type = 'house', currency = 'USD', features = '["pool"]', listing_details = $1::jsonb
-    WHERE id = $2`, [JSON.stringify({ listingTransactionType: "sale", sheets: {
-    originalPropertyId: "fixture-conditional", originalPrice: { amount: "875000", currency: "USD" }, publicShare: true,
-  } }), automatedId]);
+  const saleListings = [
+    { id: "33333333-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "TEST-001", price: 695_000, pool: false },
+    { id: "44444444-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "QA-06", price: 800_000, pool: false },
+    { id: "55555555-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "QA-07", price: 850_000, pool: false },
+    { id: "66666666-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "QA-08", price: 875_000, pool: true },
+    { id: "77777777-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "NO-POOL", price: 890_000, pool: false },
+    { id: "88888888-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "PRIVATE", price: 790_000, pool: false },
+  ];
+  const [victoria, coralRidge, imperialPoint, poolHouse] = saleListings;
+  for (const { id, listing, price, pool } of saleListings) {
+    await pg.query(`INSERT INTO inventory_listings(id,user_id,source_id,provider,provider_listing_id,status,
+      currency,city,country,beds,baths,property_type,listing_details,synced_at,public_slug,features)
+      VALUES ($1,'owner','sheet','google_sheets',$2,$3,'USD','Fort Lauderdale','US',3,2,'house',$4,$5,$6,$7)`,
+    [id, "fixture:" + listing, listing === "TEST-001" ? "active" : "inactive",
+      JSON.stringify({ listingTransactionType: "sale", sheets: { originalPropertyId: listing,
+        originalPrice: { amount: String(price), currency: "USD" }, publicShare: listing !== "PRIVATE" } }),
+      syncedAt, "sheet-" + id[0].repeat(43), JSON.stringify(pool ? ["pool"] : [])]);
+  }
   const combined = "Just to clarify, my budget is $850,000 US, or up to $900,000 US if the house has a pool can you show me matching properties?";
   continuationFixtures.set(combined, continued({ budget: "$900,000 US", budgetCondition: "if the house has a pool" }, false, true));
   settings = { ...settings, rgePropertyAutoSend: false };
@@ -1499,19 +1532,73 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.deepEqual(reviewMeta.listingIds, []);
   assert.doesNotMatch(reviewReply.content ?? "", /\/share\/listings/);
   const manualReview = await getPropertyReview("owner", "contact");
-  assert.ok(manualReview?.recommendations.some(match => match.listingId === automatedId));
+  assert.ok(manualReview);
+  assert.deepEqual(manualReview.recommendations.map(match => match.listingId), [victoria.id]);
   if (malformedPropertyTurn && process.env.RGE_LIVE_QA_JOURNEY !== "1") assert.ok(reviewMeta.validationFailures?.length);
 
+  outboundId = "victoria-approved";
+  assert.equal((await approvePropertyReview("owner", "owner", "contact", manualReview.id, [victoria.id], approvalDependencies)).success, true);
+  const victoriaBatch = rows.at(-1) as Message;
+  assert.match(victoriaBatch.content ?? "", /695,000/);
+  assert.equal(Boolean((await aiControl()).paused), false);
+  await confirmProperty(victoriaBatch);
+
+  await pg.exec("UPDATE inventory_listings SET status = 'active' WHERE provider_listing_id LIKE 'fixture:QA-%' OR provider_listing_id IN ('fixture:NO-POOL', 'fixture:PRIVATE')");
   settings = { ...settings, rgePropertyAutoSend: true };
-  const variation = "Could you send me matching listings?";
-  liveJourneyTurns.add(variation);
-  continuationFixtures.set(variation, continued({}, false, true));
-  if (process.env.RGE_LIVE_QA_JOURNEY !== "1") malformedPropertyTurn = variation;
-  await ingest(variation);
-  const sentProperty = (rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string; listingIds: string[] };
-  assert.equal(sentProperty.propertyDeliveryMode, "auto");
-  assert.deepEqual(sentProperty.listingIds, [automatedId]);
-  assert.match((rows.at(-1) as Message).content ?? "", /875,000/);
+  await pg.query("UPDATE conversations SET ai_control = $1::jsonb", [JSON.stringify(resumeAiControl(await aiControl()))]);
+  activity.unshift({ eventType: "ai_resumed", conversationId: conversation.id, eventData: {} });
+  const deliveredHistory = [...rows];
+  const personalMessage = "Are you free to talk about dinner tonight?";
+  continuationFixtures.set(personalMessage, { decision: "hold" });
+  liveJourneyTurns.add(personalMessage);
+  await ingest(personalMessage, "skip");
+  rows = [...deliveredHistory];
+  const verifiedProfile = await readProfile();
+  malformedPropertyTurn = undefined;
+  const moreRequests = [
+    "Do you have anything else?", "Can you show me more?", "Any other options?",
+    "What else is available?", "I don't like this one.", "Do you have something similar?",
+    "¿Me puedes enseñar otras opciones?", "אפשר לראות עוד אפשרויות?",
+    "Thank you! Do you have any other properties that match my requirements?",
+  ];
+  for (const request of moreRequests) {
+    rows = [...deliveredHistory];
+    await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(verifiedProfile)]);
+    if (request === moreRequests.at(-1)) {
+      // Replay the live retry after an unanswered inbound from the prior deployment.
+      const template = deliveredHistory.find(message => (message as Message).direction === "inbound") as Message;
+      const createdAt = new Date(victoriaBatch.createdAt!.getTime() + 1);
+      rows.push({ ...template, id: "previous-unanswered-request", createdAt, content: request });
+    }
+    continuationFixtures.set(request, { ...continued(), propertyIntent: "more_options" });
+    liveJourneyTurns.add(request);
+    await ingest(request);
+    const sentProperty = (rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string; listingIds: string[] };
+    assert.equal(sentProperty.propertyDeliveryMode, "auto", request);
+    assert.deepEqual(new Set(sentProperty.listingIds), new Set([coralRidge.id, imperialPoint.id, poolHouse.id]), request);
+    if (request.startsWith("¿")) assert.match((rows.at(-1) as Message).content ?? "", /^Estas propiedades/);
+    if (request.startsWith("אפשר")) assert.match((rows.at(-1) as Message).content ?? "", /^הנה כמה נכסים/);
+  }
+  const additionalBatch = rows.at(-1) as Message;
+  assert.match(additionalBatch.content ?? "", /875,000/);
+  assert.doesNotMatch(additionalBatch.content ?? "", /695,000|890,000|790,000/);
+  const additionalTimer = await confirmProperty(additionalBatch);
+  const confirmedHistory = [...rows];
+  const poolQuestion = "Which one has a pool?";
+  continuationFixtures.set(poolQuestion, { ...continued(), propertyIntent: "pool" });
+  liveJourneyTurns.add(poolQuestion);
+  await ingest(poolQuestion);
+  const poolIndex = ((additionalBatch.generationMeta as { listingIds: string[] }).listingIds.indexOf(poolHouse.id) + 1).toString();
+  assert.ok((rows.at(-1) as Message).content?.includes("Verified pool in the list I sent: " + poolIndex));
+  rows = confirmedHistory;
+  outboundId = "additional-property-follow-up";
+  await processAutomationTimerJob(additionalTimer);
+  assert.equal(outcome, "completed");
+  await ingest("I'm interested.");
+  assert.match((rows.at(-1) as Message).content ?? "", /Which property caught your eye/);
+  await ingest("The second one.");
+  const selected = (additionalBatch.generationMeta as { listingIds: string[] }).listingIds[1];
+  assert.ok((await handoffEvents()).some(row => row.eventData.selectedPropertyId === selected));
   if (process.env.RGE_LIVE_QA_JOURNEY === "1") {
     assert.deepEqual([...validatedJourneyTurns].sort(), [...liveJourneyTurns].sort());
   }
