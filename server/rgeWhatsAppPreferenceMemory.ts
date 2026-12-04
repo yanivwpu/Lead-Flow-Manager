@@ -31,7 +31,7 @@ export function useSavedHousingPreferences(
     ? [currency, maximum.toLocaleString("en-US"), period && `/ ${period}`].filter(Boolean).join(" ")
     : undefined;
   const beds = confirmed(profile.bedsMin);
-  const criteria = {
+  const criteria: HousingContext["criteria"] = {
     geography: confirmed(profile.targetAreas)?.slice(0, 3).join(", "),
     budget,
     size: beds == null ? undefined : String(beds),
