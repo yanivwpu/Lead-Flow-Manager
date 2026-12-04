@@ -110,11 +110,12 @@ describe("WhatsApp / chat bubble presentation preserved", () => {
 describe("Copilot column stability", () => {
   it("desktop Copilot/CRM column remains rendered beside conversation", () => {
     const inbox = read("client/src/pages/UnifiedInbox.tsx");
-    assert.match(inbox, /InboxLeadDetailsPanel/);
-    assert.match(inbox, /data-testid=\"inbox-copilot-column\"/);
-    assert.match(inbox, /\{!isMobile && \(\s*<aside/);
-    assert.match(inbox, /data-copilot-visible=\{Boolean\(selectedContactId\)\}/);
-    assert.match(inbox, /selectedContactId && contact\?\.id === selectedContactId && \(\s*<InboxLeadDetailsPanel/);
+    assert.match(inbox, /const showDetailsColumn = useMediaQuery\("\(width >= 64rem\)"\)/);
+    const column = inbox.match(/\{showDetailsColumn && \(\s*(<aside\b[\s\S]*?<\/aside>)/)?.[1] ?? "";
+    assert.match(column, /data-testid="inbox-copilot-column"/);
+    assert.match(column, /selectedContactId && "lg:flex"/);
+    assert.match(column, /data-copilot-visible=\{Boolean\(selectedContactId\)\}/);
+    assert.match(column, /selectedContactId && contact\?\.id === selectedContactId && \(\s*<InboxLeadDetailsPanel\s+key=\{contact.id\}/);
   });
 });
 

@@ -145,12 +145,12 @@ test("desktop, collapsed, and mobile consume the shared nav config", () => {
   const sidebar = read("client/src/components/Sidebar.tsx");
   const mobile = read("client/src/components/MobileNav.tsx");
   const hook = read("client/src/lib/useAppNav.ts");
-  assert.match(sidebar, /useAppNavCategories/);
+  assert.match(sidebar, /categories\.map/);
   assert.match(sidebar, /hidden md:flex/);
-  assert.match(mobile, /useAppNavCategories/);
+  assert.match(read("client/src/pages/AppLayout.tsx"), /const \{ categories, mobilePrimaryItems, mobileMoreCategories \} = useAppNavCategories/);
   assert.match(mobile, /md:hidden/);
-  assert.match(mobile, /mobileMoreCategories/);
-  assert.match(mobile, /mobilePrimaryItems/);
+  assert.match(mobile, /moreCategories\.map/);
+  assert.match(mobile, /primaryItems\.map/);
   assert.match(hook, /resolveAppNavSections/);
   assert.match(sidebar, /LanguageSelector/);
   assert.match(sidebar, /common\.signedInAs/);
@@ -166,7 +166,7 @@ test("desktop, collapsed, and mobile consume the shared nav config", () => {
 
 test("mobile More sheet keeps a fixed header and a single scrollable nav list", () => {
   const mobile = read("client/src/components/MobileNav.tsx");
-  assert.match(mobile, /flex max-h-\[70vh\] flex-col/);
+  assert.match(mobile, /flex max-h-\[70dvh\] flex-col/);
   assert.match(mobile, /overflow-hidden rounded-t-2xl/);
   assert.match(mobile, /data-testid="mobile-more-nav-list"/);
   assert.match(mobile, /overflow-y-auto overscroll-contain/);
