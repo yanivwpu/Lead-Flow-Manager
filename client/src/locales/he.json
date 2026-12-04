@@ -3773,6 +3773,7 @@
     "successLabel": "כך יודעים שההגדרה הצליחה"
 },
   "inboxTeam": {
+    "assignAction": "שיוך",
     "assignedTo": "מוקצה ל־",
     "unassigned": "ללא הקצאה",
     "teammate": "חבר צוות",
