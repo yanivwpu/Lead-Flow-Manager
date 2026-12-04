@@ -1,3 +1,4 @@
+import { BuyerPreferencesPanel } from "@/components/BuyerPreferencesPanel";
 import { crmAppointmentStatus, crmAppointmentType, crmChannelLabel, crmInquiryLabel, crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
 import { useTranslation } from "react-i18next";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
@@ -24,7 +25,9 @@ type Details = {
   inquirySource?: string;
   commerceCustomer?: { store: string | null; ordersCount: number | null; totalSpent: string | null };
   orders: Array<{ id: string; store: string | null; number: string | null; total: string | null; currency: string | null; paymentStatus: string | null; fulfillmentStatus: string | null; createdAt: string | null; products: Array<{ name: string | null; quantity: number | null }> }>;
-  activity: Array<{ id: string; eventType: string; createdAt: string | null }>;
+  activity: Array<{ id: string; eventType: string; createdAt: string | null;
+    preferenceActor?: "realtor" | "ai" | "customer";
+    conversationId?: string | null }>;
 };
 
 async function request(path: string, method = "GET", body?: unknown, version?: string) {
@@ -122,12 +125,25 @@ function ContactDetailsContent({ id }: { id: string | undefined }) {
       case "shopify_order_cancelled":
       case "shopify_order_canceled": return t("crmDetails.orderCanceled");
       case "shopify_order_refunded": return t("crmDetails.orderRefunded");
+      case "buyer_preference_updated": return t("propertyMemory.updatedEvent");
+      case "seller_preference_updated": return t("propertyMemory.updatedEvent");
       default: return eventType.replace(/_/g, " ");
     }
   };
   const saveErrorStatus = save.error && "status" in save.error ? save.error.status : undefined;
+  const preferenceActorLabels = {
+    realtor: t("propertyMemory.actor.realtor"),
+    ai: t("propertyMemory.actor.ai"),
+    customer: t("propertyMemory.actor.customer"),
+  };
   const history = [
-    ...activity.map(event => ({ id: event.id, title: activityLabel(event.eventType), at: event.createdAt, detail: "" })),
+    ...activity.map(event => ({
+      id: event.id, title: activityLabel(event.eventType), at: event.createdAt,
+      detail: event.preferenceActor ? preferenceActorLabels[event.preferenceActor] : "",
+      evidenceHref: event.conversationId
+        ? contactConversationHref(contact.id, conversations.filter(conversation => conversation.id === event.conversationId))
+        : undefined,
+    })),
     ...(notes.data || []).map(item => ({ id: `note-${item.id}`, title: t("crmDetails.noteBy", { name: item.createdByName || t("crmDetails.teamMember") }), at: item.createdAt, detail: item.content })),
     ...(appointments.data || []).map(item => ({ id: `appointment-${item.id}`, title: item.title || crmAppointmentType(t, item.appointmentType), at: item.appointmentDate, detail: crmAppointmentStatus(t, item.status) })),
   ].sort((a, b) => new Date(b.at || 0).getTime() - new Date(a.at || 0).getTime());
@@ -170,12 +186,15 @@ function ContactDetailsContent({ id }: { id: string | undefined }) {
           {orders.length === 0 ? <p className="text-sm text-gray-500">{t("crmDetails.noOrders")}</p> : orders.map(order => <article key={order.id} id={`shopify-order-${order.id}`} tabIndex={-1}
             className={`border-t pt-3 space-y-1 text-sm break-words rounded-sm outline-none ${selectedShopifyOrder === order.id ? "ring-2 ring-emerald-500 ring-offset-2" : ""}`}><div className="flex flex-wrap justify-between gap-2"><h3 className="font-medium"><bdi>{order.number || t("crmDetails.order")}</bdi></h3><span>{order.total || order.currency ? <bdi dir="ltr">{[order.total, order.currency].filter(Boolean).join(" ")}</bdi> : t("crmDetails.totalUnavailable")}</span></div><p className="text-gray-500"><bdi>{order.store || t("crmDetails.storeUnavailable")}</bdi> · {date(order.createdAt)}</p><ul className="list-inside list-disc">{order.products.map((product, index) => <li key={index}><bdi>{product.name}</bdi>{product.quantity !== null && ` × ${formatRegionalNumber(product.quantity, i18n.language)}`}</li>)}</ul><p>{t("crmDetails.orderPayment", { status: orderStatus(order.paymentStatus) })} · {t("crmDetails.orderFulfillment", { status: orderStatus(order.fulfillmentStatus) })}</p></article>)}
         </section>}
+        {!shopify && <BuyerPreferencesPanel
+          contactId={contact.id} contactDetails onUpdated={() => { void details.refetch(); }}
+        />}
         <section className={section} aria-label={t("crmUi.notes")}><h2 className="font-semibold">{t("crmUi.notes")}</h2>
           {notes.isError ? <p role="alert">{t("crmUi.notesFailed")}</p> : notes.isPending ? <p>{t("crmUi.loadingNotes")}</p> : !notes.data?.length ? <p className="text-sm text-gray-500">{t("crmUi.noNotes")}</p> : notes.data.map(item => <article key={item.id} className="border-t pt-2 text-sm"><p dir="auto" className="whitespace-pre-wrap break-words">{item.content}</p><p className="text-xs text-gray-500">{item.createdByName} · {date(item.createdAt)}</p></article>)}
           <form className="space-y-2" onSubmit={event => { event.preventDefault(); if (note.trim()) addNote.mutate(); }}><label className="block text-sm" htmlFor="crm-note">{t("crmUi.writeNote")}</label><Textarea dir="auto" id="crm-note" value={note} onChange={event => setNote(event.target.value)} />{addNote.isError && <p role="alert" className="text-sm text-red-700">{t("crmDetails.noteFailed")}</p>}<Button type="submit" disabled={!note.trim() || addNote.isPending}>{t("crmUi.addNote")}</Button></form>
         </section>
         <section className={section} aria-label={t("crmUi.activityTimeline")}><h2 className="font-semibold">{t("crmUi.activityTimeline")}</h2><p className="text-xs text-gray-500">{t("contactProfile.recentActivity")}</p>{appointments.isError && <p role="alert">{t("contactProfile.appointmentsFailed")}</p>}
-          {!history.length ? <p className="text-sm text-gray-500">{t("contactProfile.noActivity")}</p> : <ol className="space-y-3">{history.map(item => <li key={item.id} className="border-s-2 border-gray-200 ps-3 text-sm"><p className="font-medium capitalize">{item.title}</p>{item.detail && <p dir="auto" className="whitespace-pre-wrap break-words">{item.detail}</p>}<time className="text-xs text-gray-500">{date(item.at)}</time></li>)}</ol>}
+          {!history.length ? <p className="text-sm text-gray-500">{t("contactProfile.noActivity")}</p> : <ol className="space-y-3">{history.map(item => <li key={item.id} className="border-s-2 border-gray-200 ps-3 text-sm"><p className="font-medium capitalize">{item.title}</p>{item.detail && <p dir="auto" className="whitespace-pre-wrap break-words">{item.detail}</p>}<time className="text-xs text-gray-500">{date(item.at)}</time>{"evidenceHref" in item && item.evidenceHref && <Link className="ms-2 text-xs underline" href={item.evidenceHref}>{t("crmUi.openConversation")}</Link>}</li>)}</ol>}
         </section>
       </div>
     </div>

@@ -115,14 +115,24 @@ export function buildMatchingPoolProfileSqlConditions(criteria: BuyerMatchCriter
   const areaSql = matchingPoolAreaSql(criteria.areas);
   if (areaSql) conditions.push(areaSql);
 
-  if (criteria.priceMax != null) {
+  const hasBudget = criteria.priceMin != null || criteria.priceMax != null;
+  const currency = criteria.sheetsBudget?.currency;
+  const needsPeriodConversion = criteria.transactionIntent === "rent" &&
+    !!criteria.sheetsBudget && criteria.sheetsBudget.period !== "month";
+  if (hasBudget && criteria.sheetsBudget) {
+    conditions.push(currency && (!needsPeriodConversion || criteria.sheetsBudget.period)
+      ? sql`coalesce(${inventoryListings.currency}, 'USD') = ${currency}`
+      : sql`false`);
+  }
+
+  if (criteria.priceMax != null && !needsPeriodConversion) {
     const maxCents = Math.round(criteria.priceMax * 100);
     conditions.push(
       sql`(${pc} IS NULL OR ${pc} <= ${maxCents})`,
     );
   }
 
-  if (criteria.priceMin != null) {
+  if (criteria.priceMin != null && !needsPeriodConversion) {
     const minCents = Math.round(criteria.priceMin * 100);
     conditions.push(
       sql`(${pc} IS NULL OR ${pc} >= ${minCents})`,

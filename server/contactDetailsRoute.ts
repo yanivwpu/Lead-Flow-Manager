@@ -43,7 +43,17 @@ export function createContactDetailsHandler(deps: {
         orders, shopify: context.linked || orders.length > 0,
         commerceCustomer: { store: context.store || orders[0]?.store || null, ordersCount: context.ordersCount, totalSpent: context.totalSpent },
         // Webhook payloads and automation internals are never returned to the browser.
-        activity: ownedEvents.map(event => ({ id: event.id, eventType: event.eventType, createdAt: event.createdAt })),
+        activity: ownedEvents.map(event => {
+          const item = { id: event.id, eventType: event.eventType, createdAt: event.createdAt };
+          if (event.eventType !== "buyer_preference_updated") return item;
+          const actor = (event.eventData as { actor?: unknown } | null)?.actor;
+          return {
+            ...item,
+            preferenceActor: actor === "realtor" || actor === "ai" || actor === "customer" ? actor : undefined,
+            conversationId: conversations.some(conversation => conversation.id === event.conversationId &&
+              conversation.userId === contact.userId) ? event.conversationId : undefined,
+          };
+        }),
       });
     } catch {
       // Do not log raw customer records or privacy identities.

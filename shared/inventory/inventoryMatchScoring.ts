@@ -219,7 +219,8 @@ function formatPropertyLabel(type: string): string {
 }
 
 function mustHaveRequiresPool(mustHaves: string[]): boolean {
-  return mustHaves.some((raw) => /\b(must have pool|pool required|needs? pool)\b/i.test(raw));
+  return mustHaves.some(raw => /^(?:a )?(?:pool|piscina|בריכה)$/iu.test(raw.trim()) ||
+    /\b(must have pool|pool required|needs? pool)\b/i.test(raw));
 }
 
 function mustHaveRequiresWaterfront(mustHaves: string[]): boolean {
@@ -231,6 +232,7 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
   const budget = resolveMatchingBudgetBounds(profile);
   const priceMin = budget.priceMin;
   const priceMax = budget.priceMax;
+  const legacyTerms = sheetsBudgetTerms([profile.priceMin?.evidence, profile.priceMax?.evidence]);
   const bedsMin = fieldValue<number>(profile, "bedsMin");
   const bedsMax = fieldValue<number>(profile, "bedsMax");
   const bathsMin = fieldValue<number>(profile, "bathsMin");
@@ -256,8 +258,10 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     fieldValue<BuyerTransactionIntent>(profile, "transactionIntent"),
   );
 
+  const preferred = fieldValue<string[]>(profile, "preferredAmenities") ?? [];
+  const requiredPool = fieldValue<boolean>(profile, "pool") === true;
   const features = {
-    pool: fieldValue<boolean>(profile, "pool") === true,
+    pool: requiredPool || preferred.some(amenity => /\b(?:pool|piscina)\b|בריכה/iu.test(amenity)),
     waterfront: fieldValue<boolean>(profile, "waterfront") === true,
     modernStyle: fieldValue<boolean>(profile, "modernStyle") === true,
     gatedCommunity: fieldValue<boolean>(profile, "gatedCommunity") === true,
@@ -268,7 +272,7 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     investmentIntent: fieldValue<boolean>(profile, "investmentIntent") === true,
   };
 
-  const hardRequirePool = features.pool || mustHaveRequiresPool(mustHaves);
+  const hardRequirePool = requiredPool || mustHaveRequiresPool(mustHaves);
   const hardRequireWaterfront = features.waterfront || mustHaveRequiresWaterfront(mustHaves);
   const geoConstraints = fieldValue<BuyerGeoConstraint[]>(profile, "geoConstraints") ?? [];
 
@@ -295,7 +299,14 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     areas,
     priceMin,
     priceMax,
-    sheetsBudget: sheetsBudgetTerms([profile.priceMin?.evidence, profile.priceMax?.evidence]),
+    sheetsBudget: {
+      currency: profile.budgetCurrency
+        ? profile.budgetCurrency.value
+        : legacyTerms.currency,
+      period: profile.budgetPeriod
+        ? profile.budgetPeriod.value
+        : legacyTerms.period,
+    },
     bedsMin,
     bedsMax,
     bathsMin,
@@ -378,9 +389,23 @@ export function passesMatchingPoolHardGates(
 }
 
 function priceForMatching(listing: MatchListingInput, criteria: BuyerMatchCriteria): number | null {
-  if (!listing.sheets) return listing.priceCents == null ? null : listing.priceCents / 100;
+  if (!listing.sheets) {
+    if (listing.priceCents == null) return null;
+    const price = listing.priceCents / 100;
+    if (!criteria.sheetsBudget) return price;
+    const rental = criteria.transactionIntent === "rent";
+    return sheetsPriceInBudgetUnits({
+      amount: String(price), currency: listing.currency ?? "USD", rentalPeriod: rental ? "month" : undefined,
+    }, rental, criteria.sheetsBudget);
+  }
   const isRental = listing.listingDetails?.listingTransactionType === "rent";
   return sheetsPriceInBudgetUnits(listing.sheets.price, isRental, criteria.sheetsBudget);
+}
+
+function requiresComparablePrice(listing: MatchListingInput, criteria: BuyerMatchCriteria): boolean {
+  return !!listing.sheets || !!criteria.sheetsBudget &&
+    (criteria.sheetsBudget.currency !== (listing.currency ?? "USD") ||
+     (criteria.transactionIntent === "rent" && criteria.sheetsBudget.period !== "month"));
 }
 
 function sheetsTransactionExclusion(listing: MatchListingInput, criteria: BuyerMatchCriteria): string | null {
@@ -435,7 +460,7 @@ function passesHardGates(listing: MatchListingInput, criteria: BuyerMatchCriteri
   }
 
   const price = priceForMatching(listing, criteria);
-  if (listing.sheets && price == null && (criteria.priceMin != null || criteria.priceMax != null)) return false;
+  if (requiresComparablePrice(listing, criteria) && price == null && (criteria.priceMin != null || criteria.priceMax != null)) return false;
   if (price != null && criteria.priceMax != null && price > criteria.priceMax) return false;
   if (price != null && criteria.priceMin != null && price < criteria.priceMin) return false;
 
@@ -951,7 +976,7 @@ export function getListingExclusionReason(
   }
 
   const price = priceForMatching(listing, criteria);
-  if (listing.sheets && price == null && (criteria.priceMin != null || criteria.priceMax != null)) {
+  if (requiresComparablePrice(listing, criteria) && price == null && (criteria.priceMin != null || criteria.priceMax != null)) {
     return "price, currency or rental period cannot be compared to budget";
   }
   if (price != null && criteria.priceMax != null && price > criteria.priceMax) {
@@ -1415,7 +1440,7 @@ export function auditBuySearchMatchFunnel(
     nType += 1;
 
     const comparablePrice = priceForMatching(listing, criteria);
-    if (priceMax != null && (comparablePrice == null ? listing.sheets : comparablePrice > priceMax)) continue;
+    if (priceMax != null && (comparablePrice == null ? requiresComparablePrice(listing, criteria) : comparablePrice > priceMax)) continue;
     nPrice += 1;
 
     if (bedsMin != null && listing.beds != null && listing.beds < bedsMin) continue;

@@ -20,7 +20,7 @@ export function isConversationHandoffActive(
     const cid = e.conversationId ?? null;
     if (cid !== null && cid !== conversationId) continue;
     if (e.eventType === "ai_handoff") return true;
-    if (e.eventType === AI_HANDOFF_RESOLVED_EVENT) return false;
+    if (e.eventType === AI_HANDOFF_RESOLVED_EVENT || (cid === conversationId && e.eventType === "ai_resumed")) return false;
   }
   return false;
 }

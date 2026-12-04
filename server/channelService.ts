@@ -1563,6 +1563,9 @@ class ChannelService {
     const finalMediaUrl = persisted.mediaUrl ?? mediaUrl;
     const finalMediaFilename = persisted.mediaFilename ?? mediaFilename;
 
+    const providerTime = params.whatsappReceipt?.receivedAtMs;
+    const preferenceEventAt = channel === "whatsapp" && providerTime && Number.isFinite(providerTime) &&
+      providerTime > 0 && providerTime <= Date.now() + 120_000 ? new Date(providerTime).toISOString() : undefined;
     let message: Message;
     try {
       message = await storage.createMessage({
@@ -1584,6 +1587,7 @@ class ChannelService {
         mediaStoredAt: persisted.mediaStoredAt ?? undefined,
         status: "delivered",
         externalMessageId,
+        ...(preferenceEventAt ? { generationMeta: { preferenceEventAt } } : {}),
         ...(templateVariables ? { templateVariables } : {}),
       }, channel === "whatsapp" && !isCommerceInbound && params.whatsappReceipt
         ? { ...params.whatsappReceipt, first: isNewConversation } : undefined);

@@ -29,7 +29,7 @@ const CONTRADICTION_RE =
   /\b(actually|instead|no longer|don't need|do not need|not anymore|changed my mind|rather than)\b/i;
 
 function sourceRank(source: PreferenceSource): number {
-  return source === "explicit" ? 2 : 1;
+  return source === "realtor" ? 3 : source === "explicit" ? 2 : 1;
 }
 
 function shouldReplaceField<T>(
@@ -282,7 +282,7 @@ function mergePriceRange(
   patch: BuyerPreferenceExtractionPatch,
 ): void {
   const mode = budgetPlausibilityMode(profile, patch);
-  const useStatedUnits = usesNonDefaultBudgetUnits(patch.priceMin?.evidence) ||
+  const useStatedUnits = !!patch.budgetCurrency || !!patch.budgetPeriod || usesNonDefaultBudgetUnits(patch.priceMin?.evidence) ||
     usesNonDefaultBudgetUnits(patch.priceMax?.evidence);
   const plausible = (n: number) => useStatedUnits ? Number.isFinite(n) && n > 0 : isPlausibleBudgetAmount(n, mode);
   const incomingMin = patch.priceMin;
@@ -543,6 +543,8 @@ const PATCH_KEYS: (keyof BuyerPreferenceExtractionPatch)[] = [
   "dealBreakers",
   "geoConstraints",
   "geoPreferences",
+  "country", "budgetCurrency", "budgetPeriod", "conditionalBudgets",
+  "interiorSize", "lotSize", "preferredAmenities", "additionalRequirements", "moveTimeline",
 ];
 
 export function mergeBuyerPreferenceProfile(
@@ -575,16 +577,18 @@ export function mergeBuyerPreferenceProfile(
     clearUnmentionedHardGates(profile, authoritative);
   }
 
+  patch = { ...patch };
   for (const key of PATCH_KEYS) {
+    if (current[key]?.source === "realtor" && patch[key]?.source !== "realtor") delete patch[key];
     applyPatchField(profile, patch, key, mergeOptions);
   }
 
   if (switchingToRent || profile.transactionIntent?.value === "rent") {
     stripConflictingSalePreferences(profile, patch);
-    normalizeRentBudgetFields(profile);
+    if (!patch.budgetCurrency && !patch.budgetPeriod) normalizeRentBudgetFields(profile);
   }
 
-  if (profile.transactionIntent?.value === "buy") {
+  if (profile.transactionIntent?.value === "buy" && !patch.budgetCurrency && !patch.budgetPeriod) {
     clearMonthlyRentBudgetFields(profile);
   }
 
@@ -592,6 +596,11 @@ export function mergeBuyerPreferenceProfile(
     stripSfhFromMustHaves(profile);
   }
 
+  for (const key of PATCH_KEYS) {
+    if (current[key]?.source === "realtor" && patch[key]?.source !== "realtor") {
+      Object.assign(profile, { [key]: current[key] });
+    }
+  }
   if (meta?.lastInboundAt) profile.lastInboundAt = meta.lastInboundAt;
   if (meta?.lastExtractedAt) profile.lastExtractedAt = meta.lastExtractedAt;
   profile.profileStatus = deriveProfileStatus(profile);

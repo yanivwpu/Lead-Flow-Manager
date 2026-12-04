@@ -118,6 +118,7 @@ test("buyer setup, private Sheets matches, shortlist and MLS status work across 
     await page.getByTestId("button-setup-property-matching").click();
     await page.getByLabel(dictionary.inboxUi.areasCommaSeparated).fill("Tel Aviv");
     await page.getByLabel(dictionary.inboxUi.budgetMax).fill("550000");
+    await page.getByLabel(dictionary.propertyMemory.currency).selectOption("USD");
     await page.getByLabel(dictionary.inboxUi.bedsMin).fill("3");
     const propertyType = page.getByRole("combobox", { name: dictionary.inboxUi.propertyType });
     await propertyType.focus();
@@ -130,7 +131,8 @@ test("buyer setup, private Sheets matches, shortlist and MLS status work across 
     await page.getByRole("button", { name: nextUi.saveAndEnableMatching }).click();
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.deepEqual(payloads, [{
-      confirmRealEstateEnrollment: true, targetAreas: ["Tel Aviv"], priceMax: 550000, bedsMin: 3, propertyTypes: ["house"],
+      confirmRealEstateEnrollment: true, targetAreas: ["Tel Aviv"], priceMax: 550000,
+      budgetCurrency: "USD", budgetPeriod: null, bedsMin: 3, propertyTypes: ["house"], clearFields: [],
     }]);
     await Promise.all([
       page.waitForResponse(response => response.url().endsWith("/inventory-matches/saved") && response.request().method() === "POST"),

@@ -127,6 +127,23 @@ function hasDistinctReplacementArea(
     (a) => !currentAreas.some((c) => c.toLowerCase() === a.toLowerCase()),
   );
 }
+/** A change of transaction or an explicitly restarted search supersedes the prior search. */
+export function supersedesBuyerSearch(
+  text: string, patch: BuyerPreferenceExtractionPatch, current: BuyerPreferenceProfile,
+): boolean {
+  const before = current.transactionIntent?.value;
+  const after = patch.transactionIntent?.value;
+  const changesIntent = (before === "buy" || before === "rent") &&
+    (after === "buy" || after === "rent") && before !== after;
+  const startsAgain = /\b(?:changed (?:my|our) plans|new search|start (?:over|a new search)|cambi[eé] de planes|b[uú]squeda nueva|nueva b[uú]squeda)\b|שיניתי תוכניות|חיפוש חדש/iu.test(text);
+  const hasSearchDetails = !!patch.targetAreas?.value.length || !!patch.propertyTypes?.value.length ||
+    !!patch.priceMax || !!patch.bedsMin;
+  const explicitSwitch = /\b(?:rent|buy|alquilar|comprar)\s+(?:instead|en vez de)\b|במקום/iu.test(text);
+  const changesLocation = hasDistinctReplacementArea(patch, current);
+  return (changesIntent && (hasSearchDetails || startsAgain || explicitSwitch)) ||
+    (startsAgain && hasSearchDetails) || (changesLocation && isFullReplacementSearch(text, patch, current));
+}
+
 export function isFullReplacementSearch(
   text: string,
   patch: BuyerPreferenceExtractionPatch,

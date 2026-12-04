@@ -1,4 +1,10 @@
-import { sheetsBudgetTerms, usesNonDefaultBudgetUnits } from "./inventory/sheetsMatchPrice";
+export function budgetIsConditional(text: string): boolean {
+  return /(?:[$€£₪]|\b(?:budget|presupuesto|USD|EUR|ILS|GBP|CAD|AUD)\b|תקציב|\d{3,})/iu.test(text) &&
+    /\b(?:if|provided that|as long as|si tiene|si hay|si incluye|si cuenta con|si tuviera|si tuviese|si es|si está|si encuentro|si conseguimos|si la|si el|siempre que|con tal de que)\b|(?:^|\s)אם(?:\s|$)|בתנאי/u.test(text.toLowerCase());
+}
+
+import { normalizeHousingBedroomCounts } from "./rgeWhatsAppReplyPolicy";
+import { findExplicitBudgetAmount, sheetsBudgetTerms, statedBudgetAmounts, usesNonDefaultBudgetUnits } from "./inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "./buyerPreferenceEvidence";
 /**
  * Normalize raw LLM / legacy JSON into BuyerPreferenceExtractionPatch.
@@ -7,7 +13,6 @@ import { customerAuthoredText, matchPropertyBedBath } from "./buyerPreferenceEvi
 import {
   type BuyerPreferenceExtractionPatch,
   buyerPreferenceExtractionPatchSchema,
-  preferenceSourceSchema,
   financingStatusSchema,
   timelinePreferenceSchema,
   buyerGeoConstraintSchema,
@@ -66,9 +71,7 @@ function unwrapPayload(raw: unknown): Record<string, unknown> {
 }
 
 function parseSource(v: unknown): "explicit" | "inferred" {
-  const s = String(v ?? "inferred").toLowerCase();
-  const parsed = preferenceSourceSchema.safeParse(s);
-  return parsed.success ? parsed.data : "inferred";
+  return String(v ?? "").toLowerCase() === "explicit" ? "explicit" : "inferred";
 }
 
 function parseConfidence(v: unknown, source: "explicit" | "inferred"): number {
@@ -562,7 +565,7 @@ export function heuristicPatchFromTranscript(
   }
 
   text = customerAuthoredText(text);
-  const lower = text.toLowerCase();
+  const lower = normalizeHousingBedroomCounts(text).toLowerCase();
   const now = nowIso();
   const inf = (confidence: number, evidence: string) => ({
     source: "inferred" as const,
@@ -616,7 +619,8 @@ export function heuristicPatchFromTranscript(
       types.push("house");
     }
     if (types.length) {
-      patch.propertyTypes = { value: types, ...inf(0.82, "property type in message") };
+      const apartment = text.match(/\b(?:apartments?|apartamentos?|pisos?)\b|דירה/iu)?.[0];
+      patch.propertyTypes = { value: types, ...inf(0.82, apartment ?? "property type in message") };
     }
   }
 
@@ -672,7 +676,7 @@ export function heuristicPatchFromTranscript(
     }
     const bedM =
       !atLeastBedM && !bedRange
-        ? lower.match(/\b(\d+)\s*[- ]?\s*bed(?:room)?s?\b/)
+        ? lower.match(/\b(\d+)\s*[-‐‑ ]?\s*(?:bed(?:room)?s?|habitaciones?|dormitorios?|חדרים|חדרי שינה)(?![\p{L}\p{N}])/iu)
         : null;
     if (bedM) {
       patch.bedsMin = { value: parseInt(bedM[1], 10), ...inf(0.72, "beds in message") };
@@ -730,6 +734,7 @@ export function heuristicPatchFromTranscript(
       lower,
     ) && !/\b(for\s+rent|rentals?|rental|lease|renting)\b/i.test(lower);
 
+  const explicitBudgetTerms = sheetsBudgetTerms([text], true);
   const parseBudgetAmount = (amount: string, suffix?: string): number | null => {
     const cleaned = amount.replace(/,/g, "");
     let n = parseFloat(cleaned);
@@ -737,7 +742,7 @@ export function heuristicPatchFromTranscript(
     const s = (suffix || "").toLowerCase();
     if (s === "k") n *= 1000;
     if (s === "m" || s === "million" || s === "mil") n *= 1_000_000;
-    if (!suffix && isBuyHomeContext && n >= 100 && n <= 2_500) {
+    if (!suffix && !explicitBudgetTerms.currency && isBuyHomeContext && n >= 100 && n <= 2_500) {
       n *= 1000;
     }
     return Math.round(n);
@@ -805,21 +810,29 @@ export function heuristicPatchFromTranscript(
     }
   } else {
     const upToBudgetAmount = parseUpToBudgetFromText();
-    const budgetM = normalizedForBudget.match(/(?:\$|budget\s*)([\d.]+)\s*(k|m|million|mil)?/i);
+    const budgetM = normalizedForBudget.match(/(?:[$€£₪]|\b(?:USD|EUR|ILS|GBP|CAD|AUD|budget)\b)[ \t]{0,8}([0-9][0-9.]{0,23})(?![0-9.])[ \t]{0,8}(million|mil|k|m)?/i);
     if (upToBudgetAmount != null) {
       patch.priceMax = {
         value: upToBudgetAmount,
         ...inf(0.9, budgetEvidence(/\bunder\b/i.test(lower) ? "under budget in message" : "up to budget in message")),
       };
-    } else if (budgetM) {
-      const amount = parseBudgetAmount(budgetM[1], budgetM[2]);
-      if (amount != null) {
+    } else if (explicitBudgetTerms.currency || budgetM) {
+      const markedAmount = findExplicitBudgetAmount(text);
+      const amount = markedAmount && explicitBudgetTerms.currency ? statedBudgetAmounts(markedAmount)[0]
+        : budgetM && parseBudgetAmount(budgetM[1], budgetM[2]);
+      if (typeof amount === "number") {
         patch.priceMax = {
           value: amount,
           ...inf(0.78, budgetEvidence("budget in message")),
         };
       }
     }
+  }
+
+  if (budgetIsConditional(text)) {
+    delete patch.priceMin;
+    delete patch.priceMax;
+    delete patch.pool;
   }
 
   if (!patch.transactionIntent && inferRentIntentFromMessage(text, patch)) {

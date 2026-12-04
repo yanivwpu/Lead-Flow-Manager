@@ -22,7 +22,10 @@ import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
-import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind } from "./rgeWhatsAppConversation";
+import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
+import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
+import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
+import { readSellerPreferenceProfile } from "./sellerPreferenceService";
 import { draftRgeWhatsAppReply } from "./rgeWhatsAppDraft";
 import { RGE_WHATSAPP_REPLY_JOB as KIND, releaseWhatsAppReply, type WhatsAppReplyTurn as TurnJob } from "./rgeWhatsAppOutbox";
 
@@ -318,7 +321,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       const handoff = readRealtorHandoff(message);
       return handoff?.generationEpoch === control.generationEpoch && !!handoff.preferredContactTime;
     })) return { reason: "human_takeover" } as const;
-    return { inbound, settings, control, rows } as const;
+    return { contact, inbound, settings, control, rows } as const;
   };
 
   const state = await load();
@@ -412,8 +415,20 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     continuation = interpreted;
     if (!continuingContext) return hold("draft_ungrounded", "continuation_evidence_invalid");
   }
+  let interpretedFollowUp: CriteriaFollowUp | undefined;
+  if (continuation && continuingContext && anchor) {
+    const fields = ["geography", "budget", "size", "timing"] as const;
+    for (const field of fields) {
+      if (!continuation.updates[field] || (continuation.updates.budgetCondition && field !== "geography")) continue;
+      const value = continuingContext.criteria[field];
+      if (value && value.toLowerCase() !== anchor.context.criteria[field]?.toLowerCase()) {
+        interpretedFollowUp = { field, value, alreadyKnown: false };
+        break;
+      }
+    }
+  }
   const { classification, context, followUp } = continuingContext
-    ? { classification: { kind: continuingContext.kind, locale: continuingContext.locale }, context: continuingContext, followUp: undefined }
+    ? { classification: { kind: continuingContext.kind, locale: continuingContext.locale }, context: continuingContext, followUp: interpretedFollowUp }
     : contextualKind ? resolveHousingConversation(state.rows, state.control.generationEpoch, contextualKind) : resolved;
 
   const safeRedirect = classification.kind === "fair_housing";
@@ -451,9 +466,17 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   } else if (!safeRedirect && context) {
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
-    const questions = availableHousingQuestions(context).filter(question => (!followUp && !continuation) || question !== context.ask);
+    const savedPreferences = readBuyerPreferenceProfile(state.contact);
+    const sellerPreferences = context.kind === "seller" ? readSellerPreferenceProfile(state.contact) : undefined;
+    const draftContext = useSavedHousingPreferences(context, savedPreferences, sellerPreferences);
+    const lastPreferenceAt = sellerPreferences?.lastInboundAt ?? [savedPreferences.lastMemoryAt,
+      savedPreferences.lastInboundAt, savedPreferences.agentConfirmedAt].filter(Boolean).sort().at(-1);
+    const confirmSavedCriteria = !!lastPreferenceAt &&
+      turn.receivedAtMs - Date.parse(lastPreferenceAt) >= 7 * 86_400_000 &&
+      JSON.stringify(draftContext.criteria) !== JSON.stringify(context.criteria);
+    const questions = availableHousingQuestions(draftContext).filter(question => (!followUp && !continuation) || question !== context.ask);
     const result = await draftRgeWhatsAppReply({
-      context, inquiry, history, questions, followUp,
+      context: draftContext, inquiry, history, questions, followUp, confirmSavedCriteria,
       availabilityRequest: continuation?.availabilityRequest,
       journey: continuation?.journey,
       conditionalBudgetChanged: Boolean(context.criteria.budgetCondition &&
@@ -477,6 +500,24 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       verifiedRgeWhatsAppIntent: true,
     });
     if (!gate.allowed) return hold("confidence_or_grounding", gate.reason);
+  }
+
+  if (context && !safeRedirect && !fairHousingConcern(inquiry)) {
+    const live = await load();
+    if (!live.inbound) return skip(live.reason);
+    if (live.inbound.content !== inboundText ||
+        live.control.generationEpoch !== state.control.generationEpoch) return skip("turn_superseded");
+    await saveVerifiedHousingPreferences(
+      live.contact, live.inbound, buyerPreferenceEventTime(live.inbound) ?? new Date(turn.receivedAtMs).toISOString(), inquiry, context,
+      anchor?.context ?? resolved.verifiedContext, continuation?.updates.budgetCondition,
+      async () => {
+        const latest = await load();
+        return !!latest.inbound && latest.inbound.content === inboundText &&
+          latest.control.generationEpoch === state.control.generationEpoch;
+      },
+    ).catch(() => {
+      console.warn("[RGE WhatsApp AI] Preference write unavailable", { jobId: job.id });
+    });
   }
 
   const validateBeforeSend = async (pendingOutboundMessageId?: string) => {

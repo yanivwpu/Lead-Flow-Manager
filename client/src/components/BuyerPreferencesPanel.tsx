@@ -1,3 +1,6 @@
+import { buyerPreferenceExtractionPatchSchema } from "@shared/buyerPreferenceSchema";
+import { normalizeForDisplay } from "@shared/buyerPreferenceDisplay";
+import type { SellerPreferenceProfile } from "@shared/sellerPreferenceSchema";
 import type { TFunction } from "i18next";
 import { formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useTranslation } from "react-i18next";
@@ -40,7 +43,13 @@ interface BuyerPreferencesPanelProps {
   readOnly?: boolean;
   /** Explicit agent setup action, with no inferred preference cards shown. */
   manualSetupOnly?: boolean;
+  contactDetails?: boolean;
 }
+
+const extraPreferenceFields = [
+  "priceMin", "bathsMin", "country", "interiorSize", "lotSize", "moveTimeline",
+  "preferredAmenities", "dealBreakers", "additionalRequirements",
+] as const;
 
 type BuyerPreferencesApiResponse = {
   eligible?: boolean;
@@ -49,6 +58,7 @@ type BuyerPreferencesApiResponse = {
   profile?: unknown;
   rawProfile?: unknown;
   chips?: BuyerPreferenceChip[];
+  sellerProfile?: SellerPreferenceProfile;
 };
 
 function chipsFromRaw(raw: unknown): BuyerPreferenceChip[] {
@@ -72,7 +82,7 @@ function buyerChipDisplay(chip: BuyerPreferenceChip, t: TFunction, language: str
     value = value === "Rent" ? t("rgeMatching.rent") : t("rgeMatching.buy");
   } else if (chip.id === "propertyTypes") {
     const types: Record<string, string> = {
-      Condo: t("inboxUi.condo"), House: t("inboxUi.house"), Townhouse: t("inboxUi.townhouse"),
+      Apartment: t("inboxUi.rentalApartment"), Condo: t("inboxUi.condo"), House: t("inboxUi.house"), Townhouse: t("inboxUi.townhouse"),
       "Multi-family": t("inboxUi.multiFamily"), Land: t("inboxUi.land"),
     };
     value = value.split(", ").map(type => types[type] ?? type).join(", ");
@@ -119,11 +129,11 @@ function ChipBadge({ chip, valueOnly }: { chip: BuyerPreferenceChip; valueOnly?:
     <span
       className={cn(
         "inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full border max-w-full",
-        chip.source === "explicit"
+        chip.source !== "inferred"
           ? "bg-violet-50 text-violet-800 border-violet-200"
           : "bg-gray-50 text-gray-700 border-gray-200",
       )}
-      title={chip.source === "inferred" ? inboxText("inboxUi.inferredFromConversation") : inboxText("inboxUi.savedExplicitly")}
+      title={chip.source === "realtor" ? inboxText("propertyMemory.realtorConfirmed") : chip.source === "inferred" ? inboxText("inboxUi.inferredFromConversation") : inboxText("inboxUi.savedExplicitly")}
     >
       {valueOnly ? (
         <span className="truncate" dir="auto">{display.value}</span>
@@ -144,13 +154,37 @@ export function BuyerPreferencesPanel({
   compact = false,
   readOnly = false,
   manualSetupOnly = false,
+  contactDetails = false,
 }: BuyerPreferencesPanelProps) {
-  const { t: inboxText } = useTranslation();
+  const { t: inboxText, i18n } = useTranslation();
+  const preferenceLabels = {
+    country: inboxText("propertyMemory.country"),
+    interiorSize: inboxText("propertyMemory.interiorSize"),
+    lotSize: inboxText("propertyMemory.lotSize"),
+    moveTimeline: inboxText("propertyMemory.moveTimeline"),
+    preferredAmenities: inboxText("propertyMemory.preferredAmenities"),
+    additionalRequirements: inboxText("propertyMemory.additionalRequirements"),
+    dealBreakers: inboxText("propertyMemory.dealBreakers"),
+    priceMin: inboxText("propertyMemory.priceMin"),
+    bathsMin: inboxText("propertyMemory.bathsMin"),
+  };
+  const periodLabels = {
+    day: inboxText("propertyMemory.day"),
+    week: inboxText("propertyMemory.week"),
+    month: inboxText("propertyMemory.month"),
+    year: inboxText("propertyMemory.year"),
+  };
+
   const fieldId = useId();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
   const [areas, setAreas] = useState("");
   const [budgetMax, setBudgetMax] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [period, setPeriod] = useState("");
+  const [clearConditional, setClearConditional] = useState(false);
+  const [clearAll, setClearAll] = useState(false);
+  const [extraEdits, setExtraEdits] = useState<Partial<Record<typeof extraPreferenceFields[number], string>>>({});
   const [beds, setBeds] = useState("");
   const [timeline, setTimeline] = useState("");
   const [propertyType, setPropertyType] = useState("");
@@ -178,6 +212,9 @@ export function BuyerPreferencesPanel({
 
   const apiRaw = data?.rawProfile ?? data?.profile;
   const rawForDisplay = apiRaw ?? initialProfile;
+  const profile = useMemo(() => normalizeForDisplay(rawForDisplay), [rawForDisplay]);
+  const seller = contactDetails ? data?.sellerProfile : undefined;
+  const verifiedEligibility = hasVerifiedContactEligibilityResponse(data);
 
   const resolvedChips = useMemo(() => {
     if (data?.chips && data.chips.length > 0) return data.chips;
@@ -193,9 +230,9 @@ export function BuyerPreferencesPanel({
   }, [resolvedChips]);
 
   const displayChips =
-    resolvedChips.length > 0 ? resolvedChips : stickyChipsRef.current;
+    apiRaw != null || resolvedChips.length > 0 ? resolvedChips : stickyChipsRef.current;
 
-  const eligible = hasVerifiedContactEligibilityResponse(data);
+  const eligible = verifiedEligibility;
 
   const profileForEdit = manualSetupOnly ? undefined : rawForDisplay;
 
@@ -203,6 +240,11 @@ export function BuyerPreferencesPanel({
     const p = profileForEdit as Record<string, { value?: unknown }> | undefined;
     setAreas((p?.targetAreas?.value as string[] | undefined)?.join(", ") || "");
     setBudgetMax(p?.priceMax?.value != null ? String(p.priceMax.value) : "");
+    setCurrency((p?.budgetCurrency?.value as string) || "");
+    setPeriod((p?.budgetPeriod?.value as string) || "");
+    setClearConditional(false);
+    setClearAll(false);
+    setExtraEdits({});
     setBeds(p?.bedsMin?.value != null ? String(p.bedsMin.value) : "");
     setTimeline((p?.timeline?.value as string) || "");
     setPropertyType((p?.propertyTypes?.value as string[] | undefined)?.[0] || "");
@@ -214,23 +256,67 @@ export function BuyerPreferencesPanel({
   const saveMutation = useMutation({
     mutationFn: async () => {
       const body: Record<string, unknown> = { confirmRealEstateEnrollment: true };
+      const clearFields: string[] = [];
+      const previous = normalizeForDisplay(profileForEdit);
       const areaList = areas.split(",").map((s) => s.trim()).filter(Boolean);
-      if (areaList.length) body.targetAreas = areaList;
+      if (areas !== (previous.targetAreas?.value ?? []).join(", ")) {
+        if (areaList.length) body.targetAreas = areaList;
+        else clearFields.push("targetAreas");
+      }
       const max = Number(budgetMax.replace(/[^0-9.]/g, ""));
-      if (Number.isFinite(max) && max > 0) body.priceMax = max;
+      const budgetChanged = budgetMax !== String(previous.priceMax?.value ?? "");
+      if (budgetChanged) {
+        if (Number.isFinite(max) && max > 0) body.priceMax = max;
+        else if (!budgetMax) clearFields.push("priceMax", "priceMin", "budgetCurrency", "budgetPeriod");
+      }
+      if ((budgetChanged && max > 0) || currency !== (previous.budgetCurrency?.value ?? "")) {
+        body.budgetCurrency = currency || null;
+      }
+      if ((budgetChanged && max > 0) || period !== (previous.budgetPeriod?.value ?? "")) {
+        body.budgetPeriod = period || null;
+      }
+      if (clearConditional) clearFields.push("conditionalBudgets");
       const bedsN = Number(beds);
-      if (Number.isFinite(bedsN) && bedsN > 0) body.bedsMin = bedsN;
-      if (timeline) body.timeline = timeline;
-      if (propertyType) body.propertyTypes = [propertyType];
-      if (financing) body.financingStatus = financing;
+      if (beds !== String(previous.bedsMin?.value ?? "")) {
+        if (Number.isFinite(bedsN) && bedsN > 0) body.bedsMin = bedsN;
+        else clearFields.push("bedsMin");
+      }
+      if (timeline !== (previous.timeline?.value ?? "")) {
+        if (timeline) body.timeline = timeline;
+        else clearFields.push("timeline");
+      }
+      if (propertyType !== (previous.propertyTypes?.value?.[0] ?? "")) {
+        if (propertyType) body.propertyTypes = [propertyType];
+        else clearFields.push("propertyTypes");
+      }
+      if (financing !== (previous.financingStatus?.value ?? "")) {
+        if (financing) body.financingStatus = financing;
+        else clearFields.push("financingStatus");
+      }
       const mh = mustHaves.split(",").map((s) => s.trim()).filter(Boolean);
-      if (mh.length) body.mustHaves = mh;
+      if (mustHaves !== (previous.mustHaves?.value ?? []).join(", ")) {
+        if (mh.length) body.mustHaves = mh;
+        else clearFields.push("mustHaves");
+      }
+      for (const key of extraPreferenceFields) {
+        if (!(key in extraEdits)) continue;
+        const value = extraEdits[key]?.trim();
+        if (!value) clearFields.push(key);
+        else if (key === "priceMin" || key === "bathsMin") body[key] = Number(value);
+        else if (key === "preferredAmenities" || key === "dealBreakers" || key === "additionalRequirements") {
+          body[key] = value.split(",").map(item => item.trim()).filter(Boolean);
+        } else body[key] = value;
+      }
+      body.clearFields = clearFields;
+      const payload = clearAll
+        ? { clearFields: Object.keys(buyerPreferenceExtractionPatchSchema.shape) }
+        : body;
 
       const res = await fetch(`/api/contacts/${contactId}/buyer-preferences`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify(body),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -276,6 +362,18 @@ export function BuyerPreferencesPanel({
   const showEligible = isFetched ? eligible : hasKnownChips;
   const showControls = !readOnly;
 
+  if (contactDetails && !eligible) {
+    if (!seller) return null;
+    return <section className="rounded-lg border bg-white p-4 space-y-2" dir={i18n.dir()}>
+      <h2 className="font-semibold">{inboxText("propertyMemory.title")} · {inboxText("propertyMemory.seller")}</h2>
+      <div className="flex flex-wrap gap-2 text-sm" dir="auto">
+        {[seller.propertyAddress?.value, seller.city?.value, seller.beds?.value != null &&
+          inboxText("propertyMemory.sellerBeds", { count: seller.beds.value })].filter(Boolean).map((value, index) =>
+          <span key={index} className="rounded bg-gray-50 px-2 py-1">{value}</span>)}
+      </div>
+      {seller.lastInboundAt && <p className="text-xs text-gray-500">{inboxText("crmUi.updated")} · {new Date(seller.lastInboundAt).toLocaleDateString(i18n.language)}</p>}
+    </section>;
+  }
   if (isFetched && !eligible && !manualSetupOnly) return null;
   if (!contactId) return null;
 
@@ -283,7 +381,8 @@ export function BuyerPreferencesPanel({
 
   return (
     <div
-      className={cn(compact ? "mt-0" : "mt-3")}
+      dir={i18n.dir()}
+      className={cn(contactDetails ? "rounded-lg border bg-white p-4" : compact ? "mt-0" : "mt-3")}
       data-testid="buyer-preferences-panel"
     >
       {manualSetupOnly ? (
@@ -294,13 +393,13 @@ export function BuyerPreferencesPanel({
       <div className={cn("flex items-center justify-between", compact ? "mb-0.5" : "mb-1")}>
         <span
           className={cn(
-            "font-semibold uppercase tracking-wide",
+            "font-semibold",
             compact
               ? "text-[9px] text-violet-600/90"
               : "text-[10px] text-gray-400",
           )}
         >
-          {inboxText("inboxUi.buyerPreferences")}
+          {inboxText("propertyMemory.title")}
         </span>
         <div className="flex items-center gap-0.5">
           {showControls && showEligible && (
@@ -352,11 +451,29 @@ export function BuyerPreferencesPanel({
         <p className={cn("text-gray-400 italic", compact ? "text-[10px]" : "text-[11px]")}>{inboxText("inboxUi.loading")}</p>
       ) : <p className="text-xs text-gray-400">{inboxText("rgeMatching.buyerEmpty")}</p>}
 
+      {(profile.lastMemoryAt || profile.agentConfirmedAt) && <p className="mt-2 text-xs text-gray-500">
+        {inboxText("crmUi.updated")} · {new Date([profile.agentConfirmedAt, profile.lastMemoryAt].filter(Boolean).sort().at(-1)!).toLocaleDateString(i18n.language)}
+        {profile.agentConfirmedAt && ` · ${inboxText("propertyMemory.realtorConfirmed")}`}
+      </p>}
+      {((profile.priceMin || profile.priceMax) && (
+        (profile.budgetCurrency && !profile.budgetCurrency.value) ||
+        (profile.transactionIntent?.value === "rent" && profile.budgetPeriod && !profile.budgetPeriod.value)
+      )) && <p className="mt-1 text-xs text-amber-800">{inboxText("propertyMemory.confirmBudget")}</p>}
+      {profile.conditionalBudgets?.value.map(budget => (
+        <p key={budget.condition} className="mt-1 text-xs" dir="auto">
+          {inboxText("propertyMemory.conditional")} · <bdi>{formatRegionalNumber(budget.maximum, i18n.language)} {budget.currency} {budget.period && periodLabels[budget.period]}</bdi> · <bdi>{budget.condition}</bdi>
+        </p>
+      ))}
+      {(["country", "interiorSize", "lotSize", "moveTimeline", "preferredAmenities", "additionalRequirements", "dealBreakers"] as const).map(key => (
+        profile[key]?.value?.length ? <p key={key} className="mt-1 text-xs">
+          {preferenceLabels[key]} · <bdi>{Array.isArray(profile[key]?.value) ? (profile[key]?.value as string[]).join(", ") : profile[key]?.value}</bdi>
+        </p> : null
+      ))}
       {extractMutation.isError && <p role="alert" className="text-xs text-red-600">{inboxText("rgeMatching.buyerRefreshError")}</p>}
       </>}
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="w-[calc(100%_-_2rem)] max-w-sm max-h-[90dvh] overflow-y-auto">
+        <DialogContent dir={i18n.dir()} className="w-[calc(100%_-_2rem)] max-w-sm max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-sm">{manualSetupOnly ? inboxText("inboxUi.setUpPropertyMatching2") : inboxText("inboxUi.editBuyerPreferences")}</DialogTitle>
             <p className="text-xs text-gray-500">{inboxText("inboxUi.savingConfirmsThisContactIsSeekingRealEstate")}</p>
@@ -370,6 +487,28 @@ export function BuyerPreferencesPanel({
               <Label htmlFor={`${fieldId}-budget`} className="text-xs">{inboxText("inboxUi.budgetMax")}</Label>
               <Input id={`${fieldId}-budget`} className="h-8 text-xs mt-1" value={budgetMax} onChange={(e) => setBudgetMax(e.target.value)} />
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs">{inboxText("propertyMemory.currency")}
+                <select value={currency} onChange={e => setCurrency(e.target.value)} className="mt-1 block w-full rounded border p-1.5">
+                  <option value="">{inboxText("propertyMemory.unknown")}</option>
+                  {[...new Set(["USD", "EUR", "ILS", "GBP", "CAD", "AUD", currency].filter(Boolean))].map(code => <option key={code}>{code}</option>)}
+                </select>
+              </label>
+              <label className="text-xs">{inboxText("propertyMemory.period")}
+                <select value={period} onChange={e => setPeriod(e.target.value)} className="mt-1 block w-full rounded border p-1.5">
+                  <option value="">{inboxText("propertyMemory.unknown")}</option>
+                  {Object.entries(periodLabels).map(([unit, label]) => <option key={unit} value={unit}>{label}</option>)}
+                </select>
+              </label>
+            </div>
+            {profile.profileStatus !== "empty" && <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={clearAll} onChange={e => setClearAll(e.target.checked)} />
+              {inboxText("propertyMemory.clearAll")}
+            </label>}
+            {!!profile.conditionalBudgets?.value.length && <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={clearConditional} onChange={e => setClearConditional(e.target.checked)} />
+              {inboxText("propertyMemory.clearConditional")}
+            </label>}
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <Label htmlFor={`${fieldId}-beds`} className="text-xs">{inboxText("inboxUi.bedsMin")}</Label>
@@ -427,6 +566,19 @@ export function BuyerPreferencesPanel({
               <Label htmlFor={`${fieldId}-requirements`} className="text-xs">{inboxText("inboxUi.mustHavesCommaSeparated")}</Label>
               <Input id={`${fieldId}-requirements`} className="h-8 text-xs mt-1" value={mustHaves} onChange={(e) => setMustHaves(e.target.value)} />
             </div>
+            {!manualSetupOnly && <details className="space-y-2">
+              <summary className="cursor-pointer text-xs">{inboxText("propertyMemory.moreFields")}</summary>
+              {extraPreferenceFields.map(key => {
+                const saved = profile[key]?.value;
+                return <label className="block text-xs" key={key}>
+                  {preferenceLabels[key]}
+                  <Input className="mt-1 h-8 text-xs" dir="auto"
+                    inputMode={key === "priceMin" || key === "bathsMin" ? "decimal" : undefined}
+                    value={extraEdits[key] ?? (Array.isArray(saved) ? saved.join(", ") : String(saved ?? ""))}
+                    onChange={e => setExtraEdits(edits => ({ ...edits, [key]: e.target.value }))} />
+                </label>;
+              })}
+            </details>}
           </div>
           {saveMutation.error && <p role="alert" className="text-xs text-red-600">{inboxText("rgeMatching.buyerSaveError")}</p>}
           <DialogFooter>
