@@ -1,4 +1,4 @@
-import { isMobileDiagnosticsActive, recordMobileTiming } from "@/lib/mobileDiagnostics";
+import { isMobileDiagnosticsActive, recordMobileActionable, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { differenceInCalendarDays } from "date-fns";
 import { crmTagLabel } from "@/lib/crmPresentation";
 import { InboxReplyConflict } from "@/components/InboxReplyConflict";
@@ -964,6 +964,7 @@ export function UnifiedInbox() {
 
   const {
     data: inboxData,
+    dataUpdatedAt: inboxDataUpdatedAt,
     isPending: inboxPending,
     isFetching: inboxIsFetching,
     isRefetching: inboxIsRefetching,
@@ -3410,7 +3411,7 @@ export function UnifiedInbox() {
 
   const diagnosticsActionable = !selectedContactId ? !inboxPending && !showListError : Boolean(contact) && !messagesLoading;
   useEffect(() => {
-    if (diagnosticsActionable) recordMobileTiming("first-actionable");
+    if (diagnosticsActionable) recordMobileActionable(selectedContactId ? undefined : inboxDataUpdatedAt);
   }, [diagnosticsActionable, selectedContactId]);
 
   return (

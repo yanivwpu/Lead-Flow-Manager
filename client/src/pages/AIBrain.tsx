@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { AiTestChat } from "@/components/AiTestChat";
 import { useEcommercePilot } from "@/lib/ecommercePilot";
@@ -296,11 +297,12 @@ function AIBrainContent() {
   };
   
   // AI settings query - enabled for anyone with AI access (AI Assist or Full AI Brain)
-  const { data: aiSettings, isLoading: settingsLoading } = useQuery({
+  const { data: aiSettings, isLoading: settingsLoading, isError: settingsError, dataUpdatedAt: settingsUpdatedAt } = useQuery({
     queryKey: ["/api/ai/settings"],
     enabled: !subscriptionLoading && (hasAIAssist || effectiveHasAIBrain),
     retry: false,
   });
+  useMobileDataReadiness(!settingsLoading && !settingsError, settingsUpdatedAt);
   const whatsappAuto = (aiSettings as AISettings | undefined)?.rgeWhatsAppAuto;
   const whatsappHoldLabels: Record<string, string> = {
     unverified_intent: t("brain3d.whatsappHold.unverified_intent"),

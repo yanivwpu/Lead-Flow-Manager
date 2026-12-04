@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import { isRgeBuyerQualificationWorkflow } from "@shared/rgePaths";
 import { useAuth } from "@/lib/auth-context";
 import { withUserQueryScope } from "@/lib/accountQueryScope";
@@ -1205,11 +1206,12 @@ export function Workflows() {
 
   // ─── Queries ──────────────────────────────────────────────────────────────
 
-  const { data: workflows = [], isLoading, isError: workflowsError, refetch: refetchWorkflows } = useQuery<Workflow[]>({
+  const { data: workflows = [], isLoading, isError: workflowsError, dataUpdatedAt: primaryDataUpdatedAt, refetch: refetchWorkflows } = useQuery<Workflow[]>({
     queryKey: ["/api/workflows"],
     retry: false,
     enabled: workflowsEnabled && !subscriptionLoading,
   });
+  useMobileDataReadiness(!isLoading && !workflowsError, primaryDataUpdatedAt);
   const { data: dripCampaigns = [], isLoading: isLoadingCampaigns, isError: campaignsError, refetch: refetchCampaigns } = useQuery<DripCampaign[]>({
     queryKey: ["/api/drip-campaigns"],
     retry: false,

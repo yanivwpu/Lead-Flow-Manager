@@ -638,6 +638,10 @@ async function runDiagnosticsRegression() {
     await page.evaluate(() => {
       window.dispatchEvent(new Event("vite:preloadError"));
     });
+    await page.getByTestId("mobile-nav-contacts").tap();
+    await page.locator('[data-testid^="row-contact-"]:visible').first().waitFor();
+    await page.getByTestId("mobile-nav-inbox").tap();
+    await page.locator('[data-testid^="inbox-item-"]').first().waitFor();
     await page.getByTestId("mobile-nav-more").tap();
     await page.getByTestId("mobile-menu-settings").tap();
     await page.getByRole("button", { name: "View timing report" }).tap();
@@ -647,6 +651,10 @@ async function runDiagnosticsRegression() {
     for (const event of ["auth-ready", "shell-ready", "route-commit", "first-actionable", "chunk-failed"]) {
       assert.ok(eventNames.includes(event), event);
     }
+    assert.ok(parsed.events.some((item: { event: string; route: string; source?: string }) =>
+      item.event === "tap-to-actionable" && item.route === "contacts" && item.source === "fresh"));
+    assert.ok(parsed.events.some((item: { event: string; route: string; source?: string }) =>
+      item.event === "tap-to-actionable" && item.route === "inbox" && item.source === "cached"));
     assert.ok(parsed.resources.some((resource: { kind: string }) => resource.kind === "inbox"));
     assert.ok(diagnosticHeaders.includes("1"));
     assert.doesNotMatch(report, /fixture-contact|fixture-thread|audit-user|localhost|127\.0\.0\.1|Fixture Contact/);

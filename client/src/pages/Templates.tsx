@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import { templateStatusLabel, templateCategoryLabel } from "@/lib/outreachPresentation";
 import { useInboxDraftClaim, type ReplySnapshot } from "@/lib/useInboxCollaboration";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -851,11 +852,12 @@ export function Templates() {
     };
   }, [templatesEnabled, user, queryClient]);
 
-  const { data: templatesApiData, isLoading: templatesLoading } = useQuery<MessageTemplate[]>({
+  const { data: templatesApiData, isLoading: templatesLoading, isError: templatesError, dataUpdatedAt: templatesUpdatedAt } = useQuery<MessageTemplate[]>({
     queryKey: ["/api/templates"],
     enabled: !!templatesEnabled,
   });
 
+  useMobileDataReadiness(!templatesLoading && !templatesError, templatesUpdatedAt);
   /** Defensive: never treat non-array JSON as iterable (avoids empty UI + runtime errors). */
   const templates = useMemo(
     () => (Array.isArray(templatesApiData) ? templatesApiData : []),

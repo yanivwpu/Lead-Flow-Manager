@@ -5,19 +5,54 @@ const MAX_RESOURCES = 120;
 const MAX_MS = 15 * 60_000;
 
 type EventName = "shell-ready" | "route-commit" | "first-actionable" |
+  "tap-to-route" | "tap-to-actionable" | "foreground" | "background" |
   "auth-start" | "auth-ready" | "locale-loaded" | "chunk-failed" |
   "socket-open" | "socket-closed" | "socket-reconnect" | "catchup-settled" |
   "shell-socket-open" | "shell-socket-closed" | "shell-socket-reconnect";
 
 const routeNames = ["inbox", "contacts", "followups", "settings", "workflows", "integrations",
-  "ai-brain", "templates", "ecommerce-growth-engine", "sales-catalog", "campaigns"];
+  "ai-brain", "templates", "ecommerce-growth-engine", "sales-catalog", "campaigns", "prospect-ai", "chatbot", "widget", "search", "help"];
 
-function routeCategory() {
-  const segment = location.pathname.split("/")[2];
-  return location.pathname.startsWith("/app/") && routeNames.includes(segment) ? segment : "other";
+function routeCategory(pathname = location.pathname) {
+  const segment = pathname.split("/")[2];
+  return pathname.startsWith("/app/") && routeNames.includes(segment) ? segment : "other";
 }
 
-const events: Array<{ event: EventName; route: string; atMs: number; durationMs?: number }> = [];
+type DataSource = "cached" | "fresh";
+const events: Array<{ event: EventName; route: string; atMs: number; durationMs?: number; source?: DataSource }> = [];
+let navigationTap: { route: string; start: number; wallTime: number; committed: boolean; actionable: boolean } | undefined;
+
+function recordNavigationTap(event: MouseEvent) {
+  if (!isMobileDiagnosticsActive() || !event.isTrusted || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+  const link = event.target.closest<HTMLAnchorElement>("a[href]");
+  if (!link || link.download || (link.target && link.target !== "_self")) return;
+  const target = new URL(link.href);
+  const route = routeCategory(target.pathname);
+  if (target.origin !== location.origin || target.href === location.href || route === "other") return;
+  const now = performance.now();
+  const start = event.timeStamp > 0 && event.timeStamp <= now ? event.timeStamp : now;
+  navigationTap = { route, start, wallTime: Date.now() - (now - start), committed: false, actionable: false };
+}
+
+export function recordMobileRouteCommit() {
+  recordMobileTiming("route-commit");
+  const tap = navigationTap;
+  if (tap && !tap.committed && tap.route === routeCategory() && performance.now() - tap.start <= 30_000) {
+    tap.committed = true;
+    recordMobileTiming("tap-to-route", tap.start);
+  }
+}
+
+export function recordMobileActionable(dataUpdatedAt?: number) {
+  recordMobileTiming("first-actionable");
+  const tap = navigationTap;
+  if (tap && !tap.actionable && tap.route === routeCategory() && performance.now() - tap.start <= 30_000) {
+    tap.actionable = true;
+    const source = dataUpdatedAt ? (dataUpdatedAt < tap.wallTime ? "cached" : "fresh") : undefined;
+    recordMobileTiming("tap-to-actionable", tap.start, source);
+  }
+}
 let expires = 0;
 
 function round(value: number) {
@@ -35,6 +70,11 @@ export function initMobileDiagnostics() {
   } catch { /* Storage is optional. */ }
   if (isMobileDiagnosticsActive()) {
     window.addEventListener("vite:preloadError", () => recordMobileTiming("chunk-failed"));
+    document.addEventListener("click", recordNavigationTap, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", () => {
+      navigationTap = undefined;
+      recordMobileTiming(document.hidden ? "background" : "foreground");
+    });
   }
 }
 
@@ -51,16 +91,18 @@ export function startMobileDiagnostics() {
 export function stopMobileDiagnostics() {
   expires = 0;
   events.length = 0;
+  navigationTap = undefined;
   try { sessionStorage.removeItem(KEY); } catch { /* Storage is optional. */ }
 }
 
-export function recordMobileTiming(event: EventName, startedAt?: number) {
+export function recordMobileTiming(event: EventName, startedAt?: number, source?: DataSource) {
   if (!isMobileDiagnosticsActive() || events.length >= MAX_EVENTS) return;
   const now = performance.now();
   events.push({
     event,
     route: routeCategory(),
     atMs: round(now),
+    ...(source ? { source } : {}),
     ...(startedAt !== undefined ? { durationMs: round(now - startedAt) } : {}),
   });
 }
