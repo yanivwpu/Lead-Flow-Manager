@@ -161,7 +161,7 @@ export function Sidebar() {
           <TrialSetupCluster sidebarCollapsed={collapsed} />
         </div>
 
-        <nav id="desktop-sidebar-navigation" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-2 overscroll-contain [scrollbar-width:thin] [scrollbar-gutter:stable]">
+        <nav id="desktop-sidebar-navigation" className={cn("min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-2 overscroll-contain [scrollbar-width:thin]", collapsed ? "px-1 [scrollbar-gutter:stable_both-edges]" : "px-3 [scrollbar-gutter:stable]")}>
           {categories.map((category) => {
             const isCategoryCollapsed = collapsedCategories.includes(category.id);
             return (
@@ -184,7 +184,8 @@ export function Sidebar() {
                     const isCommerce = item.id === "ecommerceGrowthEngine";
                     const isActive = item.active && (collapsed || !isCommerce);
                     const linkClasses = cn(
-                      "group my-0.5 flex h-10 w-full min-w-0 items-center overflow-hidden rounded-lg border-s border-s-transparent ps-[9px] pe-1 transition-colors",
+                      "group my-0.5 flex h-10 min-w-0 items-center rounded-lg transition-colors",
+                      collapsed ? "mx-auto w-10 shrink-0 justify-center overflow-visible" : "w-full overflow-hidden border-s border-s-transparent ps-[9px] pe-1",
                       isActive
                         ? "border-s-gray-300 bg-white/15 font-medium text-white"
                         : "text-gray-200 hover:bg-white/10 hover:text-white",
@@ -194,10 +195,10 @@ export function Sidebar() {
                         <span className="relative inline-flex shrink-0">
                           <item.icon className={cn("h-5 w-5", isActive ? "text-white" : "text-gray-300 group-hover:text-white")} />
                           {item.href === "/app/inbox" ? (
-                            <InboxActivityNavBadge testId="sidebar-inbox-activity-badge" />
+                            <InboxActivityNavBadge testId="sidebar-inbox-activity-badge" className={collapsed ? "min-w-[15px] -end-2" : undefined} />
                           ) : null}
                         </span>
-                        <span className={cn("ms-3 min-w-0 truncate text-sm transition-opacity", sidebarMotion, collapsed && "opacity-0")}>
+                        <span className={cn("min-w-0 truncate text-sm transition-opacity", sidebarMotion, collapsed ? "hidden" : "ms-3")}>
                           {item.label}
                         </span>
                       </>
@@ -264,7 +265,7 @@ export function Sidebar() {
           })}
         </nav>
 
-        <div className="shrink-0 border-t border-gray-700 px-3 pb-3 pt-3">
+        <div className={cn("shrink-0 border-t border-gray-700 pb-3 pt-3", collapsed ? "px-1" : "px-3")}>
           <SidebarSection visible={!collapsed}>
             <div className="w-[175px]">
               {user && (
@@ -286,10 +287,10 @@ export function Sidebar() {
                 onClick={logout}
                 data-testid="button-logout"
                 aria-label={t("common.logout", "Logout")}
-                className="flex h-10 w-full items-center overflow-hidden rounded-lg ps-[10px] text-gray-300 transition-colors hover:bg-red-500/15 hover:text-red-200"
+                className={cn("flex h-10 items-center overflow-hidden rounded-lg text-gray-300 transition-colors hover:bg-red-500/15 hover:text-red-200", collapsed ? "mx-auto w-10 justify-center" : "w-full ps-[10px]")}
               >
                 <LogOut className="h-5 w-5 shrink-0" />
-                <span className={cn("ms-3 whitespace-nowrap font-medium transition-opacity", sidebarMotion, collapsed && "opacity-0")}>
+                <span className={cn("whitespace-nowrap font-medium transition-opacity", sidebarMotion, collapsed ? "hidden" : "ms-3")}>
                   {t("common.logout", "Logout")}
                 </span>
               </button>
