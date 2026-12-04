@@ -599,10 +599,6 @@ export function UnifiedInbox() {
               queryClient.invalidateQueries({
                 queryKey: ["/api/contacts", msg.contactId],
               });
-              void queryClient.refetchQueries({
-                queryKey: ["/api/contacts", msg.contactId],
-                type: "active",
-              });
             }
           } else if (msg.type === "ai_review_draft") {
             if (typeof msg.contactId === "string" && msg.contactId) {
@@ -612,10 +608,6 @@ export function UnifiedInbox() {
               queryClient.invalidateQueries({
                 queryKey: ["/api/contacts", msg.contactId, "timeline"],
               });
-              void queryClient.refetchQueries({
-                queryKey: [`/api/contacts/${msg.contactId}/timeline?limit=60`],
-                type: "active",
-              });
             }
           } else if (msg.type === "new_message") {
             queryClient.refetchQueries({ queryKey: ["/api/inbox"], type: "active" });
@@ -623,10 +615,6 @@ export function UnifiedInbox() {
             if (typeof msg.contactId === "string" && msg.contactId) {
               queryClient.invalidateQueries({
                 queryKey: ["/api/contacts", msg.contactId],
-              });
-              void queryClient.refetchQueries({
-                queryKey: ["/api/contacts", msg.contactId],
-                type: "active",
               });
             }
             if (msg.replyWindowReopened) {
@@ -670,10 +658,6 @@ export function UnifiedInbox() {
             }
             queryClient.invalidateQueries({
               queryKey: [`/api/contacts/${contactId}/buyer-preferences`],
-            });
-            void queryClient.refetchQueries({
-              queryKey: [`/api/contacts/${contactId}/buyer-preferences`],
-              type: "active",
             });
             scheduleInventoryMatchesRefetch(queryClient, contactId, {
               debounceMs: 400,
