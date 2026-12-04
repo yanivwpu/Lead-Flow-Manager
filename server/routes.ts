@@ -10788,7 +10788,7 @@ export async function registerRoutes(
   });
 
   // Get unified inbox - recent page, or server-side search via ?q= (min 2 chars).
-  app.get("/api/inbox", requireInboxWorkspace, async (req, res) => {
+  app.get("/api/inbox", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
     markInboxAuthorized();
     const t0 = Date.now();
     const userId = req.user?.id ?? null;

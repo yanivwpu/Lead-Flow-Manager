@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import { once } from "node:events";
 import {
   markInboxAuthorized, sendTimedInboxJson, startInboxPoolWait, startInboxRequestTiming,
@@ -13,7 +14,7 @@ test("Inbox timing is bounded and only emitted for opted-in authorized responses
   const app = express();
   app.set("json replacer", (key: string, value: unknown) => key === "privateFixture" ? undefined : value);
   app.use(startInboxRequestTiming);
-  app.get("/api/inbox", async (req, res) => {
+  app.get("/api/inbox", rateLimit({ windowMs: 60_000, limit: 4, legacyHeaders: false }), async (req, res) => {
     if (!req.get("X-Fixture-Auth")) return res.sendStatus(403);
     markInboxAuthorized();
     await timeInboxEnrichment(() => timeInboxSql(Promise.resolve().then(() => startInboxPoolWait()?.())));
@@ -37,6 +38,11 @@ test("Inbox timing is bounded and only emitted for opted-in authorized responses
     process.env.MOBILE_DIAGNOSTICS_ENABLED = "0";
     const disabled = await fetch(url, { headers: { "X-CRM-Diagnostics": "1", "X-Fixture-Auth": "1" } });
     assert.equal(disabled.headers.get("Server-Timing"), null);
+    process.env.MOBILE_DIAGNOSTICS_ENABLED = "1";
+    const blocked = await fetch(url, { headers: { "X-CRM-Diagnostics": "1", "X-Fixture-Auth": "1" } });
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get("Retry-After")) > 0);
+    assert.equal(blocked.headers.get("Server-Timing"), null);
   } finally {
     if (saved === undefined) delete process.env.MOBILE_DIAGNOSTICS_ENABLED;
     else process.env.MOBILE_DIAGNOSTICS_ENABLED = saved;
