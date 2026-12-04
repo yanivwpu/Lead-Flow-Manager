@@ -1,3 +1,4 @@
+import { isMobileDiagnosticsActive, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { differenceInCalendarDays } from "date-fns";
 import { crmTagLabel } from "@/lib/crmPresentation";
 import { InboxReplyConflict } from "@/components/InboxReplyConflict";
@@ -543,13 +544,17 @@ export function UnifiedInbox() {
     let reconnectTimer: ReturnType<typeof setTimeout>;
     let destroyed = false;
 
+    let attempts = 0;
     const connect = () => {
       if (destroyed) return;
+      if (attempts++ > 0) recordMobileTiming("socket-reconnect");
+      const startedAt = performance.now();
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
 
       presenceSocket.current=ws;
       ws.onopen = () => {
+        recordMobileTiming("socket-open", startedAt);
         ws!.send(JSON.stringify({ type: "auth", userId: user.id, userName: user.name || "Agent" }));
         if(presenceRoom.current)ws!.send(JSON.stringify({type:"join_chat",chatId:presenceRoom.current}));
         heartbeat = setInterval(() => {
@@ -568,7 +573,15 @@ export function UnifiedInbox() {
             activityTimers.current=[setTimeout(()=>setTeammateActivity(current=>current.map(v=>({...v,isTyping:false}))),6500),setTimeout(()=>setTeammateActivity([]),46000)];
           }
           if (msg.type === "inbox_resync" || msg.type === "auth_success") {
-            queryClient.invalidateQueries({queryKey:["/api/inbox"]});queryClient.invalidateQueries({queryKey:["/api/conversations"]});queryClient.invalidateQueries({queryKey:["/api/contacts"]});
+            const refreshInbox = queryClient.invalidateQueries({queryKey:["/api/inbox"]});
+            const refreshMessages = queryClient.invalidateQueries({queryKey:["/api/conversations"]});
+            void queryClient.invalidateQueries({queryKey:["/api/contacts"]});
+            if (isMobileDiagnosticsActive()) {
+              const startedAt = performance.now();
+              void Promise.allSettled([refreshInbox, refreshMessages]).then(() => {
+                recordMobileTiming("catchup-settled", startedAt);
+              });
+            }
           }
           if (["note_changed", "ai_control_changed"].includes(msg.type) && typeof msg.contactId === "string") {
             queryClient.invalidateQueries({ queryKey: [`/api/contacts/${msg.contactId}/timeline?limit=60`] });
@@ -672,6 +685,7 @@ export function UnifiedInbox() {
       };
 
       ws.onclose = (evt) => {
+        if (!destroyed) recordMobileTiming("socket-closed");
         setTeammateActivity([]);presenceSocket.current=null;for(const timer of activityTimers.current)clearTimeout(timer);
         clearInterval(heartbeat);
         if (!destroyed) {
@@ -975,6 +989,7 @@ export function UnifiedInbox() {
         credentials: "include",
         cache: "no-store",
         signal,
+        headers: isMobileDiagnosticsActive() ? { "X-CRM-Diagnostics": "1" } : undefined,
       });
       if (!res.ok) {
         throw new Error(`${res.status}: ${await res.text()}`);
@@ -3392,6 +3407,11 @@ export function UnifiedInbox() {
     inboxData,
     pinnedRowCount: sessionPins.length,
   });
+
+  const diagnosticsActionable = !selectedContactId ? !inboxPending && !showListError : Boolean(contact) && !messagesLoading;
+  useEffect(() => {
+    if (diagnosticsActionable) recordMobileTiming("first-actionable");
+  }, [diagnosticsActionable, selectedContactId]);
 
   return (
     <div className="flex h-full bg-white overflow-hidden w-full max-w-full" data-testid="unified-inbox">

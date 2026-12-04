@@ -1,4 +1,13 @@
 {
+  "mobileDiagnostics": {
+    "title": "Mobile performance diagnostics",
+    "description": "Record timing in this tab for 15 minutes. A report contains no messages, customer details, or full URLs. Return here to view and copy it.",
+    "start": "Start and open Inbox",
+    "report": "View timing report",
+    "stop": "Stop and clear",
+    "active": "Diagnostics are active in this tab.",
+    "unavailable": "Diagnostics expired or session storage is unavailable."
+  },
   "propertyMemory": {
     "priceMin": "Minimum budget",
     "bathsMin": "Minimum bathrooms",

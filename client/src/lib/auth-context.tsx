@@ -1,3 +1,4 @@
+import { recordMobileTiming, stopMobileDiagnostics } from "./mobileDiagnostics";
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useLocation } from "wouter";
 import i18n from "@/lib/i18n";
@@ -102,7 +103,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const prevId = userRef.current?.id ?? null;
     const nextId = next?.id ?? null;
     if (prevId !== nextId) {
-      if (prevId) setSessionAligned(false);
+      if (prevId) {
+        setSessionAligned(false);
+        stopMobileDiagnostics();
+      }
       clearExplicitLanguageSelection();
       if (nextId) restoreLoginLanguage(nextId, next?.loginLanguage);
       else clearLoginLanguage();
@@ -180,11 +184,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [replaceSessionUser]);
 
   useEffect(() => {
+    const startedAt = performance.now();
+    recordMobileTiming("auth-start");
     (async () => {
       try {
         await refreshSession();
       } finally {
         setIsLoading(false);
+        recordMobileTiming("auth-ready", startedAt);
       }
     })();
   }, [refreshSession]);
