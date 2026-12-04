@@ -554,6 +554,10 @@ export function UnifiedInbox() {
       if (destroyed || listRefreshRunning || listRefreshTimer) return;
       listRefreshTimer = setTimeout(async () => {
         listRefreshTimer = undefined;
+        if (queryClient.isFetching({ queryKey: ["/api/inbox"] })) {
+          scheduleListRefresh();
+          return;
+        }
         listRefreshPending = false;
         listRefreshRunning = true;
         try {
