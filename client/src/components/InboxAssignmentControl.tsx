@@ -30,9 +30,9 @@ export function InboxAssignmentControl({ assignedTo, members, actorId, onAssign,
       className={`inline-flex min-w-0 max-w-full items-center text-start disabled:cursor-default ${compact
         ? "flex-col gap-0.5 rounded-md px-1 py-1 hover:bg-gray-100"
         : `gap-2 px-2 rounded-lg border py-1.5 ${assignedTo ? "border-emerald-200 bg-emerald-50/60" : "border-dashed border-slate-300 bg-white"}`}`}
-      data-testid={compact ? "button-ai-assign" : "inbox-assigned-to"} aria-label={`${t("inboxTeam.assignedTo")}: ${name}`}>
+      data-testid={compact ? "button-ai-assign" : "inbox-assigned-to"} title={`${t("inboxTeam.assignedTo")}: ${name}`} aria-label={`${t("inboxTeam.assignedTo")}: ${name}`}>
       {compact ? <UserRound className="size-3 text-gray-500" aria-hidden /> : <AssigneeAvatar assignedTo={assignedTo} members={members} />}
-      <span className="min-w-0"><span className={compact ? "sr-only" : "block text-[10px] leading-tight text-slate-500"}>{t("inboxTeam.assignedTo")}</span><span className={`${compact ? "max-w-[3.25rem] text-[10px]" : "max-w-[9rem] text-xs"} block truncate font-medium text-slate-800`}>{name}</span></span>
+      <span className="min-w-0"><span className={compact ? "sr-only" : "block text-[10px] leading-tight text-slate-500"}>{t("inboxTeam.assignedTo")}</span><span className={`${compact ? "max-w-[3.25rem] text-[10px]" : "max-w-[9rem] text-xs"} block truncate font-medium text-slate-800`}>{compact ? t(assignedTo ? "crmUi.assigned" : "inboxTeam.assignAction") : name}</span></span>
       {canEdit && !compact && <ChevronDown className="h-3 w-3 shrink-0 text-slate-500" aria-hidden />}
     </button></PopoverTrigger>
     <PopoverContent className="w-56 p-1.5" align="start">
