@@ -1228,6 +1228,29 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.equal(matching.priceMax, 900);
 
 
+  const previousInventoryFlag = process.env.INVENTORY_CONNECTOR_ENABLED;
+  process.env.INVENTORY_CONNECTOR_ENABLED = "true";
+  t.after(() => {
+    if (previousInventoryFlag === undefined) delete process.env.INVENTORY_CONNECTOR_ENABLED;
+    else process.env.INVENTORY_CONNECTOR_ENABLED = previousInventoryFlag;
+  });
+  let matchRequests = 0;
+  Object.assign(integrated, { matchProperties: async (contactId: string, workspace: string, options: { includeSheets?: boolean }) => {
+    matchRequests++;
+    assert.deepEqual([contactId, workspace, options.includeSheets], ["contact", "owner", true]);
+    return { matches: [{ listingId: "private-listing-id", score: 90, reasons: ["Matches preferred area"],
+      listing: { city: "Barcelona", propertyType: "condo" } }] };
+  } });
+  await ingest("Do you have anything available?");
+  assert.equal(matchRequests, 1, "retry does not invoke matching again after acceptance");
+  assert.match((rows.at(-1) as Message).content ?? "", /flagged.*review|marqué.*revise|בדיקת/iu);
+  assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /private-listing-id/);
+  const reviews = await pg.query<{ event_data: { status: string } }>(
+    "SELECT event_data FROM activity_events WHERE event_data->>'kind' = 'rge_property_recommendation_review'",
+  );
+  assert.deepEqual(reviews.rows.map(row => row.event_data.status), ["pending_approval"]);
+
+
   await applyManualBuyerPreferencePatch("owner", "contact", {
     bedsMin: { ...field(2, "manual correction"), source: "explicit" },
   });

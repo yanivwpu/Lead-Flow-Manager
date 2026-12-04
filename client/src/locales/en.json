@@ -5746,6 +5746,8 @@
     "chooseYear": "Choose year"
   },
   "inboxUi": {
+    "propertyReviewReady": "Property matches ready for Realtor review",
+    "propertyReviewUnavailable": "Property availability needs Realtor review",
     "addToPipeline": "Add to pipeline",
     "whatsappSetupIncomplete": "WhatsApp setup incomplete — finish WhatsApp setup in Settings to send messages.",
     "conversationOpen": "Open",

@@ -32,7 +32,7 @@ import {
 import { readBuyerPreferenceProfile, loadPersistedBuyerPreferenceProfile } from "../buyerPreferenceService";
 import { storage } from "../storage";
 import { canUseInventoryConnector } from "./inventoryGate";
-import { countActiveListingsForUser, createDirectShareLinkForUserListing, fetchMatchingPoolListings, getAgentShareExclusionCountsForUser, resolveMatchingListingLimitForUser } from "./inventoryDb";
+import { countActiveListingsForUser, createDirectShareLinkForUserListing, fetchMatchingPoolListings, getAgentShareExclusionCountsForUser, listInventorySources, resolveMatchingListingLimitForUser } from "./inventoryDb";
 import { normalizeListingCompliance } from "@shared/inventory/inventoryListingCompliance";
 import { canDirectShareListing, isCopilotAgentShareListing } from "@shared/inventory/publicListingPublication";
 import { getAppOrigin } from "../urlOrigins";
@@ -191,6 +191,7 @@ export async function findMatchingListingsForContact(
     includeDiagnostics?: boolean;
     agentInbox?: { includeMls: boolean };
     includeSheets?: boolean;
+    requireCurrentInventory?: boolean;
   },
 ): Promise<InventoryMatchesResponse & { httpStatus?: number; buyerMatchingTraceId?: string }> {
   const buyerMatchingTraceId =
@@ -327,7 +328,19 @@ export async function findMatchingListingsForContact(
     };
   }
 
-  const rows = poolFetch.listings;
+  // Reconciliation runs every six hours. Allow one missed run while requiring
+  // a successful, connected source. Sheets applies its own snapshot freshness.
+  const now = Date.now();
+  const currentSourceIds = options?.requireCurrentInventory && poolFetch.listings.length
+    ? new Set((await listInventorySources(userId)).filter(source =>
+        source.isActive && source.connectionStatus === "connected" && source.lastSyncStatus === "success" &&
+        source.lastSyncAt && source.lastSyncAt.getTime() <= now &&
+        now - source.lastSyncAt.getTime() < 12 * 60 * 60_000,
+      ).map(source => source.id))
+    : undefined;
+  const rows = currentSourceIds
+    ? poolFetch.listings.filter(row => row.status === "active" && currentSourceIds.has(row.sourceId))
+    : poolFetch.listings;
   const cappedAfterHardFilters = poolFetch.cappedAfterHardFilters;
 
   const mlsInputs = rows
@@ -338,7 +351,9 @@ export async function findMatchingListingsForContact(
       }),
     )
     .map(inventoryListingToMatchInput);
-  const sheetsInputs = sheetsRows.map(inventoryListingToMatchInput);
+  const sheetsInputs = sheetsRows
+    .filter(row => !options?.requireCurrentInventory || row.status === "active")
+    .map(inventoryListingToMatchInput);
   const inputs = [...mlsInputs, ...sheetsInputs];
   const dbCandidatesAfterHardFilters = poolFetch.dbCandidatesAfterHardFilters +
     sheetsInputs.filter(listing => passesMatchingPoolHardGates(listing, criteria)).length;

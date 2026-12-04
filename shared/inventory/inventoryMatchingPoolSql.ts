@@ -126,7 +126,7 @@ export function buildMatchingPoolProfileSqlConditions(criteria: BuyerMatchCriter
   }
 
   if (criteria.priceMax != null && !needsPeriodConversion) {
-    const maxCents = Math.round(criteria.priceMax * 100);
+    const maxCents = Math.ceil((criteria.poolBudgetMax ?? criteria.priceMax) * 100);
     conditions.push(
       sql`(${pc} IS NULL OR ${pc} <= ${maxCents})`,
     );

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
-import { automationTimerJobs, inboxSendAttempts, type AutomationTimerJob } from "@shared/schema";
+import { activityEvents, automationTimerJobs, inboxSendAttempts, type AutomationTimerJob } from "@shared/schema";
 import { classifyRgeWhatsAppTurn, fairHousingConcern, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
 import { isProspectEmailUnsubscribeSignal } from "@shared/prospectEmailSuppression";
 import { customerAuthoredText } from "@shared/buyerPreferenceEvidence";
@@ -22,10 +22,12 @@ import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
-import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
+import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, isHousingAvailabilityFollowUp, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
+import { isInventoryConnectorEnabled } from "./inventory/inventoryGate";
+import { findMatchingListingsForContact } from "./inventory/inventoryMatchingService";
 import { draftRgeWhatsAppReply } from "./rgeWhatsAppDraft";
 import { RGE_WHATSAPP_REPLY_JOB as KIND, releaseWhatsAppReply, type WhatsAppReplyTurn as TurnJob } from "./rgeWhatsAppOutbox";
 
@@ -134,6 +136,7 @@ type ReplyDependencies = {
   send: typeof channelService.sendMessage;
   rateLimit: typeof consumeRateLimit;
   humanTyping: typeof hasInboxHumanTyping;
+  matchProperties?: typeof findMatchingListingsForContact;
 };
 
 const housingIntentResponse = z.object({
@@ -463,7 +466,83 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       es: "Aún no hay un horario confirmado. ¿Qué días u horarios te vienen bien para hablar con el agente inmobiliario?",
       he: "עדיין אין שעה מאושרת לשיחה. באילו ימים או שעות נוח לך לדבר עם המתווך?",
     }[classification.locale];
-  } else if (!safeRedirect && context) {
+  }
+  const persistPreferences = async () => {
+    if (!context || safeRedirect || fairHousingConcern(inquiry)) return { ok: true } as const;
+    const live = await load();
+    if (!live.inbound) return { superseded: live.reason } as const;
+    if (live.inbound.content !== inboundText ||
+        live.control.generationEpoch !== state.control.generationEpoch) return { superseded: "turn_superseded" } as const;
+    try {
+      await saveVerifiedHousingPreferences(
+        live.contact, live.inbound, buyerPreferenceEventTime(live.inbound) ?? new Date(turn.receivedAtMs).toISOString(), inquiry, context,
+        anchor?.context ?? resolved.verifiedContext, continuation?.updates.budgetCondition,
+        async () => {
+          const latest = await load();
+          return !!latest.inbound && latest.inbound.content === inboundText &&
+            latest.control.generationEpoch === state.control.generationEpoch;
+        },
+      );
+      return { ok: true } as const;
+    } catch {
+      console.warn("[RGE WhatsApp AI] Preference write unavailable", { jobId: job.id });
+      return { ok: false } as const;
+    }
+  };
+
+  const seeksInventory = !safeRedirect && !requestId && !fairHousingConcern(inquiry) &&
+    isInventoryConnectorEnabled() && (context?.kind === "buyer" || context?.kind === "rental") &&
+    (continuation?.availabilityRequest || isHousingAvailabilityFollowUp(inquiry));
+  let reviewedProfile: string | undefined;
+  const inventoryPreferences = seeksInventory ? await persistPreferences() : undefined;
+  if (inventoryPreferences?.superseded) return skip(inventoryPreferences.superseded);
+  if (inventoryPreferences?.ok && context) {
+    const live = await load();
+    if (!live.inbound || live.inbound.content !== inboundText ||
+        live.control.generationEpoch !== state.control.generationEpoch) return skip("turn_superseded");
+    const profile = readBuyerPreferenceProfile(live.contact);
+    const intent = context.kind === "buyer" ? "buy" : "rent";
+    if (profile.transactionIntent?.source !== "inferred" && profile.transactionIntent?.value === intent &&
+        profile.targetAreas?.source !== "inferred" && profile.targetAreas?.value.length &&
+        !fairHousingConcern(JSON.stringify(profile))) {
+      const matches = await (dependencies.matchProperties ?? findMatchingListingsForContact)(turn.contactId, job.userId, {
+        includeSheets: true, requireCurrentInventory: true, limit: 3,
+      }).catch(() => undefined);
+      const latest = await load();
+      if (!latest.inbound || latest.inbound.content !== inboundText ||
+          latest.control.generationEpoch !== state.control.generationEpoch ||
+          JSON.stringify(readBuyerPreferenceProfile(latest.contact)) !== JSON.stringify(profile)) return skip("turn_superseded");
+      reviewedProfile = JSON.stringify(profile);
+      const recommendations = matches?.matches.map(({ listingId, score, reasons, listing }) => ({
+        listingId, score, reasons, city: listing.city, propertyType: listing.propertyType,
+      })) ?? [];
+      await db.insert(activityEvents).values({
+        id: `${attemptId}:property-review`, userId: job.userId, contactId: turn.contactId,
+        conversationId: turn.conversationId, actorType: "ai", eventType: "note",
+        eventData: {
+          kind: "rge_property_recommendation_review", inboundMessageId: turn.messageId,
+          title: recommendations.length ? "Property matches ready for Realtor review" : "Property availability needs Realtor review",
+          status: recommendations.length ? "pending_approval" : "needs_review",
+          reason: matches?.reason ?? (matches ? "no_verified_matches" : "inventory_unavailable"),
+          recommendations,
+        },
+      }).onConflictDoNothing({ target: activityEvents.id });
+      draft = recommendations.length ? {
+        en: "I found some potential matches and flagged them for your Realtor to review.",
+        es: "Encontré algunas opciones que podrían encajar y las marqué para que tu agente inmobiliario las revise.",
+        he: "מצאתי כמה נכסים שעשויים להתאים והעברתי אותם לבדיקת המתווך.",
+      }[classification.locale] : {
+        en: "I couldn’t verify any matches in the connected inventory. I’ve flagged your search for your Realtor to check.",
+        es: "No pude verificar opciones que coincidan en el inventario conectado. He marcado tu búsqueda para que tu agente inmobiliario la revise.",
+        he: "לא הצלחתי לאמת נכסים מתאימים במלאי המחובר. העברתי את החיפוש לבדיקה של המתווך.",
+      }[classification.locale];
+      nextContext = { ...context, ask: null };
+      recovery = undefined;
+      confidence = 1;
+    }
+  }
+
+  if (!draft && context) {
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
     const savedPreferences = readBuyerPreferenceProfile(state.contact);
@@ -502,27 +581,17 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (!gate.allowed) return hold("confidence_or_grounding", gate.reason);
   }
 
-  if (context && !safeRedirect && !fairHousingConcern(inquiry)) {
-    const live = await load();
-    if (!live.inbound) return skip(live.reason);
-    if (live.inbound.content !== inboundText ||
-        live.control.generationEpoch !== state.control.generationEpoch) return skip("turn_superseded");
-    await saveVerifiedHousingPreferences(
-      live.contact, live.inbound, buyerPreferenceEventTime(live.inbound) ?? new Date(turn.receivedAtMs).toISOString(), inquiry, context,
-      anchor?.context ?? resolved.verifiedContext, continuation?.updates.budgetCondition,
-      async () => {
-        const latest = await load();
-        return !!latest.inbound && latest.inbound.content === inboundText &&
-          latest.control.generationEpoch === state.control.generationEpoch;
-      },
-    ).catch(() => {
-      console.warn("[RGE WhatsApp AI] Preference write unavailable", { jobId: job.id });
-    });
+  if (!seeksInventory) {
+    const result = await persistPreferences();
+    if (result.superseded) return skip(result.superseded);
   }
 
   const validateBeforeSend = async (pendingOutboundMessageId?: string) => {
     const live = await load(pendingOutboundMessageId);
     if (!live.inbound || live.inbound.content !== inboundText) throw new InboxCoordinationError(live.reason || "turn_superseded");
+    if (reviewedProfile && JSON.stringify(readBuyerPreferenceProfile(live.contact)) !== reviewedProfile) {
+      throw new InboxCoordinationError("reply_context_changed");
+    }
     const latestAnchor = continuation && housingContinuationAnchor(live.rows, live.control.generationEpoch);
     const latestContext = latestAnchor && latestAnchor.reply.id === anchor?.reply.id && latestAnchor.reply.content === anchor.reply.content &&
       latestAnchor.unansweredCount === anchor.unansweredCount &&
