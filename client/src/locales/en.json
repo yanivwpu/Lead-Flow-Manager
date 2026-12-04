@@ -3762,6 +3762,7 @@
     "successLabel": "What success looks like"
 },
   "inboxTeam": {
+    "assignAction": "Assign",
     "assignedTo": "Assigned to",
     "unassigned": "Unassigned",
     "teammate": "Team member",
