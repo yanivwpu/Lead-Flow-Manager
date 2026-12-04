@@ -371,10 +371,6 @@ export function Contacts() {
     },
   });
 
-  useEffect(() => {
-    if (!isLoading && !isError) recordMobileTiming("first-actionable");
-  }, [isLoading, isError]);
-
   const { data: contactAppointments = [] } = useQuery<Array<{
     id: string;
     contactId: string;
@@ -644,6 +640,10 @@ export function Contacts() {
       setSnapshotLoading(false);
     }
   }
+
+  useEffect(() => {
+    if (!isLoading && !isError) recordMobileTiming("first-actionable");
+  }, [isLoading, isError]);
 
   function handleSort(field: SortField) {
     const direction = field === sortField
