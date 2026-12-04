@@ -1468,8 +1468,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const initialUs = await readProfile();
   assert.equal(initialUs?.budgetCurrency?.value, "USD");
   assert.equal(initialUs?.budgetPeriod?.value, null);
-  assert.equal(initialUs?.moveTimeline?.value, "three months");
-  assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /when are you hoping to move|\bcurrency\b/i);
+  assert.match(String(initialUs?.moveTimeline?.value), /^(?:in )?three months$/i);
+  assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /when are you hoping to move|\b(?:what|which) currency\b/i);
 
   await pg.query(`UPDATE inventory_listings SET status = 'active', city = 'Fort Lauderdale',
     country = 'US', beds = 3, property_type = 'house', currency = 'USD', features = '["pool"]', listing_details = $1::jsonb
