@@ -1,3 +1,4 @@
+import { readExplicitPoolBudget } from "@shared/inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
 import { findExplicitBudgetAmount } from "@shared/inventory/sheetsMatchPrice";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
@@ -267,6 +268,31 @@ export function isHousingAvailabilityFollowUp(text: string) {
   const inquiry = text.trim();
   return standaloneAvailabilityQuestion.test(inquiry) ||
     /^(?:do you have (?:anything|any (?:matching )?(?:properties|listings|homes|apartments))(?: available| that (?:match|fit)(?: my criteria)?)?|¿(?:tienen|hay) (?:propiedades|inmuebles|pisos) (?:disponibles|que encajen)|(?:האם )?יש(?: לכם)? נכסים (?:שמתאימים|מתאימים|זמינים))[?？]?$/iu.test(inquiry);
+}
+
+export function recoverHousingContinuation(context: HousingContext, inquiry: string) {
+  const text = inquiry.trim();
+  if (!canInterpretHousingContinuation(text) || fairHousingConcern(text)) return;
+  const budget = context.kind === "buyer" ? readExplicitPoolBudget(text) : undefined;
+  const propertyRequest = /^[,.]?[ \t]*(?:(?:can|could) you (?:show|send) me (?:some )?(?:matching properties|matching listings|available homes)|(?:please )?send (?:some )?matching (?:homes|listings))[?!.]?$/iu;
+  if (budget && propertyRequest.test(budget.remainder)) {
+    return { availabilityRequest: true, updates: { budget: budget.stretchQuote, budgetCondition: budget.condition } };
+  }
+  if ((context.kind === "buyer" || context.kind === "rental") &&
+      (isHousingAvailabilityFollowUp(text) || propertyRequest.test(text))) {
+    return { availabilityRequest: true, updates: {} };
+  }
+  if (/^(?:(?:can|could|would) (?:you (?:have|ask) )?(?:the|my) realtor (?:to )?call me|please ask (?:the|my) realtor to call me|¿(?:puede|podría) llamarme el agente|אפשר שהמתווך יתקשר אליי)[.?!]?$/iu.test(text)) {
+    return { availabilityRequest: false, updates: {}, handoffEvidence: text };
+  }
+  if (/^(?:how (?:do|would) (?:i|we) (?:arrange|schedule|book) a (?:showing|tour|visit)|(?:can|could) i (?:see|visit|tour) (?:the |this |that )?(?:property|house|condo|apartment)|¿cómo puedo (?:coordinar|programar) una visita|איך אפשר לתאם ביקור)[.?!]?$/iu.test(text)) {
+    return { availabilityRequest: false, updates: {}, journey: "showing" as const };
+  }
+  // A current, independently recognizable housing search permits a clarification
+  // even if the interpreter fails. Earlier housing turns alone are insufficient.
+  if (contextualHousingEvidence(text)) {
+    return { availabilityRequest: false, updates: {} };
+  }
 }
 
 const availabilityQuestion = /(?:^(?:do you have any(?: available)?|any (?:available|matches|listings)|can you show me (?:some|any))\??$|\b(?:do you have any\?|can you show me (?:some|any)\??|what(?:'s| is) available\??)$|(?:¿tienen algun[oa]s?\?|¿hay (?:alg[oú]n|alguna|algo)(?: disponible)?\?)$|(?:יש לכם משהו פנוי|יש לכם נכסים זמינים|יש משהו זמין)\??$)/iu;

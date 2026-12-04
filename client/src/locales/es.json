@@ -5778,6 +5778,7 @@
     "chooseYear": "Elegir año"
   },
   "inboxUi": {
+    "currentPropertyShowingRequested": "Solicitó una visita a una propiedad",
     "propertyCustomerSelected": "El cliente seleccionó una propiedad de su interés",
     "propertyAutomaticPrepared": "Coincidencias preparadas para el envío automático",
     "propertyApprovedDelivered": "Propiedades aprobadas por el agente entregadas",

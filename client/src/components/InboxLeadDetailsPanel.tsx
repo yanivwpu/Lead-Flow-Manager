@@ -50,6 +50,7 @@ import {
   buildContextualNextActionsDetailed,
   buildCustomerInsights,
   buildCustomerSummaryBullets,
+  currentHousingSummary,
   buildSchedulingComposerDraft,
   composerSuggestionForAction,
   extractShowingTimingPhrase,
@@ -1383,8 +1384,17 @@ export function InboxLeadDetailsPanel({
       }));
   }, [businessKnowledge]);
 
+  const { data: inventoryStatus } = useQuery({
+    queryKey: ["/api/inventory/status/inbox"],
+    queryFn: fetchInboxInventoryStatus,
+    staleTime: 60_000,
+  });
+
+  const currentRgeSummary = primaryConversation?.channel === "whatsapp" &&
+    (workspaceIntelligence?.growthEngines?.rgeInstalled === true || inventoryStatus?.rgeInstalled === true);
+
   // AI Memory — AI-generated natural-language summary
-  const aiMemoryKey = messages.length > 0
+  const aiMemoryKey = !currentRgeSummary && messages.length > 0
     ? JSON.stringify([contact.id, primaryConversation?.id, messages.length])
     : null;
   const [aiMemoryResult, setAiMemoryResult] = useState<{ key: string; text: string } | null>(null);
@@ -1606,11 +1616,7 @@ export function InboxLeadDetailsPanel({
     [messages, businessKnowledge],
   );
 
-  const { data: inventoryStatus } = useQuery({
-    queryKey: ["/api/inventory/status/inbox"],
-    queryFn: fetchInboxInventoryStatus,
-    staleTime: 60_000,
-  });
+
 
   const pipelineStages = pipelineConfig?.stages ?? DEFAULT_PIPELINE_LAYOUT;
   const pipelineChoices = inboxPipelineChoices(
@@ -1975,8 +1981,15 @@ export function InboxLeadDetailsPanel({
   }, [contact.id, persistedBuyerProfile, buyerPrefChips, buyerMatchingTraceId]);
 
   const customerSummaryBullets = useMemo(
-    () =>
-      buildCustomerSummaryBullets({
+    () => {
+      if (currentRgeSummary) {
+        switch (currentHousingSummary(currentInboundForIntent)) {
+          case "callback": return [inboxText("inboxUi.callbackRequested")];
+          case "showing": return [inboxText("inboxUi.currentPropertyShowingRequested")];
+          default: return [];
+        }
+      }
+      return buildCustomerSummaryBullets({
         memoryParagraph: aiMemory,
         inboundText,
         budget: intel.budget,
@@ -1985,8 +1998,12 @@ export function InboxLeadDetailsPanel({
         intent: intel.intent,
         viewingIntent: stageSignals.viewingIntent,
         suppressCriteriaBullets: buyerPrefsHasCriteria,
-      }),
+      });
+    },
     [
+      currentRgeSummary,
+      currentInboundForIntent,
+      inboxText,
       aiMemory,
       inboundText,
       intel.budget,
