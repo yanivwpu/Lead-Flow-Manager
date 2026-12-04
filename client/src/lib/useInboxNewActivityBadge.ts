@@ -5,6 +5,7 @@
  * Mount `useInboxNewActivityRealtime()` once in AppLayout.
  * Badges and Inbox ack use the shared React Query cache.
  */
+import { recordMobileTiming } from "./mobileDiagnostics";
 import { useCallback, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
@@ -84,12 +85,16 @@ export function useInboxNewActivityRealtime() {
     let contactsRefreshTimer: ReturnType<typeof setTimeout> | undefined;
     let destroyed = false;
 
+    let attempts = 0;
     const connect = () => {
       if (destroyed) return;
+      if (attempts++ > 0) recordMobileTiming("shell-socket-reconnect");
+      const startedAt = performance.now();
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
 
       ws.onopen = () => {
+        recordMobileTiming("shell-socket-open", startedAt);
         ws!.send(
           JSON.stringify({
             type: "auth",
@@ -140,6 +145,7 @@ export function useInboxNewActivityRealtime() {
       };
 
       ws.onclose = () => {
+        if (!destroyed) recordMobileTiming("shell-socket-closed");
         if (heartbeat) clearInterval(heartbeat);
         if (!destroyed) {
           reconnectTimer = setTimeout(connect, 3000);

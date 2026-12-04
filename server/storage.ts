@@ -1,3 +1,4 @@
+import { timeInboxEnrichment, timeInboxSql } from "./inboxRequestTiming";
 import { stageWhatsAppReply, type WhatsAppInboundReceipt } from "./rgeWhatsAppOutbox";
 import { runtimeDrain } from "./runtimeDrain";
 import { persistClaimedInbound, inboundMessageIdPredicate } from "./inboundDedup";
@@ -3124,6 +3125,10 @@ export class DbStorage implements IStorage {
     userId: string,
     userContacts: Contact[],
   ): Promise<InboxItem[]> {
+    return timeInboxEnrichment(() => this.enrichInboxRows(userId, userContacts));
+  }
+
+  private async enrichInboxRows(userId: string, userContacts: Contact[]): Promise<InboxItem[]> {
     const { recordInboxTiming } = await import("@shared/inboxListMerge");
     const t0 = Date.now();
     // Defense in depth: never emit contacts outside this workspace.
@@ -3134,7 +3139,7 @@ export class DbStorage implements IStorage {
 
     let tPhase = Date.now();
     if (contactIds.length > 0) {
-      const piSignals = await db
+      const piSignals = await timeInboxSql(db
         .select({
           outreachConversationId: prospectIntelligence.outreachConversationId,
           outreachStatus: prospectIntelligence.outreachStatus,
@@ -3142,9 +3147,9 @@ export class DbStorage implements IStorage {
           contactId: prospectIntelligence.contactId,
         })
         .from(prospectIntelligence)
-        .where(inArray(prospectIntelligence.contactId, contactIds));
+        .where(inArray(prospectIntelligence.contactId, contactIds)));
 
-      const queueSentRows = await db
+      const queueSentRows = await timeInboxSql(db
         .select({
           conversationId: prospectOutreachQueueItems.conversationId,
           contactId: prospectOutreachQueueItems.contactId,
@@ -3155,7 +3160,7 @@ export class DbStorage implements IStorage {
             inArray(prospectOutreachQueueItems.contactId, contactIds),
             eq(prospectOutreachQueueItems.queueStatus, "sent"),
           ),
-        );
+        ));
 
       const piByContact = new Map(
         piSignals.map((row) => [row.contactId, row] as const),
@@ -3183,11 +3188,11 @@ export class DbStorage implements IStorage {
     tPhase = Date.now();
     const convsByContact = new Map<string, Conversation[]>();
     if (contactIds.length > 0) {
-      const allConvs = await db
+      const allConvs = await timeInboxSql(db
         .select()
         .from(conversations)
         .where(and(inArray(conversations.contactId, contactIds), eq(conversations.userId, userId)))
-        .orderBy(desc(conversations.lastMessageAt));
+        .orderBy(desc(conversations.lastMessageAt)));
       for (const conv of allConvs) {
         const list = convsByContact.get(conv.contactId);
         if (list) list.push(conv);
@@ -3246,7 +3251,7 @@ export class DbStorage implements IStorage {
       .map((r) => r.conversation!.id);
     const lastEmailMessageIdByConv = new Map<string, string | null>();
     if (emailConvIds.length > 0) {
-      const ranked = await db.execute(sql`
+      const ranked = await timeInboxSql(db.execute(sql`
         SELECT id, conversation_id AS "conversationId", external_message_id AS "externalMessageId"
         FROM (
           SELECT
@@ -3265,7 +3270,7 @@ export class DbStorage implements IStorage {
         ) ranked
         WHERE rn <= 10
         ORDER BY conversation_id, rn
-      `);
+      `));
       const rows = (ranked as { rows?: Array<Record<string, unknown>> }).rows ?? [];
       const byConv = new Map<string, Array<{ id: string; externalMessageId: string | null }>>();
       for (const row of rows) {
@@ -3312,7 +3317,7 @@ export class DbStorage implements IStorage {
         const { loadInboxFormIdentitiesByConversationIds } = await import(
           "./emailChannel/inboxFormIdentity"
         );
-        const formMap = await loadInboxFormIdentitiesByConversationIds(formEmailIds);
+        const formMap = await timeInboxSql(loadInboxFormIdentitiesByConversationIds(formEmailIds));
         for (const item of inboxItems) {
           const convId = item.conversation?.id;
           if (!convId) continue;
@@ -3345,10 +3350,10 @@ export class DbStorage implements IStorage {
     const { recordInboxTiming } = await import("@shared/inboxListMerge");
     const t0 = Date.now();
     // Contact-scoped fetch; email threads expand to one row each below.
-    const userContacts = await db.select().from(contacts)
+    const userContacts = await timeInboxSql(db.select().from(contacts)
       .where(and(eq(contacts.userId, userId), assignedTo ? eq(contacts.assignedTo, assignedTo) : undefined))
       .orderBy(desc(contacts.updatedAt))
-      .limit(Math.min(Math.max(1, limit), 500));
+      .limit(Math.min(Math.max(1, limit), 500)));
     recordInboxTiming("inbox_phase_contacts", Date.now() - t0, {
       contactCount: userContacts.length,
       limit,
@@ -3390,12 +3395,12 @@ export class DbStorage implements IStorage {
       );
     }
 
-    const matched = await db
+    const matched = await timeInboxSql(db
       .select()
       .from(contacts)
       .where(and(eq(contacts.userId, userId), assignedTo ? eq(contacts.assignedTo, assignedTo) : undefined, or(...predicates)))
       .orderBy(desc(contacts.updatedAt))
-      .limit(cappedLimit);
+      .limit(cappedLimit));
 
     return this.buildUnifiedInboxForContacts(userId, matched);
   }

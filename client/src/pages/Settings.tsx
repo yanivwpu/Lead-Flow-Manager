@@ -1,3 +1,4 @@
+import { MobileDiagnosticsSettings } from "@/components/MobileDiagnosticsSettings";
 import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { formatRegionalDate, formatRegionalNumber, formattingLocale } from "@/lib/regionalFormatting";
 import { MarketingSenderSetup } from "@/components/settings/MarketingSenderSetup";
@@ -903,6 +904,8 @@ export function Settings() {
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
         <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8">
           
+          <MobileDiagnosticsSettings />
+
           {/* Communication Channels - First */}
           <div ref={channelsSectionRef} id="settings-channels" className="scroll-mt-4">
             <ChannelSettings />
