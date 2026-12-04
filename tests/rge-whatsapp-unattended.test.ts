@@ -620,6 +620,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   let returningCustomerReplay = false;
   let memoryReplay = false;
   const livePropertyTurns = new Set<string>();
+  let malformedPropertyTurn: string | undefined;
+  let malformedPropertyAttempts = 0;
   const interpretedLivePropertyTurns = new Set<string>();
   const useMemoryProvider = () => memoryReplay && process.env.RGE_LIVE_MEMORY_REGRESSION === "1";
   const useConfiguredProvider = () => process.env.RGE_LIVE_PROVIDER_REGRESSION === "1" ||
@@ -650,6 +652,10 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (malformedPropertyTurn === context.inquiry && messages[0].content.startsWith("Interpret")) {
+      malformedPropertyAttempts++;
+      return "{";
+    }
     if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1" && livePropertyTurns.has(context.inquiry) &&
         (_capability === "extraction" || messages[0].content.startsWith("Interpret"))) {
       const output = await configuredComplete(_capability, messages, options);
@@ -1465,7 +1471,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const combined = "Just to clarify, my budget is $850,000 US, or up to $900,000 US if the house has a pool can you show me matching properties?";
   continuationFixtures.set(combined, continued({ budget: "$900,000 US", budgetCondition: "if the house has a pool" }, false, true));
   livePropertyTurns.add(combined);
+  if (process.env.RGE_LIVE_PROPERTY_REGRESSION !== "1") malformedPropertyTurn = combined;
   await ingest(combined);
+  if (malformedPropertyTurn) assert.equal(malformedPropertyAttempts, 2);
   if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1") assert.ok(interpretedLivePropertyTurns.has(combined));
   const confirmedBudgets = await readProfile();
   assert.equal(confirmedBudgets?.priceMax?.value, 850000);
