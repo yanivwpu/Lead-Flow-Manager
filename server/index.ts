@@ -1,3 +1,4 @@
+import path from "node:path";
 import { getTrustedLanguageCountry } from "./languageCountry";
 import { drainHttpGate, trackHttpHandlers, installDrainSignals, runtimeDrain, runScheduledWork } from "./runtimeDrain";
 import { ensureInboundDedupSchema } from "./inboundDedup";
@@ -9,6 +10,7 @@ import { csrfProtection } from "./csrfProtection";
 import compression from "compression";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
+import { serveVerifiedPublicBuildAssets } from "./publicBuildAssets";
 import { createServer } from "http";
 import { startNotificationScheduler } from "./notifications";
 import { setupAuth, registerAuthRoutes, authenticatePresenceRequest } from "./auth";
@@ -234,6 +236,10 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+if (process.env.NODE_ENV === "production") {
+  serveVerifiedPublicBuildAssets(app, path.resolve(__dirname, "public"));
+}
 
 // Stripe: express.raw preserves the exact body Buffer for stripe-signature verification.
 app.post(
