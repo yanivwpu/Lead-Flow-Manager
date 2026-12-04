@@ -108,7 +108,7 @@ export function recordMobileTiming(event: EventName, startedAt?: number, source?
 }
 
 const apiCategories: Readonly<Record<string, string>> = {
-  "/api/auth/me": "auth", "/api/inbox": "inbox",
+  "/api/auth/me": "auth", "/api/inbox": "inbox", "/api/inbox/rows": "inbox-rows",
   "/api/inbox/workspaces": "workspaces", "/api/inbox/channel-status": "channels",
   "/api/contacts/activity": "contacts", "/api/subscription": "subscription",
 };
@@ -127,6 +127,8 @@ function resourceTiming(item: PerformanceResourceTiming) {
     atMs: round(item.startTime),
     durationMs: round(item.duration),
     transferKiB: Math.min(16_384, Math.round(item.transferSize / 1024)),
+    encodedKiB: Math.min(16_384, Math.round(item.encodedBodySize / 1024)),
+    decodedKiB: Math.min(16_384, Math.round(item.decodedBodySize / 1024)),
     ...("responseStatus" in item && typeof item.responseStatus === "number" &&
       item.responseStatus >= 100 && item.responseStatus <= 599 ? { status: item.responseStatus } : {}),
     server: Object.fromEntries((item.serverTiming ?? [])
