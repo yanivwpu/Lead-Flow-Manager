@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
-import { repairRgeQaBudget, readRgeQaShowingAcceptance } from "./repair-rge-qa-budget.mjs";
+import { repairRgeQaBudget, readRgeQaShowingAcceptance, readRgeQaFlyerAcceptance } from "./repair-rge-qa-budget.mjs";
 
 const STAGING = {
   project: "628f296c-d744-4868-96b4-c5f7bbd06253",
@@ -74,6 +74,8 @@ export async function bootstrapStagingDatabase(env = process.env, artifactDirect
         console.log("[RgeQaBudgetRepair]", budgetRepair);
         const selection = await readRgeQaShowingAcceptance(client).catch(() => undefined);
         console.info("[RgeQaShowingAcceptance]", selection ?? { outcome: "selection_unavailable" });
+        const flyer = await readRgeQaFlyerAcceptance(client).catch(() => undefined);
+        console.info("[RgeQaFlyerAcceptance]", flyer ?? { outcome: "flyer_unavailable" });
       }
       return { initialized: false, tables: manifest.tables.length };
     }

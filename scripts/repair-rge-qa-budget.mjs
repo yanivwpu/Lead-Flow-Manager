@@ -108,3 +108,39 @@ export async function readRgeQaShowingAcceptance(client) {
       LIMIT 1`, [workspace, contact, conversation]);
   return rows[0];
 }
+
+export async function readRgeQaFlyerAcceptance(client) {
+  const slug = "sheet-e92oqhfxyr1qog04baznoqh0w8m33iag98ywu7vgikg";
+  const { rows: [record] } = await client.query(`
+    SELECT (SELECT count(*)::int FROM inventory_listings i WHERE i.user_id = l.user_id AND i.source_id = l.source_id) AS stored_rows,
+      l.listing_details #>> '{sheets,title}' = 'Rio Vista House' AS title_matches,
+      l.listing_details #>> '{sheets,originalPrice,amount}' = '749000' AS price_matches,
+      coalesce(l.listing_details #>> '{sheets,publicShare}' = 'true', false) AS public_share,
+      coalesce(l.listing_details #>> '{sheets,publicDetails}' = 'true', false) AS public_details,
+      coalesce(l.listing_details #>> '{sheets,publicPhotos}' = 'true', false) AS public_photos,
+      nullif(trim(l.address_line1), '') IS NOT NULL AS has_address,
+      nullif(trim(l.description), '') IS NOT NULL AS has_description,
+      l.features <> '[]'::jsonb AS has_amenities,
+      l.photos <> '[]'::jsonb AS has_photos,
+      nullif(trim(a.display_name), '') IS NOT NULL AS has_public_name,
+      nullif(trim(a.business_name), '') IS NOT NULL AS has_brokerage,
+      nullif(trim(a.company_logo), '') IS NOT NULL AS has_logo,
+      nullif(trim(u.avatar_url), '') IS NOT NULL AS has_avatar,
+      nullif(trim(a.public_phone), '') IS NOT NULL AS has_published_phone,
+      coalesce(u.meta_connected, false) AND coalesce(regexp_replace(u.meta_display_phone_number,'[^0-9]','','g') =
+        nullif(regexp_replace(a.public_phone,'[^0-9]','','g'), ''), false) AS published_phone_matches_meta,
+      (
+        SELECT count(*)::int FROM messages m WHERE m.user_id = l.user_id AND m.direction = 'outbound'
+          AND m.status IN ('delivered', 'read')
+          AND m.generation_meta->>'propertyDeliveryMode' = 'approved'
+          AND m.generation_meta->'listingIds' ? l.id
+          AND m.content LIKE '%' || l.public_slug || '%'
+          AND m.created_at >= timestamp '2026-12-05 18:47:00'
+          AND m.created_at < timestamp '2026-12-05 18:50:00'
+      ) AS matching_deliveries
+    FROM inventory_listings l JOIN users u ON u.id = l.user_id
+    LEFT JOIN ai_business_knowledge a ON a.user_id = l.user_id
+    WHERE l.user_id = $1 AND l.provider = 'google_sheets' AND l.public_slug = $2
+  `, [workspace, slug]);
+  return record;
+}
