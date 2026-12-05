@@ -388,7 +388,6 @@ interface InboxItem {
 /** Stable empty pin candidates for the session-pins effect when nothing is selected. */
 const EMPTY_PIN_CANDIDATES: InboxItem[] = [];
 
-const useLightweightInbox = import.meta.env.VITE_INBOX_LIGHTWEIGHT_ENABLED === "1";
 
 function inboxItemFromListRow(row: InboxConversationRow): InboxItem {
   return {
@@ -620,7 +619,7 @@ export function UnifiedInbox() {
     let rowTimer: ReturnType<typeof setTimeout> | undefined;
     let rowRefreshRunning = false;
     const queueRowRefresh = (contactId: string, conversationId: string) => {
-      if (!useLightweightInbox || rowRefreshRunning) {
+      if (rowRefreshRunning) {
         listRefresh.schedule();
         return;
       }
@@ -1103,7 +1102,7 @@ export function UnifiedInbox() {
       });
       const previous = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
       const pageState = getRecentPageState();
-      if (useLightweightInbox && !pageState?.legacy) {
+      if (!pageState?.legacy) {
         try {
           const rows: InboxItem[] = [];
           let cursor: string | null = null;

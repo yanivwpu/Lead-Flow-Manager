@@ -165,6 +165,62 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
       assert.equal((await f.request("owner-a", "/api/contacts/contact-a/details")).status, 200);
       assert.equal((await f.request("agent", "/api/contacts/contact-a/details")).status, 200);
     });
+    await t.test("lightweight rollout includes existing and fresh workspaces and rollback blocks all row reads", async () => {
+      const savedGlobal = process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+      const savedPilot = process.env.INBOX_LIGHTWEIGHT_WORKSPACES;
+      const path = "/api/inbox/rows";
+      const pilotHeader = { "X-CRM-Inbox-Pilot": "1" };
+      try {
+        delete process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+        process.env.INBOX_LIGHTWEIGHT_WORKSPACES = "owner-a";
+        assert.equal((await f.request("agent", path)).status, 200);
+        assert.equal((await f.request("owner-b", path, "GET", undefined, pilotHeader)).status, 404);
+        assert.equal((await f.request("owner-b", path)).status, 404);
+
+        process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = "1";
+        delete process.env.INBOX_LIGHTWEIGHT_WORKSPACES;
+        assert.equal((await fetch(f.origin + path, { headers: pilotHeader })).status, 401);
+        await f.database.update(schema.users).set({ subscriptionPlan: "pro" }).where(eq(schema.users.id, "owner-a"));
+        await f.database.insert(schema.users).values({
+          id: "ga-new", name: "New customer", email: "ga-new@example.com", password: "unused",
+          emailVerifiedAt: new Date(),
+        });
+        const fresh = await f.request("ga-new", path);
+        assert.equal(fresh.status, 200);
+        assert.deepEqual(await fresh.json(), { rows: [], nextCursor: null });
+        await f.database.update(schema.conversations).set({ unreadCount: 3 }).where(eq(schema.conversations.id, "conv-a"));
+        const shared = await (await f.request("agent", path, "GET", undefined, pilotHeader)).json();
+        assert.deepEqual(shared.rows.map((row: { contactId: string; unreadCount: number }) =>
+          [row.contactId, row.unreadCount]), [["contact-a", 3]]);
+        const separate = await (await f.request("owner-b", path)).json();
+        assert.deepEqual(separate.rows.map((row: { contactId: string }) => row.contactId), ["contact-b"]);
+        assert.deepEqual((await (await f.request("agent", path + "?contactId=contact-b")).json()).rows, []);
+        assert.deepEqual((await (await f.request("agent", path + "?q=Customer%20b")).json()).rows, []);
+        assert.deepEqual((await (await f.request("agent", path + "?mine=true")).json()).rows, []);
+        await f.database.update(schema.contacts).set({ assignedTo: "agent" }).where(eq(schema.contacts.id, "contact-a"));
+        const targeted = await (await f.request("agent", path + "?mine=true&contactId=contact-a")).json();
+        assert.deepEqual(targeted.rows.map((row: { contactId: string }) => row.contactId), ["contact-a"]);
+
+        process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = "0";
+        process.env.INBOX_LIGHTWEIGHT_WORKSPACES = "owner-a";
+        for (const headers of [{}, pilotHeader] as Record<string, string>[]) {
+          const response = await f.request("agent", path, "GET", undefined, headers);
+          assert.equal(response.status, 404);
+          assert.equal(response.headers.get("cache-control"), "private, no-store");
+        }
+        assert.equal((await f.request("agent", path + "?contactId=contact-a")).status, 404);
+        assert.equal((await f.request("agent", "/api/inbox")).status, 200);
+      } finally {
+        await f.database.update(schema.contacts).set({ assignedTo: null }).where(eq(schema.contacts.id, "contact-a"));
+        await f.database.update(schema.conversations).set({ unreadCount: 0 }).where(eq(schema.conversations.id, "conv-a"));
+        await f.database.update(schema.users).set({ subscriptionPlan: "free" }).where(eq(schema.users.id, "owner-a"));
+        await f.database.delete(schema.users).where(eq(schema.users.id, "ga-new"));
+        if (savedGlobal === undefined) delete process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+        else process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = savedGlobal;
+        if (savedPilot === undefined) delete process.env.INBOX_LIGHTWEIGHT_WORKSPACES;
+        else process.env.INBOX_LIGHTWEIGHT_WORKSPACES = savedPilot;
+      }
+    });
     await t.test("shared CSRF guard rejects foreign and missing browser provenance before contact writes", async () => {
       const path = "/api/contacts/contact-a";
       const cookie = f.cookies.get("owner-a") ?? await f.login("owner-a");

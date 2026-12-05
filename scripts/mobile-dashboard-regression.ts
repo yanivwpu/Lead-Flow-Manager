@@ -751,7 +751,13 @@ async function runInboxPagesRegression() {
       const small = language === "es";
       const fixtureRows = rows.slice(0, small ? 7 : desktop ? 100 : 60);
       const sockets: WebSocketRoute[] = [];
-      await fixture(page, language, requests, { onSocket: socket => sockets.push(socket) });
+      let authenticateReconnect = false;
+      await fixture(page, language, requests, { onSocket: socket => {
+        sockets.push(socket);
+        if (authenticateReconnect) socket.onMessage(data => {
+          if (JSON.parse(String(data)).type === "auth") socket.send(JSON.stringify({ type: "auth_success" }));
+        });
+      } });
       const rowPattern = /\/api\/inbox\/rows(?:\?|$)/;
       await page.route(rowPattern, async route => {
         const params = new URL(route.request().url()).searchParams;
@@ -814,17 +820,29 @@ async function runInboxPagesRegression() {
           type: "new_message", contactId: "unknown", conversationId: "unknown",
         }));
         await fullRefresh;
+        const catchup = page.waitForResponse(response => new URL(response.url()).pathname === "/api/inbox/rows");
+        const originalSockets = [...sockets];
+        authenticateReconnect = true;
+        await Promise.all(originalSockets.map(socket => socket.close({ code: 1012 })));
+        assert.equal((await catchup).status(), 200);
+        assert.ok(sockets.length > originalSockets.length);
       }
       await page.unroute(rowPattern);
       await page.route(rowPattern, route => route.fulfill({ status: 404, body: "" }));
-      await page.reload();
+      if (small) {
+        const legacy = page.waitForResponse(response => new URL(response.url()).pathname === "/api/inbox");
+        for (const socket of sockets.slice(2)) socket.send(JSON.stringify({ type: "inbox_resync" }));
+        assert.equal((await legacy).status(), 200);
+      } else {
+        await page.reload();
+      }
       await first.waitFor();
       assert.ok(requests.includes("GET /api/inbox"));
     } finally {
       await context.close();
     }
   }
-  console.log("Inbox pilot loads compact pages, defers detail, restores scroll, and falls back on desktop and mobile in en/es/he");
+  console.log("Lightweight Inbox loads compact pages, restores scroll, catches up after reconnect, and falls back on desktop and mobile in en/es/he");
 }
 
 async function runInboxSingleTap() {

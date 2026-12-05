@@ -16,6 +16,7 @@ export async function readInboxPage(
   if (contactId) params.set("contactId", contactId);
   if (previous) rememberInboxValidator(previous, previous.validator);
   const headers = inboxReadHeaders(previous, diagnostics);
+  // During rolling deploys, older servers still use this header to enforce the pilot.
   headers.set("X-CRM-Inbox-Pilot", "1");
   let response: Response;
   try {

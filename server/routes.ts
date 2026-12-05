@@ -10798,6 +10798,13 @@ export async function registerRoutes(
 
   // Project the same authorized recent or search window as the existing Inbox.
   app.get("/api/inbox/rows", inboxContentReadLimiter, requireInboxWorkspace, async (req, res, next) => {
+    const workspaceId = inboxWorkspaceId(req);
+    const globalRollout = process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+    const pilotEnabled = globalRollout === undefined &&
+      process.env.INBOX_LIGHTWEIGHT_WORKSPACES?.split(",").some(id => id.trim() === workspaceId);
+    if (globalRollout !== "1" && !pilotEnabled) {
+      return res.set("Cache-Control", "private, no-store").sendStatus(404);
+    }
     const after = parseInboxRowCursor(req.query.after);
     if (req.query.after !== undefined && !after) return res.status(400).json({ error: "Invalid Inbox cursor" });
     const contactId = req.query.contactId;
@@ -10809,11 +10816,6 @@ export async function registerRoutes(
       markInboxAuthorized();
       const { sanitizeInboxSearchQuery, INBOX_SEARCH_RESULT_LIMIT } = await import("@shared/inboxListMerge");
       const query = sanitizeInboxSearchQuery(typeof req.query.q === "string" ? req.query.q : "");
-      const workspaceId = inboxWorkspaceId(req);
-      if (req.get("X-CRM-Inbox-Pilot") === "1" &&
-          !process.env.INBOX_LIGHTWEIGHT_WORKSPACES?.split(",").some(id => id.trim() === workspaceId)) {
-        return res.sendStatus(404);
-      }
       const assignedTo = req.query.mine === "true" ? req.user!.id : undefined;
       const items = contactId
         ? await storage.getUnifiedInboxRowsForRecentContact(workspaceId, contactId, assignedTo)
