@@ -150,7 +150,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { inboxReadHeaders, rememberInboxValidator } from "@/lib/inboxConditionalRead";
-import { InboxPageUnavailable, readInboxPage } from "@/lib/inboxPageRead";
+import { InboxPageUnavailable, readInboxPage, type CachedInboxConversationPage } from "@/lib/inboxPageRead";
 import type { InboxConversationRow } from "@shared/inboxConversationRows";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -570,7 +570,11 @@ export function UnifiedInbox() {
     mine ? [...INBOX_RECENT_QUERY_KEY, "mine"] : INBOX_RECENT_QUERY_KEY, user?.id,
   ), [mine, user?.id]);
   const recentScope = JSON.stringify(inboxRecentKey);
-  const recentPages = useRef(new Map<string, { count: number; cursor: string | null; legacy: boolean }>());
+  // Keep cursor and raw validators with the account-scoped cache across route remounts.
+  const pageStateKey = useMemo(() => ["inbox-row-page-state", recentScope], [recentScope]);
+  const getRecentPageState = useCallback(() => queryClient.getQueryData<{
+    pages: CachedInboxConversationPage[]; cursor: string | null; legacy: boolean;
+  }>(pageStateKey), [pageStateKey, queryClient]);
   const pageRequest = useRef<AbortController | null>(null);
   const [loadingInboxPage, setLoadingInboxPage] = useState(false);
   const [inboxPageError, setInboxPageError] = useState(false);
@@ -579,7 +583,6 @@ export function UnifiedInbox() {
     setInboxPageError(false);
     return () => { pageRequest.current?.abort(); pageRequest.current = null; };
   }, [recentScope, sessionAligned]);
-  useEffect(() => { recentPages.current.clear(); }, [user?.id]);
   const { toast } = useToast();
   const { ackIfVisible } = useAckInboxActivityWhenVisible();
   /** Set after `replyWindowNow` exists; WS handler bumps clock when inbound pushes so UI doesn’t wait for the 1m tick. */
@@ -1052,22 +1055,23 @@ export function UnifiedInbox() {
         aborted: signal.aborted,
       });
       const previous = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
-      const pageState = recentPages.current.get(recentScope);
+      const pageState = getRecentPageState();
       if (useLightweightInbox && !pageState?.legacy) {
         try {
           const rows: InboxItem[] = [];
           let cursor: string | null = null;
-          let count = 0;
+          const pages: CachedInboxConversationPage[] = [];
           do {
             const page = await readInboxPage({
               mine: filterTab === "mine", after: cursor ?? undefined, diagnostics: isMobileDiagnosticsActive(),
-            }, signal);
+            }, signal, pages.length === 0 || pageState?.pages[pages.length - 1]?.nextCursor === cursor
+              ? pageState?.pages[pages.length] : undefined);
+            pages.push(page);
             rows.push(...page.rows.map(inboxItemFromListRow));
             cursor = page.nextCursor;
-            count++;
-          } while (cursor && count < (pageState?.count ?? 1));
+          } while (cursor && pages.length < (previous ? pageState?.pages.length || 1 : 1));
           signal.throwIfAborted();
-          recentPages.current.set(recentScope, { count, cursor, legacy: false });
+          queryClient.setQueryData(pageStateKey, { pages, cursor, legacy: false });
           return mergeInboxUnreadPreservingLocalRead(
             queryClient.getQueryData<InboxItem[]>(inboxRecentKey),
             distinctInboxRows(rows),
@@ -1075,7 +1079,7 @@ export function UnifiedInbox() {
           );
         } catch (error) {
           if (signal.aborted || !(error instanceof InboxPageUnavailable)) throw error;
-          recentPages.current.set(recentScope, { count: 0, cursor: null, legacy: true });
+          queryClient.setQueryData(pageStateKey, { pages: [], cursor: null, legacy: true });
         }
       }
       const headers = inboxReadHeaders(recentlyClearedConversationIdsRef.current.size ? undefined : previous, isMobileDiagnosticsActive());
@@ -1113,7 +1117,7 @@ export function UnifiedInbox() {
   });
 
   const loadNextInboxPage = useCallback(async () => {
-    const state = recentPages.current.get(recentScope);
+    const state = getRecentPageState();
     const existing = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
     if (!state?.cursor || !existing || pageRequest.current || !sessionAligned ||
         queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return;
@@ -1125,16 +1129,17 @@ export function UnifiedInbox() {
       const page = await readInboxPage({
         mine: filterTab === "mine", after: state.cursor, diagnostics: isMobileDiagnosticsActive(),
       }, controller.signal);
-      if (controller.signal.aborted || recentPages.current.get(recentScope) !== state ||
-          queryClient.getQueryData(inboxRecentKey) !== existing) return;
-      recentPages.current.set(recentScope, { count: state.count + 1, cursor: page.nextCursor, legacy: false });
+      if (controller.signal.aborted || getRecentPageState() !== state ||
+          queryClient.getQueryData(inboxRecentKey) !== existing ||
+          queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return;
+      queryClient.setQueryData(pageStateKey, { pages: [...state.pages, page], cursor: page.nextCursor, legacy: false });
       queryClient.setQueryData<InboxItem[]>(inboxRecentKey, distinctInboxRows([
         ...existing, ...page.rows.map(inboxItemFromListRow),
       ]));
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof InboxPageUnavailable) {
-        recentPages.current.set(recentScope, { count: 0, cursor: null, legacy: true });
+        queryClient.setQueryData(pageStateKey, { pages: [], cursor: null, legacy: true });
         await refetchInbox();
       } else setInboxPageError(true);
     } finally {
@@ -1143,9 +1148,9 @@ export function UnifiedInbox() {
         setLoadingInboxPage(false);
       }
     }
-  }, [filterTab, inboxRecentKey, queryClient, recentScope, refetchInbox, sessionAligned]);
+  }, [filterTab, getRecentPageState, inboxRecentKey, pageStateKey, queryClient, refetchInbox, sessionAligned]);
 
-  const hasNextInboxPage = !isServerSearching && Boolean(recentPages.current.get(recentScope)?.cursor);
+  const hasNextInboxPage = !isServerSearching && Boolean(getRecentPageState()?.cursor);
   const discoveringFilteredInbox = !isServerSearching &&
     (filterTab === "unread" || selectedChannels.size < allChannels.length || searchQuery.trim().length > 0);
   useEffect(() => {

@@ -732,14 +732,20 @@ async function runDiagnosticsRegression() {
 }
 
 async function runInboxPagesRegression() {
-  for (const language of ["en", "es", "he"]) {
-    const context = await browser.newContext({ ...devices["Pixel 7"], serviceWorkers: "block" });
+  for (const { language, desktop } of [
+    { language: "en", desktop: false }, { language: "es", desktop: false },
+    { language: "he", desktop: false }, { language: "en", desktop: true },
+  ]) {
+    const context = await browser.newContext({
+      ...(desktop ? { viewport: { width: 1280, height: 800 } } : devices["Pixel 7"]),
+      serviceWorkers: "block",
+    });
     try {
       const page = await context.newPage();
       const requests: string[] = [];
       const pageRequests: string[] = [];
       const small = language === "es";
-      const fixtureRows = rows.slice(0, small ? 7 : rows.length);
+      const fixtureRows = rows.slice(0, small ? 7 : desktop ? 100 : 60);
       await fixture(page, language, requests);
       const rowPattern = /\/api\/inbox\/rows(?:\?|$)/;
       await page.route(rowPattern, async route => {
@@ -768,17 +774,21 @@ async function runInboxPagesRegression() {
       if (small) {
         assert.equal(await page.getByTestId("inbox-load-more").count(), 0);
       } else {
-        await page.getByTestId("inbox-load-more").tap();
+        await page.getByTestId("inbox-load-more").click();
         await page.getByTestId("inbox-item-fixture-thread-30").waitFor();
         assert.equal(await visibleRows.count(), 60);
         assert.deepEqual(pageRequests, ["first", "30"]);
         const later = page.getByTestId("inbox-item-fixture-thread-30");
-        await later.tap();
+        await later.click();
         await page.getByTestId("inbox-selected-contact-name").waitFor();
         assert.ok(requests.includes("GET /api/contacts/fixture-contact-30"));
-        await page.getByTestId("button-back-inbox").tap();
-        await later.waitFor();
-        assert.ok(await page.getByTestId("inbox-conversation-list").evaluate(el => el.scrollTop > 0));
+        if (!desktop) {
+          await page.getByTestId("button-back-inbox").tap();
+          await later.waitFor();
+          assert.ok(await page.getByTestId("inbox-conversation-list").evaluate(el => el.scrollTop > 0));
+        } else {
+          await page.getByTestId("inbox-copilot-column").waitFor();
+        }
       }
       await page.unroute(rowPattern);
       await page.route(rowPattern, route => route.fulfill({ status: 404, body: "" }));
@@ -789,7 +799,7 @@ async function runInboxPagesRegression() {
       await context.close();
     }
   }
-  console.log("Inbox pilot loads compact pages, defers detail, restores scroll, and falls back in en/es/he");
+  console.log("Inbox pilot loads compact pages, defers detail, restores scroll, and falls back on desktop and mobile in en/es/he");
 }
 
 try {
