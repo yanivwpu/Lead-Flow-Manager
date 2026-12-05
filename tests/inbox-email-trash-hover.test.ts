@@ -42,18 +42,16 @@ run("timestamp is absolute top-right (not LINE1 flex sibling)", () => {
   assert.doesNotMatch(INBOX_ROW_TIME, /shrink-0/);
 });
 
-run("trash is absolute bottom-right with group-hover opacity", () => {
+run("trash stays in its independent hit target on touch and reveals on fine-pointer hover", () => {
   assert.match(INBOX_ROW_EMAIL_TRASH_BUTTON, /absolute/);
   assert.match(INBOX_ROW_EMAIL_TRASH_BUTTON, /bottom-1\.5/);
   assert.match(INBOX_ROW_EMAIL_TRASH_BUTTON, /end-3/);
-  assert.match(INBOX_ROW_EMAIL_TRASH_BUTTON, /opacity-0/);
-  assert.match(INBOX_ROW_EMAIL_TRASH_BUTTON, /group-hover:opacity-100/);
-  assert.match(INBOX_ROW_EMAIL_TRASH_BUTTON, /group-hover:pointer-events-auto/);
-  assert.match(INBOX_ROW_EMAIL_TRASH_BUTTON, /pointer-events-none/);
-  assert.doesNotMatch(INBOX_ROW_EMAIL_TRASH_BUTTON, /group-hover\/email-row/);
+  assert.doesNotMatch(INBOX_ROW_EMAIL_TRASH_BUTTON, /opacity-0|pointer-events-none|group-hover/);
   assert.doesNotMatch(INBOX_ROW_EMAIL_ACTIONS, /self-start/);
   const cssSrc = readFileSync(join(process.cwd(), "client/src/index.css"), "utf8");
+  assert.match(cssSrc, /@media \(hover: hover\) and \(pointer: fine\) \{\s*\[data-inbox-email-row/);
   assert.ok(cssSrc.includes('[data-inbox-email-row="true"]:hover [data-inbox-email-trash="true"]'));
+  assert.ok(cssSrc.includes('[data-inbox-email-trash="true"]:focus-visible'));
 });
 
 run("UnifiedInbox: time outside LINE1; trash absolute; no flex sibling column", () => {

@@ -802,9 +802,71 @@ async function runInboxPagesRegression() {
   console.log("Inbox pilot loads compact pages, defers detail, restores scroll, and falls back on desktop and mobile in en/es/he");
 }
 
+async function runInboxSingleTap() {
+  for (const lightweight of [false, true]) {
+    const context = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
+    try {
+      const page = await context.newPage();
+      await fixture(page, "en", []);
+      await page.route(/\/api\/inbox\/rows(?:\?|$)/, route => lightweight
+        ? route.fulfill({ json: { rows: rows.slice(0, 30).map(item => ({
+          id: item.conversation.id, conversationId: item.conversation.id, contactId: item.contact.id,
+          contactName: item.contact.name, status: "open", channel: item.channel, crmListed: true,
+          tag: item.contact.tag, pipelineStage: item.contact.pipelineStage, unreadCount: 0,
+          lastMessage: item.lastMessage, lastMessageAt: item.lastMessageAt,
+        })), nextCursor: null } })
+        : route.fulfill({ status: 404, body: "" }));
+      let releaseDetail!: () => void;
+      const detailPending = new Promise<void>(resolve => { releaseDetail = resolve; });
+      await page.route("**/api/contacts/fixture-contact-0", async route => {
+        await detailPending;
+        return route.fallback();
+      });
+      await page.goto(origin + "/app/settings");
+      await page.getByRole("button", { name: "Start and open Inbox" }).tap();
+      const row = page.getByTestId("inbox-item-fixture-thread-0");
+      await row.waitFor();
+      await row.getByRole("link").tap({position:{x:17,y:36}}); // avatar
+      await page.waitForURL("**/app/inbox/fixture-contact-0");
+      if (lightweight) await page.getByTestId("inbox-center-skeleton").waitFor();
+      releaseDetail();
+      await page.getByTestId("inbox-selected-contact-name").waitFor();
+      await page.getByTestId("input-message").waitFor();
+      await page.getByTestId("button-back-inbox").tap();
+      for (const position of [{x:70,y:18},{x:94,y:38},{x:235,y:60}]) {
+        await row.getByRole("link").tap({ position }); // name, preview, open space
+        await page.waitForURL("**/app/inbox/fixture-contact-0");
+        await page.getByTestId("input-message").waitFor();
+        await page.getByTestId("button-back-inbox").tap();
+      }
+      if (engine === chromium) {
+        const cdp = await context.newCDPSession(page);
+        await swipeList(cdp, page.getByTestId("inbox-conversation-list"));
+        assert.equal(new URL(page.url()).pathname, "/app/inbox");
+      }
+      await page.getByTestId("mobile-nav-more").tap();
+      await page.getByTestId("mobile-menu-settings").tap();
+      await page.getByRole("button", { name: "View timing report" }).tap();
+      const report = await page.getByRole("textbox", { name: "View timing report" }).inputValue();
+      const events = JSON.parse(report).events.map(item => item.event);
+      for (const stage of ["conversation-tap","conversation-handler","conversation-route","conversation-selection","conversation-actionable"]) {
+        assert.equal(events.filter(event => event === stage).length, 4, stage);
+      }
+      if (lightweight) assert.ok(events.includes("conversation-loading"));
+      assert.ok(!events.includes("conversation-tap-missed"));
+      assert.doesNotMatch(report, /fixture-contact|fixture-thread|Fixture Contact/);
+    } finally {
+      await context.close();
+    }
+  }
+  console.log("Single taps open avatar, name, preview and blank areas in both Inbox modes.");
+}
+
 try {
   const desktopOnly = process.env.MOBILE_AUDIT_DESKTOP_ONLY === "1";
-  if (process.env.MOBILE_AUDIT_INBOX_PAGES === "1") {
+  if (process.env.MOBILE_AUDIT_SINGLE_TAP === "1") {
+    await runInboxSingleTap();
+  } else if (process.env.MOBILE_AUDIT_INBOX_PAGES === "1") {
     await runInboxPagesRegression();
   } else if (process.env.MOBILE_AUDIT_DIAGNOSTICS_ONLY === "1") {
     await runDiagnosticsRegression();

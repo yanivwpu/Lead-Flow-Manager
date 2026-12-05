@@ -4,7 +4,9 @@ const MAX_EVENTS = 160;
 const MAX_RESOURCES = 120;
 const MAX_MS = 15 * 60_000;
 
-type EventName = "shell-ready" | "route-commit" | "first-actionable" |
+type ConversationStage = "conversation-tap" | "conversation-handler" | "conversation-route" |
+  "conversation-selection" | "conversation-loading" | "conversation-actionable" | "conversation-tap-missed";
+type EventName = ConversationStage | "shell-ready" | "route-commit" | "first-actionable" |
   "tap-to-route" | "tap-to-actionable" | "foreground" | "background" |
   "auth-start" | "auth-ready" | "locale-loaded" | "chunk-failed" |
   "socket-open" | "socket-closed" | "socket-reconnect" | "catchup-settled" |
@@ -23,6 +25,59 @@ function routeCategory(pathname = location.pathname) {
 type DataSource = "cached" | "fresh";
 const events: Array<{ event: EventName; route: string; atMs: number; durationMs?: number; source?: DataSource }> = [];
 let navigationTap: { route: string; start: number; wallTime: number; committed: boolean; actionable: boolean } | undefined;
+
+let conversationPointer: { id: number; x: number; y: number; start: number } | undefined;
+let conversationTap: { start: number; stages: Set<ConversationStage>; timer?: number } | undefined;
+
+export function startConversationPointer(event: Pick<PointerEvent, "pointerId" | "pointerType" | "isPrimary" | "clientX" | "clientY">) {
+  if (!isMobileDiagnosticsActive() || event.pointerType !== "touch" || !event.isPrimary) return;
+  conversationPointer = { id: event.pointerId, x: event.clientX, y: event.clientY, start: performance.now() };
+}
+
+export function cancelConversationPointer() {
+  conversationPointer = undefined;
+}
+
+export function finishConversationPointer(event: Pick<PointerEvent, "pointerId" | "clientX" | "clientY">) {
+  const pointer = conversationPointer;
+  cancelConversationPointer();
+  if (!pointer || pointer.id !== event.pointerId || Math.hypot(pointer.x - event.clientX, pointer.y - event.clientY) > 12 ||
+      performance.now() - pointer.start > 600) return;
+  resetConversationTap();
+  conversationTap = { start: pointer.start, stages: new Set() };
+  recordConversationStage("conversation-tap");
+  conversationTap.timer = window.setTimeout(() => {
+    recordConversationStage("conversation-tap-missed");
+    resetConversationTap();
+  }, 750);
+}
+
+function resetConversationTap() {
+  if (conversationTap?.timer !== undefined) window.clearTimeout(conversationTap.timer);
+  conversationTap = undefined;
+}
+
+export function recordConversationHandler() {
+  if (!isMobileDiagnosticsActive()) return;
+  if (conversationTap?.timer === undefined) {
+    conversationTap = { start: performance.now(), stages: new Set() };
+    recordConversationStage("conversation-tap");
+  } else {
+    window.clearTimeout(conversationTap.timer);
+    conversationTap.timer = undefined;
+  }
+  recordConversationStage("conversation-handler");
+}
+
+export function recordConversationStage(stage: ConversationStage) {
+  const tap = conversationTap;
+  if (!tap || tap.stages.has(stage) || performance.now() - tap.start > 30_000) return;
+  if (stage !== "conversation-tap" && stage !== "conversation-handler" && stage !== "conversation-tap-missed" &&
+      !tap.stages.has("conversation-handler")) return;
+  tap.stages.add(stage);
+  recordMobileTiming(stage, tap.start);
+  if (stage === "conversation-actionable") resetConversationTap();
+}
 
 function recordNavigationTap(event: MouseEvent) {
   if (!isMobileDiagnosticsActive() || !event.isTrusted || event.button !== 0 ||
@@ -75,6 +130,8 @@ export function initMobileDiagnostics() {
     document.addEventListener("click", recordNavigationTap, { capture: true, passive: true });
     document.addEventListener("visibilitychange", () => {
       navigationTap = undefined;
+      cancelConversationPointer();
+      resetConversationTap();
       recordMobileTiming(document.hidden ? "background" : "foreground");
     });
   }
@@ -93,6 +150,8 @@ export function startMobileDiagnostics() {
 export function stopMobileDiagnostics() {
   expires = 0;
   events.length = 0;
+  cancelConversationPointer();
+  resetConversationTap();
   navigationTap = undefined;
   try { sessionStorage.removeItem(KEY); } catch { /* Storage is optional. */ }
 }
