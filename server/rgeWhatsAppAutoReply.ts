@@ -654,7 +654,11 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   let reviewedProfile: string | undefined;
   let reviewedFingerprint: string | undefined;
   let propertyListingIds: string[] = [];
-  const inventoryPreferences = seeksInventory ? await persistPreferences() : undefined;
+  const existingCriteriaOnly = propertyAnchor && continuation?.propertyIntent === "more_options" &&
+    Object.keys(continuation.updates).length === 0;
+  const inventoryPreferences = seeksInventory
+    ? existingCriteriaOnly ? { ok: true, superseded: undefined } as const : await persistPreferences()
+    : undefined;
   if (inventoryPreferences?.superseded) return skip(inventoryPreferences.superseded);
   if (inventoryPreferences?.ok && context) {
     const live = await load();
