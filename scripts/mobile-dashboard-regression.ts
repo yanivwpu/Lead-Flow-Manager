@@ -750,6 +750,9 @@ async function runInboxPagesRegression() {
       const pageRequests: string[] = [];
       const small = language === "es";
       const fixtureRows = rows.slice(0, small ? 7 : desktop ? 100 : 60);
+      let emailTrashed = false;
+      const emailRowId = "fixture-thread-6";
+      const emailMessageId = "fixture-email-message";
       const sockets: WebSocketRoute[] = [];
       let authenticateReconnect = false;
       await fixture(page, language, requests, { onSocket: socket => {
@@ -758,6 +761,11 @@ async function runInboxPagesRegression() {
           if (JSON.parse(String(data)).type === "auth") socket.send(JSON.stringify({ type: "auth_success" }));
         });
       } });
+      if (small) await page.route(`**/api/messages/${emailMessageId}/trash-email`, route => {
+        assert.equal(route.request().method(), "POST");
+        emailTrashed = true;
+        return route.fulfill({ json: { ok: true, messageId: emailMessageId, conversationId: emailRowId, conversationDeleted: true } });
+      });
       const rowPattern = /\/api\/inbox\/rows(?:\?|$)/;
       await page.route(rowPattern, async route => {
         const params = new URL(route.request().url()).searchParams;
@@ -767,9 +775,11 @@ async function runInboxPagesRegression() {
         const offset = cursor ? Number(cursor) : 0;
         const after = offset + 30;
         return route.fulfill({ json: {
-          rows: (contactId ? fixtureRows.filter(item => item.contact.id === contactId) : fixtureRows.slice(offset, after)).map(item => ({
+          rows: (contactId ? fixtureRows.filter(item => item.contact.id === contactId) : fixtureRows.slice(offset, after)).filter(item => !emailTrashed || item.conversation.id !== emailRowId).map(item => ({
             id: item.conversation.id, contactId: item.contact.id, conversationId: item.conversation.id,
-            contactName: item.contact.name, channel: item.channel, unreadCount: 0, status: "open",
+            contactName: item.contact.name, channel: small && item.conversation.id === emailRowId ? "email" : item.channel,
+            lastEmailMessageId: small && item.conversation.id === emailRowId ? emailMessageId : null,
+            unreadCount: 0, status: "open",
             tag: item.contact.tag, pipelineStage: item.contact.pipelineStage,
             lastMessage: contactId ? "Updated fixture preview" : item.lastMessage,
             lastMessageAt: contactId ? new Date(Date.now() + 60_000).toISOString() : item.lastMessageAt, crmListed: true,
@@ -826,6 +836,10 @@ async function runInboxPagesRegression() {
         await Promise.all(originalSockets.map(socket => socket.close({ code: 1012 })));
         assert.equal((await catchup).status(), 200);
         assert.ok(sockets.length > originalSockets.length);
+        await page.getByTestId(`button-trash-email-row-${emailRowId}`).tap();
+        await page.getByTestId(`inbox-item-${emailRowId}`).waitFor({ state: "detached" });
+        assert.ok(emailTrashed);
+        assert.equal(new URL(page.url()).pathname, "/app/inbox");
       }
       await page.unroute(rowPattern);
       await page.route(rowPattern, route => route.fulfill({ status: 404, body: "" }));

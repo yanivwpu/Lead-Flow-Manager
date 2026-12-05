@@ -196,6 +196,8 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
         assert.deepEqual(separate.rows.map((row: { contactId: string }) => row.contactId), ["contact-b"]);
         assert.deepEqual((await (await f.request("agent", path + "?contactId=contact-b")).json()).rows, []);
         assert.deepEqual((await (await f.request("agent", path + "?q=Customer%20b")).json()).rows, []);
+        const search = await (await f.request("agent", path + "?q=Customer%20a")).json();
+        assert.deepEqual(search.rows.map((row: { contactId: string }) => row.contactId), ["contact-a"]);
         assert.deepEqual((await (await f.request("agent", path + "?mine=true")).json()).rows, []);
         await f.database.update(schema.contacts).set({ assignedTo: "agent" }).where(eq(schema.contacts.id, "contact-a"));
         const targeted = await (await f.request("agent", path + "?mine=true&contactId=contact-a")).json();
