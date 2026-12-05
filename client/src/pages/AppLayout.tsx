@@ -11,11 +11,9 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileNav } from "@/components/MobileNav";
 import { useAppNavCategories } from "@/lib/useAppNav";
 import { UsageWarningBanner } from "@/components/UsageWarningBanner";
-import { TrialModal } from "@/components/TrialModal";
 import { TrialSetupCluster } from "@/components/TrialSetupCluster";
 import { TrialModalOpenProvider } from "@/lib/trial-modal-context";
 import { TrialEndingSoonBanner } from "@/components/TrialEndingSoonBanner";
-import { ActivationSetupModal } from "@/components/ActivationSetupModal";
 import { ShopifyGrowthEngineRedirect } from "@/components/ShopifyGrowthEngineRedirect";
 import {
   type ActivationStatusPayload,
@@ -38,6 +36,9 @@ import { supportedLanguages, type SupportedLanguage } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ShopifySuccessfulRender, useShopifyActivationObservation } from "@/components/ShopifyActivationObserver";
 import { useInboxNewActivityRealtime } from "@/lib/useInboxNewActivityBadge";
+
+const ActivationSetupModal = lazy(() => import("@/components/ActivationSetupModal").then(m => ({ default: m.ActivationSetupModal })));
+const TrialModal = lazy(() => import("@/components/TrialModal").then(m => ({ default: m.TrialModal })));
 
 const ContactDetails = lazy(() => import("./ContactDetails").then(m => ({ default: m.ContactDetails })));
 
@@ -213,8 +214,9 @@ function AppContent() {
           >
             <TrialSetupCluster />
           </div>
-        <ActivationSetupModal
-          open={showActivationIntroModal && allowAccountSetupInInbox}
+        <Suspense fallback={null}>
+        {showActivationIntroModal && allowAccountSetupInInbox && <ActivationSetupModal
+          open
           shopifyConnected={!!subscription?.subscription?.isShopify}
           onOpenChange={(open) => {
             if (!open) {
@@ -226,8 +228,9 @@ function AppContent() {
             setActivationIntroDismissedSession(true);
             markActivationSetupModalShownToday();
           }}
-        />
-        <TrialModal open={trialModalOpen} onOpenChange={setTrialModalOpen} daysRemaining={daysRem} />
+        />}
+        {trialModalOpen && <TrialModal open onOpenChange={setTrialModalOpen} daysRemaining={daysRem} />}
+        </Suspense>
         {showUsageBanner && subscription?.limits && (
           <UsageWarningBanner
             conversationsUsed={subscription.limits.conversationsUsed}

@@ -9,7 +9,7 @@ import { InboxReplyAttribution, InboxReplyAvatar } from "@/components/InboxReply
 import { belongsInInboxTab, inboxEmptyKind, type ReplySender } from "@shared/inboxTeam";
 import { SafeMessageText } from "@/components/SafeMessageText";
 import { ShoppingActivity } from "@/components/inbox/ShoppingActivity";
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, type ComponentProps } from "react";
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, type ComponentProps } from "react";
 import { apiRequest } from "@/lib/queryClient";
 import { WHATSAPP_FREE_FORM_BUFFER_MS } from "@shared/conversationReplyWindow";
 import {
@@ -67,7 +67,7 @@ import {
   type ProspectOutreachComposePayload,
 } from "@shared/prospectContactEnrichment";
 import { useSubscription } from "@/lib/subscription-context";
-import { AIComposer, type AIComposerHandle, type ContactContext } from "@/components/AIComposer";
+import type { AIComposerHandle, ContactContext } from "@/components/AIComposer";
 import { WhatsAppTemplateRichPreview } from "@/components/WhatsAppTemplateRichPreview";
 import {
   CalendlyAppointmentChip,
@@ -162,7 +162,6 @@ import { TAG_COLORS } from "@/lib/data";
 import { isCrmDisplayTag, nextActiveAppointmentByContact } from "@shared/activeAppointment";
 import { conversationStatusLabel, getConversationStatusRow } from "@/lib/conversationStatusUi";
 import { useToast } from "@/hooks/use-toast";
-import { InboxLeadDetailsPanel } from "@/components/InboxLeadDetailsPanel";
 import { useAICapabilities } from "@/lib/useAICapabilities";
 import { settingsChannelsHref } from "@/lib/settingsChannelsNavigation";
 import { analyzeConversation } from "@/lib/conversationIntelligence";
@@ -359,6 +358,11 @@ interface InboxFormIdentity {
   sourcePageUrl: string | null;
   notificationFromEmail: string | null;
 }
+
+const InboxLeadDetailsPanel = lazy(() => import("@/components/InboxLeadDetailsPanel")
+  .then(module => ({ default: module.InboxLeadDetailsPanel })));
+
+const AIComposer = lazy(() => import("@/components/AIComposer").then(module => ({ default: module.AIComposer })));
 
 interface InboxItem {
   contact: Contact;
@@ -3299,12 +3303,14 @@ export function UnifiedInbox() {
   // Business knowledge (industry gate for Copilot intel; no backend logic change)
   const { data: aiBusinessKnowledge } = useQuery<{ industry?: string }>({
     queryKey: ["/api/ai/business-knowledge"],
+    enabled: Boolean(selectedContactId) && sessionAligned,
     staleTime: 5 * 60 * 1000,
   });
 
   // Workspace Intelligence Snapshot — workspace-scoped; long staleTime; not per-conversation.
   const { data: workspaceIntelligence = null } = useQuery<WorkspaceIntelligenceSnapshot>({
     queryKey: withUserQueryScope(["/api/ai/workspace-intelligence"], user?.id),
+    enabled: Boolean(selectedContactId) && sessionAligned && (showDetailsColumn || showDetailsSheet),
     queryFn: async () => {
       const res = await fetch("/api/ai/workspace-intelligence", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load workspace intelligence");
@@ -4889,7 +4895,8 @@ export function UnifiedInbox() {
               {teammateActivity.length>0&&<div className="flex flex-wrap items-center gap-2 py-1 text-xs text-slate-500" data-testid="inbox-teammate-activity">{teammateActivity.map(v=><span key={v.userId} className="inline-flex items-center gap-1"><ChatAvatar src={v.avatarUrl} name={v.userName} size="sm" className="h-5 w-5 text-[9px]" />{inboxText(v.isTyping?"inboxCollaboration.replying":"inboxCollaboration.viewing",{name:v.userName})}</span>)}</div>}
               <InboxReplyConflict code={collaboration.conflict} latestReply={collaboration.latestReply} onReview={()=>void reviewLatestReply()} />
             </div>
-            {inquiryThread ? <p className="border-t bg-white px-4 py-3 text-sm text-muted-foreground" data-testid="rge-inquiry-reply-notice">{inboxText("inboxUi.thisInquiryCameThroughAContactFormFollow")}</p> : <AIComposer
+            {inquiryThread ? <p className="border-t bg-white px-4 py-3 text-sm text-muted-foreground" data-testid="rge-inquiry-reply-notice">{inboxText("inboxUi.thisInquiryCameThroughAContactFormFollow")}</p> : <Suspense fallback={<div className="min-h-16 shrink-0 border-t" aria-busy="true" />}>
+            <AIComposer
               key={
                 hasConversation && primaryConversation?.id
                   ? `conv-${primaryConversation.id}`
@@ -4931,7 +4938,8 @@ export function UnifiedInbox() {
               onAttachPendingMedia={isEmailChannel ? undefined : attachComposerPendingMedia}
               forceManualMode={forceNewEmailCompose}
               serverHeldDraft={serverHeldDraft}
-            />}
+            />
+            </Suspense>}
           </>
         ) : selectedContactId ? (
           /* Contact selected but detail still loading (and not yet in inbox list cache) */
@@ -4975,6 +4983,7 @@ export function UnifiedInbox() {
           data-copilot-visible={Boolean(selectedContactId)}
           aria-label={inboxText("inboxUi.contactDetailsAndCopilot")}
         >
+          <Suspense fallback={null}>
           {selectedContactId && contact?.id === selectedContactId && (
             <InboxLeadDetailsPanel
               key={contact.id}
@@ -5008,6 +5017,7 @@ export function UnifiedInbox() {
               onDeleteContact={() => setShowDeleteConfirm(true)}
             />
           )}
+          </Suspense>
         </aside>
       )}
 
@@ -5023,6 +5033,7 @@ export function UnifiedInbox() {
               </SheetTitle>
             </SheetHeader>
             <div className="flex-1 min-h-0 overflow-y-auto">
+              <Suspense fallback={null}>
               {showDetailsSheet && selectedContactId && contact?.id === selectedContactId ? (
                 <InboxLeadDetailsPanel
                   key={contact.id}
@@ -5062,6 +5073,7 @@ export function UnifiedInbox() {
                   <p>{inboxText("inboxUi.noContactSelected")}</p>
                 </div>
               ) : null}
+              </Suspense>
             </div>
           </SheetContent>
         </Sheet>
