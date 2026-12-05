@@ -1484,9 +1484,9 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
     .listing-inquiry [role="status"]:empty { display: none; }
     .agent-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; width: 100%; }
     .agent-cta, .agent-cta-secondary { width: 100%; text-align: center; font-size: 0.8125rem; padding: 8px 12px; }
-    .agent-card .agent-actions { flex-flow: row wrap; margin-top: 0; }
+    .agent-card .agent-actions { flex-direction: row; margin-top: 0; }
     .agent-card .agent-profile + .agent-actions { margin-top: 8px; }
-    .agent-card .btn { width: auto; min-height: 36px; gap: 6px; padding: 6px 10px; }
+    .agent-card .btn { width: auto; min-width: 0; min-height: 36px; gap: 6px; padding: 6px 10px; line-height: 1.25; text-wrap: balance; }
     .agent-card .btn::before {
       content: "";
       width: 14px;
