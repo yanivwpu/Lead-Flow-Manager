@@ -93,6 +93,19 @@ export async function fetchAuthoritativeSessionUser(): Promise<SessionUser | nul
   return result.user;
 }
 
+let startupSessionProbe: { startedAt: number; request: Promise<SessionFetchResult> } | undefined;
+
+export function startDashboardSessionProbe() {
+  if (startupSessionProbe) return;
+  startupSessionProbe = { startedAt: Date.now(), request: fetchAuthoritativeSessionUserResult() };
+}
+
+export function takeDashboardSessionProbe() {
+  const pending = startupSessionProbe;
+  startupSessionProbe = undefined;
+  return pending && Date.now() - pending.startedAt < 5_000 ? pending.request : undefined;
+}
+
 export async function fetchAuthoritativeSessionUserResult(): Promise<SessionFetchResult> {
   try {
     const response = await fetch("/api/auth/me", {
