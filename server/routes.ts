@@ -1,6 +1,6 @@
 import { projectFollowUpList } from "./followUpList";
 import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
-import { markInboxAuthorized, sendTimedInboxJson } from "./inboxRequestTiming";
+import { markInboxAuthorized, sendTimedInboxJson, startInboxRequestTiming } from "./inboxRequestTiming";
 import { groundedBuyerSuggestion } from "./rgeWhatsAppConversation";
 import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
 import { canPreferUnattendedRgeWhatsApp, canSendLegacyW2WhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
@@ -10797,7 +10797,7 @@ export async function registerRoutes(
   });
 
   // Project the same authorized recent or search window as the existing Inbox.
-  app.get("/api/inbox/rows", inboxContentReadLimiter, requireInboxWorkspace, async (req, res, next) => {
+  app.get("/api/inbox/rows", inboxContentReadLimiter, startInboxRequestTiming, requireInboxWorkspace, async (req, res, next) => {
     const workspaceId = inboxWorkspaceId(req);
     const globalRollout = process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
     const pilotEnabled = globalRollout === undefined &&
@@ -10827,7 +10827,7 @@ export async function registerRoutes(
   });
 
   // Get unified inbox - recent page, or server-side search via ?q= (min 2 chars).
-  app.get("/api/inbox", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
+  app.get("/api/inbox", inboxContentReadLimiter, startInboxRequestTiming, requireInboxWorkspace, async (req, res) => {
     markInboxAuthorized();
     const t0 = Date.now();
     const userId = req.user?.id ?? null;

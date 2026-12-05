@@ -65,7 +65,7 @@ async function fixture() {
   const originalFence=inboxSendRuntime.withFence;
   inboxSendRuntime.withFence=async(_key,work)=>work();
   const { storage } = await import("../server/storage");
-  const { setupAuth, authenticatePresenceRequest } = await import("../server/auth");
+  const { setupAuth, registerAuthRoutes, authenticatePresenceRequest } = await import("../server/auth");
   const { setupPresenceServer, notifyUser } = await import("../server/presence");
   const { registerRoutes } = await import("../server/routes");
   for (const id of ["owner-a", "owner-b", "agent", "admin", "pending", "inactive", "unlinked", "multi"]) {
@@ -88,6 +88,7 @@ async function fixture() {
   app.use(csrfProtection);
   const sessions = new session.MemoryStore();
   setupAuth(app, { store: sessions });
+  registerAuthRoutes(app);
   // Test-only login creates genuine signed cookies and uses the production serializer/deserializer.
   app.post("/__login", rateLimit({ windowMs: 60_000, limit: 30, legacyHeaders: false }), async (req, res, next) => {
     const user = await storage.getUserForSession(req.body.id);
@@ -221,6 +222,38 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
         else process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = savedGlobal;
         if (savedPilot === undefined) delete process.env.INBOX_LIGHTWEIGHT_WORKSPACES;
         else process.env.INBOX_LIGHTWEIGHT_WORKSPACES = savedPilot;
+      }
+    });
+    await t.test("mobile timing requires a verified platform administrator even in a shared workspace", async () => {
+      const savedTiming = process.env.MOBILE_DIAGNOSTICS_ENABLED;
+      const savedRollout = process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+      const headers = { "X-CRM-Diagnostics": "1", "X-Admin-Token": "untrusted" };
+      try {
+        process.env.MOBILE_DIAGNOSTICS_ENABLED = "1";
+        process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = "1";
+        for (const actor of ["owner-a", "admin"]) {
+          const session = await (await f.request(actor, "/api/auth/me")).json();
+          assert.equal(session.canUseMobileDiagnostics, undefined);
+          for (const path of ["/api/inbox", "/api/inbox/rows"]) {
+            const response = await f.request(actor, path, "GET", undefined, headers);
+            assert.equal(response.status, 200);
+            assert.equal(response.headers.get("Server-Timing"), null);
+          }
+        }
+        await f.database.update(schema.users).set({ email: "yanivharamaty@gmail.com" }).where(eq(schema.users.id, "owner-a"));
+        assert.equal((await (await f.request("owner-a", "/api/auth/me")).json()).canUseMobileDiagnostics, true);
+        for (const path of ["/api/inbox", "/api/inbox/rows"]) {
+          const response = await f.request("owner-a", path, "GET", undefined, headers);
+          assert.equal(response.status, 200);
+          assert.match(response.headers.get("Server-Timing") ?? "", /crm_auth;dur=/);
+          assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+        }
+      } finally {
+        await f.database.update(schema.users).set({ email: "owner-a@example.com" }).where(eq(schema.users.id, "owner-a"));
+        if (savedTiming === undefined) delete process.env.MOBILE_DIAGNOSTICS_ENABLED;
+        else process.env.MOBILE_DIAGNOSTICS_ENABLED = savedTiming;
+        if (savedRollout === undefined) delete process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+        else process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = savedRollout;
       }
     });
     await t.test("shared CSRF guard rejects foreign and missing browser provenance before contact writes", async () => {

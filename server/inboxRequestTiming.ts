@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
 import type { RequestHandler, Response } from "express";
+import { canUseMobileDiagnostics } from "./mobileDiagnosticsAccess";
 
 type Timing = {
   start: number;
@@ -19,7 +20,8 @@ let admitted = 0;
 
 export const startInboxRequestTiming: RequestHandler = (req, res, next) => {
   if (process.env.MOBILE_DIAGNOSTICS_ENABLED !== "1" || req.method !== "GET" ||
-      (req.path !== "/api/inbox" && req.path !== "/api/inbox/rows") || req.get("X-CRM-Diagnostics") !== "1") {
+      (req.path !== "/api/inbox" && req.path !== "/api/inbox/rows") || req.get("X-CRM-Diagnostics") !== "1" ||
+      !canUseMobileDiagnostics(req)) {
     return next();
   }
   const nowMinute = Math.floor(Date.now() / 60_000);
@@ -92,6 +94,7 @@ export function sendTimedInboxJson(res: Response, data: unknown) {
       enrich: timing.enrichment,
       json: performance.now() - start,
     };
+    this.set("Cache-Control", "private, no-store");
     this.append("Server-Timing", Object.entries(metrics)
       .map(([key, ms]) => `crm_${key};dur=${Math.min(60_000, Math.round(ms / 5) * 5)}`).join(", "));
     return send.call(this, body);

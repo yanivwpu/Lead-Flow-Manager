@@ -13,7 +13,7 @@ export function MobileDiagnosticsSettings() {
 
   return (
     <section className="rounded-xl border bg-white p-4 sm:p-6" aria-label={t("mobileDiagnostics.title")}>
-      <h2 className="font-semibold">{t("mobileDiagnostics.title")}</h2>
+      <h3 className="font-semibold">{t("mobileDiagnostics.title")}</h3>
       <p className="my-2 text-sm text-muted-foreground">{t("mobileDiagnostics.description")}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => {

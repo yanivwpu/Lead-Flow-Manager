@@ -24,9 +24,10 @@ async function fixture(
   page: Page,
   language: string,
   requests: string[],
-  { signedIn = true, allowReply = false, onSocket }: {
+  { signedIn = true, allowReply = false, diagnosticsAdmin = false, onSocket }: {
     signedIn?: boolean;
     allowReply?: boolean;
+    diagnosticsAdmin?: boolean;
     onSocket?: (socket: WebSocketRoute) => void;
   } = {},
 ) {
@@ -75,7 +76,8 @@ async function fixture(
       } });
     }
     const responses: Record<string, unknown> = {
-      "/api/auth/me": { id: userId, name: "Mobile Fixture", email: "fixture@example.test", language, emailVerifiedAt: timestamp },
+      "/api/auth/me": { id: userId, name: "Mobile Fixture", email: "fixture@example.test", language, emailVerifiedAt: timestamp,
+        ...(diagnosticsAdmin ? { canUseMobileDiagnostics: true } : {}) },
       "/api/subscription": { subscription: { plan: "pro", status: "active", isPaidSubscriber: true }, limits: { conversationsLimit: 1000, conversationsUsed: 1, canSendMessages: false, workflowsEnabled: true, integrationsEnabled: true } },
       "/api/activation-status": { hasAnyMessagingChannel: true },
       "/api/inbox/channel-status": { workspaceId: userId, hasAnyMessagingChannel: true },
@@ -687,9 +689,22 @@ async function runDiagnosticsRegression() {
     ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, serviceWorkers: "block",
   });
   try {
+    const customer = await context.newPage();
+    await fixture(customer, "en", []);
+    await customer.addInitScript(id => sessionStorage.setItem("crm.mobileDiagnostics.session",
+      JSON.stringify({ accountId: id, expires: Date.now() + 60_000 })), userId);
+    await customer.goto(origin + "/app/settings");
+    await customer.getByTestId("button-delete-account").waitFor({ state: "attached" });
+    assert.equal(await customer.getByRole("heading", { name: "Advanced Diagnostics" }).count(), 0);
+    const ordinaryRequest = customer.waitForRequest(request =>
+      ["/api/inbox", "/api/inbox/rows"].includes(new URL(request.url()).pathname));
+    await customer.getByTestId("mobile-nav-inbox").tap();
+    assert.equal((await ordinaryRequest).headers()["x-crm-diagnostics"], undefined);
+    await customer.close();
+
     const page = await context.newPage();
     const requests: string[] = [];
-    await fixture(page, "en", requests);
+    await fixture(page, "en", requests, { diagnosticsAdmin: true });
     const diagnosticHeaders: string[] = [];
     page.on("request", request => {
       if (new URL(request.url()).pathname === "/api/inbox") {
@@ -697,6 +712,8 @@ async function runDiagnosticsRegression() {
       }
     });
     await page.goto(origin + "/app/settings", { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "Advanced Diagnostics" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "View timing report" }).count(), 0);
     await page.getByRole("button", { name: "Start and open Inbox" }).tap();
     await page.waitForURL("**/app/inbox");
     await page.locator('[data-testid^="inbox-item-"]').first().waitFor();
@@ -713,7 +730,7 @@ async function runDiagnosticsRegression() {
     const report = await page.getByRole("textbox", { name: "View timing report" }).inputValue();
     const parsed = JSON.parse(report);
     const eventNames = parsed.events.map((item: { event: string }) => item.event);
-    for (const event of ["auth-ready", "shell-ready", "route-commit", "first-actionable", "chunk-failed"]) {
+    for (const event of ["auth-start", "auth-ready", "shell-ready", "route-commit", "first-actionable", "chunk-failed"]) {
       assert.ok(eventNames.includes(event), event);
     }
     assert.ok(parsed.events.some((item: { event: string; route: string; source?: string }) =>
@@ -864,7 +881,7 @@ async function runInboxSingleTap() {
     const context = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
     try {
       const page = await context.newPage();
-      await fixture(page, "en", []);
+      await fixture(page, "en", [], { diagnosticsAdmin: true });
       await page.route(/\/api\/inbox\/rows(?:\?|$)/, route => lightweight
         ? route.fulfill({ json: { rows: rows.slice(0, 30).map(item => ({
           id: item.conversation.id, conversationId: item.conversation.id, contactId: item.contact.id,
