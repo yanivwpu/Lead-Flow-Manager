@@ -28,16 +28,28 @@ export async function previouslySharedPropertyIds(userId: string, contactId: str
   return [...new Set(rows.flatMap(({ meta }) => (meta as { listingIds?: string[] })?.listingIds ?? []))];
 }
 
-export function propertyDeliveryText(matches: InventoryMatchResult[], language: PropertyLocale, rental: boolean) {
-  const intro = (matches.length === 1 ? {
-    en: "Here is a property that fits your search:",
-    es: "Esta propiedad encaja con tu búsqueda:",
-    he: "הנה נכס שמתאים לחיפוש שלך:",
-  } : {
-    en: "Here are a few properties that fit your search:",
-    es: "Estas propiedades encajan con tu búsqueda:",
-    he: "הנה כמה נכסים שמתאימים לחיפוש שלך:",
-  })[language];
+export function verifiedPropertyFirstName(
+  contact: { id: string; userId: string; name?: string | null },
+  history: Message[],
+  conversationId: string,
+) {
+  const name = contact.name?.trim();
+  if (!name || !/^[\p{L}\p{M}’'-]+(?: +[\p{L}\p{M}’'-]+){0,3}$/u.test(name) ||
+      /\b(?:llc|ltd|inc|corp|group|realty|properties|homes|team|agency|company|brokerage)\b|בע״מ|נדל״ן/iu.test(name)) return;
+  const firstName = name.split(/ +/)[0];
+  if (firstName.length > 40) return;
+  for (const message of [...history].reverse()) {
+    if (message.direction !== "inbound" || message.userId !== contact.userId || message.contactId !== contact.id ||
+        message.conversationId !== conversationId || (message.generatedBy && message.generatedBy !== "human")) continue;
+    const introduction = customerAuthoredText(message.content).match(/(?:^|[.!?\n] *)(?:my (?:first )?name is|me llamo|mi nombre es|קוראים לי|שמי) +([^.!?,;\n]+)(?=$|[.!?,;\n])/iu);
+    if (!introduction) continue;
+    const stated = introduction[1].trim().normalize("NFKC").toLocaleLowerCase();
+    if ([name, firstName].some(value => value.normalize("NFKC").toLocaleLowerCase() === stated)) return firstName;
+    return;
+  }
+}
+
+export function propertyOutreachDraft(matches: InventoryMatchResult[], language: PropertyLocale, rental: boolean, firstName?: string, additional = false) {
   const labels = {
     en: { beds: "bedrooms", baths: "bathrooms", day: "per day", week: "per week", month: "per month", year: "per year" },
     es: { beds: "dormitorios", baths: "baños", day: "por día", week: "por semana", month: "por mes", year: "por año" },
@@ -64,10 +76,37 @@ export function propertyDeliveryText(matches: InventoryMatchResult[], language: 
       es: "Encaja en tu presupuesto ampliado para una propiedad con piscina.",
       he: "מתאים לתקציב הגבוה יותר שהגדרת לנכס עם בריכה.",
     }[language] : undefined;
-    return [`${index + 1}. ${facts}`, conditionalReason, shareUrl].filter(Boolean).join("\n");
+    return [matches.length === 1 ? facts : `${index + 1}. ${facts}`, conditionalReason, shareUrl].filter(Boolean).join("\n");
   });
   if (!cards.length || cards.some(card => !card)) return;
-  return [intro, ...cards].join("\n\n");
+  const single = matches.length === 1;
+  const beds = single ? matches[0].listing.beds : null;
+  const bedroomCount = beds != null && Number(beds) > 0 && Number.isInteger(Number(beds)) ? Number(beds) : null;
+  const house = single && matches[0].listing.propertyType?.toLowerCase() === "house";
+  const intro = {
+    en: single
+      ? `I found ${additional ? "another" : "a"} ${bedroomCount ? `${bedroomCount}-bedroom ` : ""}${house ? "house" : "property"} that looks like a good fit for your search.`
+      : additional ? "I found a few more options that fit your search." : "I found a few properties that fit what you're looking for.",
+    es: single
+      ? `Encontré ${additional ? (house ? "otra casa" : "otra propiedad") : (house ? "una casa" : "una propiedad")}${bedroomCount ? ` de ${bedroomCount} ${bedroomCount === 1 ? "dormitorio" : "dormitorios"}` : ""} que parece encajar con tu búsqueda.`
+      : additional ? "Encontré más opciones que encajan con tu búsqueda." : "Encontré varias propiedades que encajan con lo que buscas.",
+    he: single
+      ? `מצאתי ${house ? "בית" : "נכס"}${additional ? " נוסף" : ""}${bedroomCount ? ` עם ${bedroomCount} חדרי שינה` : ""} שנראה מתאים לחיפוש שלך.`
+      : additional ? "מצאתי עוד כמה אפשרויות שמתאימות לחיפוש שלך." : "מצאתי כמה נכסים שמתאימים למה שחיפשת.",
+  }[language];
+  const close = {
+    en: "Let me know what you think. I’d be happy to answer questions or help coordinate a showing.",
+    es: "Cuéntame qué te parece. Con gusto responderé tus preguntas o te ayudaré a coordinar una visita.",
+    he: "אשמח לשמוע מה דעתך, לענות על שאלות ולעזור בתיאום ביקור בנכס.",
+  }[language];
+  const greeting = firstName ? `${{ en: "Hi", es: "Hola", he: "שלום" }[language]} ${firstName},\n\n` : "";
+  return { note: `${greeting}${intro} ${close}`, attachment: cards.join("\n\n") };
+}
+
+export function propertyDeliveryText(matches: InventoryMatchResult[], language: PropertyLocale, rental: boolean, firstName?: string, additional = false) {
+  const draft = propertyOutreachDraft(matches, language, rental, firstName, additional);
+  return draft && `${draft.note}\n\n${draft.attachment}`;
+
 }
 
 export function isDeliveredPropertyMessage(message: Message | undefined) {
@@ -152,7 +191,7 @@ export async function approvePropertyReview(
     match?: typeof findMatchingListingsForContact;
     coordinate?: typeof coordinatedSend;
     send?: typeof channelService.sendMessage;
-    outreach?: { conversationId: string; attemptId: string; note: string };
+    outreach?: { conversationId: string; attemptId: string; note: string; attachment?: string };
   } = {},
 ) {
   const outreach = dependencies.outreach;
@@ -162,13 +201,14 @@ export async function approvePropertyReview(
   if (reviewId && review?.id !== reviewId) throw new InboxCoordinationError("property_review_expired");
   const conversationId = review?.conversationId ?? outreach?.conversationId;
   if (!conversationId || (!review && listingIds.length !== 1)) throw new InboxCoordinationError("property_review_expired");
-  const note = outreach?.note.trim().normalize("NFKC");
+  const note = outreach?.note.trim();
+  const normalizedNote = note?.normalize("NFKC");
   // Editable outreach is a text introduction. The server owns listing facts and links.
-  if (note && (fairHousingConcern(note) || /(?:[:/@\\]|\.[\p{L}]{2,}|[\u200B-\u200F\u202A-\u202E\u2060])/u.test(note))) {
+  if (normalizedNote && (fairHousingConcern(normalizedNote) || /(?:[:/@\\]|\.[\p{L}]{2,}|[\u200B-\u200F\u202A-\u202E\u2060])/u.test(normalizedNote))) {
     throw new InboxCoordinationError("property_outreach_invalid");
   }
   const target = { workspaceId: workspace, contactId, conversationId, channel: "whatsapp" } as const;
-  const resolveDelivery = async () => {
+  const resolveDelivery = async (pendingId?: string) => {
     const [contact, conversation, canonical, recent, latestReview] = await Promise.all([
       storage.getContact(target.contactId), storage.getConversation(target.conversationId),
       storage.getConversationByContactAndChannel(target.contactId, "whatsapp"),
@@ -191,10 +231,16 @@ export async function approvePropertyReview(
     });
     const ordered = listingIds.flatMap(id => current.matches.filter(match => match.listingId === id));
     const locale = review?.locale ?? housingLanguage(inbound.content ?? "");
-    const cards = ordered.length === listingIds.length &&
-      propertyDeliveryText(ordered, locale, profile.transactionIntent?.value === "rent");
-    if (!cards) throw new InboxCoordinationError("property_inventory_changed");
-    return { content: [note, cards].filter(Boolean).join("\n\n"), locale, inboundId: inbound.id,
+    const previous = await previouslySharedPropertyIds(workspace, contactId, pendingId);
+    const draft = ordered.length === listingIds.length && propertyOutreachDraft(
+      ordered, locale, profile.transactionIntent?.value === "rent",
+      previous.length ? undefined : verifiedPropertyFirstName(contact, recent, conversationId), previous.length > 0,
+    );
+    if (!draft || (outreach?.attachment !== undefined && outreach.attachment !== draft.attachment)) {
+      throw new InboxCoordinationError("property_inventory_changed");
+    }
+    const content = [note ?? draft.note, draft.attachment].filter(Boolean).join("\n\n");
+    return { content, locale, inboundId: inbound.id,
       fingerprint: propertyProfileFingerprint(profile), rental: profile.transactionIntent?.value === "rent" };
   };
   const { content, rental, locale, fingerprint, inboundId } = await resolveDelivery();
@@ -204,7 +250,7 @@ export async function approvePropertyReview(
   return (dependencies.coordinate ?? coordinatedSend)({
     ...target, actorId, attemptId, revision, approvedPropertyBatch: true, payload: { content, listingIds },
     beforeDispatch: async pendingId => {
-      const fresh = await resolveDelivery();
+      const fresh = await resolveDelivery(pendingId);
       if (content !== fresh.content || inboundId !== fresh.inboundId || fingerprint !== fresh.fingerprint) throw new InboxCoordinationError("property_inventory_changed");
       const previous = await previouslySharedPropertyIds(workspace, target.contactId, pendingId);
       if (listingIds.some(id => previous.includes(id))) throw new InboxCoordinationError("properties_already_shared");

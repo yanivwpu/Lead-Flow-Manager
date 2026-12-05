@@ -6595,6 +6595,7 @@
     "savedUnavailable": "No disponibles o no aptas para mostrarse en MLS: {{total}}",
     "listing": "Propiedad",
     "detailsLoading": "Cargando detalles…",
+    "previouslyShared": "Ya se envió a este cliente",
     "propertyOutreachIntro": "¿Te gustaría saber más sobre esta propiedad?",
     "previewFlyer": "Vista previa del folleto",
     "shareListing": "Compartir propiedad",

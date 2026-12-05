@@ -6566,6 +6566,7 @@
     "savedUnavailable": "Unavailable or ineligible for MLS display: {{total}}",
     "listing": "Listing",
     "detailsLoading": "Loading details…",
+    "previouslyShared": "Already sent to this customer",
     "propertyOutreachIntro": "Would you like more details about this property?",
     "previewFlyer": "Preview Flyer",
     "shareListing": "Share Listing",

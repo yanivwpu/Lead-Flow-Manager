@@ -76,6 +76,15 @@ export interface ContactContext {
 
 export interface AIComposerProps {
   value: string;
+  propertyOutreach?: {
+    attemptId: string;
+    title: string;
+    note: string;
+    attachment: string;
+    pending: boolean;
+    onChange: (note: string) => void;
+    onCancel: () => void;
+  };
   onChange: (val: string, meta?: ComposerDraftMeta) => void;
   onSend: () => void;
   /** Direct send callback for Auto mode — bypasses controlled state */
@@ -161,7 +170,8 @@ export type AIComposerHandle = {
 };
 
 export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function AIComposer({
-  value,
+  value: regularValue,
+  propertyOutreach,
   onChange,
   onSend,
   onAutoSend,
@@ -191,6 +201,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
   serverHeldDraft = null,
 }, ref) {
   const { t: inboxText } = useTranslation();
+  const value = propertyOutreach?.note ?? regularValue;
   const isMobile = useIsMobile();
   // Resolve effective access from capabilities (falls back to legacy aiEnabled prop)
   const effectiveCanSuggest = capabilities ? capabilities.canUseSuggest : aiEnabled;
@@ -317,6 +328,17 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
       return true;
     },
   }), [applyComposerText, onAttachPendingMedia]);
+
+  const propertyAttemptId = propertyOutreach?.attemptId;
+  useEffect(() => {
+    if (!propertyAttemptId) return;
+    const frame = requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      el?.focus();
+      if (el) el.setSelectionRange(el.value.length, el.value.length);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [propertyAttemptId]);
 
   // Auto-grow within [min, max]. Email collapses to 0 and drops maxHeight while
   // measuring so content height is accurate; past max the textarea scrolls.
@@ -885,7 +907,8 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const v = e.target.value;
     if (aiMode === "suggest" && aiEnabled && !v.trim()) setAiDraft(null);
-    onChange(v, { contactId, conversationId, source: "manual" });
+    if (propertyOutreach) propertyOutreach.onChange(v);
+    else onChange(v, { contactId, conversationId, source: "manual" });
     if (setTyping) {
       setTyping(true);
       if (typingTimeoutRef?.current) clearTimeout(typingTimeoutRef.current);
@@ -893,11 +916,14 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
     }
   };
 
-  const canSend = replyStateReady && (value.trim().length > 0 || !!hasPendingAttachment);
+  const canSend = replyStateReady && (propertyOutreach
+    ? !propertyOutreach.pending && !hasPendingAttachment
+    : value.trim().length > 0 || !!hasPendingAttachment);
 
   const handleSendClick = () => {
     if (!canSend) return;
     onSend();
+    if (propertyOutreach) return;
     if (aiMode === "suggest") {
       setAiDraft(null);
       lastSuggestDraftKeyRef.current = "";
@@ -944,7 +970,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
   };
 
   /** Passive Auto panel (click to take over) — hidden when we need to show a skipped-auto draft in the textarea. */
-  const isAutoPassive = aiMode === "auto" && !autoOverride && !autoSkippedWithDraft && !forceManualMode;
+  const isAutoPassive = aiMode === "auto" && !autoOverride && !autoSkippedWithDraft && !forceManualMode && !propertyOutreach;
   const isSuggestMode = aiMode === "suggest" && aiEnabled;
 
   // ─── Auto-passive icon & label ───────────────────────────────────────────
@@ -1011,9 +1037,10 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
                 <button
                   key={mode}
                   onClick={() => modeEnabled ? handleModeChange(mode) : undefined}
-                  disabled={!modeEnabled}
+                  disabled={!modeEnabled || !!propertyOutreach}
                   title={lockReason ?? modeHelp}
                   data-testid={`composer-ai-mode-${mode}`}
+                  aria-pressed={active}
                   className={cn(
                     "flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-all",
                     active && modeEnabled
@@ -1090,7 +1117,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
             dir="auto"
             rows={isEmailComposer ? 1 : 2}
             placeholder={
-              isSuggestMode && isDrafting
+              !propertyOutreach && isSuggestMode && isDrafting
                 ? inboxText("inboxUi.aiIsDrafting")
                 : isEmailComposer
                   ? inboxText("inboxUi.writeYourEmail")
@@ -1117,7 +1144,8 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
             onBlur={() => setTyping && setTyping(false)}
-            readOnly={!replyStateReady || (isSuggestMode && isDrafting)}
+            readOnly={!replyStateReady || (propertyOutreach ? propertyOutreach.pending : isSuggestMode && isDrafting)}
+            maxLength={propertyOutreach ? 600 : undefined}
             aria-describedby={!isMobile ? keyboardHelperId : undefined}
             data-testid="input-message"
             data-composer-layout={isEmailComposer ? "email" : "chat"}
@@ -1126,6 +1154,12 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
           />
         )}
 
+        {propertyOutreach && (
+          <div data-testid="composer-property-attachment" className="rounded-md border border-emerald-100 bg-emerald-50/50 px-3 py-2 text-xs">
+            <p className="font-medium text-slate-800" dir="auto">{propertyOutreach.title}</p>
+            <p className="whitespace-pre-wrap break-words text-slate-600" dir="auto">{propertyOutreach.attachment}</p>
+          </div>
+        )}
         {!isAutoPassive && !isMobile ? (
           <p
             id={keyboardHelperId}
@@ -1139,7 +1173,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
         {/* Row 3: Actions */}
         <div className="flex items-center justify-between">
           {/* Left: emoji + attach */}
-          <div className="flex items-center gap-1 text-gray-400">
+          <div className={cn("items-center gap-1 text-gray-400", propertyOutreach ? "hidden" : "flex")}>
             <Popover open={emojiPickerOpen} onOpenChange={setEmojiPickerOpen}>
               <PopoverTrigger asChild>
                 <button
@@ -1194,7 +1228,13 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
           {/* Right: regenerate + send (hidden in auto passive) */}
           {!isAutoPassive && (
             <div className="flex items-center gap-2">
-              {isSuggestMode && !isDrafting && aiDraft && (
+              {propertyOutreach && (
+                <button type="button" className="px-2 py-1 text-xs text-gray-700" onClick={propertyOutreach.onCancel}
+                  disabled={propertyOutreach.pending} data-testid="button-cancel-property-outreach">
+                  {inboxText("common.cancel")}
+                </button>
+              )}
+              {!propertyOutreach && isSuggestMode && !isDrafting && aiDraft && (
                 <button
                   onClick={fetchSuggestion}
                   disabled={aiCooldown}
