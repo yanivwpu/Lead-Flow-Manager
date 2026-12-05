@@ -6,7 +6,7 @@ const MAX_MS = 15 * 60_000;
 
 type EventName = "shell-ready" | "route-commit" | "first-actionable" |
   "tap-to-route" | "tap-to-actionable" | "foreground" | "background" |
-  "auth-start" | "auth-ready" | "locale-loaded" | "chunk-failed" |
+  "tap-to-location" | "navigation-handler" | "auth-start" | "auth-ready" | "locale-loaded" | "chunk-failed" |
   "socket-open" | "socket-closed" | "socket-reconnect" | "catchup-settled" |
   "shell-socket-open" | "shell-socket-closed" | "shell-socket-reconnect" |
   "socket-recovery" | "socket-auth-ready" | "shell-socket-recovery" | "shell-socket-auth-ready";
@@ -22,7 +22,7 @@ function routeCategory(pathname = location.pathname) {
 
 type DataSource = "cached" | "fresh";
 const events: Array<{ event: EventName; route: string; atMs: number; durationMs?: number; source?: DataSource }> = [];
-let navigationTap: { route: string; start: number; wallTime: number; committed: boolean; actionable: boolean } | undefined;
+let navigationTap: { route: string; start: number; wallTime: number; committed: boolean; locationCommitted: boolean; actionable: boolean } | undefined;
 
 function recordNavigationTap(event: MouseEvent) {
   if (!isMobileDiagnosticsActive() || !event.isTrusted || event.button !== 0 ||
@@ -34,7 +34,19 @@ function recordNavigationTap(event: MouseEvent) {
   if (target.origin !== location.origin || target.href === location.href || route === "other") return;
   const now = performance.now();
   const start = event.timeStamp > 0 && event.timeStamp <= now ? event.timeStamp : now;
-  navigationTap = { route, start, wallTime: Date.now() - (now - start), committed: false, actionable: false };
+  navigationTap = { route, start, wallTime: Date.now() - (now - start), committed: false, locationCommitted: false, actionable: false };
+}
+
+export function recordMobileNavigationHandler() {
+  if (navigationTap) recordMobileTiming("navigation-handler", navigationTap.start);
+}
+
+export function recordMobileRouteLocation() {
+  const tap = navigationTap;
+  if (tap && !tap.locationCommitted && tap.route === routeCategory() && performance.now() - tap.start <= 30_000) {
+    tap.locationCommitted = true;
+    recordMobileTiming("tap-to-location", tap.start);
+  }
 }
 
 export function recordMobileRouteCommit() {
@@ -65,12 +77,29 @@ export function isMobileDiagnosticsActive() {
   return Date.now() < expires;
 }
 
+let longTaskObserver: PerformanceObserver | undefined;
+const longTasks: Array<{ atMs: number; durationMs: number }> = [];
+
+function observeLongTasks() {
+  if (typeof PerformanceObserver === "undefined" ||
+      !PerformanceObserver.supportedEntryTypes?.includes("longtask")) return;
+  longTaskObserver = new PerformanceObserver(list => {
+    if (!isMobileDiagnosticsActive()) { longTaskObserver?.disconnect(); return; }
+    for (const entry of list.getEntries()) {
+      if (longTasks.length >= 80) longTasks.splice(40, 1);
+      longTasks.push({ atMs: round(entry.startTime), durationMs: round(entry.duration) });
+    }
+  });
+  longTaskObserver.observe({ type: "longtask", buffered: true });
+}
+
 export function initMobileDiagnostics() {
   try {
     const saved = Number(sessionStorage.getItem(KEY));
     if (saved > Date.now() && saved <= Date.now() + DURATION_MS) expires = saved;
   } catch { /* Storage is optional. */ }
   if (isMobileDiagnosticsActive()) {
+    observeLongTasks();
     window.addEventListener("vite:preloadError", () => recordMobileTiming("chunk-failed"));
     document.addEventListener("click", recordNavigationTap, { capture: true, passive: true });
     document.addEventListener("visibilitychange", () => {
@@ -94,6 +123,9 @@ export function stopMobileDiagnostics() {
   expires = 0;
   events.length = 0;
   navigationTap = undefined;
+  longTasks.length = 0;
+  longTaskObserver?.disconnect();
+  longTaskObserver = undefined;
   try { sessionStorage.removeItem(KEY); } catch { /* Storage is optional. */ }
 }
 
@@ -152,8 +184,15 @@ export function mobileDiagnosticsReport() {
     release: import.meta.env?.VITE_CRM_BUILD_SHA || undefined,
     capturedMinute: new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString(),
     viewport: innerWidth < 768 ? "mobile-width" : "desktop-width",
-    navigation: nav ? { type: nav.type, ttfbMs: round(nav.responseStart), documentMs: round(nav.duration) } : null,
+    navigation: nav ? {
+      type: nav.type, ttfbMs: round(nav.responseStart), documentMs: round(nav.duration),
+      dnsMs: round(nav.domainLookupEnd - nav.domainLookupStart),
+      connectMs: round(nav.connectEnd - nav.connectStart),
+      tlsMs: nav.secureConnectionStart > 0 ? round(nav.connectEnd - nav.secureConnectionStart) : 0,
+      requestToResponseMs: round(nav.responseStart - nav.requestStart),
+    } : null,
     events: [...events],
+    ...(longTaskObserver ? { longTasks: [...longTasks] } : {}),
     resources,
   };
 }

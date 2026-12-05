@@ -1,3 +1,4 @@
+import { recordMobileNavigationHandler } from "@/lib/mobileDiagnostics";
 import { Link } from "wouter";
 import { Menu } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -40,6 +41,7 @@ export function MobileNav({ primaryItems, moreCategories }: {
             <Link
               key={item.id}
               href={item.href}
+              onClick={recordMobileNavigationHandler}
               aria-current={item.active ? "page" : undefined}
               data-testid={`mobile-nav-${item.mobileTestId}`}
               className={cn(
@@ -114,11 +116,14 @@ export function MobileNav({ primaryItems, moreCategories }: {
                           <Link
                             key={item.id}
                             href={item.href}
-                            onClick={() => setOpen(false)}
+                            onClick={() => {
+                              recordMobileNavigationHandler();
+                              setOpen(false);
+                            }}
                             onFocus={scrollFocusedNavItemIntoView}
                             data-testid={`mobile-menu-${item.mobileTestId}`}
                             className={cn(
-                              "block p-3 rounded-lg text-center font-medium transition-colors",
+                              "block touch-manipulation p-3 rounded-lg text-center font-medium active:bg-brand-green/10",
                               item.active
                                 ? "bg-brand-green/10 text-brand-green"
                                 : "bg-gray-50 text-gray-700 hover:bg-gray-100"
