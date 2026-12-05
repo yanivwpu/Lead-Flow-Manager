@@ -504,7 +504,8 @@ export function registerContactRoutes(app: Express): void {
         const inbound = [...history].reverse().find(message => message.direction === "inbound");
         const inReview = review?.conversationId === conversation.id && review.recommendations.some(item => item.listingId === match.listingId);
         const profile = readBuyerPreferenceProfile(contact);
-        const approvalDraft = propertyOutreachDraft([match], inReview ? review.locale : housingLanguage(inbound?.content ?? ""),
+        const locale = (inReview ? review.locale : undefined) ?? housingLanguage(inbound?.content ?? "");
+        const approvalDraft = propertyOutreachDraft([match], locale,
           profile.transactionIntent?.value === "rent", shared.length ? undefined : verifiedPropertyFirstName(contact, history, conversation.id), shared.length > 0);
         if (approvalDraft) return res.json({
           approvalDraft, viewUrl: match.shareUrl, matchBullets: match.reasons,
