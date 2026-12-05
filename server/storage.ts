@@ -1,3 +1,6 @@
+import { INBOX_ROW_PAGE_SIZE, type parseInboxRowCursor } from "@shared/inboxConversationRows";
+import { inboxRowKey } from "@shared/inboxRowModel";
+import { inboxRecentRowKeysSql } from "./inboxRowKeys";
 import { timeInboxEnrichment, timeInboxSql } from "./inboxRequestTiming";
 import { stageWhatsAppReply, type WhatsAppInboundReceipt } from "./rgeWhatsAppOutbox";
 import { runtimeDrain } from "./runtimeDrain";
@@ -429,8 +432,9 @@ export interface IStorage {
   deleteMessage(id: string): Promise<void>;
   
   // Unified inbox methods
-  getUnifiedInbox(userId: string, limit?: number, assignedTo?: string): Promise<InboxItem[]>;
-  searchUnifiedInbox(userId: string, query: string, limit?: number, assignedTo?: string): Promise<InboxItem[]>;
+  getUnifiedInboxRowPage(userId: string, assignedTo: string | undefined, after: ReturnType<typeof parseInboxRowCursor>): Promise<InboxItem[]>;
+  getUnifiedInbox(userId: string, limit?: number, assignedTo?: string, includeLatestEmailMessageId?: boolean): Promise<InboxItem[]>;
+  searchUnifiedInbox(userId: string, query: string, limit?: number, assignedTo?: string, includeLatestEmailMessageId?: boolean): Promise<InboxItem[]>;
   getContactWithConversations(contactId: string): Promise<{ contact: Contact; conversations: Conversation[] } | undefined>;
   
   // Activity event methods
@@ -3124,11 +3128,12 @@ export class DbStorage implements IStorage {
   private async buildUnifiedInboxForContacts(
     userId: string,
     userContacts: Contact[],
+    includeLatestEmailMessageId: boolean,
   ): Promise<InboxItem[]> {
-    return timeInboxEnrichment(() => this.enrichInboxRows(userId, userContacts));
+    return timeInboxEnrichment(() => this.enrichInboxRows(userId, userContacts, includeLatestEmailMessageId));
   }
 
-  private async enrichInboxRows(userId: string, userContacts: Contact[]): Promise<InboxItem[]> {
+  private async enrichInboxRows(userId: string, userContacts: Contact[], includeLatestEmailMessageId: boolean): Promise<InboxItem[]> {
     const { recordInboxTiming } = await import("@shared/inboxListMerge");
     const t0 = Date.now();
     // Defense in depth: never emit contacts outside this workspace.
@@ -3250,7 +3255,7 @@ export class DbStorage implements IStorage {
       .filter((r) => r.channel === "email" && r.conversation?.id)
       .map((r) => r.conversation!.id);
     const lastEmailMessageIdByConv = new Map<string, string | null>();
-    if (emailConvIds.length > 0) {
+    if (includeLatestEmailMessageId && emailConvIds.length > 0) {
       const ranked = await timeInboxSql(db.execute(sql`
         SELECT id, conversation_id AS "conversationId", external_message_id AS "externalMessageId"
         FROM (
@@ -3346,7 +3351,38 @@ export class DbStorage implements IStorage {
     return sorted;
   }
 
-  async getUnifiedInbox(userId: string, limit: number = 100, assignedTo?: string): Promise<InboxItem[]> {
+  async getUnifiedInboxRowPage(
+    userId: string, assignedTo: string | undefined, after: ReturnType<typeof parseInboxRowCursor>,
+  ): Promise<InboxItem[]> {
+    const visible: InboxItem[] = [];
+    const batchSize = INBOX_ROW_PAGE_SIZE + 1;
+    let cursor = after;
+    while (visible.length < batchSize) {
+      const result = await timeInboxSql(db.execute(inboxRecentRowKeysSql(userId, assignedTo, cursor, batchSize)));
+      const candidates = result.rows as Array<{ id: string; contactId: string; time: string | number }>;
+      if (candidates.length === 0) break;
+      const contactIds = [...new Set(candidates.map(candidate => candidate.contactId))];
+      const owned = await timeInboxSql(db.select().from(contacts).where(and(
+        eq(contacts.userId, userId),
+        assignedTo ? eq(contacts.assignedTo, assignedTo) : undefined,
+        inArray(contacts.id, contactIds),
+      )));
+      const rows = await this.buildUnifiedInboxForContacts(userId, owned, false);
+      const byId = new Map(rows.map(row => [inboxRowKey(row), row]));
+      for (const candidate of candidates) {
+        const row = byId.get(candidate.id);
+        // A conversation that moved independently between the reads is picked up by refresh.
+        if (row && (row.lastMessageAt?.getTime() ?? 0) === Number(candidate.time)) visible.push(row);
+        if (visible.length === batchSize) return visible;
+      }
+      if (candidates.length < batchSize) break;
+      const last = candidates[candidates.length - 1];
+      cursor = { id: last.id, time: Number(last.time) };
+    }
+    return visible;
+  }
+
+  async getUnifiedInbox(userId: string, limit: number = 100, assignedTo?: string, includeLatestEmailMessageId = true): Promise<InboxItem[]> {
     const { recordInboxTiming } = await import("@shared/inboxListMerge");
     const t0 = Date.now();
     // Contact-scoped fetch; email threads expand to one row each below.
@@ -3359,7 +3395,7 @@ export class DbStorage implements IStorage {
       limit,
     });
 
-    return this.buildUnifiedInboxForContacts(userId, userContacts);
+    return this.buildUnifiedInboxForContacts(userId, userContacts, includeLatestEmailMessageId);
   }
 
   /**
@@ -3371,6 +3407,7 @@ export class DbStorage implements IStorage {
     query: string,
     limit: number = 50,
     assignedTo?: string,
+    includeLatestEmailMessageId = true,
   ): Promise<InboxItem[]> {
     const {
       sanitizeInboxSearchQuery,
@@ -3402,7 +3439,7 @@ export class DbStorage implements IStorage {
       .orderBy(desc(contacts.updatedAt))
       .limit(cappedLimit));
 
-    return this.buildUnifiedInboxForContacts(userId, matched);
+    return this.buildUnifiedInboxForContacts(userId, matched, includeLatestEmailMessageId);
   }
 
   async getContactWithConversations(contactId: string): Promise<{ contact: Contact; conversations: Conversation[] } | undefined> {

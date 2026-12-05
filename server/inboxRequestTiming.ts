@@ -19,7 +19,7 @@ let admitted = 0;
 
 export const startInboxRequestTiming: RequestHandler = (req, res, next) => {
   if (process.env.MOBILE_DIAGNOSTICS_ENABLED !== "1" || req.method !== "GET" ||
-      req.path !== "/api/inbox" || req.get("X-CRM-Diagnostics") !== "1") {
+      (req.path !== "/api/inbox" && req.path !== "/api/inbox/rows") || req.get("X-CRM-Diagnostics") !== "1") {
     return next();
   }
   const nowMinute = Math.floor(Date.now() / 60_000);
