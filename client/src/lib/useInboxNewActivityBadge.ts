@@ -73,11 +73,11 @@ export function useInboxNewActivityBadge() {
 
 /** Single app-shell WS subscriber — call once from AppLayout. */
 export function useInboxNewActivityRealtime() {
-  const { user } = useAuth();
+  const { user, sessionAligned } = useAuth();
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || !sessionAligned) return;
 
     let ws: WebSocket | null = null;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -87,6 +87,7 @@ export function useInboxNewActivityRealtime() {
 
     let attempts = 0;
     const connect = () => {
+      reconnectTimer = undefined;
       if (destroyed) return;
       if (attempts++ > 0) recordMobileTiming("shell-socket-reconnect");
       const startedAt = performance.now();
@@ -153,9 +154,18 @@ export function useInboxNewActivityRealtime() {
       };
     };
 
+    const recoverSocketWhenVisible = () => {
+      if (document.hidden || !reconnectTimer) return;
+      clearTimeout(reconnectTimer);
+      connect();
+    };
+    document.addEventListener("visibilitychange", recoverSocketWhenVisible);
+    window.addEventListener("online", recoverSocketWhenVisible);
     connect();
     return () => {
       destroyed = true;
+      document.removeEventListener("visibilitychange", recoverSocketWhenVisible);
+      window.removeEventListener("online", recoverSocketWhenVisible);
       if (heartbeat) clearInterval(heartbeat);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (contactsRefreshTimer) clearTimeout(contactsRefreshTimer);
@@ -165,7 +175,7 @@ export function useInboxNewActivityRealtime() {
         /* ignore */
       }
     };
-  }, [user?.id, user?.name, queryClient]);
+  }, [user?.id, user?.name, sessionAligned, queryClient]);
 }
 
 /** Ack when Inbox is mounted and the document is visible; re-ack on visibility restore. */

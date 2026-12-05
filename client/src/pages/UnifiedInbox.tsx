@@ -542,7 +542,7 @@ export function UnifiedInbox() {
 
     let ws: WebSocket | null = null;
     let heartbeat: ReturnType<typeof setInterval>;
-    let reconnectTimer: ReturnType<typeof setTimeout>;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let destroyed = false;
 
     const listRefresh = createInboxRefreshScheduler(
@@ -552,6 +552,7 @@ export function UnifiedInbox() {
 
     let attempts = 0;
     const connect = () => {
+      reconnectTimer = undefined;
       if (destroyed) return;
       if (attempts++ > 0) recordMobileTiming("socket-reconnect");
       const startedAt = performance.now();
@@ -689,10 +690,19 @@ export function UnifiedInbox() {
       };
     };
 
+    const recoverSocketWhenVisible = () => {
+      if (document.hidden || !reconnectTimer) return;
+      clearTimeout(reconnectTimer);
+      connect();
+    };
+    document.addEventListener("visibilitychange", recoverSocketWhenVisible);
+    window.addEventListener("online", recoverSocketWhenVisible);
     connect();
 
     return () => {
       destroyed = true;
+      document.removeEventListener("visibilitychange", recoverSocketWhenVisible);
+      window.removeEventListener("online", recoverSocketWhenVisible);
       clearInterval(heartbeat);
       clearTimeout(reconnectTimer);
       listRefresh.stop();
