@@ -1,4 +1,5 @@
 import { agentInquiryLabel } from "./agent/agentPageInquiry";
+import { contactHasActiveFollowUp } from "./contactDeletion";
 import { getContactDisplayChannel } from "./contactChannelDisplay";
 import {
   classifyCrmContactListTab, identityFromWebchatFormSnapshot, isIdentifiedFromWebsiteChat,
@@ -9,6 +10,7 @@ type SourceContact = Parameters<typeof getContactDisplayChannel>[0] &
   Parameters<typeof webchatSafeDisplayName>[0] & {
     id: string; name: string; tag: string; pipelineStage: string;
     avatar?: string | null; hasActiveCampaignEnrollment?: boolean;
+    followUp?: string | null; followUpDate?: string | Date | null;
   };
 
 function wireDate(date: string | Date | null | undefined) {
@@ -28,6 +30,7 @@ export function projectCrmContactListRow(contact: SourceContact) {
     createdAt: wireDate(contact.createdAt),
     lastIncomingAt: wireDate(contact.lastIncomingAt),
     hasActiveCampaignEnrollment: contact.hasActiveCampaignEnrollment,
+    hasActiveFollowUp: contactHasActiveFollowUp(contact),
     presentation: {
       displayName: webchatSafeDisplayName(contact),
       publicPhone,

@@ -147,13 +147,14 @@ test("Contacts list projection preserves public identity and search while omitti
       { type: "name", value: "María שלום" }, { type: "email", value: "maria@example.test" },
       { type: "text", value: "private arbitrary form answer" },
     ] } },
-    hasActiveCampaignEnrollment: true,
+    hasActiveCampaignEnrollment: true, followUp: "private reminder",
   };
   const row = projectCrmContactListRow(contact);
   assert.equal(row.presentation.displayName, "María שלום");
   assert.equal(row.presentation.channel, "webchat");
   assert.equal(row.presentation.identifiedFromWebsite, true);
   assert.equal(row.hasActiveCampaignEnrollment, true);
+  assert.equal(row.hasActiveFollowUp, true);
   assert.ok(crmContactListRowMatches(row, "maria@example.test"));
   assert.ok(crmContactListRowMatches(row, "שלום"));
   assert.ok(crmContactListRowMatches(row, "Website Visitor"));

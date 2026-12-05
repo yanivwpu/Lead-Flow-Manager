@@ -44,7 +44,6 @@ import { TAG_COLORS } from "@/lib/data";
 import { isCrmDisplayTag, nextActiveAppointmentByContact } from "@shared/activeAppointment";
 import {
   CONTACTS_BULK_DELETE_MAX,
-  contactHasActiveFollowUp,
 } from "@shared/contactDeletion";
 
 type Channel = "whatsapp" | "instagram" | "facebook" | "sms" | "webchat" | "telegram" | "shopify" | "woocommerce";
@@ -618,7 +617,7 @@ export function Contacts() {
   }, [contactAppointments]);
 
   const contactsById = useMemo(() => {
-    const map = new Map<string, Contact>();
+    const map = new Map<string, CrmContactListRow>();
     for (const c of contacts) map.set(c.id, c);
     return map;
   }, [contacts]);
@@ -629,10 +628,7 @@ export function Contacts() {
     const flags = {
       hasAppointments: ids.some((id) => appointmentContactIds.has(id)),
       hasActiveCampaignEnrollment: ids.some((id) => contactsById.get(id)?.hasActiveCampaignEnrollment),
-      hasActiveFollowUp: ids.some((id) => {
-        const c = contactsById.get(id);
-        return c ? contactHasActiveFollowUp(c) : false;
-      }),
+      hasActiveFollowUp: ids.some((id) => contactsById.get(id)?.hasActiveFollowUp),
     };
     const risks = [
       ...(flags.hasAppointments ? [t("crmDetails.appointments")] : []),
