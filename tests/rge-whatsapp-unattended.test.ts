@@ -1738,12 +1738,15 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     property => property.title === "Fort Lauderdale Pool House" && property.amount === 875000)));
   assert.ok(timeline.items.some(item => item.propertyStatus === "delivered"));
 
-  // Optional batch selection shares the same approved delivery infrastructure.
-  await resetJourney();
+  // Preserve the qualified conversation while removing simulated previous sends
+  // so the same eligible listings can exercise the optional manual batch.
+  await pg.exec("DELETE FROM messages WHERE direction = 'outbound'");
   await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(verifiedProfile)]);
   const batchRequest = { ...inbound, id: "batch-recommendation-inbound", createdAt: new Date(),
-    content: "Can you show me matching properties?" } as Message;
+    content: purchase } as Message;
   rows = [batchRequest];
+  await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,content) VALUES ($1,now(),'owner','contact','inbound','received','conversation',$2)",
+    [batchRequest.id, batchRequest.content]);
   await pg.query(`INSERT INTO activity_events (id, user_id, contact_id, conversation_id, event_data)
     VALUES ('optional-batch-review', 'owner', 'contact', 'conversation', $1::jsonb)`, [JSON.stringify({
     kind: "rge_property_recommendation_review", status: "pending_approval", inboundMessageId: batchRequest.id,

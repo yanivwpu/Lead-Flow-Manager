@@ -512,10 +512,11 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       }
     }
     if (anchor === propertyAnchor && unansweredPropertyReactions && interpreted?.decision === "continue" &&
-        interpreted.propertyIntent === "other" && !interpreted.handoffEvidence &&
-        !interpreted.preferredContactTime && !Object.keys(interpreted.updates).length &&
         recoverDeliveredPropertyReaction(inquiry)?.kind === "more_options") {
-      interpreted = { ...interpreted, propertyIntent: "more_options", availabilityRequest: true };
+      // A standalone request for more results contains no preference change.
+      interpreted = { decision: "continue", answersQuestion: false, updates: {},
+        propertyIntent: "more_options", availabilityRequest: true };
+      continuingContext = anchor.context;
     }
     if (!interpreted) return hold("action_invalid_output");
     await storage.incrementAiUsage(job.userId, "repliesSuggested");
