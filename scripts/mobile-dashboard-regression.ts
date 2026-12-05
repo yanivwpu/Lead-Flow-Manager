@@ -720,6 +720,10 @@ async function runDiagnosticsRegression() {
       item.event === "tap-to-actionable" && item.route === "contacts" && item.source === "fresh"));
     assert.ok(parsed.events.some((item: { event: string; route: string; source?: string }) =>
       item.event === "tap-to-actionable" && item.route === "inbox" && item.source === "cached"));
+    assert.ok(eventNames.includes("navigation-handler"));
+    assert.ok(eventNames.includes("tap-to-location"));
+    assert.equal(typeof parsed.navigation.requestToResponseMs, "number");
+    if (!process.env.MOBILE_AUDIT_WEBKIT) assert.ok(Array.isArray(parsed.longTasks));
     assert.ok(parsed.resources.some((resource: { kind: string }) => resource.kind === "inbox"));
     assert.ok(diagnosticHeaders.includes("1"));
     assert.doesNotMatch(report, /fixture-contact|fixture-thread|audit-user|localhost|127\.0\.0\.1|Fixture Contact/);
