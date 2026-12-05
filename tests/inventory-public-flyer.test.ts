@@ -98,7 +98,7 @@ assert(html.includes("Bright corner unit with skyline views."), "description bod
 assert(html.includes(">Description<"), "description heading");
 assert(!html.includes("Property Details"), "no property details section");
 assert(!html.includes("Features &amp; amenities"), "no features section");
-assert(!html.includes("Hardwood floors"), "features list removed");
+assert(html.includes("Hardwood floors"), "authorized features are visible");
 assert(!html.includes('class="map-address"'), "no duplicate address in map block");
 assert(html.includes("flyer-bottom-row"), "three-column bottom row");
 assert(html.includes("qr-block"), "qr present");

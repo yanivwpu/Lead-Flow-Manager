@@ -156,6 +156,7 @@ export function previewSheetRows(
     }
     sample.photos = photos;
     if (read(row, "publicShare").toLowerCase() === "yes") sample.publicShare = true;
+    if (read(row, "publicDetails").toLowerCase() === "yes") sample.publicDetails = true;
     if (read(row, "publicPhotos").toLowerCase() === "yes") sample.publicPhotos = true;
     const updated = read(row, "updated");
     if (updated) {

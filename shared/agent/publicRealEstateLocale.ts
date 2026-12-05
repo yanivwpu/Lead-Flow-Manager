@@ -559,6 +559,9 @@ export const publicRealEstateCopy = {
     "he": "{price} לחודש",
     "es": "{price}/mes"
   },
+  "Property features": { es: "Características de la propiedad", he: "מאפייני הנכס" },
+  "Lot: {area}": { es: "Terreno: {area}", he: "שטח מגרש: {area}" },
+  "{amount} m²": { es: "{amount} m²", he: "{amount} מ״ר" },
   "{amount} Sq Ft": {
     "he": "{amount} רגל רבועה",
     "es": "{amount} pies²"

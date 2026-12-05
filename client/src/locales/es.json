@@ -6992,6 +6992,7 @@
       "url": "URL del anuncio",
       "updated": "Última actualización",
       "publicShare": "Compartir públicamente (yes permite ciudad, tipo, precio y número de habitaciones)",
+      "publicDetails": "Detalles públicos (yes permite título, dirección, descripción, superficies y comodidades)",
       "publicPhotos": "Fotos públicas (yes permite las URL de imagen asignadas)"
     }
   }

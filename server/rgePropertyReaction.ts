@@ -21,14 +21,25 @@ const showingLink = /^(?:i['’]d like to request a showing for this property|me
 const numberedPoolReference = /^(?:(?:property|propiedad)\s+)?(?:(?:number|número|מספר|נכס)\s+)?([1-3])\s*,\s*(?:the one with (?:a |the )?pool|(?:la|el) (?:que tiene|con) piscina|ז[וה] עם הבריכה)$/iu;
 
 export function deliveredPropertyCard(deliveredText: string, index: number) {
-  return deliveredText.split(/\n\n(?=\d+\. )/u)[index + 1] ?? "";
+  if (index < 0) return "";
+  const numbered = deliveredText.split(/\n\n(?=\d+\. )/u).slice(1);
+  if (numbered.length) return numbered[index] ?? "";
+  // Single-property messages omit the number. The authorized URL is on its own line.
+  if (index === 0) return deliveredText.split(/\n\n/u).reverse().find(block =>
+    block.split("\n").some(line => line.match(flyerReference)?.[0] === line)) ?? "";
+  return "";
 }
+export function flyerShowingReference(inquiry: string) {
+  const original = inquiry.trim();
+  const link = original.match(flyerReference)?.[0];
+  return link && showingLink.test(original) && original.replace(showingLink, "") === link ? link : undefined;
+}
+
 export function recoverDeliveredPropertyReaction(inquiry: string):
   { kind: "more_options" | "pool" } | { kind: "showing"; reference?: string } | undefined {
   if (!canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
-  const original = inquiry.trim();
-  const link = original.match(flyerReference)?.[0];
-  if (link && showingLink.test(original) && original.replace(showingLink, "") === link) {
+  const link = flyerShowingReference(inquiry);
+  if (link) {
     return { kind: "showing", reference: link };
   }
   const text = clean(inquiry);
@@ -77,7 +88,7 @@ export function resolveDeliveredPropertyReference(
   const amount = priceReference.test(value)
     ? statedBudgetAmounts(value)[0] : undefined;
   const name = value.replace(/^(?:the |la |el )/iu, "");
-  const cards = deliveredText.split(/\n\n(?=\d+\. )/u).slice(1);
+  const cards = listingIds.map((_id, index) => deliveredPropertyCard(deliveredText, index));
   if (amount) {
     const currency = sheetsBudgetTerms([value], true).currency;
     const selected = listingIds.filter((_id, i) => {
