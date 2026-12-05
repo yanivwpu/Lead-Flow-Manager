@@ -127,7 +127,7 @@ export function ListingDetailDialog({
   const canLoadListing = !sheets || directShareAllowed === true;
   const draftKey = open && listingId ? `${contactId}:${listingId}:${matchReasons.join("|")}:${opportunityType ?? ""}` : "";
 
-  const { data: listingData, isLoading: listingLoading } = useQuery({
+  const { data: fetchedListingData, isLoading: listingLoading } = useQuery({
     queryKey: ["/api/inventory/listings", listingId],
     queryFn: async () => {
       const res = await apiRequest("GET", `/api/inventory/listings/${listingId}`);
@@ -138,7 +138,7 @@ export function ListingDetailDialog({
   });
 
   const {
-    data: draftData,
+    data: fetchedDraftData,
     isLoading: draftLoading,
     isError: draftError,
     refetch: refetchDraft,
@@ -157,6 +157,8 @@ export function ListingDetailDialog({
     retry: 1,
   });
 
+  const listingData = canLoadListing ? fetchedListingData : undefined;
+  const draftData = canLoadListing ? fetchedDraftData : undefined;
   const listing = listingData?.listing;
   const directShare = listingData?.directShare;
   const photo = listing?.photos?.[0]?.url ?? fallback?.thumbnailUrl ?? null;
