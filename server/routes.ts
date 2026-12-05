@@ -1,3 +1,4 @@
+import { projectFollowUpList } from "./followUpList";
 import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
 import { markInboxAuthorized, sendTimedInboxJson } from "./inboxRequestTiming";
 import { groundedBuyerSuggestion } from "./rgeWhatsAppConversation";
@@ -10786,6 +10787,13 @@ export async function registerRoutes(
       console.error("Error acknowledging inbox activity:", error);
       res.status(500).json({ error: "Failed to acknowledge inbox activity" });
     }
+  });
+
+  app.get("/api/inbox/followups", inboxContentReadLimiter, requireInboxWorkspace, async (req, res, next) => {
+    try {
+      const rows = await storage.getUnifiedInbox(inboxWorkspaceId(req), 100, undefined, false);
+      return res.json(projectFollowUpList(rows));
+    } catch (error) { next(error); }
   });
 
   // Project the same authorized recent or search window as the existing Inbox.
