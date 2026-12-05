@@ -1,5 +1,5 @@
 import { projectPropertyTimeline } from "../server/rgePropertyTimeline";
-import { propertyProfileFingerprint } from "../server/rgePropertyRecommendations";
+import { propertyOutreachDraft, propertyProfileFingerprint, verifiedPropertyFirstName } from "../server/rgePropertyRecommendations";
 import { resumeAiControl } from "../shared/webchatAiPolicy";
 import { findExplicitBudgetAmount, resolveHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
 import { readFileSync } from "node:fs";
@@ -1472,7 +1472,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     [automatedId]);
   await ingest(hebrewAvailability);
   const hebrewBatch = rows.at(-1) as Message;
-  assert.match(hebrewBatch.content ?? "", /הנה נכס שמתאים/);
+  assert.match(hebrewBatch.content ?? "", /מצאתי נכס/);
   assert.equal((hebrewBatch.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
   const hebrewJob = await confirmProperty(hebrewBatch);
   outboundId = "hebrew-property-follow-up";
@@ -1567,16 +1567,33 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   if (malformedPropertyTurn && process.env.RGE_LIVE_QA_JOURNEY !== "1") assert.ok(reviewMeta.validationFailures?.length);
 
   outboundId = "victoria-approved";
+  const previewMatch = await findMatchingListingsForContact("contact", "owner", {
+    includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds: [victoria.id], limit: 1,
+  });
+  const preview = propertyOutreachDraft(previewMatch.matches, manualReview.locale, false, "John");
+  assert.ok(preview);
+  assert.match(preview.note, /^Hi John,/);
+  const prospect = { id: "contact", userId: "owner", name: "John Smith" };
+  const introduction = (content: string) => [{ ...(rows.find(row => row.direction === "inbound") as Message), content }];
+  assert.equal(verifiedPropertyFirstName(prospect, introduction("My name is John Smith."), conversation.id), "John");
+  assert.equal(verifiedPropertyFirstName(prospect, introduction("Me llamo John Smith."), conversation.id), "John");
+  assert.equal(verifiedPropertyFirstName(prospect, introduction("שמי John Smith."), conversation.id), "John");
+  assert.equal(verifiedPropertyFirstName(prospect, introduction("Thank you, John Smith."), conversation.id), undefined);
+  assert.equal(verifiedPropertyFirstName({ ...prospect, name: "Acme Realty" }, introduction("My name is Acme Realty."), conversation.id), undefined);
   const manualOutreach = { ...approvalDependencies, outreach: {
-    conversationId: conversation.id, attemptId: "fixture-outreach", note: "Would you like more details?",
+    conversationId: conversation.id, attemptId: "fixture-outreach", note: "Would you like more details?", attachment: preview.attachment,
   }};
   await assert.rejects(approvePropertyReview("owner", "owner", "contact", undefined, [victoria.id], {
     ...manualOutreach, outreach: { ...manualOutreach.outreach, note: "Visit https://unapproved.example/listing" },
   }), /property_outreach_invalid/);
+  await assert.rejects(approvePropertyReview("owner", "owner", "contact", undefined, [victoria.id], {
+    ...manualOutreach, outreach: { ...manualOutreach.outreach, attachment: "https://unapproved.example/listing" },
+  }), /property_inventory_changed/);
   assert.equal((await approvePropertyReview("owner", "owner", "contact", undefined, [victoria.id], manualOutreach)).success, true);
   assert.match((rows.at(-1) as Message).content ?? "", /^Would you like more details\?/);
   const victoriaBatch = rows.at(-1) as Message;
-  assert.match(victoriaBatch.content ?? "", /Here is a property[\s\S]*695,000(?!\.)/);
+  assert.equal(victoriaBatch.content, `${manualOutreach.outreach.note}\n\n${preview.attachment}`);
+  assert.match(victoriaBatch.content ?? "", /695,000(?!\.)/);
   assert.equal(Boolean((await aiControl()).paused), false);
   await confirmProperty(victoriaBatch);
 
@@ -1617,8 +1634,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     const sentProperty = (rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string; listingIds: string[] };
     assert.equal(sentProperty.propertyDeliveryMode, "auto", request);
     assert.deepEqual(new Set(sentProperty.listingIds), new Set([coralRidge.id, imperialPoint.id, poolHouse.id]), request);
-    if (request.startsWith("¿")) assert.match((rows.at(-1) as Message).content ?? "", /^Estas propiedades/);
-    if (request.startsWith("אפשר")) assert.match((rows.at(-1) as Message).content ?? "", /^הנה כמה נכסים/);
+    if (request.startsWith("¿")) assert.match((rows.at(-1) as Message).content ?? "", /^Encontré más opciones/);
+    if (request.startsWith("אפשר")) assert.match((rows.at(-1) as Message).content ?? "", /^מצאתי עוד כמה אפשרויות/);
   }
   const additionalBatch = rows.at(-1) as Message;
   assert.match(additionalBatch.content ?? "", /875,000/);

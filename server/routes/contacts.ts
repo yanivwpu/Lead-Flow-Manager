@@ -402,7 +402,7 @@ export function registerContactRoutes(app: Express): void {
     const selection = z.union([
       z.object({ reviewId: z.string().max(500), listingIds: z.array(z.string().uuid()).min(1).max(3) }).strict(),
       z.object({ listingIds: z.tuple([z.string().uuid()]), outreach: z.object({
-        conversationId: z.string().uuid(), attemptId: z.string().uuid(), note: z.string().max(600),
+        conversationId: z.string().uuid(), attemptId: z.string().uuid(), note: z.string().max(600), attachment: z.string().max(4000).optional(),
       }).strict() }).strict(),
     ]).safeParse(req.body);
     if (!selection.success) return res.sendStatus(400);
@@ -483,17 +483,34 @@ export function registerContactRoutes(app: Express): void {
 
       const { getInventoryListing } = await import("../inventory/inventoryDb");
       const listing = await getInventoryListing(req.user.id, req.params.listingId);
-      if (!listing) {
-        const { findMatchingListingsForContact } = await import("../inventory/inventoryMatchingService");
-        const { propertyDeliveryText } = await import("../rgePropertyRecommendations");
-        const result = await findMatchingListingsForContact(req.params.id, req.user.id, {
+      const contact = await storage.getContact(req.params.id);
+      if (contact?.userId !== req.user.id) return res.sendStatus(404);
+      const { findMatchingListingsForContact } = await import("../inventory/inventoryMatchingService");
+      const { getPropertyReview, previouslySharedPropertyIds, propertyOutreachDraft, verifiedPropertyFirstName } = await import("../rgePropertyRecommendations");
+      const { readBuyerPreferenceProfile } = await import("../buyerPreferenceService");
+      const { housingLanguage } = await import("@shared/rgeWhatsAppReplyPolicy");
+      const [current, conversation, review, shared] = await Promise.all([
+        findMatchingListingsForContact(contact.id, req.user.id, {
           includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds: [req.params.listingId], limit: 1,
+        }),
+        storage.getConversationByContactAndChannel(contact.id, "whatsapp"),
+        getPropertyReview(req.user.id, contact.id),
+        previouslySharedPropertyIds(req.user.id, contact.id),
+      ]);
+      if (shared.includes(req.params.listingId)) return res.json({ previouslyShared: true });
+      const match = current.matches[0];
+      if (match?.shareUrl && conversation?.userId === req.user.id && conversation.contactId === contact.id) {
+        const history = await storage.getMessages(conversation.id, 30);
+        const inbound = [...history].reverse().find(message => message.direction === "inbound");
+        const inReview = review?.conversationId === conversation.id && review.recommendations.some(item => item.listingId === match.listingId);
+        const profile = readBuyerPreferenceProfile(contact);
+        const approvalDraft = propertyOutreachDraft([match], inReview ? review.locale : housingLanguage(inbound?.content ?? ""),
+          profile.transactionIntent?.value === "rent", shared.length ? undefined : verifiedPropertyFirstName(contact, history, conversation.id), shared.length > 0);
+        if (approvalDraft) return res.json({
+          approvalDraft, viewUrl: match.shareUrl, matchBullets: match.reasons,
         });
-        const match = result.matches[0];
-        if (!match?.shareUrl) return res.status(404).json({ error: "Property unavailable for sharing" });
-        return res.json({ composerDraft: propertyDeliveryText([match], "en", match.listing.sheets?.transaction === "rent"),
-          viewUrl: match.shareUrl, matchBullets: match.reasons });
       }
+      if (!listing) return res.sendStatus(404);
 
       const parsed = inventoryMatchDraftRequestSchema.safeParse(req.body ?? {});
       const body = parsed.success ? parsed.data : {};

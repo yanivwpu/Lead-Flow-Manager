@@ -67,6 +67,7 @@ import {
   type ProspectOutreachComposePayload,
 } from "@shared/prospectContactEnrichment";
 import { useSubscription } from "@/lib/subscription-context";
+import { usePropertyOutreach } from "@/hooks/usePropertyOutreach";
 import type { AIComposerHandle, ContactContext } from "@/components/AIComposer";
 import { WhatsAppTemplateRichPreview } from "@/components/WhatsAppTemplateRichPreview";
 import {
@@ -940,32 +941,27 @@ export function UnifiedInbox() {
     });
   }, [selectedContactId, selectedConversationId]);
 
-  const [propertyOutreach, setPropertyOutreach] = useState<{
-    listingId: string; contactId: string; attemptId: string;
-  }>();
-  useEffect(() => setPropertyOutreach(undefined), [selectedContactId, selectedConversationId]);
+  const propertyOutreach = usePropertyOutreach(selectedContactId, selectedConversationId,
+    () => toast({ title: inboxText("inboxUi.propertyApprovalFailed"), variant: "destructive" }));
+  const { attach: attachPropertyOutreach, cancel: cancelPropertyOutreach } = propertyOutreach;
 
   const insertComposerDraftFromCopilot = useCallback(
     (draft: CopilotComposerInsert): boolean => {
-      if (!selectedContactId) {
-        console.warn("[Copilot] Cannot insert draft: no conversation selected");
-        return false;
+      if (!selectedContactId || !composerRef.current) return false;
+      if (typeof draft !== "string" && draft.approvedProperty) {
+        const inserted = attachPropertyOutreach(draft);
+        if (inserted) setShowDetailsSheet(false);
+        return inserted;
       }
       const normalized = normalizeCopilotComposerInsert(draft);
-      const inserted =
-        composerRef.current?.insertExternalDraft(normalized.text, {
-          preserveAiMode: normalized.preserveAiMode,
-          primaryPhotoUrl: normalized.primaryPhotoUrl,
-        }) ?? false;
-      if (inserted) {
-        setPropertyOutreach(typeof draft !== "string" && draft.approvedProperty && draft.listingId
-          ? { listingId: draft.listingId, contactId: selectedContactId, attemptId: crypto.randomUUID() } : undefined);
-      } else {
-        console.warn("[Copilot] Failed to insert composer draft");
-      }
+      const inserted = composerRef.current.insertExternalDraft(normalized.text, {
+        preserveAiMode: normalized.preserveAiMode,
+        primaryPhotoUrl: normalized.primaryPhotoUrl,
+      });
+      if (inserted) cancelPropertyOutreach();
       return inserted;
     },
-    [selectedContactId],
+    [selectedContactId, attachPropertyOutreach, cancelPropertyOutreach],
   );
 
   const attachComposerPendingMedia = useCallback(
@@ -2850,32 +2846,14 @@ export function UnifiedInbox() {
     updateContactMutation.mutate({ contactId: selectedContactId, ...fields });
   }, [selectedContactId, updateContactMutation]);
 
-  const sendPropertyOutreach = useMutation({
-    mutationFn: async (input: { contactId: string; listingId: string; conversationId: string; attemptId: string; note: string }) =>
-      apiRequest("POST", `/api/contacts/${input.contactId}/inventory-matches/review`, {
-        listingIds: [input.listingId],
-        outreach: { conversationId: input.conversationId, attemptId: input.attemptId, note: input.note },
-      }),
-    onSuccess: (_result, input) => {
-      if (propertyOutreach?.attemptId === input.attemptId) {
-        setPropertyOutreach(undefined);
-        setMessageInput("");
-        if (composerScopeKey) clearComposerDraft(composerScopeKey, "manual");
-      }
-      void queryClient.invalidateQueries({ queryKey: ["/api/conversations", input.conversationId, "messages"] });
-      void queryClient.invalidateQueries({ queryKey: [`/api/contacts/${input.contactId}/inventory-matches/review`] });
-    },
-    onError: () => toast({ title: inboxText("inboxUi.propertyApprovalFailed"), variant: "destructive" }),
-  });
-
   const handleSendMessage = () => {
-    if (sendMessageMutation.isPending || sendPropertyOutreach.isPending) return;
-    if (propertyOutreach && propertyOutreach.contactId === selectedContactId) {
+    if (sendMessageMutation.isPending || propertyOutreach.isSending) return;
+    if (propertyOutreach.composer) {
       if (displayedOutboundChannelRef.current !== "whatsapp" || !activeConversationId || pendingFile) {
         toast({ title: inboxText("inboxUi.propertyOutreachWhatsApp"), variant: "destructive" });
         return;
       }
-      sendPropertyOutreach.mutate({ ...propertyOutreach, conversationId: activeConversationId, note: messageInput });
+      propertyOutreach.send(activeConversationId);
       return;
     }
     if (!messageInput.trim() && !pendingFile) return;
@@ -4939,14 +4917,6 @@ export function UnifiedInbox() {
             {/* Composer — Meta reply-window + AI notices merge into one chip bar inside AIComposer */}
             <div className="px-3" aria-live="polite">
               {teammateActivity.length>0&&<div className="flex flex-wrap items-center gap-2 py-1 text-xs text-slate-500" data-testid="inbox-teammate-activity">{teammateActivity.map(v=><span key={v.userId} className="inline-flex items-center gap-1"><ChatAvatar src={v.avatarUrl} name={v.userName} size="sm" className="h-5 w-5 text-[9px]" />{inboxText(v.isTyping?"inboxCollaboration.replying":"inboxCollaboration.viewing",{name:v.userName})}</span>)}</div>}
-              {propertyOutreach?.contactId === selectedContactId && (
-                <div className="flex items-center justify-between gap-2 py-1 text-xs text-slate-600">
-                  <span>{inboxText("inboxUi.propertyOutreachAttached")}</span>
-                  <button type="button" className="underline" onClick={() => setPropertyOutreach(undefined)}>
-                    {inboxText("inboxUi.propertyOutreachRemove")}
-                  </button>
-                </div>
-              )}
               <InboxReplyConflict code={collaboration.conflict} latestReply={collaboration.latestReply} onReview={()=>void reviewLatestReply()} />
             </div>
             {inquiryThread ? <p className="border-t bg-white px-4 py-3 text-sm text-muted-foreground" data-testid="rge-inquiry-reply-notice">{inboxText("inboxUi.thisInquiryCameThroughAContactFormFollow")}</p> : <Suspense fallback={<div className="min-h-16 shrink-0 border-t" aria-busy="true" />}>
@@ -4992,6 +4962,7 @@ export function UnifiedInbox() {
               onAttachPendingMedia={isEmailChannel ? undefined : attachComposerPendingMedia}
               forceManualMode={forceNewEmailCompose}
               serverHeldDraft={serverHeldDraft}
+              propertyOutreach={propertyOutreach.composer}
             />
             </Suspense>}
           </>

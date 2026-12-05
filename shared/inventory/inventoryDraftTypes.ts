@@ -19,4 +19,7 @@ export const inventoryMatchDraftResponseSchema = z.object({
   contactId: z.string(),
 });
 
-export type InventoryMatchDraftResponse = z.infer<typeof inventoryMatchDraftResponseSchema>;
+export type InventoryMatchDraftResponse = Partial<z.infer<typeof inventoryMatchDraftResponseSchema>> & {
+  approvalDraft?: { note: string; attachment: string };
+  previouslyShared?: boolean;
+};

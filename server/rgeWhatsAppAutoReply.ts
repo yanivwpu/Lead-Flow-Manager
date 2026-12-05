@@ -29,7 +29,7 @@ import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, available
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
-import { previouslySharedPropertyIds, propertyDeliveryText, propertyContinuationAnchor, propertyProfileFingerprint } from "./rgePropertyRecommendations";
+import { previouslySharedPropertyIds, propertyDeliveryText, verifiedPropertyFirstName, propertyContinuationAnchor, propertyProfileFingerprint } from "./rgePropertyRecommendations";
 import { isInventoryConnectorEnabled } from "./inventory/inventoryGate";
 import { findMatchingListingsForContact } from "./inventory/inventoryMatchingService";
 import { draftRgeWhatsAppReply } from "./rgeWhatsAppDraft";
@@ -696,7 +696,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         reviewedProfile = JSON.stringify(profile);
         reviewedFingerprint = propertyProfileFingerprint(profile);
         const delivery = auto && matches?.matches.length
-          ? propertyDeliveryText(matches.matches, classification.locale, intent === "rent") : undefined;
+          ? propertyDeliveryText(matches.matches, classification.locale, intent === "rent",
+              excludeListingIds.length ? undefined : verifiedPropertyFirstName(latest.contact, latest.rows, turn.conversationId), excludeListingIds.length > 0) : undefined;
         if (auto && delivery && matches) propertyListingIds = matches.matches.map(match => match.listingId);
         const recommendations = matches?.matches.map(({ listingId, score, reasons, listing }) => ({
           listingId, score, reasons, city: listing.city, propertyType: listing.propertyType,
@@ -793,7 +794,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       });
       const list = propertyListingIds.flatMap(id => matches.matches.filter(match => match.listingId === id));
       if (list.length !== propertyListingIds.length ||
-          propertyDeliveryText(list, classification.locale, context?.kind === "rental") !== draft) {
+          propertyDeliveryText(list, classification.locale, context?.kind === "rental",
+            previous.length ? undefined : verifiedPropertyFirstName(live.contact, live.rows, turn.conversationId), previous.length > 0) !== draft) {
         throw new InboxCoordinationError("property_inventory_changed");
       }
     }
