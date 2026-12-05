@@ -27,7 +27,7 @@ import { normalizeBuyerPreferenceProfile, type BuyerPreferenceProfile } from "..
 import { heuristicPatchFromInboundText } from "../shared/buyerPreferenceExtractionNormalize";
 import { isConversationHandoffActive } from "../shared/handoffActivity";
 import { buildBuyerPreferenceSearchChips } from "../shared/buyerPreferenceDisplay";
-import { applyManualBuyerPreferencePatch, mergeAndPersistBuyerPreferences, runBuyerPreferenceExtraction } from "../server/buyerPreferenceService";
+import { applyManualBuyerPreferencePatch, mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile, runBuyerPreferenceExtraction } from "../server/buyerPreferenceService";
 import { extractBuyerMatchCriteria, passesMatchingPoolHardGates, type MatchListingInput } from "../shared/inventory/inventoryMatchScoring";
 import type { Contact } from "../shared/schema";
 import type { Message } from "../shared/schema";
@@ -1747,7 +1747,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   await pg.query(`INSERT INTO activity_events (id, user_id, contact_id, conversation_id, event_data)
     VALUES ('optional-batch-review', 'owner', 'contact', 'conversation', $1::jsonb)`, [JSON.stringify({
     kind: "rge_property_recommendation_review", status: "pending_approval", inboundMessageId: batchRequest.id,
-    profileFingerprint: propertyProfileFingerprint(await readProfile()), locale: "en",
+    profileFingerprint: propertyProfileFingerprint(readBuyerPreferenceProfile((await storage.getContact("contact"))!)), locale: "en",
     recommendations: [coralRidge, poolHouse].map(listing => ({ listingId: listing.id })),
   })]);
   outboundId = "optional-batch-outbound";
