@@ -16,9 +16,21 @@ const poolQuestion = /^(?:which(?: one| (?:property|listing|house))? (?:has|have
 
 const alternatives = /^(?:(?:do you have|is there|are there) (?:anything else|any(?:thing)? (?:other|similar)(?: (?:options|properties|available))?|something similar)|(?:can|could|would) you (?:show|send) me (?:more|(?:some )?(?:other|similar) (?:options|properties|listings))|what else(?: is available)?|any other options|none of (?:these|them)|i (?:don't|do not) like (?:this one|these)|(?:tienes|hay|me puedes (?:mostrar|enseñar)) (?:algo parecido|más|otras opciones)|ningun[ao] de (?:est[oa]s|ell[oa]s)|(?:אפשר (?:לראות|לקבל)|יש(?: לכם)?) (?:עוד(?: אפשרויות)?|משהו דומה)|אף אחד מאלה)$/iu;
 
+const flyerReference = /https:\/\/[^\s<>]+\/share\/listings\/[a-z0-9_-]+/iu;
+const showingLink = /^(?:i['’]d like to request a showing for this property|me gustaría solicitar una visita para esta propiedad|אשמח לבקש ביקור בנכס הזה):\s*/iu;
+const numberedPoolReference = /^(?:(?:property|propiedad)\s+)?(?:(?:number|número|מספר|נכס)\s+)?([1-3])\s*,\s*(?:the one with (?:a |the )?pool|(?:la|el) (?:que tiene|con) piscina|ז[וה] עם הבריכה)$/iu;
+
+export function deliveredPropertyCard(deliveredText: string, index: number) {
+  return deliveredText.split(/\n\n(?=\d+\. )/u)[index + 1] ?? "";
+}
 export function recoverDeliveredPropertyReaction(inquiry: string):
   { kind: "more_options" | "pool" } | { kind: "showing"; reference?: string } | undefined {
   if (!canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
+  const original = inquiry.trim();
+  const link = original.match(flyerReference)?.[0];
+  if (link && showingLink.test(original) && original.replace(showingLink, "") === link) {
+    return { kind: "showing", reference: link };
+  }
   const text = clean(inquiry);
   const remaining = text.replace(acknowledgments, "").trim();
   if (poolQuestion.test(remaining)) return { kind: "pool" };
@@ -35,12 +47,16 @@ export function recoverDeliveredPropertyReaction(inquiry: string):
   }
 }
 
-export const isStructuredPropertyReference = (value: string) => reference.test(clean(value).replace(/^את /u, "")) || priceReference.test(clean(value));
+export const isStructuredPropertyReference = (value: string) => reference.test(clean(value).replace(/^את /u, "")) || priceReference.test(clean(value)) || numberedPoolReference.test(clean(value)) || value.match(flyerReference)?.[0] === value;
 
 export function resolveDeliveredPropertyReference(
   referenceText: string | undefined, listingIds: string[], matches: InventoryMatchResult[], deliveredText: string,
 ): string[] {
   if (!referenceText || noReference.test(clean(referenceText))) return listingIds.length === 1 ? [...listingIds] : [];
+  const exactLink = referenceText.trim();
+  if (exactLink.match(flyerReference)?.[0] === exactLink) {
+    return listingIds.filter((_id, index) => deliveredPropertyCard(deliveredText, index).split("\n").includes(exactLink));
+  }
   const value = clean(referenceText).replace(/^את /u, "");
   if (/^(?:both(?: of them)?|amb[ao]s|los dos|las dos|שניהם|שתיהן)$/iu.test(value)) {
     return listingIds.length === 2 ? [...listingIds] : [];
@@ -50,9 +66,13 @@ export function resolveDeliveredPropertyReference(
     /^(?:the |la |el )?(?:second(?: one)?|segund[oa]|השני(?:יה)?)$/iu,
     /^(?:the |la |el )?(?:third(?: one)?|tercer[oa]|השלישי(?:ת)?)$/iu,
   ].findIndex(pattern => pattern.test(value));
-  const number = /^(?:(?:number|número|מספר)\s+)?([1-3])$/iu.exec(value);
+  const numberedPool = numberedPoolReference.exec(value);
+  const number = numberedPool ?? /^(?:(?:property|propiedad)\s+)?(?:(?:number|número|מספר)\s+)?([1-3])$/iu.exec(value);
   const index = number ? Number(number[1]) - 1 : ordinal;
-  if (index >= 0) return listingIds[index] ? [listingIds[index]] : [];
+  if (index >= 0) {
+    const id = listingIds[index];
+    return id && (!numberedPool || matches.some(match => match.listingId === id && match.verifiedPool)) ? [id] : [];
+  }
   const pool = /^(?:the one with (?:a |the )?pool|(?:la|el) (?:que tiene|con) piscina|ז[וה] עם הבריכה)$/iu.test(value);
   const amount = priceReference.test(value)
     ? statedBudgetAmounts(value)[0] : undefined;

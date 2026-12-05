@@ -60,3 +60,9 @@ export async function resolveSheetsPublicFlyer(slug: string, origin: string) {
   if (!listing) return;
   return { listing, userId: owner.userId, shareUrl: buildListingShareUrl(slug, origin) };
 }
+
+export async function resolveSheetsPublicFlyerForOwner(userId: string, listingId: string, origin: string) {
+  const row = (await loadSheetsListingsForAgentMatching(userId)).find(listing => listing.id === listingId);
+  const listing = row && projectSheetsPublicListing(row);
+  return listing ? { listing, shareUrl: buildListingShareUrl(listing.id, origin) } : undefined;
+}

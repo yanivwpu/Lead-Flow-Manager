@@ -399,15 +399,20 @@ export function registerContactRoutes(app: Express): void {
   app.post("/api/contacts/:id/inventory-matches/review", requireInboxWorkspace, async (req, res) => {
     const workspace = inboxWorkspaceId(req);
     if (!req.user || workspace !== req.user.id) return res.sendStatus(403);
-    const selection = z.object({
-      reviewId: z.string().max(500), listingIds: z.array(z.string().uuid()).min(1).max(3),
-    }).safeParse(req.body);
+    const selection = z.union([
+      z.object({ reviewId: z.string().max(500), listingIds: z.array(z.string().uuid()).min(1).max(3) }).strict(),
+      z.object({ listingIds: z.tuple([z.string().uuid()]), outreach: z.object({
+        conversationId: z.string().uuid(), attemptId: z.string().uuid(), note: z.string().max(600),
+      }).strict() }).strict(),
+    ]).safeParse(req.body);
     if (!selection.success) return res.sendStatus(400);
-    const { reviewId, listingIds } = selection.data;
+    const { listingIds } = selection.data;
     if (new Set(listingIds).size !== listingIds.length) return res.sendStatus(400);
     try {
       const { approvePropertyReview } = await import("../rgePropertyRecommendations");
-      const result = await approvePropertyReview(workspace, req.user.id, req.params.id, reviewId, listingIds);
+      const result = await approvePropertyReview(workspace, req.user.id, req.params.id,
+        "reviewId" in selection.data ? selection.data.reviewId : undefined, listingIds,
+        "outreach" in selection.data ? { outreach: selection.data.outreach } : undefined);
       res.status(result.success ? 200 : 409).json(result);
     } catch (error) {
       if (error instanceof InboxCoordinationError) return res.status(409).json({ error: error.code });
@@ -475,6 +480,20 @@ export function registerContactRoutes(app: Express): void {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
       const { inventoryMatchDraftRequestSchema } = await import("@shared/inventory/inventoryDraftTypes");
       const { generateInventoryMatchDraft } = await import("../inventory/inventoryDraftService");
+
+      const { getInventoryListing } = await import("../inventory/inventoryDb");
+      const listing = await getInventoryListing(req.user.id, req.params.listingId);
+      if (!listing) {
+        const { findMatchingListingsForContact } = await import("../inventory/inventoryMatchingService");
+        const { propertyDeliveryText } = await import("../rgePropertyRecommendations");
+        const result = await findMatchingListingsForContact(req.params.id, req.user.id, {
+          includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds: [req.params.listingId], limit: 1,
+        });
+        const match = result.matches[0];
+        if (!match?.shareUrl) return res.status(404).json({ error: "Property unavailable for sharing" });
+        return res.json({ composerDraft: propertyDeliveryText([match], "en", match.listing.sheets?.transaction === "rent"),
+          viewUrl: match.shareUrl, matchBullets: match.reasons });
+      }
 
       const parsed = inventoryMatchDraftRequestSchema.safeParse(req.body ?? {});
       const body = parsed.success ? parsed.data : {};
@@ -565,6 +584,7 @@ export function registerContactRoutes(app: Express): void {
     getContact: async (id, userId) => (await db.select().from(contacts).where(and(eq(contacts.id, id), eq(contacts.userId, userId))).limit(1))[0],
     getConversations: (id, userId) => db.select().from(conversations).where(and(eq(conversations.contactId, id), eq(conversations.userId, userId))).orderBy(desc(conversations.lastMessageAt)),
     getActivityEvents: (id, userId, limit) => db.select().from(activityEvents).where(and(eq(activityEvents.contactId, id), eq(activityEvents.userId, userId))).orderBy(desc(activityEvents.createdAt)).limit(limit),
+    projectPropertyTimeline: async (...args) => (await import("../rgePropertyTimeline")).projectPropertyTimeline(...args),
     isPrivacyLocked: async (contact) => {
       const context = shopifyContactContext(contact);
       if (!context.linked) return false;

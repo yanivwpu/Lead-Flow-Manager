@@ -5,6 +5,7 @@ export type CopilotComposerInsert =
       text: string;
       primaryPhotoUrl?: string | null;
       listingId?: string;
+      approvedProperty?: boolean;
       preserveAiMode?: boolean;
     };
 

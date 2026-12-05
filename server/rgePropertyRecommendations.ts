@@ -9,7 +9,7 @@ import { coordinatedSend, InboxCoordinationError, replyState } from "./inboxSend
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { activityEvents, messages, type Message } from "@shared/schema";
-import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
+import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, housingLanguage } from "@shared/rgeWhatsAppReplyPolicy";
 import type { InventoryMatchResult } from "@shared/inventory/inventoryMatchTypes";
 import { db } from "../drizzle/db";
 
@@ -147,52 +147,65 @@ export async function propertyReviewAlreadySent(workspace: string, contactId: st
 }
 
 export async function approvePropertyReview(
-  workspace: string, actorId: string, contactId: string, reviewId: string, listingIds: string[],
+  workspace: string, actorId: string, contactId: string, reviewId: string | undefined, listingIds: string[],
   dependencies: {
     match?: typeof findMatchingListingsForContact;
     coordinate?: typeof coordinatedSend;
     send?: typeof channelService.sendMessage;
+    outreach?: { conversationId: string; attemptId: string; note: string };
   } = {},
 ) {
-  const review = await getPropertyReview(workspace, contactId);
-  if (!review || review.id !== reviewId || listingIds.some(id =>
-    !review.recommendations.some(candidate => candidate.listingId === id))) throw new InboxCoordinationError("property_review_expired");
-
-  const target = { workspaceId: workspace, contactId, conversationId: review.conversationId, channel: "whatsapp" } as const;
+  const outreach = dependencies.outreach;
+  const pending = await getPropertyReview(workspace, contactId);
+  const listed = pending && listingIds.every(id => pending.recommendations.some(candidate => candidate.listingId === id));
+  const review = listed && (!outreach || outreach.conversationId === pending.conversationId) ? pending : undefined;
+  if (reviewId && review?.id !== reviewId) throw new InboxCoordinationError("property_review_expired");
+  const conversationId = review?.conversationId ?? outreach?.conversationId;
+  if (!conversationId || (!review && listingIds.length !== 1)) throw new InboxCoordinationError("property_review_expired");
+  const note = outreach?.note.trim().normalize("NFKC");
+  // Editable outreach is a text introduction. The server owns listing facts and links.
+  if (note && (fairHousingConcern(note) || /(?:[:/@\\]|\.[\p{L}]{2,}|[\u200B-\u200F\u202A-\u202E\u2060])/u.test(note))) {
+    throw new InboxCoordinationError("property_outreach_invalid");
+  }
+  const target = { workspaceId: workspace, contactId, conversationId, channel: "whatsapp" } as const;
   const resolveDelivery = async () => {
     const [contact, conversation, canonical, recent, latestReview] = await Promise.all([
       storage.getContact(target.contactId), storage.getConversation(target.conversationId),
       storage.getConversationByContactAndChannel(target.contactId, "whatsapp"),
-      storage.getMessages(target.conversationId, 30), getPropertyReview(workspace, target.contactId),
+      storage.getMessages(target.conversationId, 30), review ? getPropertyReview(workspace, target.contactId) : undefined,
     ]);
+    const inbound = [...recent].reverse().find(message => message.direction === "inbound");
     if (!contact || contact.userId !== workspace || conversation?.userId !== workspace ||
         conversation.contactId !== contact.id || canonical?.id !== conversation.id ||
         !conversation.windowExpiresAt || conversation.windowExpiresAt.getTime() <= Date.now() ||
-        contactHasDoNotContact(contact).blocked || latestReview?.id !== review.id ||
-        [...recent].reverse().find(message => message.direction === "inbound")?.id !== review.inboundMessageId) {
+        contactHasDoNotContact(contact).blocked || !inbound || inbound.userId !== workspace || inbound.contactId !== contactId ||
+        (review && (latestReview?.id !== review.id || inbound.id !== review.inboundMessageId))) {
       throw new InboxCoordinationError("property_review_expired");
     }
     const profile = readBuyerPreferenceProfile(contact);
-    if (propertyProfileFingerprint(profile) !== review.profileFingerprint || fairHousingConcern(JSON.stringify(profile))) {
+    if ((review && propertyProfileFingerprint(profile) !== review.profileFingerprint) || fairHousingConcern(JSON.stringify(profile))) {
       throw new InboxCoordinationError("property_review_expired");
     }
     const current = await (dependencies.match ?? findMatchingListingsForContact)(contact.id, workspace, {
       includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds, limit: 3,
     });
     const ordered = listingIds.flatMap(id => current.matches.filter(match => match.listingId === id));
-    const content = ordered.length === listingIds.length &&
-      propertyDeliveryText(ordered, review.locale ?? "en", profile.transactionIntent?.value === "rent");
-    if (!content) throw new InboxCoordinationError("property_inventory_changed");
-    return { content, rental: profile.transactionIntent?.value === "rent" };
+    const locale = review?.locale ?? housingLanguage(inbound.content ?? "");
+    const cards = ordered.length === listingIds.length &&
+      propertyDeliveryText(ordered, locale, profile.transactionIntent?.value === "rent");
+    if (!cards) throw new InboxCoordinationError("property_inventory_changed");
+    return { content: [note, cards].filter(Boolean).join("\n\n"), locale, inboundId: inbound.id,
+      fingerprint: propertyProfileFingerprint(profile), rental: profile.transactionIntent?.value === "rent" };
   };
-  const { content, rental } = await resolveDelivery();
+  const { content, rental, locale, fingerprint, inboundId } = await resolveDelivery();
   const control = readConversationAiControl((await storage.getConversation(target.conversationId))?.aiControl);
   const revision = (await replyState(target)).revision;
-  const attemptId = `${review.id}:approval`;
+  const attemptId = outreach ? `property-outreach:${outreach.attemptId}` : `${review!.id}:approval`;
   return (dependencies.coordinate ?? coordinatedSend)({
     ...target, actorId, attemptId, revision, approvedPropertyBatch: true, payload: { content, listingIds },
     beforeDispatch: async pendingId => {
-      if (content !== (await resolveDelivery()).content) throw new InboxCoordinationError("property_inventory_changed");
+      const fresh = await resolveDelivery();
+      if (content !== fresh.content || inboundId !== fresh.inboundId || fingerprint !== fresh.fingerprint) throw new InboxCoordinationError("property_inventory_changed");
       const previous = await previouslySharedPropertyIds(workspace, target.contactId, pendingId);
       if (listingIds.some(id => previous.includes(id))) throw new InboxCoordinationError("properties_already_shared");
     },
@@ -203,8 +216,8 @@ export async function approvePropertyReview(
     }, () => (dependencies.send ?? channelService.sendMessage.bind(channelService))({
       userId: workspace, contactId: target.contactId, forceChannel: "whatsapp", suppressFallback: true,
       enforceWhatsAppCustomerServiceWindow: true, sentByUserId: actorId, generatedBy: "human", content,
-      generationMeta: { listingIds, propertyDeliveryMode: "approved", propertyLocale: review.locale ?? "en", propertyReviewId: review.id,
-        propertyProfile: review.profileFingerprint, propertyEpoch: control.generationEpoch,
+      generationMeta: { listingIds, propertyDeliveryMode: "approved", propertyLocale: locale, propertyReviewId: review?.id,
+        propertyProfile: fingerprint, propertyEpoch: control.generationEpoch,
         propertySearchKind: rental ? "rental" : "buyer" },
     }));
     return guarded.ok ? guarded.result : { success: false };

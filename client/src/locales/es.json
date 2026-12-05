@@ -1,4 +1,16 @@
 {
+  "propertyTimeline": {
+    "prepared": "Recomendaciones preparadas",
+    "approved": "Aprobadas y enviadas por el agente",
+    "sent": "Propiedades enviadas",
+    "delivered": "Entrega de propiedades confirmada",
+    "followUp": "Seguimiento automático enviado",
+    "interest": "Cliente interesado",
+    "clarification": "Selección de propiedad solicitada",
+    "showing": "Visita solicitada",
+    "failed": "Error al entregar las propiedades",
+    "pending": "Entrega de propiedades pendiente"
+  },
   "mobileDiagnostics": {
     "title": "Diagnóstico de rendimiento móvil",
     "description": "Registra tiempos en esta pestaña durante 15 minutos. El informe no contiene mensajes, datos de clientes ni URL completas. Vuelve aquí para verlo y copiarlo.",
@@ -5791,6 +5803,9 @@
   },
   "inboxUi": {
     "currentPropertyShowingRequested": "Solicitó una visita a una propiedad",
+    "propertyOutreachAttached": "Propiedad adjunta. Edita tu nota antes de enviar.",
+    "propertyOutreachRemove": "Quitar propiedad",
+    "propertyOutreachWhatsApp": "Envía la propiedad por WhatsApp sin otro archivo adjunto.",
     "propertyCustomerSelected": "El cliente seleccionó una propiedad de su interés",
     "propertyReviewDelivered": "Recomendaciones de propiedades entregadas",
     "propertyAutomaticPrepared": "Coincidencias preparadas para el envío automático",
@@ -6580,6 +6595,7 @@
     "savedUnavailable": "No disponibles o no aptas para mostrarse en MLS: {{total}}",
     "listing": "Propiedad",
     "detailsLoading": "Cargando detalles…",
+    "propertyOutreachIntro": "¿Te gustaría saber más sobre esta propiedad?",
     "previewFlyer": "Vista previa del folleto",
     "shareListing": "Compartir propiedad",
     "recommendation": "Recomendación de IA",

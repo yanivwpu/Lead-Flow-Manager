@@ -939,6 +939,11 @@ export function UnifiedInbox() {
     });
   }, [selectedContactId, selectedConversationId]);
 
+  const [propertyOutreach, setPropertyOutreach] = useState<{
+    listingId: string; contactId: string; attemptId: string;
+  }>();
+  useEffect(() => setPropertyOutreach(undefined), [selectedContactId, selectedConversationId]);
+
   const insertComposerDraftFromCopilot = useCallback(
     (draft: CopilotComposerInsert): boolean => {
       if (!selectedContactId) {
@@ -951,7 +956,10 @@ export function UnifiedInbox() {
           preserveAiMode: normalized.preserveAiMode,
           primaryPhotoUrl: normalized.primaryPhotoUrl,
         }) ?? false;
-      if (!inserted) {
+      if (inserted) {
+        setPropertyOutreach(typeof draft !== "string" && draft.approvedProperty && draft.listingId
+          ? { listingId: draft.listingId, contactId: selectedContactId, attemptId: crypto.randomUUID() } : undefined);
+      } else {
         console.warn("[Copilot] Failed to insert composer draft");
       }
       return inserted;
@@ -2831,8 +2839,34 @@ export function UnifiedInbox() {
     updateContactMutation.mutate({ contactId: selectedContactId, ...fields });
   }, [selectedContactId, updateContactMutation]);
 
+  const sendPropertyOutreach = useMutation({
+    mutationFn: async (input: { contactId: string; listingId: string; conversationId: string; attemptId: string; note: string }) =>
+      apiRequest("POST", `/api/contacts/${input.contactId}/inventory-matches/review`, {
+        listingIds: [input.listingId],
+        outreach: { conversationId: input.conversationId, attemptId: input.attemptId, note: input.note },
+      }),
+    onSuccess: (_result, input) => {
+      if (propertyOutreach?.attemptId === input.attemptId) {
+        setPropertyOutreach(undefined);
+        setMessageInput("");
+        if (composerScopeKey) clearComposerDraft(composerScopeKey, "manual");
+      }
+      void queryClient.invalidateQueries({ queryKey: ["/api/conversations", input.conversationId, "messages"] });
+      void queryClient.invalidateQueries({ queryKey: [`/api/contacts/${input.contactId}/inventory-matches/review`] });
+    },
+    onError: () => toast({ title: inboxText("inboxUi.propertyApprovalFailed"), variant: "destructive" }),
+  });
+
   const handleSendMessage = () => {
-    if (sendMessageMutation.isPending) return;
+    if (sendMessageMutation.isPending || sendPropertyOutreach.isPending) return;
+    if (propertyOutreach && propertyOutreach.contactId === selectedContactId) {
+      if (displayedOutboundChannelRef.current !== "whatsapp" || !activeConversationId || pendingFile) {
+        toast({ title: inboxText("inboxUi.propertyOutreachWhatsApp"), variant: "destructive" });
+        return;
+      }
+      sendPropertyOutreach.mutate({ ...propertyOutreach, conversationId: activeConversationId, note: messageInput });
+      return;
+    }
     if (!messageInput.trim() && !pendingFile) return;
     if (!selectedContactId) return;
     if (
@@ -4894,6 +4928,14 @@ export function UnifiedInbox() {
             {/* Composer — Meta reply-window + AI notices merge into one chip bar inside AIComposer */}
             <div className="px-3" aria-live="polite">
               {teammateActivity.length>0&&<div className="flex flex-wrap items-center gap-2 py-1 text-xs text-slate-500" data-testid="inbox-teammate-activity">{teammateActivity.map(v=><span key={v.userId} className="inline-flex items-center gap-1"><ChatAvatar src={v.avatarUrl} name={v.userName} size="sm" className="h-5 w-5 text-[9px]" />{inboxText(v.isTyping?"inboxCollaboration.replying":"inboxCollaboration.viewing",{name:v.userName})}</span>)}</div>}
+              {propertyOutreach?.contactId === selectedContactId && (
+                <div className="flex items-center justify-between gap-2 py-1 text-xs text-slate-600">
+                  <span>{inboxText("inboxUi.propertyOutreachAttached")}</span>
+                  <button type="button" className="underline" onClick={() => setPropertyOutreach(undefined)}>
+                    {inboxText("inboxUi.propertyOutreachRemove")}
+                  </button>
+                </div>
+              )}
               <InboxReplyConflict code={collaboration.conflict} latestReply={collaboration.latestReply} onReview={()=>void reviewLatestReply()} />
             </div>
             {inquiryThread ? <p className="border-t bg-white px-4 py-3 text-sm text-muted-foreground" data-testid="rge-inquiry-reply-notice">{inboxText("inboxUi.thisInquiryCameThroughAContactFormFollow")}</p> : <Suspense fallback={<div className="min-h-16 shrink-0 border-t" aria-busy="true" />}>

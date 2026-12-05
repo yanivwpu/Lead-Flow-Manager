@@ -1564,9 +1564,16 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   if (malformedPropertyTurn && process.env.RGE_LIVE_QA_JOURNEY !== "1") assert.ok(reviewMeta.validationFailures?.length);
 
   outboundId = "victoria-approved";
-  assert.equal((await approvePropertyReview("owner", "owner", "contact", manualReview.id, [victoria.id], approvalDependencies)).success, true);
+  const manualOutreach = { ...approvalDependencies, outreach: {
+    conversationId: conversation.id, attemptId: "fixture-outreach", note: "Would you like more details?",
+  }};
+  await assert.rejects(approvePropertyReview("owner", "owner", "contact", undefined, [victoria.id], {
+    ...manualOutreach, outreach: { ...manualOutreach.outreach, note: "Visit https://unapproved.example/listing" },
+  }), /property_outreach_invalid/);
+  assert.equal((await approvePropertyReview("owner", "owner", "contact", undefined, [victoria.id], manualOutreach)).success, true);
+  assert.match((rows.at(-1) as Message).content ?? "", /^Would you like more details\?/);
   const victoriaBatch = rows.at(-1) as Message;
-  assert.match(victoriaBatch.content ?? "", /^Here is a property[\s\S]*695,000(?!\.)/);
+  assert.match(victoriaBatch.content ?? "", /Here is a property[\s\S]*695,000(?!\.)/);
   assert.equal(Boolean((await aiControl()).paused), false);
   await confirmProperty(victoriaBatch);
 
@@ -1662,6 +1669,16 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       row.eventData.deliveredMessageId === additionalBatch.id && row.eventData.selectedPropertyId === listingId), text);
     assert.equal(forcedContinuations.get(text), 2);
   }
+  rows = [...clarifyingHistory];
+  const flyerUrl = additionalBatch.content?.match(/https:\/\/[^\s]+/u)?.[0];
+  assert.ok(flyerUrl);
+  const showingCta = `I’d like to request a showing for this property: ${flyerUrl}`;
+  forcedContinuations.set(showingCta, 0);
+  await ingest(showingCta);
+  const specificReply = rows.at(-1) as Message;
+  assert.match(specificReply.content ?? "", /Fort Lauderdale.*USD.*[0-9]/u);
+  assert.ok((await handoffEvents()).some(row => row.eventData.inboundMessageId === (rows.at(-2) as Message).id &&
+    row.eventData.selectedPropertyId === deliveredIds[0]));
   rows = [...followUpHistory];
   const liveInterest = "I'd like to tour one of these.";
   continuationFixtures.set(liveInterest, { ...continued(), propertyIntent: "showing" });

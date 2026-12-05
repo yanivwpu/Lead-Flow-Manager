@@ -1,4 +1,4 @@
-import { isStructuredPropertyReference, recoverDeliveredPropertyReaction, resolveDeliveredPropertyReference } from "./rgePropertyReaction";
+import { deliveredPropertyCard, isStructuredPropertyReference, recoverDeliveredPropertyReaction, resolveDeliveredPropertyReference } from "./rgePropertyReaction";
 import { validateRgeModelOutput, type RgeModelFailure, type RgeModelStage } from "./rgeModelValidation";
 import { resolveHousingBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -156,7 +156,7 @@ const continuationResponse = z.discriminatedUnion("decision", [
     decision: z.literal("continue"),
     answersQuestion: z.boolean().default(false),
     availabilityRequest: z.boolean().default(false),
-    propertyReference: evidenceSpan.optional(),
+    propertyReference: z.string().trim().min(1).max(350).optional(),
     propertyIntent: z.enum(["more_options", "pool", "showing", "other"]).optional(),
     journey: z.enum(["market", "showing", "financing", "process", "documents", "concern", "closing"]).optional(),
     handoffEvidence: optionalHandoffEvidence,
@@ -561,14 +561,23 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       (handoffEvidence || preferredContactTime)
     ? { requestId, generationEpoch: state.control.generationEpoch, preferredContactTime }
     : undefined;
+  const selectedDescriptions = selectedPropertyIds.map(id => {
+    const card = deliveredPropertyCard(propertyHistory?.batch.content ?? "", propertyHistory?.listingIds.indexOf(id) ?? -1);
+    const details = card.split("\n")[0]?.replace(/^\d+\. /u, "");
+    return details && !details.includes("://") && !fairHousingConcern(details) ? details : "";
+  }).filter(Boolean);
+  const selection = new Intl.ListFormat(classification.locale).format(selectedDescriptions);
   let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : ambiguousInterest ? {
     en: "Which property caught your eye? You can reply with its number from the list.",
     es: "¿Qué propiedad te interesó? Puedes responder con el número que aparece en la lista.",
     he: "איזה נכס מצא חן בעיניך? אפשר להשיב עם המספר שלו ברשימה.",
   }[classification.locale] : selectedPropertyIds.length ? {
-    en: "Thanks, I’ve noted your showing interest. Your Realtor can confirm the next steps for a showing.",
-    es: "Gracias, anoté tu interés en una visita. Tu agente inmobiliario puede confirmar los siguientes pasos para una visita.",
-    he: "תודה, רשמתי את ההתעניינות שלך בביקור. המתווך יוכל לאשר את הצעדים הבאים לביקור.",
+    en: selection ? `Thanks, I’ve noted your showing interest for ${selection}. Your Realtor can confirm the next steps.`
+      : "Thanks, I’ve noted your showing interest. Your Realtor can confirm the next steps for a showing.",
+    es: selection ? `Gracias, anoté tu interés en una visita para ${selection}. Tu agente puede confirmar los próximos pasos.`
+      : "Gracias, anoté tu interés en una visita. Tu agente inmobiliario puede confirmar los siguientes pasos para una visita.",
+    he: selection ? `תודה, רשמתי את ההתעניינות שלך בביקור בנכס ${selection}. המתווך יוכל לאשר את הצעדים הבאים.`
+      : "תודה, רשמתי את ההתעניינות שלך בביקור. המתווך יוכל לאשר את הצעדים הבאים לביקור.",
   }[classification.locale] : "";
   let nextContext = context;
   let recovery: string | undefined;

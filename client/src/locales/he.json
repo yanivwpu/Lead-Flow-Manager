@@ -1,4 +1,16 @@
 {
+  "propertyTimeline": {
+    "prepared": "המלצות נכסים הוכנו",
+    "approved": "אושר ונשלח על ידי המתווך",
+    "sent": "נכסים נשלחו",
+    "delivered": "מסירת הנכסים אושרה",
+    "followUp": "הודעת המשך אוטומטית נשלחה",
+    "interest": "הלקוח הביע עניין",
+    "clarification": "התבקשה בחירת נכס",
+    "showing": "התבקש ביקור בנכס",
+    "failed": "מסירת הנכס נכשלה",
+    "pending": "מסירת הנכס בהמתנה"
+  },
   "mobileDiagnostics": {
     "title": "אבחון ביצועים בנייד",
     "description": "התזמונים נאספים בכרטיסייה זו למשך 15 דקות. הדוח אינו כולל הודעות, פרטי לקוחות או כתובות מלאות. אפשר לחזור לכאן כדי לצפות בדוח ולהעתיק אותו.",
@@ -5791,6 +5803,9 @@
   },
   "inboxUi": {
     "currentPropertyShowingRequested": "ביקש לתאם ביקור בנכס",
+    "propertyOutreachAttached": "הנכס מצורף. אפשר לערוך את ההודעה לפני השליחה.",
+    "propertyOutreachRemove": "הסרת הנכס",
+    "propertyOutreachWhatsApp": "יש לשלוח את הנכס בשיחת WhatsApp ללא קובץ מצורף נוסף.",
     "propertyCustomerSelected": "הלקוח בחר נכס שמעניין אותו",
     "propertyReviewDelivered": "המלצות הנכסים נמסרו",
     "propertyAutomaticPrepared": "הוכנו נכסים תואמים לשליחה אוטומטית",
@@ -6580,6 +6595,7 @@
     "savedUnavailable": "לא זמינים או לא מתאימים להצגה ב־MLS: {{total}}",
     "listing": "נכס",
     "detailsLoading": "פרטי הנכס נטענים…",
+    "propertyOutreachIntro": "רוצה לקבל פרטים נוספים על הנכס?",
     "previewFlyer": "תצוגה מקדימה של עלון הנכס",
     "shareListing": "שיתוף נכס",
     "recommendation": "המלצת AI",

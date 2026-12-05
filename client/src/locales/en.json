@@ -1,4 +1,16 @@
 {
+  "propertyTimeline": {
+    "prepared": "Property recommendations prepared",
+    "approved": "Approved and sent by Realtor",
+    "sent": "Properties sent",
+    "delivered": "Property delivery confirmed",
+    "followUp": "Automatic follow-up sent",
+    "interest": "Customer expressed interest",
+    "clarification": "Property selection requested",
+    "showing": "Showing requested",
+    "failed": "Property delivery failed",
+    "pending": "Property delivery pending"
+  },
   "mobileDiagnostics": {
     "title": "Mobile performance diagnostics",
     "description": "Record timing in this tab for 15 minutes. A report contains no messages, customer details, or full URLs. Return here to view and copy it.",
@@ -5765,6 +5777,9 @@
   },
   "inboxUi": {
     "currentPropertyShowingRequested": "Requested a property showing",
+    "propertyOutreachAttached": "Property attached. Edit your note before sending.",
+    "propertyOutreachRemove": "Detach property",
+    "propertyOutreachWhatsApp": "Send property outreach in a WhatsApp conversation without another attachment.",
     "propertyCustomerSelected": "Customer selected a property they would like to discuss",
     "propertyReviewDelivered": "Property recommendations delivered",
     "propertyAutomaticPrepared": "Property matches prepared for automatic sending",
@@ -6551,6 +6566,7 @@
     "savedUnavailable": "Unavailable or ineligible for MLS display: {{total}}",
     "listing": "Listing",
     "detailsLoading": "Loading details…",
+    "propertyOutreachIntro": "Would you like more details about this property?",
     "previewFlyer": "Preview Flyer",
     "shareListing": "Share Listing",
     "recommendation": "AI Recommendation",

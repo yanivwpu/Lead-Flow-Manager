@@ -71,6 +71,7 @@ function toPriceListingSummary(
 }
 
 type ListingDetail = {
+  shareUrl?: string;
   listing: {
     id: string;
     city: string | null;
@@ -129,7 +130,7 @@ export function ListingDetailDialog({
       const res = await apiRequest("GET", `/api/inventory/listings/${listingId}`);
       return res.json() as Promise<ListingDetail>;
     },
-    enabled: open && !!listingId && !sheets,
+    enabled: open && !!listingId,
     staleTime: 60_000,
   });
 
@@ -148,13 +149,13 @@ export function ListingDetailDialog({
         opportunityType,
         priceReductionLabel,
       }),
-    enabled: open && !!listingId && !!contactId && !!draftKey && !sheets,
+    enabled: open && !!listingId && !!contactId && !!draftKey,
     staleTime: 120_000,
     retry: 1,
   });
 
-  const listing = sheets ? undefined : listingData?.listing;
-  const directShare = sheets ? undefined : listingData?.directShare;
+  const listing = listingData?.listing;
+  const directShare = listingData?.directShare;
   const photo = listing?.photos?.[0]?.url ?? fallback?.thumbnailUrl ?? null;
   const city = listing?.city ?? fallback?.city;
   const state = listing?.state ?? fallback?.state;
@@ -244,6 +245,18 @@ export function ListingDetailDialog({
   const handleInsertDraft = useCallback(() => {
     const draft = resolveComposerDraft();
     if (!draft?.text || !listingId) return;
+    if (directShare?.allowed && contactId) {
+      const inserted = onInsertComposerDraft?.({
+        text: t("rgeMatching.propertyOutreachIntro"),
+        listingId,
+        approvedProperty: true,
+        preserveAiMode: true,
+      });
+      if (inserted) onOpenChange(false);
+      else toast({ title: t("rgeMatching.insertError"), variant: "destructive" });
+      return;
+    }
+    if (sheets) return;
 
     const includesRequired = listingComposerDraftIncludesRequiredDetails(draft.text, {
       listingId,
@@ -287,9 +300,9 @@ export function ListingDetailDialog({
         duration: 3000,
       });
     }
-  }, [resolveComposerDraft, listingId, contactId, listing?.publicSlug, priceCents, beds, baths, city, state, listingUrl, onInsertComposerDraft, onOpenChange, toast]);
+  }, [resolveComposerDraft, listingId, contactId, listing?.publicSlug, priceCents, beds, baths, city, state, listingUrl, onInsertComposerDraft, onOpenChange, toast, directShare?.allowed, sheets, t]);
 
-  const showPreviewFlyer = shouldShowPreviewFlyerButton(listingId);
+  const showPreviewFlyer = sheets ? directShare?.allowed === true : shouldShowPreviewFlyerButton(listingId);
   const shareButton = getShareListingButtonState({
     listingId,
     directShare,
@@ -305,6 +318,11 @@ export function ListingDetailDialog({
   const handleShareListing = useCallback(async () => {
     if (!listingId) return;
     try {
+      if (listingData?.shareUrl) {
+        await navigator.clipboard.writeText(listingData.shareUrl);
+        toast({ title: t("rgeMatching.copied"), duration: 2000 });
+        return;
+      }
       const res = await apiRequest("POST", `/api/inventory/listings/${listingId}/share-link`);
       const data = (await res.json()) as { shareUrl?: string; error?: string };
       if (!res.ok || !data.shareUrl) {
@@ -319,10 +337,10 @@ export function ListingDetailDialog({
         duration: 3000,
       });
     }
-  }, [listingId, toast]);
+  }, [listingId, listingData?.shareUrl, toast, t]);
 
   const attributes = formatInventoryBedsBaths(beds ?? null, baths ?? null, t, i18n.language);
-  const composerPreview = sheets ? null : resolveComposerDraft();
+  const composerPreview = sheets && !draftData?.composerDraft ? null : resolveComposerDraft();
   const matchBullets = draftData?.matchBullets ?? matchReasons;
   const showDraftContent = !draftLoading && !!composerPreview?.text;
   const showDraftRetry = !draftLoading && draftError && !composerPreview?.text;
@@ -368,7 +386,7 @@ export function ListingDetailDialog({
               <p className="text-xs text-gray-600 line-clamp-4 leading-relaxed" dir="auto">{listing.description}</p>
             )}
 
-            {!sheets && (showPreviewFlyer || shareButton.show) && (
+            {(showPreviewFlyer || shareButton.show) && (
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 {showPreviewFlyer && (
                   <Button
@@ -399,7 +417,7 @@ export function ListingDetailDialog({
               </div>
             )}
 
-            {!sheets && contactId && listingId && (
+            {(!sheets || directShare?.allowed) && contactId && listingId && (
               <div
                 className="rounded-lg border border-violet-100 bg-violet-50/50 p-3 space-y-3"
                 data-testid="listing-ai-recommendation"
