@@ -65,7 +65,7 @@ async function fixture() {
   const originalFence=inboxSendRuntime.withFence;
   inboxSendRuntime.withFence=async(_key,work)=>work();
   const { storage } = await import("../server/storage");
-  const { setupAuth, authenticatePresenceRequest } = await import("../server/auth");
+  const { setupAuth, registerAuthRoutes, authenticatePresenceRequest } = await import("../server/auth");
   const { setupPresenceServer, notifyUser } = await import("../server/presence");
   const { registerRoutes } = await import("../server/routes");
   for (const id of ["owner-a", "owner-b", "agent", "admin", "pending", "inactive", "unlinked", "multi"]) {
@@ -88,6 +88,7 @@ async function fixture() {
   app.use(csrfProtection);
   const sessions = new session.MemoryStore();
   setupAuth(app, { store: sessions });
+  registerAuthRoutes(app);
   // Test-only login creates genuine signed cookies and uses the production serializer/deserializer.
   app.post("/__login", rateLimit({ windowMs: 60_000, limit: 30, legacyHeaders: false }), async (req, res, next) => {
     const user = await storage.getUserForSession(req.body.id);
