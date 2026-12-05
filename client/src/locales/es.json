@@ -2092,6 +2092,7 @@
     }
   },
   "contacts": {
+    "loadingRemaining": "Cargando los contactos restantes…",
     "contactType": "Tipo de contacto",
     "identifiedContacts": "Contactos identificados",
     "websiteVisitors": "Visitantes del sitio web",
