@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import { repairRgeQaBudget } from "./repair-rge-qa-budget.mjs";
 
 const STAGING = {
   project: "628f296c-d744-4868-96b4-c5f7bbd06253",
@@ -67,7 +68,9 @@ export async function bootstrapStagingDatabase(env = process.env, artifactDirect
       if (rows.length !== 1 || rows[0].version !== manifest.version || rows[0].baseline_sha256 !== manifest.sha256)
         throw new Error("staging_baseline_changed_use_reviewed_migrations");
       await verify(client, manifest);
+      const budgetRepair = env.RAILWAY_ENVIRONMENT_NAME === "qa" ? await repairRgeQaBudget(client) : undefined;
       await client.query("COMMIT");
+      if (budgetRepair) console.log("[RgeQaBudgetRepair]", budgetRepair);
       return { initialized: false, tables: manifest.tables.length };
     }
     if (env.RAILWAY_ENVIRONMENT_NAME === "qa") throw new Error("staging_qa_bootstrap_marker_required");
