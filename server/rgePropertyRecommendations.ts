@@ -90,43 +90,50 @@ export async function getPropertyReview(userId: string, contactId: string) {
   return { id: review.id, conversationId: review.conversationId, ...data };
 }
 
-export function propertyResponseAnchor(rows: Message[], inbound: Message, epoch?: number) {
-  const preceding = rows.at(-2);
+async function propertyResponseAnchor(rows: Message[], inbound: Message, preceding: Message | undefined) {
   if (!preceding || preceding.userId !== inbound.userId || preceding.contactId !== inbound.contactId ||
       preceding.conversationId !== inbound.conversationId || preceding.direction !== "outbound" || !["sent", "delivered", "read"].includes(preceding.status)) return;
   const precedingMeta = preceding.generationMeta as {
     source?: string; deliveredMessageId?: string; propertyClarificationFor?: string;
   } | null;
-  const referenced = precedingMeta?.source === "rge_property_follow_up"
-    ? precedingMeta.deliveredMessageId : precedingMeta?.propertyClarificationFor;
-  const batch = referenced ? rows.find(message => message.id === referenced) : preceding;
+  const referenced = preceding.generatedBy === "ai_brain"
+    ? precedingMeta?.source === "rge_property_follow_up" ? precedingMeta.deliveredMessageId : precedingMeta?.propertyClarificationFor
+    : undefined;
+  // The pending question carries the confirmed batch ID. A recent-message limit
+  // must not discard that batch while the pending question is still in scope.
+  const batch = referenced ? rows.find(message => message.id === referenced) ?? await storage.getMessage(referenced) : preceding;
   if (!batch || !isDeliveredPropertyMessage(batch) || batch.userId !== inbound.userId ||
       batch.conversationId !== inbound.conversationId || batch.contactId !== inbound.contactId ||
       !batch.createdAt || !inbound.createdAt || inbound.createdAt.getTime() < batch.createdAt.getTime() ||
       inbound.createdAt.getTime() - batch.createdAt.getTime() > 86_400_000) return;
   const meta = batch.generationMeta as {
-    listingIds: string[]; propertyEpoch?: number; propertyLocale?: PropertyLocale; propertyProfile?: string;
+    listingIds: string[]; propertyEpoch?: number; propertyLocale?: PropertyLocale; propertySearchKind?: "buyer" | "rental";
   };
-  if (epoch !== undefined && meta.propertyEpoch !== epoch) return;
   return {
-    messageId: batch.id, epoch: meta.propertyEpoch, reply: preceding, batch, listingIds: meta.listingIds, locale: meta.propertyLocale ?? "en", profile: meta.propertyProfile,
+    messageId: batch.id, epoch: meta.propertyEpoch, reply: preceding, batch, listingIds: meta.listingIds, locale: meta.propertyLocale ?? "en", kind: meta.propertySearchKind,
   };
 }
 
-export function propertyContinuationAnchor(rows: Message[], inbound: Message) {
+export async function propertyContinuationAnchor(rows: Message[], inbound: Message) {
   const unanswered: Array<{ id: string; content: string }> = [];
   let index = rows.length - 2;
-  for (; index >= 0 && rows[index].direction === "inbound"; index--) {
+  for (; index >= 0; index--) {
     const row = rows[index];
+    if (row.userId !== inbound.userId || row.contactId !== inbound.contactId ||
+        row.conversationId !== inbound.conversationId || !row.createdAt ||
+        !inbound.createdAt || row.createdAt > inbound.createdAt) return;
+    if (row.direction === "outbound") {
+      const meta = row.generationMeta as { source?: string } | null;
+      if (row.status === "failed" && row.generatedBy === "ai_brain" && meta?.source === "rge_whatsapp_ai_reply") continue;
+      break;
+    }
     const content = customerAuthoredText(row.content ?? "");
-    if (unanswered.length === 6 || row.userId !== inbound.userId || row.contactId !== inbound.contactId ||
-        row.conversationId !== inbound.conversationId || row.contentType !== "text" ||
-        !row.createdAt || !inbound.createdAt || row.createdAt > inbound.createdAt ||
+    if (unanswered.length === 12 || row.contentType !== "text" ||
         (row.generatedBy && row.generatedBy !== "human") || !canInterpretHousingContinuation(content) ||
         classifyRgeWhatsAppTurn(content).kind === "human_review" || fairHousingConcern(content)) return;
     unanswered.unshift({ id: row.id, content: content.slice(0, 600) });
   }
-  const delivery = propertyResponseAnchor([...rows.slice(0, index + 1), inbound], inbound);
+  const delivery = await propertyResponseAnchor(rows, inbound, rows[index]);
   if (delivery) return { ...delivery, unanswered, unansweredCount: unanswered.length };
 }
 
@@ -176,16 +183,16 @@ export async function approvePropertyReview(
     const content = ordered.length === listingIds.length &&
       propertyDeliveryText(ordered, review.locale ?? "en", profile.transactionIntent?.value === "rent");
     if (!content) throw new InboxCoordinationError("property_inventory_changed");
-    return content;
+    return { content, rental: profile.transactionIntent?.value === "rent" };
   };
-  const content = await resolveDelivery();
+  const { content, rental } = await resolveDelivery();
   const control = readConversationAiControl((await storage.getConversation(target.conversationId))?.aiControl);
   const revision = (await replyState(target)).revision;
   const attemptId = `${review.id}:approval`;
   return (dependencies.coordinate ?? coordinatedSend)({
     ...target, actorId, attemptId, revision, approvedPropertyBatch: true, payload: { content, listingIds },
     beforeDispatch: async pendingId => {
-      if (content !== await resolveDelivery()) throw new InboxCoordinationError("property_inventory_changed");
+      if (content !== (await resolveDelivery()).content) throw new InboxCoordinationError("property_inventory_changed");
       const previous = await previouslySharedPropertyIds(workspace, target.contactId, pendingId);
       if (listingIds.some(id => previous.includes(id))) throw new InboxCoordinationError("properties_already_shared");
     },
@@ -197,7 +204,8 @@ export async function approvePropertyReview(
       userId: workspace, contactId: target.contactId, forceChannel: "whatsapp", suppressFallback: true,
       enforceWhatsAppCustomerServiceWindow: true, sentByUserId: actorId, generatedBy: "human", content,
       generationMeta: { listingIds, propertyDeliveryMode: "approved", propertyLocale: review.locale ?? "en", propertyReviewId: review.id,
-        propertyProfile: review.profileFingerprint, propertyEpoch: control.generationEpoch },
+        propertyProfile: review.profileFingerprint, propertyEpoch: control.generationEpoch,
+        propertySearchKind: rental ? "rental" : "buyer" },
     }));
     return guarded.ok ? guarded.result : { success: false };
   });

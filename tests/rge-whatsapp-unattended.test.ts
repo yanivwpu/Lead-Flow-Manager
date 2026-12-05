@@ -25,7 +25,7 @@ import { normalizeBuyerPreferenceProfile, type BuyerPreferenceProfile } from "..
 import { heuristicPatchFromInboundText } from "../shared/buyerPreferenceExtractionNormalize";
 import { isConversationHandoffActive } from "../shared/handoffActivity";
 import { buildBuyerPreferenceSearchChips } from "../shared/buyerPreferenceDisplay";
-import { applyManualBuyerPreferencePatch, mergeAndPersistBuyerPreferences } from "../server/buyerPreferenceService";
+import { applyManualBuyerPreferencePatch, mergeAndPersistBuyerPreferences, runBuyerPreferenceExtraction } from "../server/buyerPreferenceService";
 import { extractBuyerMatchCriteria, passesMatchingPoolHardGates, type MatchListingInput } from "../shared/inventory/inventoryMatchScoring";
 import type { Contact } from "../shared/schema";
 import type { Message } from "../shared/schema";
@@ -648,7 +648,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
   t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true, metaPhoneNumberId: "test-phone-id" }));
   t.mock.method(storage, "getMessages", async (_id, limit) => rows.slice(-(limit ?? 12)));
-  t.mock.method(storage, "getMessage", async (id) => rows.find(row => (row as Message).id === id));
+  const archivedDelivery = new Map<string, Message>();
+  t.mock.method(storage, "getMessage", async (id) => rows.find(row => (row as Message).id === id) ?? archivedDelivery.get(id));
   t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
   t.mock.method(storage, "getAiBusinessKnowledge", async () => undefined);
   t.mock.method(storage, "incrementAiUsage", async () => undefined);
@@ -1676,6 +1677,41 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   if (process.env.RGE_LIVE_QA_JOURNEY === "1") {
     assert.deepEqual([...validatedJourneyTurns].sort(), [...liveJourneyTurns].sort());
   }
+
+  // Reproduce the live sequence after a restart. The question still points to
+  // the delivered shortlist in storage, outside the recent-message window.
+  const followUpReply = followUpHistory.at(-1) as Message;
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  archivedDelivery.set(additionalBatch.id, { ...additionalBatch, status: "delivered", createdAt: minutesAgo(51) });
+  const historicalReaction = { ...inbound, id: "prior-schema-mismatch", createdAt: minutesAgo(35),
+    content: "Yes I’d like to see it." } as Message;
+  const historicalFailed = { ...followUpReply, id: "previous-failed-attempt", status: "failed", createdAt: minutesAgo(34),
+    generationMeta: { source: "rge_whatsapp_ai_reply", inboundMessageId: historicalReaction.id } } as Message;
+  const persistedQuestion = { ...followUpReply, createdAt: minutesAgo(45) };
+  const resumedHistory = [persistedQuestion, historicalReaction, historicalFailed];
+  const profileBeforeShowing = (await readProfile())!;
+  const damagedProfile = { ...profileBeforeShowing,
+    priceMax: { ...profileBeforeShowing.priceMax!, value: 900000 },
+    pool: field(true, "if the house has a pool") };
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(damagedProfile)]);
+  for (const text of ["Yes I’d love to see it.", "Sí, quiero ver una.", "כן, אשמח לראות אותו."]) {
+    rows = [...resumedHistory];
+    forcedContinuations.set(text, 0);
+    await ingest(text);
+    assert.match((rows.at(-1) as Message).content ?? "", /Which property|Qué propiedad|איזה נכס/iu);
+    const inboundAfterRestart = rows.at(-2) as Message;
+    await runBuyerPreferenceExtraction("owner", "contact", {
+      conversationId: conversation.id, messageId: inboundAfterRestart.id, inboundText: text,
+    });
+    assert.deepEqual(await readProfile(), damagedProfile, "a showing reaction does not rewrite any saved preference");
+    assert.equal(forcedContinuations.get(text), 2);
+  }
+  rows = [persistedQuestion, { ...historicalReaction, content: "I like talking about dinner." }];
+  const bareAfterPersonal = "Sure, please.";
+  forcedContinuations.set(bareAfterPersonal, 0);
+  await ingest(bareAfterPersonal, "skip");
+  assert.deepEqual(await readProfile(), damagedProfile);
+  archivedDelivery.clear();
 
   await resetJourney();
   const ambiguousPurchase = "I want to buy a three-bedroom house in Toronto. My budget is $850,000.";

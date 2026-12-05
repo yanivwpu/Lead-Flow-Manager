@@ -27,7 +27,7 @@ import { z } from "zod";
 
 import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, isHousingAvailabilityFollowUp, recoverHousingContinuation, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
-import { buyerPreferenceEventTime, persistResolvedBuyerBudgetCurrency, readBuyerPreferenceProfile } from "./buyerPreferenceService";
+import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
 import { previouslySharedPropertyIds, propertyDeliveryText, propertyContinuationAnchor, propertyProfileFingerprint } from "./rgePropertyRecommendations";
 import { isInventoryConnectorEnabled } from "./inventory/inventoryGate";
@@ -176,7 +176,7 @@ async function interpretHousingContinuation(inquiry: string, anchor: NonNullable
       ...(propertyBatch ? [
         "Classify the latest message using the recent delivered shortlist. If it relates to that real estate search, return decision continue and set propertyIntent to exactly one of more_options, pool, showing, or other. If it is personal, mixed-topic, unsafe, or unclear, return decision hold.",
         "Use more_options when the customer wants to see, find, or learn what other or similar options are available, or rejects a recommendation while leaving the search open. These are inventory requests even without a property noun, new criteria, or transaction keyword. Distinguish a request for alternatives from a question about general market trends. Apply the same meaning in English, Spanish, and Hebrew.",
-        "Use pool when the customer asks which of the delivered options has a pool. Use empty updates for a question about a listed feature. Use showing for interest in seeing listed properties or for selecting from the shortlist. For showing, copy only the literal property reference into propertyReference when supplied, and omit that field for general interest or pronouns like it. Leave handoffEvidence and preferredContactTime empty for these showing reactions. Do not change any saved criteria for showing interest. Use other for other clearly real estate continuations. The propertyIntent field determines the action for this batch.",
+        "Use pool when the customer asks which of the delivered options has a pool. Use empty updates for a question about a listed feature. Use showing for interest in seeing listed properties or for selecting from the shortlist. For showing, copy only the literal property reference into propertyReference when supplied, and omit that field for general interest or pronouns like it. Leave handoffEvidence and preferredContactTime empty for these showing reactions. Do not change any saved criteria for showing interest. Use other for other clearly real estate continuations. The propertyIntent field determines the action for this batch. A repeated showing response still answers the persisted showing question when previous unanswered turns were also showing responses. Never carry an affirmation across a personal topic change.",
       ] : []),
       "Continue for relevant turns across this real estate journey, including qualification, availability, market questions, showing logistics, financing basics, transaction steps, documents, concerns, clarification, and a courteous closing. General questions can be answered within scope even when the exact market data, requirements, or advice need a human. Prior context does not make a personal, unrelated, mixed-topic, discriminatory, unsafe or ambiguous message eligible. A bare yes needs a clear preceding question it can answer. For unrelated or unclear messages return JSON with decision hold.",
       "If the customer asks for help or contact from the Realtor or asks to arrange a specific appointment, return continue with handoffEvidence copied verbatim from that request. A question about when the Realtor could contact them is a contact request. If the request includes the customer’s preferred time, copy it into preferredContactTime. Do not use handoffEvidence for questions about the general process or for unrelated uses of a word such as agent. For general questions and closings use journey with one of market, showing, financing, process, documents, concern, closing.",
@@ -399,17 +399,25 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   // Resume fences old questions and jobs. A confirmed delivery still establishes
   // what the customer is referring to when it is the immediately preceding exchange.
   const propertyHistory = resolved.classification.kind === "unverified_intent" && canInterpretHousingContinuation(inquiry)
-    ? propertyContinuationAnchor(state.rows, state.inbound) : undefined;
+    ? await propertyContinuationAnchor(state.rows, state.inbound) : undefined;
   const latestLocale = resolved.classification.locale;
   const propertyProfile = propertyHistory ? readBuyerPreferenceProfile(state.contact) : undefined;
-  const propertyContext = propertyProfile && propertyProfile.transactionIntent?.source !== "inferred" &&
-    propertyHistory?.profile === propertyProfileFingerprint(propertyProfile) &&
-    !fairHousingConcern(JSON.stringify(propertyProfile)) &&
-    (propertyProfile.transactionIntent?.value === "buy" || propertyProfile.transactionIntent?.value === "rent") && propertyHistory
+  // The persisted delivery and question establish eligibility. Mutable matching
+  // preferences supply current criteria, while the batch supplies the referent.
+  const currentSearchKind = propertyProfile?.transactionIntent?.source !== "inferred"
+    ? propertyProfile?.transactionIntent?.value === "rent" ? "rental"
+      : propertyProfile?.transactionIntent?.value === "buy" ? "buyer" : undefined
+    : undefined;
+  const deliveredSearchKind = propertyHistory?.kind ?? currentSearchKind;
+  const propertyContext = propertyProfile && propertyHistory && deliveredSearchKind
     ? useSavedHousingPreferences({
-      kind: propertyProfile.transactionIntent.value === "buy" ? "buyer" : "rental",
-      locale: latestLocale === "en" ? propertyHistory.locale : latestLocale, criteria: {}, ask: null, epoch: state.control.generationEpoch,
+      kind: deliveredSearchKind, locale: latestLocale === "en" ? propertyHistory.locale : latestLocale,
+      criteria: {}, ask: null, epoch: state.control.generationEpoch,
     }, propertyProfile) : undefined;
+  const unansweredPropertyReactions = propertyHistory?.unanswered.every(message => {
+    const reaction = recoverDeliveredPropertyReaction(message.content);
+    return reaction && (reaction.kind !== "showing" || !reaction.reference || isStructuredPropertyReference(reaction.reference));
+  });
   const propertyAnchor = propertyContext && propertyHistory ? {
     reply: propertyHistory.reply, context: propertyContext,
     history: [{ role: "assistant" as const, content: propertyHistory.batch.content?.slice(0, 600) ?? "" }],
@@ -484,7 +492,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       }
     }
     if (model.failure || (interpreted?.decision === "continue" && !continuingContext)) {
-      const reaction = anchor === propertyAnchor && !anchor.unansweredCount && recoverDeliveredPropertyReaction(inquiry);
+      const reaction = anchor === propertyAnchor && unansweredPropertyReactions && recoverDeliveredPropertyReaction(inquiry);
       const verifiedReference = reaction && reaction.kind === "showing" && reaction.reference;
       const propertyFallback = reaction && (!verifiedReference || isStructuredPropertyReference(verifiedReference) ||
         (await resolvePropertyReference(verifiedReference)).length > 0) ? {
@@ -534,7 +542,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   // An accepted callback question already establishes the contact request.
   // For its answer, ground only the newly supplied preference in this turn.
   const propertyResponse = !!propertyAnchor && continuation?.propertyIntent === "showing";
-  if (propertyResponse && propertyHistory?.epoch !== state.control.generationEpoch && !continuation?.propertyReference) {
+  if (propertyResponse && (!continuation?.propertyReference &&
+      (propertyHistory?.epoch !== state.control.generationEpoch || !unansweredPropertyReactions))) {
     return skip("reply_context_changed");
   }
   const selectedPropertyIds = propertyResponse ? await resolvePropertyReference(continuation?.propertyReference) : [];
@@ -620,7 +629,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     draft = answer;
   }
 
-  const seeksInventory = !poolQuestion && !safeRedirect && !requestId && !fairHousingConcern(inquiry) &&
+  const seeksInventory = !propertyResponse && !poolQuestion && !safeRedirect && !requestId && !fairHousingConcern(inquiry) &&
     isInventoryConnectorEnabled() && (context?.kind === "buyer" || context?.kind === "rental") &&
     (propertyAnchor ? continuation?.propertyIntent === "more_options" :
       continuation?.availabilityRequest || isHousingAvailabilityFollowUp(inquiry));
@@ -630,14 +639,6 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const inventoryPreferences = seeksInventory ? await persistPreferences() : undefined;
   if (inventoryPreferences?.superseded) return skip(inventoryPreferences.superseded);
   if (inventoryPreferences?.ok && context) {
-    const eligible = await load();
-    if (!eligible.inbound || eligible.inbound.content !== inboundText ||
-        eligible.control.generationEpoch !== state.control.generationEpoch) return skip("turn_superseded");
-    try {
-      await persistResolvedBuyerBudgetCurrency(eligible.contact);
-    } catch {
-      return hold("reply_context_changed", "budget_currency_persistence_unavailable");
-    }
     const live = await load();
     if (!live.inbound || live.inbound.content !== inboundText ||
         live.control.generationEpoch !== state.control.generationEpoch) return skip("turn_superseded");
@@ -774,13 +775,12 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         throw new InboxCoordinationError("property_inventory_changed");
       }
     }
-    if (propertyResponse && (propertyProfileFingerprint(readBuyerPreferenceProfile(live.contact)) !== propertyHistory?.profile ||
-        JSON.stringify(await resolvePropertyReference(continuation?.propertyReference)) !== JSON.stringify(selectedPropertyIds))) {
+    if (propertyResponse && JSON.stringify(await resolvePropertyReference(continuation?.propertyReference)) !== JSON.stringify(selectedPropertyIds)) {
       throw new InboxCoordinationError("reply_context_changed");
     }
-    if (poolQuestion && (propertyProfileFingerprint(readBuyerPreferenceProfile(live.contact)) !== poolQuestion.profile ||
+    if (poolQuestion && (propertyProfileFingerprint(readBuyerPreferenceProfile(live.contact)) !== propertyProfileFingerprint(propertyProfile) ||
         await answerPoolQuestion(poolQuestion.listingIds) !== draft)) throw new InboxCoordinationError("property_inventory_changed");
-    const latestProperty = propertyAnchor && propertyContinuationAnchor(live.rows, live.inbound);
+    const latestProperty = propertyAnchor && await propertyContinuationAnchor(live.rows, live.inbound);
     const latestAnchor = continuation && (propertyAnchor
       ? latestProperty?.messageId === propertyHistory?.messageId && latestProperty?.reply.id === propertyAnchor.reply.id &&
         JSON.stringify(latestProperty.unanswered) === JSON.stringify(propertyAnchor.unanswered) && propertyAnchor
@@ -823,7 +823,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
             selectedPropertyIds, needsPropertyClarification: ambiguousInterest,
           } }),
           ...(propertyListingIds.length && { propertyDeliveryMode: "auto", propertyReviewId: `${attemptId}:property-review`, propertyLocale: classification.locale,
-            propertyProfile: reviewedFingerprint, propertyEpoch: state.control.generationEpoch }),
+            propertyProfile: reviewedFingerprint, propertyEpoch: state.control.generationEpoch, propertySearchKind: context?.kind }),
         },
       }));
       return guarded.ok ? { ...guarded.result, reason: guarded.result.providerRejected ? "provider_auth_rejected" : "provider_hold" } : { success: false, reason: guarded.reason };

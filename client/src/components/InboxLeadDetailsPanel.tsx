@@ -2281,10 +2281,10 @@ export function InboxLeadDetailsPanel({
 
       {/* ══ COPILOT — distinct assistant region ═════════════════════════════════ */}
       <div
-        className="mx-2 mt-2 mb-2 flex min-h-0 shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm shadow-gray-900/[0.06] dark:border-gray-700 dark:bg-gray-900"
+        className="mx-2 mt-2 mb-2 flex min-h-0 shrink-0 flex-col rounded-xl border border-transparent"
       >
       <div
-        className="z-10 shrink-0 cursor-pointer border-b border-brand-green bg-brand-green text-white"
+        className="z-10 shrink-0 cursor-pointer rounded-t-xl border-b border-brand-green bg-brand-green text-white"
         onClick={() => onCopilotExpandedChange(!copilotExpanded)}
       >
         <div className="flex items-start gap-2 px-3 pt-2.5 pb-2">
@@ -2335,6 +2335,8 @@ export function InboxLeadDetailsPanel({
         </div>
       </div>
 
+      {/* Inset the lower shell so its border and shadow align with the header edges. */}
+      <div className="mx-[2px] flex min-h-0 shrink-0 flex-col overflow-hidden rounded-b-xl border border-t-0 border-gray-200 bg-white shadow-sm shadow-gray-900/[0.06] dark:border-gray-700 dark:bg-gray-900">
       {/* Utilities (operational) — keep near top under header */}
       <div className="shrink-0 border-b border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-800">
         <div className="grid grid-cols-4 gap-1">
@@ -2904,6 +2906,7 @@ export function InboxLeadDetailsPanel({
           </div>
         </div>
         </div>
+      </div>
       </div>
       </div>
 
