@@ -150,6 +150,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { inboxReadHeaders, rememberInboxValidator } from "@/lib/inboxConditionalRead";
+import { InboxPageUnavailable, readInboxPage } from "@/lib/inboxPageRead";
+import type { InboxConversationRow } from "@shared/inboxConversationRows";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile, useMediaQuery } from "@/hooks/use-mobile";
@@ -366,6 +368,7 @@ const InboxLeadDetailsPanel = lazy(() => import("@/components/InboxLeadDetailsPa
 const AIComposer = lazy(() => import("@/components/AIComposer").then(module => ({ default: module.AIComposer })));
 
 interface InboxItem {
+  listOnly?: { crmListed: boolean; inquiry: boolean; inquiryLabel: string | null };
   contact: Contact;
   conversation: Conversation | null;
   channel: Channel;
@@ -383,6 +386,36 @@ interface InboxItem {
 
 /** Stable empty pin candidates for the session-pins effect when nothing is selected. */
 const EMPTY_PIN_CANDIDATES: InboxItem[] = [];
+
+const useLightweightInbox = import.meta.env.VITE_INBOX_LIGHTWEIGHT_ENABLED === "1";
+
+function inboxItemFromListRow(row: InboxConversationRow): InboxItem {
+  return {
+    listOnly: { crmListed: row.crmListed, inquiry: row.inquiry, inquiryLabel: row.inquiryLabel },
+    contact: {
+      id: row.contactId, name: row.contactName, email: row.contactEmail ?? undefined,
+      phone: row.contactPhone ?? undefined, avatar: row.avatar ?? undefined, primaryChannel: row.channel,
+      tag: row.tag, pipelineStage: row.pipelineStage, pipelineCustomStageId: row.customStageId,
+      assignedTo: row.assignedTo, followUp: row.followUp, followUpDate: row.followUpDate, createdAt: "",
+    },
+    conversation: row.conversationId ? {
+      id: row.conversationId, channel: row.channel, status: row.status ?? "open",
+      subject: row.subject, unreadCount: row.unreadCount, lastMessageAt: row.lastMessageAt ?? undefined,
+      lastMessageDirection: row.lastMessageDirection ?? undefined, lastMessagePreview: row.lastMessage,
+    } : null,
+    channel: row.channel, lastMessage: row.lastMessage, lastMessageAt: row.lastMessageAt,
+    unreadCount: row.unreadCount, contactUnreadTotal: row.contactUnreadTotal,
+    lastEmailMessageId: row.lastEmailMessageId,
+    formIdentity: row.formIdentity ? {
+      ...row.formIdentity, isWebsiteForm: true, leadSource: "Website Form",
+      sourcePageUrl: null, notificationFromEmail: null,
+    } : null,
+  };
+}
+
+function distinctInboxRows(items: InboxItem[]) {
+  return [...new Map(items.map(item => [inboxRowKey(item), item])).values()];
+}
 
 interface TeamMember {
   avatarUrl?: string | null;
@@ -532,7 +565,21 @@ export function UnifiedInbox() {
 
   const queryClient = useQueryClient();
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
-  const inboxRecentKey = withUserQueryScope(filterTab === "mine" ? [...INBOX_RECENT_QUERY_KEY, "mine"] : INBOX_RECENT_QUERY_KEY, user?.id);
+  const mine = filterTab === "mine";
+  const inboxRecentKey = useMemo(() => withUserQueryScope(
+    mine ? [...INBOX_RECENT_QUERY_KEY, "mine"] : INBOX_RECENT_QUERY_KEY, user?.id,
+  ), [mine, user?.id]);
+  const recentScope = JSON.stringify(inboxRecentKey);
+  const recentPages = useRef(new Map<string, { count: number; cursor: string | null; legacy: boolean }>());
+  const pageRequest = useRef<AbortController | null>(null);
+  const [loadingInboxPage, setLoadingInboxPage] = useState(false);
+  const [inboxPageError, setInboxPageError] = useState(false);
+  useEffect(() => {
+    setLoadingInboxPage(false);
+    setInboxPageError(false);
+    return () => { pageRequest.current?.abort(); pageRequest.current = null; };
+  }, [recentScope, sessionAligned]);
+  useEffect(() => { recentPages.current.clear(); }, [user?.id]);
   const { toast } = useToast();
   const { ackIfVisible } = useAckInboxActivityWhenVisible();
   /** Set after `replyWindowNow` exists; WS handler bumps clock when inbound pushes so UI doesn’t wait for the 1m tick. */
@@ -1005,6 +1052,32 @@ export function UnifiedInbox() {
         aborted: signal.aborted,
       });
       const previous = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
+      const pageState = recentPages.current.get(recentScope);
+      if (useLightweightInbox && !pageState?.legacy) {
+        try {
+          const rows: InboxItem[] = [];
+          let cursor: string | null = null;
+          let count = 0;
+          do {
+            const page = await readInboxPage({
+              mine: filterTab === "mine", after: cursor ?? undefined, diagnostics: isMobileDiagnosticsActive(),
+            }, signal);
+            rows.push(...page.rows.map(inboxItemFromListRow));
+            cursor = page.nextCursor;
+            count++;
+          } while (cursor && count < (pageState?.count ?? 1));
+          signal.throwIfAborted();
+          recentPages.current.set(recentScope, { count, cursor, legacy: false });
+          return mergeInboxUnreadPreservingLocalRead(
+            queryClient.getQueryData<InboxItem[]>(inboxRecentKey),
+            distinctInboxRows(rows),
+            recentlyClearedConversationIdsRef.current,
+          );
+        } catch (error) {
+          if (signal.aborted || !(error instanceof InboxPageUnavailable)) throw error;
+          recentPages.current.set(recentScope, { count: 0, cursor: null, legacy: true });
+        }
+      }
       const headers = inboxReadHeaders(recentlyClearedConversationIdsRef.current.size ? undefined : previous, isMobileDiagnosticsActive());
       const res = await fetch(filterTab === "mine" ? "/api/inbox?mine=true" : "/api/inbox", {
         credentials: "include",
@@ -1038,6 +1111,48 @@ export function UnifiedInbox() {
       return merged;
     },
   });
+
+  const loadNextInboxPage = useCallback(async () => {
+    const state = recentPages.current.get(recentScope);
+    const existing = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
+    if (!state?.cursor || !existing || pageRequest.current || !sessionAligned ||
+        queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return;
+    const controller = new AbortController();
+    pageRequest.current = controller;
+    setLoadingInboxPage(true);
+    setInboxPageError(false);
+    try {
+      const page = await readInboxPage({
+        mine: filterTab === "mine", after: state.cursor, diagnostics: isMobileDiagnosticsActive(),
+      }, controller.signal);
+      if (controller.signal.aborted || recentPages.current.get(recentScope) !== state ||
+          queryClient.getQueryData(inboxRecentKey) !== existing) return;
+      recentPages.current.set(recentScope, { count: state.count + 1, cursor: page.nextCursor, legacy: false });
+      queryClient.setQueryData<InboxItem[]>(inboxRecentKey, distinctInboxRows([
+        ...existing, ...page.rows.map(inboxItemFromListRow),
+      ]));
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof InboxPageUnavailable) {
+        recentPages.current.set(recentScope, { count: 0, cursor: null, legacy: true });
+        await refetchInbox();
+      } else setInboxPageError(true);
+    } finally {
+      if (pageRequest.current === controller) {
+        pageRequest.current = null;
+        setLoadingInboxPage(false);
+      }
+    }
+  }, [filterTab, inboxRecentKey, queryClient, recentScope, refetchInbox, sessionAligned]);
+
+  const hasNextInboxPage = !isServerSearching && Boolean(recentPages.current.get(recentScope)?.cursor);
+  const discoveringFilteredInbox = !isServerSearching &&
+    (filterTab === "unread" || selectedChannels.size < allChannels.length || searchQuery.trim().length > 0);
+  useEffect(() => {
+    if (discoveringFilteredInbox && hasNextInboxPage && !inboxPageError && !inboxIsFetching && !loadingInboxPage) {
+      void loadNextInboxPage();
+    }
+  }, [discoveringFilteredInbox, hasNextInboxPage, inboxPageError, inboxIsFetching, loadingInboxPage, loadNextInboxPage]);
 
   const inboxSettledOnce = inboxData !== undefined;
 
@@ -1164,7 +1279,7 @@ export function UnifiedInbox() {
 
   /** Header/CRM: matched detail or inbox list row — never a mismatched previous contact. */
   const displayContact: Contact | undefined =
-    matchedContact ?? (inboxSelectedItem?.contact as Contact | undefined);
+    matchedContact ?? (inboxSelectedItem?.listOnly ? undefined : inboxSelectedItem?.contact);
 
   const { profile: persistedBuyerProfile } = usePersistedBuyerPreferences(selectedContactId);
 
@@ -1385,8 +1500,10 @@ export function UnifiedInbox() {
         contactQueryData: contactData,
         preferredChannel: effectiveChannel ?? null,
         messagesQueryData: null,
-        inboxListContact: inboxSelectedItem?.contact ?? null,
-        inboxRowConversation: (inboxSelectedItem?.conversation as Conversation | null) ?? null,
+        inboxListContact: inboxSelectedItem?.listOnly ? null : inboxSelectedItem?.contact ?? null,
+        inboxRowConversation: inboxSelectedItem?.listOnly
+          ? matchedConversations.find(row => row.id === inboxSelectedItem.conversation?.id) ?? null
+          : inboxSelectedItem?.conversation ?? null,
         selectedConversationId,
         stickyConversationId: selectedConversationId
           ? null
@@ -1401,6 +1518,8 @@ export function UnifiedInbox() {
       effectiveChannel,
       inboxSelectedItem?.contact,
       inboxSelectedItem?.conversation,
+      inboxSelectedItem?.listOnly,
+      matchedConversations,
       stickyEpoch,
     ],
   );
@@ -1720,15 +1839,17 @@ export function UnifiedInbox() {
   // When on-read classification lands, overlay visitor identity onto the matching inbox row.
   useEffect(() => {
     if (!selectedFormIdentity?.isWebsiteForm || !primaryConversation?.id) return;
-    queryClient.setQueryData<InboxItem[]>(["/api/inbox"], (old) => {
+    queryClient.setQueryData<InboxItem[]>(inboxRecentKey, (old) => {
       if (!old) return old;
+      const row = old.find(item => item.conversation?.id === primaryConversation.id);
+      if (!row || JSON.stringify(row.formIdentity) === JSON.stringify(selectedFormIdentity)) return old;
       return old.map((item) =>
         item.conversation?.id === primaryConversation.id
           ? { ...item, formIdentity: selectedFormIdentity }
           : item,
       );
     });
-  }, [selectedFormIdentity, primaryConversation?.id, queryClient]);
+  }, [selectedFormIdentity, primaryConversation?.id, queryClient, inboxRecentKey]);
 
   const expandedCalendlyMessageIndex = useMemo(
     () => findExpandedCalendlyMessageIndex(messages),
@@ -2246,7 +2367,7 @@ export function UnifiedInbox() {
       const now = new Date().toISOString();
       const conversationId = primaryConversation?.id;
       const messagesKey = ["/api/conversations", conversationId, "messages"];
-      const inboxKey = ["/api/inbox"];
+      const inboxKey = inboxRecentKey;
 
       await queryClient.cancelQueries({ queryKey: messagesKey });
       await queryClient.cancelQueries({ queryKey: inboxKey });
@@ -2322,7 +2443,7 @@ export function UnifiedInbox() {
       // Image onLoad will clear it earlier when the image finishes loading.
       setTimeout(() => { justSentRef.current = false; }, 4000);
 
-      return { previousMessages, previousInbox, conversationId, content: data.content };
+      return { previousMessages, previousInbox, inboxKey, conversationId, content: data.content };
     },
     onSuccess: (_result,data)=>{
       if(data.source!=="ai_auto")collaboration.sent(data.coordination);
@@ -2347,7 +2468,7 @@ export function UnifiedInbox() {
             queryClient.setQueryData(messagesKey, context.previousMessages);
           }
           if (context.previousInbox !== undefined) {
-            queryClient.setQueryData(["/api/inbox"], context.previousInbox);
+            queryClient.setQueryData(context.inboxKey, context.previousInbox);
           }
         }
         if (data.contactId === selectedContactId) {
@@ -2367,7 +2488,7 @@ export function UnifiedInbox() {
           (old ?? []).filter((m) => !(m.id.startsWith("optimistic-") && m.status === "sending"))
         );
         if (context.previousInbox !== undefined) {
-          queryClient.setQueryData(["/api/inbox"], context.previousInbox);
+          queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
         if (data.contactId === selectedContactId) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
@@ -2406,7 +2527,7 @@ export function UnifiedInbox() {
           queryClient.setQueryData(messagesKey, context.previousMessages);
         }
         if (context.previousInbox !== undefined) {
-          queryClient.setQueryData(["/api/inbox"], context.previousInbox);
+          queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
         if (data.contactId === selectedContactId) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
@@ -2453,7 +2574,7 @@ export function UnifiedInbox() {
           queryClient.setQueryData(messagesKey, context.previousMessages);
         }
         if (context.previousInbox !== undefined) {
-          queryClient.setQueryData(["/api/inbox"], context.previousInbox);
+          queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
         if (data.contactId === selectedContactId) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
@@ -2612,7 +2733,7 @@ export function UnifiedInbox() {
             : item,
         ),
       );
-      queryClient.setQueryData<InboxItem[]>(["/api/inbox"], (old) =>
+      queryClient.setQueryData<InboxItem[]>(inboxRecentKey, (old) =>
         old?.map((item) =>
           item.contact.id === contactId
             ? { ...item, contact: { ...item.contact, ...saved } }
@@ -2714,7 +2835,6 @@ export function UnifiedInbox() {
         contactDeleted: !!data.contactDeleted,
       });
       queryClient.setQueryData<InboxItem[]>(inboxRecentKey, remaining);
-      queryClient.setQueryData<InboxItem[]>(["/api/inbox"], remaining);
       queryClient.removeQueries({ queryKey: [`/api/conversations/${conversationId}/messages`] });
       if (contactId) {
         queryClient.removeQueries({ queryKey: ["/api/contacts", contactId] });
@@ -2759,11 +2879,11 @@ export function UnifiedInbox() {
         await queryClient.cancelQueries({ queryKey: inboxRecentKey, exact: true });
       }
       const previousInbox = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
-      return { previousInbox };
+      return { previousInbox, inboxKey: inboxRecentKey };
     },
     onError: (_err, _vars, context) => {
       if (context?.previousInbox) {
-        queryClient.setQueryData(["/api/inbox"], context.previousInbox);
+        queryClient.setQueryData(context.inboxKey, context.previousInbox);
       }
       toast({
         title: inboxText("inboxUi.emailCouldNotBeMovedToTrashPlease"),
@@ -2788,7 +2908,7 @@ export function UnifiedInbox() {
         });
       }
       if (data.conversationDeleted) {
-        queryClient.setQueryData<InboxItem[]>(["/api/inbox"], (old) =>
+        queryClient.setQueryData<InboxItem[]>(inboxRecentKey, (old) =>
           old ? old.filter((item) => item.conversation?.id !== data.conversationId) : old,
         );
         if (cleanup.shouldClearSticky) {
@@ -2799,7 +2919,7 @@ export function UnifiedInbox() {
           setLocation("/app/inbox");
         }
       } else if (data.conversation) {
-        queryClient.setQueryData<InboxItem[]>(["/api/inbox"], (old) => {
+        queryClient.setQueryData<InboxItem[]>(inboxRecentKey, (old) => {
           if (!old) return old;
           return old.map((item) => {
             if (item.conversation?.id !== data.conversationId) return item;
@@ -3721,7 +3841,7 @@ export function UnifiedInbox() {
                 </div>
               ))}
             </div>
-          ) : filteredInbox.length === 0 ? (
+          ) : filteredInbox.length === 0 && hasNextInboxPage && discoveringFilteredInbox ? null : filteredInbox.length === 0 ? (
             showInboxEmptyNoChannels ? (
               <div className="p-6 text-center" data-testid="inbox-empty-no-channels">
                 <Smartphone className="w-10 h-10 mx-auto mb-3 text-gray-300" aria-hidden />
@@ -3760,8 +3880,9 @@ export function UnifiedInbox() {
                 item.conversation?.unreadCount != null
                   ? item.conversation.unreadCount
                   : item.unreadCount;
+              const rowIsInquiry = item.listOnly?.inquiry ?? isAgentInquiryThread(item.conversation);
               const needsReply =
-                !isAgentInquiryThread(item.conversation) && item.conversation?.lastMessageDirection === "inbound" && rowUnread > 0;
+                !rowIsInquiry && item.conversation?.lastMessageDirection === "inbound" && rowUnread > 0;
               const isOverdue = fuStatus === 'overdue';
               const bookedAppt = nextAppointmentByContact.get(item.contact.id);
               const crmTag = isCrmDisplayTag(item.contact.tag) ? item.contact.tag : null;
@@ -3778,7 +3899,7 @@ export function UnifiedInbox() {
                 isSelected && selectedFormIdentity
                   ? selectedFormIdentity
                   : item.formIdentity || null;
-              const rowDisplayName = !isCrmListedContact(item.contact)
+              const rowDisplayName = !(item.listOnly?.crmListed ?? isCrmListedContact(item.contact))
                 ? inboxEmailParticipantTitle({
                     isInboxOnly: true,
                     contactEmail: item.contact.email,
@@ -3851,8 +3972,8 @@ export function UnifiedInbox() {
                       <span className={INBOX_ROW_CHANNEL_ICON_WRAP} aria-hidden>
                         {getChannelIcon(item.channel, "w-3 h-3")}
                       </span>
-                      {isAgentInquiryThread(item.conversation) && <span className="max-w-[60%] truncate text-xs text-sky-700">
-                        {agentInquiryLabel(item.contact) ?? inboxText("inboxUi.agentInquiry")}
+                      {rowIsInquiry && <span className="max-w-[60%] truncate text-xs text-sky-700">
+                        {item.listOnly?.inquiryLabel ?? agentInquiryLabel(item.contact) ?? inboxText("inboxUi.agentInquiry")}
                       </span>}
                       {rowIsForm ? (
                         <span
@@ -3951,6 +4072,14 @@ export function UnifiedInbox() {
               </div>
               );
             })
+          )}
+          {hasNextInboxPage && (
+            <div className="p-3 text-center">
+              <Button variant="outline" size="sm" disabled={loadingInboxPage || inboxIsFetching}
+                data-testid="inbox-load-more" onClick={() => void loadNextInboxPage()}>
+                {loadingInboxPage ? inboxText("common.loading") : inboxPageError ? inboxText("inboxUi.retry") : inboxText("common.loadMore")}
+              </Button>
+            </div>
           )}
         </div>
       </div>}

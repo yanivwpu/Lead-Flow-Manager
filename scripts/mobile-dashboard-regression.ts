@@ -731,9 +731,72 @@ async function runDiagnosticsRegression() {
   }
 }
 
+async function runInboxPagesRegression() {
+  for (const language of ["en", "es", "he"]) {
+    const context = await browser.newContext({ ...devices["Pixel 7"], serviceWorkers: "block" });
+    try {
+      const page = await context.newPage();
+      const requests: string[] = [];
+      const pageRequests: string[] = [];
+      const small = language === "es";
+      const fixtureRows = rows.slice(0, small ? 7 : rows.length);
+      await fixture(page, language, requests);
+      const rowPattern = /\/api\/inbox\/rows(?:\?|$)/;
+      await page.route(rowPattern, async route => {
+        const cursor = new URL(route.request().url()).searchParams.get("after");
+        pageRequests.push(cursor ?? "first");
+        const offset = cursor ? Number(cursor) : 0;
+        const after = offset + 30;
+        return route.fulfill({ json: {
+          rows: fixtureRows.slice(offset, after).map(item => ({
+            id: item.conversation.id, contactId: item.contact.id, conversationId: item.conversation.id,
+            contactName: item.contact.name, channel: item.channel, unreadCount: 0, status: "open",
+            tag: item.contact.tag, pipelineStage: item.contact.pipelineStage,
+            lastMessage: item.lastMessage, lastMessageAt: item.lastMessageAt, crmListed: true,
+          })),
+          nextCursor: after < fixtureRows.length ? String(after) : null,
+        } });
+      });
+      await page.goto(origin + "/app/inbox");
+      const first = page.getByTestId("inbox-item-fixture-thread-0");
+      await first.waitFor();
+      const visibleRows = page.locator('[data-testid^="inbox-item-"]');
+      assert.equal(await visibleRows.count(), small ? 7 : 30);
+      assert.deepEqual(pageRequests, ["first"]);
+      assert.ok(!requests.includes("GET /api/inbox"));
+      assert.ok(!requests.includes("GET /api/contacts/fixture-contact-0"));
+      if (small) {
+        assert.equal(await page.getByTestId("inbox-load-more").count(), 0);
+      } else {
+        await page.getByTestId("inbox-load-more").tap();
+        await page.getByTestId("inbox-item-fixture-thread-30").waitFor();
+        assert.equal(await visibleRows.count(), 60);
+        assert.deepEqual(pageRequests, ["first", "30"]);
+        const later = page.getByTestId("inbox-item-fixture-thread-30");
+        await later.tap();
+        await page.getByTestId("inbox-selected-contact-name").waitFor();
+        assert.ok(requests.includes("GET /api/contacts/fixture-contact-30"));
+        await page.getByTestId("button-back-inbox").tap();
+        await later.waitFor();
+        assert.ok(await page.getByTestId("inbox-conversation-list").evaluate(el => el.scrollTop > 0));
+      }
+      await page.unroute(rowPattern);
+      await page.route(rowPattern, route => route.fulfill({ status: 404, body: "" }));
+      await page.reload();
+      await first.waitFor();
+      assert.ok(requests.includes("GET /api/inbox"));
+    } finally {
+      await context.close();
+    }
+  }
+  console.log("Inbox pilot loads compact pages, defers detail, restores scroll, and falls back in en/es/he");
+}
+
 try {
   const desktopOnly = process.env.MOBILE_AUDIT_DESKTOP_ONLY === "1";
-  if (process.env.MOBILE_AUDIT_DIAGNOSTICS_ONLY === "1") {
+  if (process.env.MOBILE_AUDIT_INBOX_PAGES === "1") {
+    await runInboxPagesRegression();
+  } else if (process.env.MOBILE_AUDIT_DIAGNOSTICS_ONLY === "1") {
     await runDiagnosticsRegression();
   } else if (dashboardBenchmark) {
     await benchmarkDashboard();
