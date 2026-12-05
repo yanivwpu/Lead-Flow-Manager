@@ -43,7 +43,7 @@ class ProductionConfig(unittest.TestCase):
 
     def test_production_identity_oauth_and_managed_installation_preserved(self):
         self.assertEqual(set(self.config), {'client_id', 'name', 'application_url', 'embedded',
-                                            'webhooks', 'access_scopes', 'auth', 'app_proxy'})
+                                            'webhooks', 'access_scopes', 'auth', 'app_proxy', 'network_access'})
         self.assertEqual(self.config['client_id'], 'e4585d4da1434c9e5649a2269e716076')
         self.assertEqual(self.config['name'], ' WhachatCRM')
         self.assertEqual(self.config['application_url'], ORIGIN)
@@ -57,6 +57,21 @@ class ProductionConfig(unittest.TestCase):
         })
         self.assertEqual(declared_strings('server/shopify.ts', 'SHOPIFY_SCOPES'), REQUIRED_SCOPES)
         self.assertEqual(declared_strings('shared/commerceCatalog.ts', 'SHOPIFY_CATALOG_SCOPES'), OPTIONAL_SCOPES[:2])
+
+    def test_storefront_network_access_is_declared_and_scoped(self):
+        # The Shopify-hosted extension JavaScript has a same-origin proxy fetch;
+        # its only external navigation host is the WhatsApp user-initiated link.
+        for file in ('shopify.app.whachatcrm.toml', 'shopify.app.staging.toml', 'shopify.app.toml'):
+            config = tomllib.loads((ROOT / file).read_text())
+            self.assertEqual(config['network_access'], {
+                'allowed_sources': [],
+                'allowed_navigation_hosts': ['wa.me'],
+            })
+        extension = (ROOT / 'scripts/shopify-consent/consent.js').read_text()
+        self.assertIn("fetch('/apps/whachat-consent'", extension)
+        self.assertIn("https:", extension)
+        self.assertNotIn("fetch('https://", extension)
+        self.assertNotIn('fetch("https://', extension)
 
     def test_exact_versioned_topics_callbacks_and_privacy_ownership(self):
         self.assertEqual(self.config['webhooks']['api_version'], '2026-01')
