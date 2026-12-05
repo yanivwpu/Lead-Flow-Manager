@@ -12,6 +12,7 @@ import { activityEvents, messages, type Message } from "@shared/schema";
 import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, housingLanguage } from "@shared/rgeWhatsAppReplyPolicy";
 import type { InventoryMatchResult } from "@shared/inventory/inventoryMatchTypes";
 import { db } from "../drizzle/db";
+import { resolveDeliveredPropertyReference } from "./rgePropertyReaction";
 
 export const propertyProfileFingerprint = (profile: unknown) =>
   createHash("sha256").update(JSON.stringify(profile)).digest("hex");
@@ -153,7 +154,17 @@ async function propertyResponseAnchor(rows: Message[], inbound: Message, precedi
   };
 }
 
-export async function propertyContinuationAnchor(rows: Message[], inbound: Message) {
+export async function propertyContinuationAnchor(rows: Message[], inbound: Message, flyerReference?: string) {
+  if (flyerReference) {
+    for (const row of [...rows].reverse()) {
+      if (!isDeliveredPropertyMessage(row) || !row.content?.includes(flyerReference)) continue;
+      const delivery = await propertyResponseAnchor(rows, inbound, row);
+      if (delivery && resolveDeliveredPropertyReference(flyerReference, delivery.listingIds, [], row.content).length === 1) {
+        return { ...delivery, unanswered: [], unansweredCount: 0 };
+      }
+    }
+    return;
+  }
   const unanswered: Array<{ id: string; content: string }> = [];
   let index = rows.length - 2;
   for (; index >= 0; index--) {

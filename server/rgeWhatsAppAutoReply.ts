@@ -1,4 +1,4 @@
-import { deliveredPropertyCard, isStructuredPropertyReference, recoverDeliveredPropertyReaction, resolveDeliveredPropertyReference } from "./rgePropertyReaction";
+import { deliveredPropertyCard, flyerShowingReference, isStructuredPropertyReference, recoverDeliveredPropertyReaction, resolveDeliveredPropertyReference } from "./rgePropertyReaction";
 import { validateRgeModelOutput, type RgeModelFailure, type RgeModelStage } from "./rgeModelValidation";
 import { resolveHousingBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -398,8 +398,9 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const awaitingRequestId = readRealtorHandoff(preceding?.reply)?.requestId ?? precedingMeta?.pendingRealtorRequestId;
   // Resume fences old questions and jobs. A confirmed delivery still establishes
   // what the customer is referring to when it is the immediately preceding exchange.
+  const flyerReference = flyerShowingReference(inquiry);
   const propertyHistory = resolved.classification.kind === "unverified_intent" && canInterpretHousingContinuation(inquiry)
-    ? await propertyContinuationAnchor(state.rows, state.inbound) : undefined;
+    ? await propertyContinuationAnchor(state.rows, state.inbound, flyerReference) : undefined;
   const latestLocale = resolved.classification.locale;
   const propertyProfile = propertyHistory ? readBuyerPreferenceProfile(state.contact) : undefined;
   // The persisted delivery and question establish eligibility. Mutable matching
@@ -475,7 +476,11 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   };
   let continuation: Extract<z.infer<typeof continuationResponse>, { decision: "continue" }> | undefined;
   let continuingContext;
-  if (anchor) {
+  if (anchor && anchor === propertyAnchor && flyerReference && (await resolvePropertyReference(flyerReference)).length === 1) {
+    continuation = { decision: "continue", answersQuestion: false, availabilityRequest: false, updates: {},
+      propertyIntent: "showing", propertyReference: flyerReference, handoffEvidence: undefined, preferredContactTime: undefined };
+    continuingContext = anchor.context;
+  } else if (anchor) {
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
     let model = await interpretHousingContinuation(inquiry, anchor, !!awaitingRequestId, false, anchor === propertyAnchor);
@@ -804,7 +809,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }
     if (poolQuestion && (propertyProfileFingerprint(readBuyerPreferenceProfile(live.contact)) !== propertyProfileFingerprint(propertyProfile) ||
         await answerPoolQuestion(poolQuestion.listingIds) !== draft)) throw new InboxCoordinationError("property_inventory_changed");
-    const latestProperty = propertyAnchor && await propertyContinuationAnchor(live.rows, live.inbound);
+    const latestProperty = propertyAnchor && await propertyContinuationAnchor(live.rows, live.inbound, flyerReference);
     const latestAnchor = continuation && (propertyAnchor
       ? latestProperty?.messageId === propertyHistory?.messageId && latestProperty?.reply.id === propertyAnchor.reply.id &&
         JSON.stringify(latestProperty.unanswered) === JSON.stringify(propertyAnchor.unanswered) && propertyAnchor

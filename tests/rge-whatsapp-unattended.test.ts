@@ -1,5 +1,5 @@
 import { projectPropertyTimeline } from "../server/rgePropertyTimeline";
-import { propertyOutreachDraft, propertyProfileFingerprint, verifiedPropertyFirstName } from "../server/rgePropertyRecommendations";
+import { propertyContinuationAnchor, propertyOutreachDraft, propertyProfileFingerprint, verifiedPropertyFirstName } from "../server/rgePropertyRecommendations";
 import { resumeAiControl } from "../shared/webchatAiPolicy";
 import { findExplicitBudgetAmount, resolveHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
 import { readFileSync } from "node:fs";
@@ -1596,6 +1596,14 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.match(victoriaBatch.content ?? "", /695,000(?!\.)/);
   assert.equal(Boolean((await aiControl()).paused), false);
   await confirmProperty(victoriaBatch);
+  const confirmedVictoria = rows.find(row => row.id === victoriaBatch.id) as Message;
+  const victoriaLink = preview.attachment.split("\n").at(-1)!;
+  const lateFlyerClick = { ...confirmedVictoria, id: "synthetic-older-delivery-click", direction: "inbound",
+    content: `I’d like to request a showing for this property: ${victoriaLink}`, createdAt: new Date() };
+  const laterOutbound = { ...confirmedVictoria, id: "unrelated-outbound", content: "An unrelated update.", generationMeta: null };
+  assert.equal((await propertyContinuationAnchor([confirmedVictoria, laterOutbound, lateFlyerClick], lateFlyerClick, victoriaLink))?.messageId, victoriaBatch.id);
+  assert.equal(await propertyContinuationAnchor([confirmedVictoria, lateFlyerClick], { ...lateFlyerClick, contactId: "another-contact" }, victoriaLink), undefined);
+
 
   await pg.exec("UPDATE inventory_listings SET status = 'active' WHERE provider_listing_id LIKE 'fixture:QA-%' OR provider_listing_id IN ('fixture:NO-POOL', 'fixture:PRIVATE')");
   settings = { ...settings, rgePropertyAutoSend: true };
@@ -1693,8 +1701,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const flyerUrl = additionalBatch.content?.match(/https:\/\/[^\s]+/u)?.[0];
   assert.ok(flyerUrl);
   const showingCta = `I’d like to request a showing for this property: ${flyerUrl}`;
-  forcedContinuations.set(showingCta, 0);
   await ingest(showingCta);
+  assert.equal(forcedContinuations.has(showingCta), false);
   const specificReply = rows.at(-1) as Message;
   assert.match(specificReply.content ?? "", /Fort Lauderdale.*USD.*[0-9]/u);
   assert.ok((await handoffEvents()).some(row => row.eventData.inboundMessageId === (rows.at(-2) as Message).id &&

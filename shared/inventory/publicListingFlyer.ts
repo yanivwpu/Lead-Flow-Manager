@@ -25,7 +25,13 @@ export type PublicListingFlyerAgent = {
   bookingLink: string | null;
 };
 
+type FlyerArea = { value: number; unit: "sqm" | "sqft" };
+
 export type PublicListingFlyerListing = {
+  title?: string | null;
+  neighborhood?: string | null;
+  size?: FlyerArea;
+  lotSize?: FlyerArea;
   id: string;
   priceCents: number | null;
   currency?: string | null;
@@ -124,6 +130,7 @@ function listingHaystack(listing: PublicListingFlyerListing): string {
 
 /** FOR RENT when property type/subtype/features indicate a rental listing. */
 export function resolveFlyerListingLabel(listing: PublicListingFlyerListing): "FOR SALE" | "FOR RENT" {
+  if (listing.listingDetails.listingTransactionType) return listing.listingDetails.listingTransactionType === "rent" ? "FOR RENT" : "FOR SALE";
   const haystack = listingHaystack(listing).toLowerCase();
   if (RENTAL_HINT_PATTERN.test(haystack)) return "FOR RENT";
   return "FOR SALE";
@@ -284,6 +291,8 @@ export function applyPublicDisplayPermissions(
   return {
     listing: {
       ...listing,
+      title: null,
+      neighborhood: null,
       addressLine1: null,
       addressLine2: null,
       latitude: null,
@@ -352,6 +361,7 @@ export function buildListingSeoMeta(input: ListingOpenGraphInput): Pick<
   const locale = publicRealEstateLocale(language);
   const number = new Intl.NumberFormat(locale);
   const street =
+    listing.title ||
     buildSeoStreetAddress(listing) ||
     buildFullAddress(listing) ||
     [listing.city, listing.state].filter(Boolean).join(", ") ||
@@ -716,6 +726,8 @@ function renderKeyStats(text: FlyerText,
   sqft: string | null,
   hoa: string | null,
   yearBuilt: string | null,
+  lot: string | null,
+  size: string | null,
 ): string {
   const items: string[] = [];
   items.push(`<span class="key-stat key-price">${escapeHtml(price)}</span>`);
@@ -723,7 +735,9 @@ function renderKeyStats(text: FlyerText,
   if (bedStat) items.push(`<span class="key-stat">${escapeHtml(text("{count} Beds", { count: bedStat.split(" ")[0] }))}</span>`);
   const bathStat = formatBathStat(baths);
   if (bathStat) items.push(`<span class="key-stat">${escapeHtml(text("{count} Baths", { count: bathStat.split(" ")[0] }))}</span>`);
-  if (sqft) items.push(`<span class="key-stat">${escapeHtml(text("{amount} Sq Ft", { amount: sqft.replace(/ Sq Ft$/, "") }))}</span>`);
+  if (size) items.push(`<span class="key-stat">${escapeHtml(size)}</span>`);
+  else if (sqft) items.push(`<span class="key-stat">${escapeHtml(text("{amount} Sq Ft", { amount: sqft.replace(/ Sq Ft$/, "") }))}</span>`);
+  if (lot) items.push(`<span class="key-stat">${escapeHtml(text("Lot: {area}", { area: lot }))}</span>`);
   if (hoa) items.push(`<span class="key-stat">${escapeHtml(hoa)}</span>`);
   if (yearBuilt) items.push(`<span class="key-stat">${escapeHtml(text("Built {year}", { year: yearBuilt }))}</span>`);
   const body = items.join('<span class="key-stat-sep" aria-hidden="true">|</span>');
@@ -916,25 +930,22 @@ function renderPropertyHeader(text: FlyerText,
   sqft: string | null,
   hoa: string | null,
   yearBuilt: string | null,
+  language: string,
 ): string {
   const street = buildStreetAddress(listing);
-  const cityStateZip = buildCityStateZip(listing);
-  const fallback =
-    buildFullAddress(listing) ||
-    [listing.city, listing.state].filter(Boolean).join(", ") ||
-    "Property Listing";
-
-  const streetHtml = street
-    ? `<p class="property-street">${escapeHtml(street)}</p>`
-    : `<p class="property-street">${escapeHtml(fallback)}</p>`;
-  const locationHtml = street && cityStateZip
-    ? `<p class="property-location">${escapeHtml(cityStateZip)}</p>`
-    : "";
+  const locality = [listing.neighborhood, buildCityStateZip(listing)].filter(Boolean).join(", ");
+  const title = listing.title || street || locality || text("Property listing");
+  const heading = `<h1 class="property-street" dir="auto">${escapeHtml(title)}</h1>`;
+  const address = [listing.title && street, (listing.title || street) && locality].filter(Boolean).join(", ");
+  const locationHtml = address ? `<p class="property-location" dir="auto">${escapeHtml(address)}</p>` : "";
+  const areaLabel = (area?: FlyerArea) => area ? text(area.unit === "sqm" ? "{amount} m²" : "{amount} Sq Ft", {
+    amount: new Intl.NumberFormat(publicRealEstateLocale(language)).format(area.value),
+  }) : null;
 
   return `<section class="property-header">
-    ${streetHtml}
+    ${heading}
     ${locationHtml}
-    ${renderKeyStats(text, price, listing.beds, listing.baths, sqft, hoa, yearBuilt)}
+    ${renderKeyStats(text, price, listing.beds, listing.baths, sqft, hoa, yearBuilt, areaLabel(listing.lotSize), areaLabel(listing.size))}
   </section>`;
 }
 
@@ -1022,6 +1033,8 @@ export function inventoryRowToFlyerListing(row: {
     longitude: normalizeFlyerCoordinate(row.longitude),
     status: row.status,
     providerListingId: row.providerListingId,
+    neighborhood: detailsParsed.success ? detailsParsed.data.neighborhood : undefined,
+    lotSize: detailsParsed.success ? detailsParsed.data.lotSize : undefined,
     listingDetails: detailsParsed.success ? detailsParsed.data : {},
     listingCompliance: normalizeListingCompliance(row.listingCompliance),
   };
@@ -1100,7 +1113,12 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
     </section>`
     : "";
 
-  const propertyHeaderHtml = renderPropertyHeader(text, listing, price, sqft, hoa, yearBuilt);
+  const amenities = allowStreetAddress ? [...new Set(listing.features)].filter(Boolean).slice(0, 20) : [];
+  const amenitiesHtml = amenities.length ? `<section class="description-section">
+    <h2>${text("Property features")}</h2>
+    <ul class="property-features">${amenities.map(feature => `<li dir="auto">${escapeHtml(feature)}</li>`).join("")}</ul>
+  </section>` : "";
+  const propertyHeaderHtml = renderPropertyHeader(text, listing, price, sqft, hoa, yearBuilt, language);
   const bottomRowHtml = buildFlyerBottomRow(text, listing, qrDataUrl, agent, companyLogoUrl, allowStreetAddress, inquiryPath, showingWhatsAppUrl);
   const complianceAttributionHtml = renderListingComplianceAttribution(text,
     listing.listingCompliance,
@@ -1169,6 +1187,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
       transform-origin: top right;
       box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
     }
+    [dir="rtl"] .listing-banner { transform: skewX(12deg); transform-origin: top left; }
     .flyer-floating-actions {
       position: fixed;
       right: max(12px, env(safe-area-inset-right, 0px));
@@ -1322,6 +1341,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
       color: var(--brand-green);
       font-weight: 700;
     }
+    .property-features { display: flex; flex-wrap: wrap; gap: 6px 24px; padding-inline-start: 18px; }
     .description-section { margin: 16px 0; padding: 0; }
     .description {
       white-space: pre-wrap;
@@ -1677,6 +1697,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
       ${photos.length === 0 ? `<div class="listing-banner-fallback">${renderListingBanner(listingLabel)}</div>` : renderGallery(text, photos, listingLabel)}
       ${propertyHeaderHtml}
       ${descHtml}
+      ${amenitiesHtml}
       ${bottomRowHtml}
       ${complianceAttributionHtml}
       ${renderPoweredByFooter(text)}

@@ -82,6 +82,7 @@ export function GoogleSheetsInventoryCard({ connection, onConnectionChange, scop
     url: t("rgeSheets.fields.url"),
     updated: t("rgeSheets.fields.updated"),
     publicShare: t("rgeSheets.fields.publicShare"),
+    publicDetails: t("rgeSheets.fields.publicDetails"),
     publicPhotos: t("rgeSheets.fields.publicPhotos"),
   };
   const issueLabels: Record<string, string> = {

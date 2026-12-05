@@ -108,6 +108,23 @@ export function processPublicListingLead(listing: InventoryListing, listingUrl: 
   });
 }
 
+export function processSheetsPublicListingLead(flyer: {
+  userId: string;
+  listingId: string;
+  shareUrl: string;
+  listing: { title?: string | null; city: string | null };
+}, inquiry: ListingInquiry): Promise<PublicLeadResult> {
+  const label = "Google Sheets Property Listing";
+  return savePublicAgentInquiry({
+    userId: flyer.userId,
+    body: { ...inquiry, intent: "ask_about", listingId: flyer.listingId, listingUrl: flyer.shareUrl, source: label },
+    sourcePage: "listing_flyer",
+    pageLabel: "property listing",
+    leadSourceLabel: label,
+    listingLabel: flyer.listing.title ?? flyer.listing.city ?? "Property listing",
+  });
+}
+
 async function savePublicAgentInquiry(input: {
   userId: string;
   body: PublicAgentLeadBody;

@@ -6963,6 +6963,7 @@
       "url": "Listing URL",
       "updated": "Last Updated",
       "publicShare": "Public share (yes permits city, type, price and room counts)",
+      "publicDetails": "Public details (yes permits title, address, description, sizes and amenities)",
       "publicPhotos": "Public photos (yes permits mapped image URLs)"
     }
   }
