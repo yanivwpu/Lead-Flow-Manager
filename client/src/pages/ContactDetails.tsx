@@ -140,9 +140,16 @@ function ContactDetailsContent({ id }: { id: string | undefined }) {
     ai: t("propertyMemory.actor.ai"),
     customer: t("propertyMemory.actor.customer"),
   };
+  const propertyActivityLabels: Record<string, string> = {
+    prepared: t("propertyTimeline.prepared"), approved: t("propertyTimeline.approved"),
+    sent: t("propertyTimeline.sent"), delivered: t("propertyTimeline.delivered"),
+    followUp: t("propertyTimeline.followUp"), interest: t("propertyTimeline.interest"),
+    clarification: t("propertyTimeline.clarification"), showing: t("propertyTimeline.showing"),
+    failed: t("propertyTimeline.failed"), pending: t("propertyTimeline.pending"),
+  };
   const history = [
     ...activity.map(event => ({
-      id: event.id, title: event.propertyStatus ? t(`propertyTimeline.${event.propertyStatus}`) : activityLabel(event.eventType), at: event.createdAt,
+      id: event.id, title: (event.propertyStatus && propertyActivityLabels[event.propertyStatus]) || activityLabel(event.eventType), at: event.createdAt,
       detail: event.properties?.map(item => {
         const price = item.amount && item.currency && new Intl.NumberFormat(i18n.language, {
           style: "currency", currency: item.currency, minimumFractionDigits: 0,

@@ -61,7 +61,7 @@ export function registerPublicListingRoutes(app: Express): void {
         ]);
         return res.type("html").send(buildPublicListingFlyerHtml({
           publicLanguage: settings?.agentPageLanguage, listing: flyer.listing,
-          agent: { name: branding?.displayName || null, phone: branding?.publicPhone || null, avatarUrl: null,
+          agent: { name: branding?.displayName || null, phone: branding?.publicPhone || null, avatarUrl: settings?.agentPageEnabled ? settings.avatarUrl : null,
             brokerageName: branding?.businessName || null, bookingLink: null },
           showingWhatsAppUrl: await flyerWhatsAppContact(flyer.userId, branding?.publicPhone || null, flyer.shareUrl, settings?.agentPageLanguage),
           companyLogoUrl: branding?.companyLogo || null,
