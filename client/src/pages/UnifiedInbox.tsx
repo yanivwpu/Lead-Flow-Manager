@@ -161,7 +161,6 @@ import { TAG_COLORS } from "@/lib/data";
 import { isCrmDisplayTag, nextActiveAppointmentByContact } from "@shared/activeAppointment";
 import { conversationStatusLabel, getConversationStatusRow } from "@/lib/conversationStatusUi";
 import { useToast } from "@/hooks/use-toast";
-import { InboxLeadDetailsPanel } from "@/components/InboxLeadDetailsPanel";
 import { useAICapabilities } from "@/lib/useAICapabilities";
 import { settingsChannelsHref } from "@/lib/settingsChannelsNavigation";
 import { analyzeConversation } from "@/lib/conversationIntelligence";
@@ -358,6 +357,9 @@ interface InboxFormIdentity {
   sourcePageUrl: string | null;
   notificationFromEmail: string | null;
 }
+
+const InboxLeadDetailsPanel = lazy(() => import("@/components/InboxLeadDetailsPanel")
+  .then(module => ({ default: module.InboxLeadDetailsPanel })));
 
 const AIComposer = lazy(() => import("@/components/AIComposer").then(module => ({ default: module.AIComposer })));
 
@@ -3289,12 +3291,14 @@ export function UnifiedInbox() {
   // Business knowledge (industry gate for Copilot intel; no backend logic change)
   const { data: aiBusinessKnowledge } = useQuery<{ industry?: string }>({
     queryKey: ["/api/ai/business-knowledge"],
+    enabled: Boolean(selectedContactId) && sessionAligned,
     staleTime: 5 * 60 * 1000,
   });
 
   // Workspace Intelligence Snapshot — workspace-scoped; long staleTime; not per-conversation.
   const { data: workspaceIntelligence = null } = useQuery<WorkspaceIntelligenceSnapshot>({
     queryKey: withUserQueryScope(["/api/ai/workspace-intelligence"], user?.id),
+    enabled: Boolean(selectedContactId) && sessionAligned && (showDetailsColumn || showDetailsSheet),
     queryFn: async () => {
       const res = await fetch("/api/ai/workspace-intelligence", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load workspace intelligence");
@@ -4967,6 +4971,7 @@ export function UnifiedInbox() {
           data-copilot-visible={Boolean(selectedContactId)}
           aria-label={inboxText("inboxUi.contactDetailsAndCopilot")}
         >
+          <Suspense fallback={null}>
           {selectedContactId && contact?.id === selectedContactId && (
             <InboxLeadDetailsPanel
               key={contact.id}
@@ -5000,6 +5005,7 @@ export function UnifiedInbox() {
               onDeleteContact={() => setShowDeleteConfirm(true)}
             />
           )}
+          </Suspense>
         </aside>
       )}
 
@@ -5015,6 +5021,7 @@ export function UnifiedInbox() {
               </SheetTitle>
             </SheetHeader>
             <div className="flex-1 min-h-0 overflow-y-auto">
+              <Suspense fallback={null}>
               {showDetailsSheet && selectedContactId && contact?.id === selectedContactId ? (
                 <InboxLeadDetailsPanel
                   key={contact.id}
@@ -5054,6 +5061,7 @@ export function UnifiedInbox() {
                   <p>{inboxText("inboxUi.noContactSelected")}</p>
                 </div>
               ) : null}
+              </Suspense>
             </div>
           </SheetContent>
         </Sheet>
