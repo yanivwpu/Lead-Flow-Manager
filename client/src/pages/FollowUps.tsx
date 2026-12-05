@@ -1,3 +1,5 @@
+import { inboxReadHeaders, rememberInboxValidator } from "@/lib/inboxConditionalRead";
+import { withUserQueryScope } from "@/lib/accountQueryScope";
 import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import type { TFunction } from "i18next";
 import { crmAppointmentType, crmChannelLabel, crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
@@ -20,9 +22,9 @@ import { usePipelineLayout } from "@/lib/usePipelineLayout";
 import { defaultPipelineLayout, orderedPipelineStages, pipelineStageDisplayLabel, customPipelineColumn, type PipelineLayoutMove, type PipelineStageLayout } from "@shared/pipelineLayout";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
-  applyKPIFilter, buildFollowUpItems, getTaskStatus, hasNeedsReply, hasTask,
+  applyKPIFilter, getTaskStatus, hasNeedsReply, hasTask,
   hasScheduledFollowUp, isClosedStage, isSalesOpportunity, prioritizeTasks, validTaskDate, filterPipelineItems, type PipelineFilters,
-  type FollowUpItem as Chat, type FollowUpInboxItem as InboxItem, type KPIFilter,
+  type FollowUpItem as Chat, type KPIFilter,
 } from "@shared/followUpTasks";
 
 interface AppointmentRecord {
@@ -658,9 +660,21 @@ export function FollowUps() {
   const isMobile = useIsMobile();
   const [leadReviewsOnly, setLeadReviewsOnly] = useState(false);
 
-  const { data: inboxData = [], isLoading, isError: tasksError, dataUpdatedAt: primaryDataUpdatedAt, refetch: retryTasks } = useQuery<InboxItem[]>({
-    queryKey: ['/api/inbox'],
-    enabled: !!user,
+  const followUpKey = withUserQueryScope(["/api/inbox", "followups"], user?.id);
+  const { data: chats = [], isLoading, isError: tasksError, dataUpdatedAt: primaryDataUpdatedAt, refetch: retryTasks } = useQuery<Chat[]>({
+    queryKey: followUpKey,
+    enabled: !!user && sessionAligned,
+    structuralSharing: false,
+    queryFn: async ({ signal }) => {
+      const previous = queryClient.getQueryData<Chat[]>(followUpKey);
+      const headers = inboxReadHeaders(previous, false);
+      const response = await fetch("/api/inbox/followups", { credentials: "include", signal, headers, cache: "no-store" });
+      if (response.status === 304 && previous && headers.has("If-None-Match")) return previous;
+      if (!response.ok) throw new Error("Follow-up list unavailable");
+      const tasks: Chat[] = await response.json();
+      rememberInboxValidator(tasks, response.headers.get("ETag"));
+      return tasks;
+    },
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
@@ -684,7 +698,6 @@ export function FollowUps() {
     });
   }, [user?.id, queryClient, toast, t]);
 
-  const chats = useMemo(() => buildFollowUpItems(inboxData), [inboxData]);
   const scheduledFollowUps = useMemo(() => chats.filter(hasScheduledFollowUp), [chats]);
   const [reminder, setReminder] = useState<Chat | undefined>(undefined);
 
