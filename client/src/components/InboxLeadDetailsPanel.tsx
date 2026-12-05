@@ -2281,7 +2281,7 @@ export function InboxLeadDetailsPanel({
 
       {/* ══ COPILOT — distinct assistant region ═════════════════════════════════ */}
       <div
-        className="mx-2 mt-2 mb-2 flex min-h-0 shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm shadow-gray-900/[0.06] dark:border-gray-700 dark:bg-gray-900"
+        className="mx-2 mt-2 mb-2 flex min-h-0 shrink-0 flex-col overflow-hidden rounded-xl border border-transparent bg-white dark:bg-gray-900"
       >
       <div
         className="z-10 shrink-0 cursor-pointer border-b border-brand-green bg-brand-green text-white"
