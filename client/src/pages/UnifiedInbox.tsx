@@ -152,6 +152,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile, useMediaQuery } from "@/hooks/use-mobile";
+import { inboxReadHeaders, rememberInboxValidator } from "@/lib/inboxConditionalRead";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { decideEmailTrashSelectionCleanup } from "@/lib/emailTrashSelectionCleanup";
@@ -976,6 +977,7 @@ export function UnifiedInbox() {
     queryKey: inboxRecentKey,
     enabled: !!user?.id && sessionAligned,
     staleTime: 10_000,
+    structuralSharing: false,
     refetchInterval: () =>
       typeof document !== "undefined" && document.hidden ? false : presenceSocket.current?.readyState===WebSocket.OPEN ? 60_000 : 15_000,
     refetchIntervalInBackground: true,
@@ -985,17 +987,20 @@ export function UnifiedInbox() {
       recordInboxTiming("inbox_recent_client_start", 0, {
         aborted: signal.aborted,
       });
+      const previous = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
+      const headers = inboxReadHeaders(recentlyClearedConversationIdsRef.current.size ? undefined : previous, isMobileDiagnosticsActive());
       const res = await fetch(filterTab === "mine" ? "/api/inbox?mine=true" : "/api/inbox", {
         credentials: "include",
         cache: "no-store",
         signal,
-        headers: isMobileDiagnosticsActive() ? { "X-CRM-Diagnostics": "1" } : undefined,
+        headers,
       });
+      const latest = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
+      if (res.status === 304 && previous && headers.has("If-None-Match")) return latest ?? previous;
       if (!res.ok) {
         throw new Error(`${res.status}: ${await res.text()}`);
       }
       const incoming = (await res.json()) as InboxItem[];
-      const previous = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
       const ms =
         (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
       recordInboxTiming("inbox_recent_client", ms, {
@@ -1003,11 +1008,17 @@ export function UnifiedInbox() {
         status: res.status,
         hadCache: previous !== undefined,
       });
-      return mergeInboxUnreadPreservingLocalRead(
-        previous,
+      const merged = mergeInboxUnreadPreservingLocalRead(
+        latest,
         incoming,
         recentlyClearedConversationIdsRef.current,
       );
+      // Local read overlays can differ from the returned representation.
+      // Keep their next refresh unconditional to reconcile authoritative state.
+      if (merged === incoming || recentlyClearedConversationIdsRef.current.size === 0) {
+        rememberInboxValidator(merged, res.headers.get("ETag"));
+      }
+      return merged;
     },
   });
 
