@@ -1,4 +1,4 @@
-import { isMobileDiagnosticsActive, recordMobileActionable, recordMobileTiming } from "@/lib/mobileDiagnostics";
+import { cancelConversationPointer, finishConversationPointer, startConversationPointer, recordConversationHandler, recordConversationStage, isMobileDiagnosticsActive, recordMobileActionable, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { differenceInCalendarDays } from "date-fns";
 import { crmTagLabel } from "@/lib/crmPresentation";
 import { InboxReplyConflict } from "@/components/InboxReplyConflict";
@@ -545,6 +545,13 @@ function getFollowUpStatus(followUpDate: string | null | undefined): 'overdue' |
   if (dueDay < today) return 'overdue';
   if (dueDay.getTime() === today.getTime()) return 'today';
   return 'upcoming';
+}
+
+function ConversationReadyMarker({ ready }: { ready: boolean }) {
+  useEffect(() => {
+    if (ready) recordConversationStage("conversation-actionable");
+  }, [ready]);
+  return null;
 }
 
 export function UnifiedInbox() {
@@ -3556,6 +3563,16 @@ export function UnifiedInbox() {
     pinnedRowCount: sessionPins.length,
   });
 
+  useLayoutEffect(() => {
+    if (!selectedContactId) return;
+    recordConversationStage("conversation-route");
+    recordConversationStage("conversation-selection");
+  }, [selectedContactId, selectedConversationId]);
+  useEffect(() => {
+    if (!selectedContactId) return;
+    if (!contact || messagesLoading) recordConversationStage("conversation-loading");
+  }, [selectedContactId, selectedConversationId, contact, messagesLoading]);
+
   const diagnosticsActionable = !selectedContactId ? !inboxPending && !showListError : Boolean(contact) && !messagesLoading;
   useEffect(() => {
     if (diagnosticsActionable) recordMobileActionable(selectedContactId ? undefined : inboxDataUpdatedAt);
@@ -3917,19 +3934,6 @@ export function UnifiedInbox() {
               return (
               <div
                 key={rowId}
-                onClick={() => {
-                  // Explicit row click always wins over sticky / newest-primary.
-                  const convId = item.conversation?.id?.trim() || null;
-                  stickyContactIdRef.current = item.contact.id;
-                  stickyConversationIdRef.current = convId;
-                  setStickyEpoch((n) => n + 1);
-                  setLocation(
-                    buildInboxHref(
-                      item.contact.id,
-                      isEmailRow ? convId : null,
-                    ),
-                  );
-                }}
                 className={cn(
                   inboxConversationRowChromeClassName({
                     selected: isSelected,
@@ -3941,6 +3945,21 @@ export function UnifiedInbox() {
                 data-testid={`inbox-item-${rowId}`}
                 data-inbox-email-row={isEmailRow ? "true" : undefined}
               >
+                <Link
+                  href={buildInboxHref(item.contact.id, isEmailRow ? item.conversation?.id ?? null : null)}
+                  className="absolute inset-0 z-10 px-3 py-1.5 touch-pan-y active:bg-gray-100/70 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2"
+                  aria-current={isSelected ? "page" : undefined}
+                  onPointerDown={startConversationPointer}
+                  onPointerUp={finishConversationPointer}
+                  onPointerCancel={cancelConversationPointer}
+                  onClick={(event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    recordConversationHandler();
+                    stickyContactIdRef.current = item.contact.id;
+                    stickyConversationIdRef.current = item.conversation?.id?.trim() || null;
+                    setStickyEpoch(epoch => epoch + 1);
+                  }}
+                >
                 <div className={INBOX_ROW_INNER}>
                   <ChatAvatar
                     src={item.contact.avatar}
@@ -4035,6 +4054,7 @@ export function UnifiedInbox() {
                 >
                   {formatTime(item.lastMessageAt)}
                 </span>
+                </Link>
                 {isEmailRow && item.lastEmailMessageId ? (
                   <button
                     type="button"
@@ -5034,6 +5054,7 @@ export function UnifiedInbox() {
               {teammateActivity.length>0&&<div className="flex flex-wrap items-center gap-2 py-1 text-xs text-slate-500" data-testid="inbox-teammate-activity">{teammateActivity.map(v=><span key={v.userId} className="inline-flex items-center gap-1"><ChatAvatar src={v.avatarUrl} name={v.userName} size="sm" className="h-5 w-5 text-[9px]" />{inboxText(v.isTyping?"inboxCollaboration.replying":"inboxCollaboration.viewing",{name:v.userName})}</span>)}</div>}
               <InboxReplyConflict code={collaboration.conflict} latestReply={collaboration.latestReply} onReview={()=>void reviewLatestReply()} />
             </div>
+            {inquiryThread && <ConversationReadyMarker ready={!messagesLoading} />}
             {inquiryThread ? <p className="border-t bg-white px-4 py-3 text-sm text-muted-foreground" data-testid="rge-inquiry-reply-notice">{inboxText("inboxUi.thisInquiryCameThroughAContactFormFollow")}</p> : <Suspense fallback={<div className="min-h-16 shrink-0 border-t" aria-busy="true" />}>
             <AIComposer
               key={
@@ -5078,6 +5099,7 @@ export function UnifiedInbox() {
               forceManualMode={forceNewEmailCompose}
               serverHeldDraft={serverHeldDraft}
             />
+            <ConversationReadyMarker ready={!messagesLoading} />
             </Suspense>}
           </>
         ) : selectedContactId ? (
@@ -5086,6 +5108,13 @@ export function UnifiedInbox() {
             className="flex-1 flex flex-col p-6 bg-[#efeae2]/30 space-y-4"
             data-testid="inbox-center-skeleton"
           >
+            <div className="flex items-center gap-2">
+              <Link href="/app/inbox" className="md:hidden size-11 shrink-0 inline-flex items-center justify-center text-gray-500"
+                aria-label={inboxText("inboxUi.inbox")} data-testid="button-back-inbox">
+                <ChevronDown className="w-5 h-5 rotate-90 rtl:-rotate-90" />
+              </Link>
+              <span role="status" className="sr-only">{inboxText("common.loading")}</span>
+            </div>
             <div className="flex items-center gap-3">
               <Skeleton className="h-10 w-10 rounded-full" />
               <div className="space-y-2 flex-1">

@@ -142,7 +142,7 @@ export const INBOX_ROW_EMAIL_ACTIONS =
 
 /** Email trash — fixed bottom end; opacity only (no layout shift). */
 export const INBOX_ROW_EMAIL_TRASH_BUTTON =
-  "absolute bottom-1.5 end-3 z-20 inline-flex h-4 w-4 items-center justify-center rounded text-gray-400 opacity-0 transition-opacity duration-150 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100 group-hover:pointer-events-auto pointer-events-none";
+  "absolute bottom-1.5 end-3 z-20 inline-flex h-4 w-4 items-center justify-center rounded text-gray-400 hover:bg-red-50 hover:text-red-600";
 
 /** Line 1 — name / unread (timestamp is absolute top end, not here) */
 export const INBOX_ROW_LINE1 =
