@@ -110,7 +110,7 @@ test("public filters and inquiry payloads stay canonical across locales", { time
     await page.getByRole("heading", { name: publicRealEstateText(language, "Discover {name}", { name: "Centro" }) }).waitFor();
     await page.goto(shareUrl);
     await page.getByRole("button", { name: publicRealEstateText(language, "Print flyer") }).waitFor();
-    await page.locator("#open-listing-inquiry").click();
+    await page.getByRole("button", { name: publicRealEstateText(language, "Request a showing") }).click();
     await page.locator("#listing-inquiry [name=name]").fill("Synthetic Buyer");
     await page.locator("#listing-inquiry [name=email]").fill("fixture@example.test");
     await page.locator("#listing-inquiry button[type=submit]").click();

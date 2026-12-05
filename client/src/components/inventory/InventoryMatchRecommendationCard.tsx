@@ -118,6 +118,7 @@ export function InventoryMatchRecommendationCard({
         listingId={match.listingId}
         fallback={match.listing}
         matchReasons={match.reasons}
+        directShareAllowed={match.directShareAllowed}
         open={detailOpen}
         onOpenChange={setDetailOpen}
         onInsertComposerDraft={onInsertComposerDraft}
