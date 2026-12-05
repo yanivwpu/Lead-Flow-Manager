@@ -5,7 +5,7 @@ import { formatRegionalDate, formatRegionalRelativeTime } from "@/lib/regionalFo
 import { useState, useMemo, useEffect, useRef } from "react";
 import { agentInquiryLabel } from "@shared/agent/agentPageInquiry";
 import { useLocation, useSearch } from "wouter";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   Search, UserPlus, MessageCircle, Instagram, Facebook, Smartphone, Globe, Send,
@@ -263,6 +263,8 @@ function contactRowPhone(contact: Contact): string | null {
 }
 
 const CONTACTS_RENDER_BATCH = 100;
+type ActivityCursor = { at: string; id: string };
+type ContactsPage = { contacts: Contact[]; nextCursor: ActivityCursor | null };
 
 export function Contacts() {
   const isMobile = useIsMobile();
@@ -270,7 +272,7 @@ export function Contacts() {
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const { t, i18n } = useTranslation();
   const [, navigate] = useLocation();
-  const { user } = useAuth();
+  const { user, sessionAligned } = useAuth();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const contactsQueryKey = withUserQueryScope(["/api/contacts", "activity"], user?.id);
@@ -348,28 +350,42 @@ export function Contacts() {
     }
   }
 
-  const { data: contacts = [], isLoading, isError, refetch } = useQuery<Contact[]>({
+  const {
+    data: contactPages, isLoading, isError, isFetching, isFetchNextPageError,
+    hasNextPage, fetchNextPage, refetch,
+  } = useInfiniteQuery({
     queryKey: contactsQueryKey,
-    enabled: Boolean(user?.id),
+    enabled: Boolean(user?.id) && sessionAligned,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
-    queryFn: async ({ signal }) => {
-      type Page = { contacts: Contact[]; nextCursor: { at: string; id: string } | null };
-      const contactsById = new Map<string, Contact>();
-      let cursor: Page["nextCursor"] = null;
-      do {
-        const params = cursor ? `?${new URLSearchParams({ afterAt: cursor.at, afterId: cursor.id })}` : "";
-        const res = await fetch(`/api/contacts/activity${params}`, { credentials: "include", signal });
-        if (!res.ok) throw new Error("Failed to fetch contacts");
-        const page: Page = await res.json();
-        for (const contact of page.contacts) {
-          if (!contactsById.has(contact.id)) contactsById.set(contact.id, contact);
-        }
-        cursor = page.nextCursor;
-      } while (cursor);
-      return [...contactsById.values()];
+    initialPageParam: null as ActivityCursor | null,
+    getNextPageParam: (page: ContactsPage) => page.nextCursor,
+    queryFn: async ({ pageParam, signal }): Promise<ContactsPage> => {
+      const params = pageParam
+        ? `?${new URLSearchParams({ afterAt: pageParam.at, afterId: pageParam.id })}`
+        : "";
+      const res = await fetch(`/api/contacts/activity${params}`, { credentials: "include", signal });
+      if (!res.ok) throw new Error("Failed to fetch contacts");
+      return res.json();
     },
   });
+
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !isError) void fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isError, isFetching]);
+
+  const contacts = useMemo(() => {
+    const byId = new Map<string, Contact>();
+    for (const page of contactPages?.pages ?? []) {
+      for (const contact of page.contacts) {
+        if (!byId.has(contact.id)) byId.set(contact.id, contact);
+      }
+    }
+    return [...byId.values()];
+  }, [contactPages]);
+  const feedComplete = Boolean(contactPages) && !hasNextPage && !isError;
+  const needsFullSort = sortField !== "activity" || sortDir !== "desc";
+  const showListLoading = isLoading || (Boolean(hasNextPage) && needsFullSort && !isError);
 
   const { data: contactAppointments = [] } = useQuery<Array<{
     id: string;
@@ -413,8 +429,10 @@ export function Contacts() {
 
   const removeContactsFromCache = (deletedIds: string[]) => {
     const deleted = new Set(deletedIds);
-    queryClient.setQueryData<Contact[]>(contactsQueryKey, (old) =>
-      old ? old.filter((c) => !deleted.has(c.id)) : old,
+    queryClient.setQueryData<InfiniteData<ContactsPage, ActivityCursor | null>>(contactsQueryKey, old =>
+      old ? { ...old, pages: old.pages.map(page => ({
+        ...page, contacts: page.contacts.filter(contact => !deleted.has(contact.id)),
+      })) } : old,
     );
     setSelectedIds((prev) => {
       if (prev.size === 0) return prev;
@@ -572,6 +590,7 @@ export function Contacts() {
   }
 
   function toggleSelectAllFiltered() {
+    if (!feedComplete) return;
     setSelectedIds((prev) => {
       if (allFilteredSelected) {
         const next = new Set(prev);
@@ -657,6 +676,7 @@ export function Contacts() {
   }
 
   function handleExport() {
+    if (!feedComplete) return;
     const rows = [
       ["Name", "Phone", "Email", "Tag", "Appointment", "Pipeline Stage", "Channel", "Created"],
       ...filtered.map((c) => {
@@ -700,6 +720,7 @@ export function Contacts() {
               variant="outline"
               size="sm"
               onClick={handleExport}
+              disabled={!feedComplete}
               data-testid="button-export-contacts"
               className="hidden sm:flex items-center gap-1.5 text-gray-600"
             >
@@ -814,9 +835,11 @@ export function Contacts() {
             )}
 
             <span className="text-sm text-gray-400 sm:ms-auto" data-testid="contacts-result-count">
-              {filtered.length === contacts.length
-                ? t("contacts.countAll", "{{count}} contacts", { count: contacts.length })
-                : t("contacts.countFiltered", "{{filtered}} of {{total}}", { filtered: filtered.length, total: contacts.length })}
+              {feedComplete
+                ? filtered.length === contacts.length
+                  ? t("contacts.countAll", "{{count}} contacts", { count: contacts.length })
+                  : t("contacts.countFiltered", "{{filtered}} of {{total}}", { filtered: filtered.length, total: contacts.length })
+                : hasNextPage && !isError && <span role="status">{t("contacts.loadingRemaining")}</span>}
             </span>
           </div>
 
@@ -864,7 +887,7 @@ export function Contacts() {
           {isError && (
             <div role="alert" className="flex items-center gap-2 text-sm text-red-700">
               {t("contacts.loadError", "Could not load contacts.")}
-              <Button variant="outline" size="sm" onClick={() => void refetch()}>
+              <Button variant="outline" size="sm" onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>
                 {t("contacts.retry", "Retry")}
               </Button>
             </div>
@@ -872,12 +895,12 @@ export function Contacts() {
 
           {/* ── MOBILE card list (< md) ── */}
           {isMobile && <div className="md:hidden bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
-            {isLoading ? (
+            {showListLoading ? (
               <div className="py-16 text-center text-gray-400">
                 <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2" />
                 <p className="text-sm">{t("contacts.loading", "Loading contacts…")}</p>
               </div>
-            ) : isError && contacts.length === 0 ? null : filtered.length === 0 ? (
+            ) : !feedComplete && filtered.length === 0 ? null : filtered.length === 0 ? (
               <div className="py-16 text-center">
                 <Users className="w-10 h-10 text-gray-200 mx-auto mb-3" />
                 <p className="text-gray-500 font-medium">
@@ -905,6 +928,7 @@ export function Contacts() {
                 <div className="flex items-center gap-3 px-4 py-2 bg-gray-50">
                   <Checkbox
                     checked={headerCheckboxState}
+                    disabled={!feedComplete}
                     onCheckedChange={() => toggleSelectAllFiltered()}
                     aria-label={t("contacts.selectAllFiltered")}
                     data-testid="checkbox-select-all-contacts-mobile"
@@ -1051,6 +1075,7 @@ export function Contacts() {
               <div className="flex items-center">
                 <Checkbox
                   checked={headerCheckboxState}
+                  disabled={!feedComplete}
                   onCheckedChange={() => toggleSelectAllFiltered()}
                   aria-label={t("contacts.selectAllFiltered")}
                   data-testid="checkbox-select-all-contacts"
@@ -1069,12 +1094,12 @@ export function Contacts() {
               <span className="sr-only">{t("crmDetails.actions")}</span>
             </div>
 
-            {isLoading ? (
+            {showListLoading ? (
               <div className="py-16 text-center text-gray-400">
                 <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2" />
                 <p className="text-sm">{t("contacts.loading", "Loading contacts…")}</p>
               </div>
-            ) : isError && contacts.length === 0 ? null : filtered.length === 0 ? (
+            ) : !feedComplete && filtered.length === 0 ? null : filtered.length === 0 ? (
               <div className="py-16 text-center">
                 <Users className="w-10 h-10 text-gray-200 mx-auto mb-3" />
                 <p className="text-gray-500 font-medium">
