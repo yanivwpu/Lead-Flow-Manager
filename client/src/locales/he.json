@@ -2092,6 +2092,7 @@
     }
   },
   "contacts": {
+    "loadingRemaining": "טוען את שאר אנשי הקשר…",
     "contactType": "סוג איש קשר",
     "identifiedContacts": "אנשי קשר מזוהים",
     "websiteVisitors": "מבקרים באתר",
