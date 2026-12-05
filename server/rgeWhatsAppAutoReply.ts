@@ -511,6 +511,12 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
           handoffEvidence: undefined, ...fallback };
       }
     }
+    if (anchor === propertyAnchor && unansweredPropertyReactions && interpreted?.decision === "continue" &&
+        interpreted.propertyIntent === "other" && !interpreted.handoffEvidence &&
+        !interpreted.preferredContactTime && !Object.keys(interpreted.updates).length &&
+        recoverDeliveredPropertyReaction(inquiry)?.kind === "more_options") {
+      interpreted = { ...interpreted, propertyIntent: "more_options", availabilityRequest: true };
+    }
     if (!interpreted) return hold("action_invalid_output");
     await storage.incrementAiUsage(job.userId, "repliesSuggested");
     if (interpreted.decision === "hold" || (anchor.unansweredCount && interpreted.answersQuestion &&
@@ -564,7 +570,9 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const selectedDescriptions = selectedPropertyIds.map(id => {
     const card = deliveredPropertyCard(propertyHistory?.batch.content ?? "", propertyHistory?.listingIds.indexOf(id) ?? -1);
     const details = card.split("\n")[0]?.replace(/^\d+\. /u, "");
-    return details && !details.includes("://") && !fairHousingConcern(details) ? details : "";
+    if (!details || details.includes("://") || fairHousingConcern(details)) return "";
+    const pool = card.split("\n").some(line => /^(?:Fits your higher budget for a property with a pool|Encaja en tu presupuesto ampliado para una propiedad con piscina|מתאים לתקציב הגבוה יותר שהגדרת לנכס עם בריכה)\.$/u.test(line));
+    return pool ? `${details} · ${{ en: "pool", es: "piscina", he: "בריכה" }[classification.locale]}` : details;
   }).filter(Boolean);
   const selection = new Intl.ListFormat(classification.locale).format(selectedDescriptions);
   let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : ambiguousInterest ? {
