@@ -5755,6 +5755,7 @@
   "inboxUi": {
     "currentPropertyShowingRequested": "Requested a property showing",
     "propertyCustomerSelected": "Customer selected a property they would like to discuss",
+    "propertyReviewDelivered": "Property recommendations delivered",
     "propertyAutomaticPrepared": "Property matches prepared for automatic sending",
     "propertyApprovedDelivered": "Realtor-approved properties delivered",
     "propertyAutomaticDelivered": "Automatically selected properties delivered",

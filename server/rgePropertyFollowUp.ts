@@ -101,7 +101,7 @@ export async function processPropertyFollowUp(job: AutomationTimerJob) {
       listingIds: meta.listingIds, requireCurrentInventory: true, includeSheets: true, requireShareLinks: true, limit: 3,
     });
     if (!current.matches.length) throw new InboxCoordinationError("property_inventory_changed");
-    return { epoch: control.generationEpoch, locale: meta.propertyLocale ?? "en" };
+    return { epoch: control.generationEpoch, locale: meta.propertyLocale ?? "en", single: meta.listingIds.length === 1 };
   };
   try {
     const recent = await storage.getMessages(conversationId, 10);
@@ -111,15 +111,19 @@ export async function processPropertyFollowUp(job: AutomationTimerJob) {
         message.direction === "outbound" && ["sent", "delivered", "read"].includes(message.status) &&
         meta?.source === PROPERTY_FOLLOW_UP_JOB && meta.deliveredMessageId === deliveredMessageId;
     })) return storage.markAutomationTimerJobCompleted(job.id);
-    const { epoch, locale } = await validate();
+    const { epoch, locale, single } = await validate();
     const before = await replyState(target);
     if (before.uncertain) return skip("delivery_unknown");
     const attemptId = job.dedupKey;
-    const content = {
+    const content = (single ? {
+      en: "Did this property catch your eye? If you’d like to see it, I can pass a showing request to your Realtor.",
+      es: "¿Te interesó esta propiedad? Si quieres visitarla, puedo pasarle la solicitud a tu agente inmobiliario.",
+      he: "הנכס הזה מצא חן בעיניך? אם תרצה לראות אותו, אוכל להעביר למתווך בקשה לביקור.",
+    } : {
       en: "Did any of the properties catch your eye? If there’s one you’d like to see, I can pass a showing request to your Realtor.",
       es: "¿Te interesó alguna de las propiedades? Si quieres visitar alguna, puedo pasarle la solicitud a tu agente inmobiliario.",
       he: "אחד מהנכסים מצא חן בעיניך? אם תרצה לראות נכס מסוים, אוכל להעביר למתווך בקשה לביקור.",
-    }[locale];
+    })[locale];
     const result = await coordinatedSend({
       ...target, ai: true, aiEpoch: epoch, attemptId, revision: before.revision, payload: { content },
       beforeDispatch: async pendingId => { await validate(pendingId); },

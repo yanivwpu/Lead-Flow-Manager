@@ -5112,7 +5112,9 @@ export function UnifiedInbox() {
                     description = data.status === "pending_approval"
                       ? inboxText("inboxUi.propertyReviewReady")
                       : data.status === "automatic_dispatch"
-                        ? inboxText("inboxUi.propertyAutomaticPrepared") : inboxText("inboxUi.propertyReviewUnavailable");
+                        ? inboxText("inboxUi.propertyAutomaticPrepared")
+                        : data.status === "delivered" ? inboxText("inboxUi.propertyReviewDelivered")
+                        : inboxText("inboxUi.propertyReviewUnavailable");
                   } else if (data?.kind === "rge_property_delivery") {
                     description = data.deliveryMode === "approved"
                       ? inboxText("inboxUi.propertyApprovedDelivered") : inboxText("inboxUi.propertyAutomaticDelivered");

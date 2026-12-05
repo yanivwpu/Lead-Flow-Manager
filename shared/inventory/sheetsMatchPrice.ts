@@ -59,7 +59,18 @@ export function resolveHousingBudgetCurrency(profile: BuyerPreferenceProfile) {
   if (!profile.budgetCurrency) return sheetsBudgetTerms(evidence).currency;
   if (profile.budgetCurrency.value || profile.budgetCurrency.source === "realtor") return profile.budgetCurrency.value;
   return sheetsBudgetTerms([...evidence, profile.budgetCurrency.evidence], true,
-    profile.country?.source !== "inferred" && isVerifiedUsBudgetSearch(profile.country?.value)).currency;
+    profile.country?.source !== "inferred" && isVerifiedUsBudgetSearch(profile.country?.value,
+      profile.targetAreas?.source !== "inferred" ? profile.targetAreas?.value[0] : undefined,
+      evidence.filter(Boolean).join(" "))).currency;
+}
+
+export function resolveHousingBudgetTerms(profile: BuyerPreferenceProfile) {
+  return {
+    currency: resolveHousingBudgetCurrency(profile),
+    period: profile.transactionIntent?.value === "rent"
+      ? profile.budgetPeriod ? profile.budgetPeriod.value : sheetsBudgetTerms([profile.priceMin?.evidence, profile.priceMax?.evidence], true).period
+      : null,
+  };
 }
 
 export function resolveConditionalHousingBudgetCurrency(

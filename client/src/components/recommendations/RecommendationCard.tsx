@@ -28,7 +28,7 @@ export interface RecommendationCardAction {
 
 export interface RecommendationCardProps {
   layout?: RecommendationCardLayout;
-  image: RecommendationCardImage;
+  image?: RecommendationCardImage;
   title: string;
   subtitle?: string | null;
   primaryValue: string;
@@ -120,7 +120,7 @@ export function RecommendationCard({
       </div>
     ) : null;
 
-  const modalThumbnail = (
+  const modalThumbnail = image && (
     <button
       type="button"
       className="h-[72px] w-[96px] min-[1200px]:h-[100px] min-[1200px]:w-[140px] shrink-0 flex-shrink-0 overflow-hidden rounded-md bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
@@ -156,7 +156,7 @@ export function RecommendationCard({
     >
       {isSidebar ? (
         <>
-          <button
+          {image && <button
             type="button"
             className="relative block w-full h-[128px] overflow-hidden bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400"
             onClick={image.onClick}
@@ -176,7 +176,7 @@ export function RecommendationCard({
                 {image.fallback}
               </span>
             )}
-          </button>
+          </button>}
 
           <div className="min-w-0 max-w-full overflow-hidden px-5 pt-1.5 pb-1">
             <div className="flex min-w-0 items-start justify-between gap-2">

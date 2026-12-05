@@ -29,11 +29,15 @@ export async function previouslySharedPropertyIds(userId: string, contactId: str
 }
 
 export function propertyDeliveryText(matches: InventoryMatchResult[], language: PropertyLocale, rental: boolean) {
-  const intro = {
+  const intro = (matches.length === 1 ? {
+    en: "Here is a property that fits your search:",
+    es: "Esta propiedad encaja con tu búsqueda:",
+    he: "הנה נכס שמתאים לחיפוש שלך:",
+  } : {
     en: "Here are a few properties that fit your search:",
     es: "Estas propiedades encajan con tu búsqueda:",
     he: "הנה כמה נכסים שמתאימים לחיפוש שלך:",
-  }[language];
+  })[language];
   const labels = {
     en: { beds: "bedrooms", baths: "bathrooms", day: "per day", week: "per week", month: "per month", year: "per year" },
     es: { beds: "dormitorios", baths: "baños", day: "por día", week: "por semana", month: "por mes", year: "por año" },
@@ -46,7 +50,7 @@ export function propertyDeliveryText(matches: InventoryMatchResult[], language: 
     if (!shareUrl || !currency || !/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount <= 0) return;
     const period = rental ? (listing.sheets ? price?.rentalPeriod : "month") : undefined;
     if (rental && !period) return;
-    const priceLabel = new Intl.NumberFormat(language, { style: "currency", currency, currencyDisplay: "code" }).format(amount);
+    const priceLabel = new Intl.NumberFormat(language, { style: "currency", currency, currencyDisplay: "code", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(amount);
     const city = listing.city?.trim();
     const safeCity = city && /^[\p{L}\p{M} .’'-]{1,100}$/u.test(city) ? city : null;
     const facts = [
@@ -105,8 +109,7 @@ export function propertyResponseAnchor(rows: Message[], inbound: Message, epoch?
   };
   if (epoch !== undefined && meta.propertyEpoch !== epoch) return;
   return {
-    messageId: batch.id, reply: preceding, batch, listingIds: meta.listingIds, locale: meta.propertyLocale ?? "en", profile: meta.propertyProfile,
-    awaitingSelection: precedingMeta?.propertyClarificationFor === batch.id,
+    messageId: batch.id, epoch: meta.propertyEpoch, reply: preceding, batch, listingIds: meta.listingIds, locale: meta.propertyLocale ?? "en", profile: meta.propertyProfile,
   };
 }
 
@@ -125,22 +128,6 @@ export function propertyContinuationAnchor(rows: Message[], inbound: Message) {
   }
   const delivery = propertyResponseAnchor([...rows.slice(0, index + 1), inbound], inbound);
   if (delivery) return { ...delivery, unanswered, unansweredCount: unanswered.length };
-}
-
-export function isUnspecifiedPropertyInterest(inquiry: string) {
-  return /^(?:yes(?:,? (?:please|i(?:'d| would) like to see (?:one|it|the property)))?|i(?:'m| am) interested|i want to see one|s[ií](?:,? (?:por favor|me interesa|quiero ver (?:una|la propiedad)))?|me interesa|כן(?:,? (?:בבקשה|אני רוצה לראות (?:נכס|אותו)))?|אני מעוניי(?:ן|נת))[.!?]*$/iu.test(inquiry.trim());
-}
-
-export function propertySelectionIndex(inquiry: string) {
-  const value = inquiry.trim().toLowerCase().replace(/[.!?]+$/u, "");
-  const number = value.match(/^(?:(?:number|número|מספר)\s+)?([1-3])$/u);
-  if (number) return Number(number[1]) - 1;
-  const ordinals = [
-    /^(?:(?:the )?first(?: one)?|(?:la )?primera|הראשונ[הן])$/iu,
-    /^(?:(?:the )?second(?: one)?|(?:la )?segunda|השני(?:יה)?)$/iu,
-    /^(?:(?:the )?third(?: one)?|(?:la )?tercera|השלישי(?:ת)?)$/iu,
-  ];
-  return ordinals.findIndex(ordinal => ordinal.test(value));
 }
 
 export async function propertyReviewAlreadySent(workspace: string, contactId: string, reviewId: string) {

@@ -5781,6 +5781,7 @@
   "inboxUi": {
     "currentPropertyShowingRequested": "ביקש לתאם ביקור בנכס",
     "propertyCustomerSelected": "הלקוח בחר נכס שמעניין אותו",
+    "propertyReviewDelivered": "המלצות הנכסים נמסרו",
     "propertyAutomaticPrepared": "הוכנו נכסים תואמים לשליחה אוטומטית",
     "propertyApprovedDelivered": "הנכסים שאישר המתווך נמסרו",
     "propertyAutomaticDelivered": "הנכסים שנבחרו אוטומטית נמסרו",

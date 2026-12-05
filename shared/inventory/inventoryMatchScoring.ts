@@ -1,4 +1,4 @@
-import { resolveConditionalHousingBudgetCurrency, resolveHousingBudgetCurrency, sheetsBudgetTerms, sheetsPriceInBudgetUnits, type SheetsMatchPrice } from "./sheetsMatchPrice";
+import { resolveConditionalHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms, sheetsPriceInBudgetUnits, type SheetsMatchPrice } from "./sheetsMatchPrice";
 import type { BuyerGeoConstraint, BuyerPreferenceProfile } from "../buyerPreferenceSchema";
 import { isAreaSpecificSoftArea } from "../buyerPreferenceFieldClassification";
 import type { InventoryListingDetails } from "./inventoryListingSchema";
@@ -233,7 +233,6 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
   const budget = resolveMatchingBudgetBounds(profile);
   const priceMin = budget.priceMin;
   const priceMax = budget.priceMax;
-  const legacyTerms = sheetsBudgetTerms([profile.priceMin?.evidence, profile.priceMax?.evidence]);
   const bedsMin = fieldValue<number>(profile, "bedsMin");
   const bedsMax = fieldValue<number>(profile, "bedsMax");
   const bathsMin = fieldValue<number>(profile, "bathsMin");
@@ -259,10 +258,7 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     fieldValue<BuyerTransactionIntent>(profile, "transactionIntent"),
   );
 
-  const sheetsBudget = {
-    currency: resolveHousingBudgetCurrency(profile),
-    period: profile.budgetPeriod ? profile.budgetPeriod.value : legacyTerms.period,
-  };
+  const sheetsBudget = resolveHousingBudgetTerms(profile);
   let poolBudgetMax: number | undefined;
   if (priceMax != null && (transactionIntent === "buy" || transactionIntent === "rent") &&
       profile.conditionalBudgets?.source !== "inferred") {

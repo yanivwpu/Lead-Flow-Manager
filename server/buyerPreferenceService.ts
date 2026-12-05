@@ -1,5 +1,5 @@
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
-import { isVerifiedUsBudgetSearch, sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
+import { isVerifiedUsBudgetSearch, resolveHousingBudgetCurrency, sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { budgetIsConditional } from "@shared/buyerPreferenceExtractionNormalize";
 import { buyerPreferenceEvidenceTranscript } from "@shared/buyerPreferenceEvidence";
 import { isInventoryContactEligible } from "./inventory/inventoryContactEligibility";
@@ -394,6 +394,21 @@ export function buyerPreferenceEventTime(message: Message): string | undefined {
   return saved && Number.isFinite(Date.parse(saved)) ? saved : message.createdAt?.toISOString();
 }
 
+/** Repair legacy currency metadata while preserving the original budget evidence. */
+export async function persistResolvedBuyerBudgetCurrency(contact: Contact): Promise<void> {
+  const profile = readBuyerPreferenceProfile(contact);
+  const field = profile.budgetCurrency;
+  if (field?.value !== null || field.source === "realtor") return;
+  const currency = resolveHousingBudgetCurrency(profile);
+  if (!currency) return;
+  await storage.updateContactBuyerPreferenceProfile(contact.id, {
+    ...profile, budgetCurrency: { ...field, value: currency },
+  }, {
+    expectedWorkspaceUserId: contact.userId,
+    expectedBuyerPreferenceProfile: { value: contact.buyerPreferenceProfile },
+  });
+}
+
 export async function mergeAndPersistBuyerPreferences(
   contact: Contact,
   patch: BuyerPreferenceExtractionPatch,
@@ -446,15 +461,16 @@ export async function mergeAndPersistBuyerPreferences(
   if (event && "content" in event && (patch.priceMin || patch.priceMax)) {
     const money = patch.priceMax ?? patch.priceMin!;
     const country = patch.country ?? (!restart ? current.country : undefined);
-    const terms = sheetsBudgetTerms([event.content ?? ""], true,
-      country?.source !== "inferred" && isVerifiedUsBudgetSearch(country?.value));
+    const terms = sheetsBudgetTerms([money.evidence], true,
+      country?.source !== "inferred" && isVerifiedUsBudgetSearch(country?.value,
+        (patch.targetAreas ?? current.targetAreas)?.value[0], searchText));
     if (!restart && (current.priceMin?.source === "realtor" || current.priceMax?.source === "realtor" ||
         current.budgetCurrency?.source === "realtor" || current.budgetPeriod?.source === "realtor")) {
       delete patch.priceMin;
       delete patch.priceMax;
     } else {
-      patch.budgetCurrency = { ...money, value: terms.currency };
-      patch.budgetPeriod = { ...money, value: terms.period };
+      patch.budgetCurrency = { ...money, value: patch.budgetCurrency?.value ?? terms.currency };
+      patch.budgetPeriod = { ...money, value: patch.budgetPeriod?.value ?? sheetsBudgetTerms([searchText], true).period };
     }
   }
   if (eventAt) {
@@ -518,6 +534,11 @@ export async function mergeAndPersistBuyerPreferences(
   for (const key of meta?.clearFields ?? []) delete merged[key];
   for (const key of ["priceMin", "priceMax", "budgetCurrency", "budgetPeriod"] as const) {
     if (!merged.priceMin && !merged.priceMax) delete merged[key];
+  }
+  if (merged.budgetCurrency?.value === null && merged.budgetCurrency.source !== "realtor" &&
+      !meta?.clearFields?.includes("budgetCurrency")) {
+    const currency = resolveHousingBudgetCurrency(merged);
+    if (currency) merged.budgetCurrency = { ...merged.budgetCurrency, value: currency };
   }
   merged.profileStatus = deriveProfileStatus(merged);
   const changedFields = Object.keys(buyerPreferenceExtractionPatchSchema.shape).filter(name => {
