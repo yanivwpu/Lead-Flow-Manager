@@ -6,7 +6,7 @@ import {
   type BuyerPreferenceProfile,
 } from "@shared/buyerPreferenceSchema";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
-import { isVerifiedUsBudgetSearch, readExplicitPoolBudget, resolveConditionalHousingBudgetCurrency, resolveHousingBudgetCurrency, sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
+import { isVerifiedUsBudgetSearch, readExplicitPoolBudget, resolveConditionalHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
 import { fairHousingConcern, normalizeHousingBedroomCounts } from "@shared/rgeWhatsAppReplyPolicy";
 import { aiProvider } from "./aiProvider";
 import { mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile } from "./buyerPreferenceService";
@@ -24,8 +24,7 @@ export function useSavedHousingPreferences(
   if (!intent || profile.transactionIntent?.value !== intent) return context;
   const confirmed = <T>(field?: { value: T; source: string }) =>
     field?.source !== "inferred" ? field?.value : undefined;
-  const currency = confirmed(profile.budgetCurrency) ?? (profile.budgetCurrency ? resolveHousingBudgetCurrency(profile) : undefined);
-  const period = confirmed(profile.budgetPeriod);
+  const { currency, period } = resolveHousingBudgetTerms(profile);
   const maximum = confirmed(profile.priceMax);
   const budget = currency && maximum && (intent === "buy" || period)
     ? [currency, maximum.toLocaleString("en-US"), period && `/ ${period}`].filter(Boolean).join(" ")

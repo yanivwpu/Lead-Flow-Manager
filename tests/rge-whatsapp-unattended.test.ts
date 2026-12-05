@@ -1,7 +1,8 @@
 import { resumeAiControl } from "../shared/webchatAiPolicy";
-import { findExplicitBudgetAmount, resolveHousingBudgetCurrency, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
+import { findExplicitBudgetAmount, resolveHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
 import { readFileSync } from "node:fs";
 import { findMatchingListingsForContact } from "../server/inventory/inventoryMatchingService";
+import { buildPublicListingFlyerHtml } from "../shared/inventory/publicListingFlyer";
 import { resolveSheetsPublicFlyer } from "../server/inventory/googleSheetsPublicShare";
 import { MetaWhatsAppTextSendError, parseMetaStatusWebhook } from "../server/userMeta";
 import { onInboxEvent } from "../server/inboxRealtimeBus";
@@ -626,6 +627,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const validatedJourneyTurns = new Set<string>();
   let malformedPropertyTurn: string | undefined;
   let malformedPropertyAttempts = 0;
+  const forcedContinuations = new Map<string, number>();
   const interpretedLivePropertyTurns = new Set<string>();
   const useMemoryProvider = () => memoryReplay && process.env.RGE_LIVE_MEMORY_REGRESSION === "1";
   const useConfiguredProvider = () => process.env.RGE_LIVE_PROVIDER_REGRESSION === "1" ||
@@ -656,6 +658,10 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (forcedContinuations.has(context.inquiry) && messages[0].content.startsWith("Interpret")) {
+      forcedContinuations.set(context.inquiry, forcedContinuations.get(context.inquiry)! + 1);
+      return '{"decision":"continue"}'; // Valid JSON with no required property intent.
+    }
     if (process.env.RGE_LIVE_QA_JOURNEY === "1" && liveJourneyTurns.has(context.inquiry)) {
       const output = await configuredComplete(_capability, messages, options);
       validatedJourneyTurns.add(context.inquiry);
@@ -1396,6 +1402,21 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.doesNotMatch(flyerPayload, /private-sheet|private-inventory|private-token|docs[.]google[.]com/);
   assert.deepEqual(flyer.listing.photos, [{ url: "https://images.example.org/fixture.jpg", order: 0 }]);
   assert.equal(flyer.listing.rentalPeriod, "month");
+  const mobileFlyer = buildPublicListingFlyerHtml({ listing: flyer.listing, shareUrl: flyer.shareUrl,
+    qrDataUrl: "data:image/png;base64,AAAA", allowStreetAddress: false, allowSearchIndexing: false, independentlyAuthorizedPhotos: true,
+    agent: { name: "Fixture Realtor", brokerageName: "Fixture Brokerage", phone: null, avatarUrl: null, bookingLink: null },
+  });
+  assert.match(mobileFlyer, /@media screen and \(max-width: 767px\) \{\s*\.bottom-col-qr \{ display: none/);
+  assert.match(mobileFlyer, /@media print/);
+  assert.match(mobileFlyer, /Fixture Realtor/);
+  assert.match(mobileFlyer, /Fixture Brokerage/);
+  assert.match(mobileFlyer, /images\.example\.org\/fixture\.jpg/);
+  assert.doesNotMatch(mobileFlyer, /private-sheet|private-inventory|private-token|docs[.]google[.]com/);
+  await pg.query(`UPDATE inventory_listings SET listing_details =
+    jsonb_set(listing_details, '{sheets,publicPhotos}', 'false') WHERE id = $1`, [automatedId]);
+  assert.deepEqual((await resolveSheetsPublicFlyer(publicSlug, "https://app.example.com"))?.listing.photos, []);
+  await pg.query(`UPDATE inventory_listings SET listing_details =
+    jsonb_set(listing_details, '{sheets,publicPhotos}', 'true') WHERE id = $1`, [automatedId]);
   settings = { ...settings, rgePropertyAutoSend: true };
   // Add a new verified rental request after the human-approved send.
   const rentalAvailability = "¿Hay apartamentos disponibles?";
@@ -1409,14 +1430,12 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.ok(!automatic.content?.includes(automatedId));
   const scheduled = await confirmProperty(automatic);
   await ingest("Sí.");
-  assert.match((rows.at(-1) as Message).content ?? "", /qué propiedad|which property|איזה נכס/iu);
+  assert.match((rows.at(-1) as Message).content ?? "", /anoté tu interés en una visita/iu);
   const callsAfterReaction = providerCalls;
   await processPropertyFollowUp(scheduled);
   assert.equal(outcome, "property_follow_up_superseded");
   assert.equal(providerCalls, callsAfterReaction);
 
-  await ingest("La primera.");
-  assert.match((rows.at(-1) as Message).content ?? "", /anoté qué propiedad/iu);
   const selection = await pg.query<{ listing_id: string }>(
     "SELECT event_data->>'selectedPropertyId' AS listing_id FROM activity_events WHERE event_data ? 'selectedPropertyId' AND event_data->>'selectedPropertyId' IS NOT NULL",
   );
@@ -1449,7 +1468,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     [automatedId]);
   await ingest(hebrewAvailability);
   const hebrewBatch = rows.at(-1) as Message;
-  assert.match(hebrewBatch.content ?? "", /הנה כמה נכסים/);
+  assert.match(hebrewBatch.content ?? "", /הנה נכס שמתאים/);
   assert.equal((hebrewBatch.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
   const hebrewJob = await confirmProperty(hebrewBatch);
   outboundId = "hebrew-property-follow-up";
@@ -1462,7 +1481,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   await processPropertyFollowUp(hebrewJob);
   assert.equal(outcome, "completed");
   assert.equal(providerCalls, beforeFollowUp + 1);
-  assert.match((rows.at(-1) as Message).content ?? "", /אחד מהנכסים מצא חן/);
+  assert.match((rows.at(-1) as Message).content ?? "", /הנכס הזה מצא חן/);
   await processPropertyFollowUp(hebrewJob);
   assert.equal(providerCalls, beforeFollowUp + 1);
   if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1") {
@@ -1488,6 +1507,12 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const initialUs = await readProfile();
   assert.equal(initialUs?.budgetCurrency?.value, "USD");
   assert.equal(initialUs?.budgetPeriod?.value, null);
+  assert.ok(initialUs?.budgetCurrency);
+  const legacyUsBudget = { ...initialUs, budgetCurrency: { ...initialUs.budgetCurrency, value: null } };
+  assert.deepEqual(resolveHousingBudgetTerms(legacyUsBudget), { currency: "USD", period: null });
+  assert.deepEqual(resolveHousingBudgetTerms({ ...legacyUsBudget,
+    transactionIntent: { ...legacyUsBudget.transactionIntent!, value: "rent" } }), { currency: "USD", period: null });
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(legacyUsBudget)]);
   assert.match(String(initialUs?.moveTimeline?.value), /^(?:in )?three months$/i);
   assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /when are you hoping to move|\b(?:what|which) currency\b/i);
 
@@ -1506,7 +1531,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       VALUES ($1,'owner','sheet','google_sheets',$2,$3,'USD','Fort Lauderdale','US',3,2,'house',$4,$5,$6,$7)`,
     [id, "fixture:" + listing, listing === "TEST-001" ? "active" : "inactive",
       JSON.stringify({ listingTransactionType: "sale", sheets: { originalPropertyId: listing,
-        originalPrice: { amount: String(price), currency: "USD" }, publicShare: listing !== "PRIVATE" } }),
+        originalPrice: { amount: String(price), currency: "USD" }, publicShare: listing !== "PRIVATE",
+        title: listing === "QA-06" ? "Coral Ridge House" : undefined } }),
       syncedAt, "sheet-" + id[0].repeat(43), JSON.stringify(pool ? ["pool"] : [])]);
   }
   const combined = "Just to clarify, my budget is $850,000 US, or up to $900,000 US if the house has a pool can you show me matching properties?";
@@ -1539,7 +1565,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   outboundId = "victoria-approved";
   assert.equal((await approvePropertyReview("owner", "owner", "contact", manualReview.id, [victoria.id], approvalDependencies)).success, true);
   const victoriaBatch = rows.at(-1) as Message;
-  assert.match(victoriaBatch.content ?? "", /695,000/);
+  assert.match(victoriaBatch.content ?? "", /^Here is a property[\s\S]*695,000(?!\.)/);
   assert.equal(Boolean((await aiControl()).paused), false);
   await confirmProperty(victoriaBatch);
 
@@ -1556,7 +1582,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const verifiedProfile = await readProfile();
   malformedPropertyTurn = undefined;
   const moreRequests = [
-    "Do you have anything else?", "Can you show me more?", "Any other options?",
+    "Do you have anything else?", "None of these.", "Can you show me more?", "Any other options?",
     "What else is available?", "I don't like this one.", "Do you have something similar?",
     "¿Me puedes enseñar otras opciones?", "אפשר לראות עוד אפשרויות?",
     "Thank you! Do you have any other properties that match my requirements?",
@@ -1571,7 +1597,11 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       rows.push({ ...template, id: "previous-unanswered-request", createdAt, content: request });
     }
     continuationFixtures.set(request, { ...continued(), propertyIntent: "more_options" });
-    liveJourneyTurns.add(request);
+    if (["Do you have anything else?", "None of these.", "¿Me puedes enseñar otras opciones?", "אפשר לראות עוד אפשרויות?"].includes(request)) {
+      forcedContinuations.set(request, 0);
+    } else {
+      liveJourneyTurns.add(request);
+    }
     await ingest(request);
     const sentProperty = (rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string; listingIds: string[] };
     assert.equal(sentProperty.propertyDeliveryMode, "auto", request);
@@ -1590,15 +1620,59 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   await ingest(poolQuestion);
   const poolIndex = ((additionalBatch.generationMeta as { listingIds: string[] }).listingIds.indexOf(poolHouse.id) + 1).toString();
   assert.ok((rows.at(-1) as Message).content?.includes("Verified pool in the list I sent: " + poolIndex));
+  rows = [...confirmedHistory];
+  const poolQuestionRecovery = "Which property has a pool?";
+  forcedContinuations.set(poolQuestionRecovery, 0);
+  await ingest(poolQuestionRecovery);
+  assert.ok((rows.at(-1) as Message).content?.includes("Verified pool in the list I sent: " + poolIndex));
   rows = confirmedHistory;
   outboundId = "additional-property-follow-up";
   await processAutomationTimerJob(additionalTimer);
   assert.equal(outcome, "completed");
-  await ingest("I'm interested.");
-  assert.match((rows.at(-1) as Message).content ?? "", /Which property caught your eye/);
-  await ingest("The second one.");
-  const selected = (additionalBatch.generationMeta as { listingIds: string[] }).listingIds[1];
-  assert.ok((await handoffEvents()).some(row => row.eventData.selectedPropertyId === selected));
+  const followUpHistory = [...rows];
+  const deliveredIds = (additionalBatch.generationMeta as { listingIds: string[] }).listingIds;
+  const interests = [
+    ["Yes, I'd love to see it.", undefined], ["Yes please.", undefined], ["I'm interested.", undefined],
+    ["Can I see both?", undefined], ["Sí, me gustaría ver una.", undefined],
+    ["כן בבקשה.", undefined],
+  ] as const;
+  // An actual Meta follow-up anchors every reaction independently.
+  for (const [text] of interests) {
+    rows = [...followUpHistory];
+    forcedContinuations.set(text, 0);
+    await ingest(text);
+    assert.match((rows.at(-1) as Message).content ?? "", /Which property|Qué propiedad|איזה נכס/iu, text);
+    assert.equal(forcedContinuations.get(text), 2);
+  }
+  const clarifyingHistory = [...rows];
+  for (const [text, listingId] of [
+    ["I like the third one.", deliveredIds[2]],
+    ["The one with the pool.", poolHouse.id],
+    ["I like Coral Ridge House.", coralRidge.id],
+    ["I'd like to visit the one at $850,000.", imperialPoint.id],
+    ["La primera.", deliveredIds[0]],
+    ["אשמח לראות את השלישי.", deliveredIds[2]],
+  ]) {
+    rows = [...clarifyingHistory];
+    forcedContinuations.set(text, 0);
+    await ingest(text);
+    assert.match((rows.at(-1) as Message).content ?? "", /showing interest|interés en una visita|התעניינות שלך בביקור/iu, text);
+    assert.ok((await handoffEvents()).some(row => row.eventData.showingInterest === true &&
+      row.eventData.deliveredMessageId === additionalBatch.id && row.eventData.selectedPropertyId === listingId), text);
+    assert.equal(forcedContinuations.get(text), 2);
+  }
+  rows = [...followUpHistory];
+  const liveInterest = "I'd like to tour one of these.";
+  continuationFixtures.set(liveInterest, { ...continued(), propertyIntent: "showing" });
+  liveJourneyTurns.add(liveInterest);
+  await ingest(liveInterest);
+  assert.match((rows.at(-1) as Message).content ?? "", /Which property/);
+  rows = [...followUpHistory];
+  const personalReaction = "I like talking about dinner.";
+  forcedContinuations.set(personalReaction, 0);
+  await ingest(personalReaction, "skip");
+  assert.equal(forcedContinuations.get(personalReaction), 2);
+  assert.ok([...forcedContinuations.values()].every(attempts => attempts === 2));
   if (process.env.RGE_LIVE_QA_JOURNEY === "1") {
     assert.deepEqual([...validatedJourneyTurns].sort(), [...liveJourneyTurns].sort());
   }

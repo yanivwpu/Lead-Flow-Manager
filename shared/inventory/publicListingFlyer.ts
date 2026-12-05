@@ -66,6 +66,8 @@ export type PublicListingFlyerInput = {
   inquiryPath?: string;
   /** When false, street address and map are withheld per MLS display rules. */
   allowStreetAddress?: boolean;
+  /** These photos were independently authorized and filtered by the inventory source. */
+  independentlyAuthorizedPhotos?: boolean;
   /** When false, page should not be indexed (address display restricted). */
   allowSearchIndexing?: boolean;
 };
@@ -894,7 +896,7 @@ function renderAgentCard(text: FlyerText,
 
   const lines: string[] = [];
   if (agent.name) lines.push(`<p class="agent-name">${escapeHtml(agent.name)}</p>`);
-  if (!companyLogo && agent.brokerageName) {
+  if (agent.brokerageName) {
     lines.push(`<p class="agent-brokerage">${escapeHtml(agent.brokerageName)}</p>`);
   }
   if (agent.phone) {
@@ -1045,12 +1047,12 @@ function localizedFlyerPrice(listing: PublicListingFlyerListing, language: strin
       es: { day: "día", week: "semana", month: "mes", year: "año" },
       he: { day: "יום", week: "שבוע", month: "חודש", year: "שנה" },
     };
-    const amount = new Intl.NumberFormat(publicRealEstateLocale(language), { style: "currency", currency })
+    const amount = new Intl.NumberFormat(publicRealEstateLocale(language), { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 })
       .format(listing.priceCents / 100);
     return `${amount} / ${units[publicRealEstateLanguage(language)][listing.rentalPeriod]}`;
   }
   if (language === "en" && currency === "USD") return formatListingPriceForComposer(listing.priceCents) ?? "";
-  const price = new Intl.NumberFormat(publicRealEstateLocale(language), { style: "currency", currency })
+  const price = new Intl.NumberFormat(publicRealEstateLocale(language), { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 })
     .format(listing.priceCents / 100);
   return resolveFlyerListingLabel(listing) === "FOR RENT"
     ? publicRealEstateText(language, "{price}/mo", { price }) : price;
@@ -1078,7 +1080,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
   const allowSearchIndexing = allowIndexOverride === true;
   // Provider image URLs may themselves contain a street address.
   const seoListing = allowStreetAddress ? listing : { ...listing, photos: [] };
-  const photos = pickFlyerHeroPhotos(parsePhotos(seoListing.photos));
+  const photos = pickFlyerHeroPhotos(parsePhotos(input.independentlyAuthorizedPhotos ? rawListing.photos : seoListing.photos));
   const openGraph = buildListingOpenGraphMeta({ listing: seoListing, agent, shareUrl, publicLanguage: language });
   const structuredDataJson = buildListingStructuredDataJson({ listing: seoListing, agent, shareUrl, publicLanguage: language });
   const listingLabel = text(resolveFlyerListingLabel(listing));
@@ -1661,7 +1663,12 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
       .powered-by { font-size: 7pt; }
       a { color: inherit; text-decoration: none; }
     }
-    @media (max-width: 480px) {
+    @media screen and (max-width: 767px) {
+      .bottom-col-qr { display: none; }
+      .flyer-bottom-row { grid-template-columns: 1fr; gap: 10px; }
+      .agent-card { min-height: 0; }
+    }
+    @media screen and (max-width: 480px) {
       .listing-banner { font-size: 0.9375rem; padding: 8px 20px 8px 14px; }
       .gallery-nav { width: 34px; height: 34px; }
       .key-stat-sep { margin: 0 6px; }

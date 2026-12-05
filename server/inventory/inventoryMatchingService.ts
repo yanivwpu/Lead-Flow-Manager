@@ -440,10 +440,14 @@ export async function findMatchingListingsForContact(
         };
         if (scored.listing.sheets) {
           const flyer = shareableSheets.get(base.listingId);
+          const listing = {
+            ...base.listing,
+            thumbnailUrl: flyer?.photos[0]?.url ?? null,
+            ...(options?.requireShareLinks && flyer && { city: flyer.city }),
+          };
           return flyer ? {
-            ...base, directShareAllowed: true, shareUrl: buildListingShareUrl(flyer.id, appOrigin),
-            ...(options?.requireShareLinks && { listing: { ...base.listing, city: flyer.city } }),
-          } : { ...base, directShareAllowed: false };
+            ...base, listing, directShareAllowed: true, shareUrl: buildListingShareUrl(flyer.id, appOrigin),
+          } : { ...base, listing, directShareAllowed: false };
         }
         try {
           const share = await createDirectShareLinkForUserListing(

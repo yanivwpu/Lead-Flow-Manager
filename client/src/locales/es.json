@@ -5781,6 +5781,7 @@
   "inboxUi": {
     "currentPropertyShowingRequested": "Solicitó una visita a una propiedad",
     "propertyCustomerSelected": "El cliente seleccionó una propiedad de su interés",
+    "propertyReviewDelivered": "Recomendaciones de propiedades entregadas",
     "propertyAutomaticPrepared": "Coincidencias preparadas para el envío automático",
     "propertyApprovedDelivered": "Propiedades aprobadas por el agente entregadas",
     "propertyAutomaticDelivered": "Propiedades seleccionadas automáticamente entregadas",

@@ -1,4 +1,5 @@
 import { resolveSheetsPublicFlyer, sheetsPublicSlug } from "../inventory/googleSheetsPublicShare";
+import { storage } from "../storage";
 import { getAgentPageSettingsRow } from "../agentPage/agentPageDb";
 import type { Express, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -53,12 +54,17 @@ export function registerPublicListingRoutes(app: Express): void {
       if (sheetsPublicSlug.test(identifier)) {
         const flyer = await resolveSheetsPublicFlyer(identifier, appOrigin);
         if (!flyer) return res.status(404).type("html").send(buildPublicListingNotFoundHtml());
-        const language = (await getAgentPageSettingsRow(flyer.userId).catch(() => null))?.agentPageLanguage;
+        const [settings, branding] = await Promise.all([
+          getAgentPageSettingsRow(flyer.userId).catch(() => null),
+          storage.getAiBusinessKnowledge(flyer.userId).catch(() => undefined),
+        ]);
         return res.type("html").send(buildPublicListingFlyerHtml({
-          publicLanguage: language, listing: flyer.listing,
-          agent: { name: null, phone: null, avatarUrl: null, brokerageName: null, bookingLink: null },
+          publicLanguage: settings?.agentPageLanguage, listing: flyer.listing,
+          agent: { name: branding?.displayName || null, phone: null, avatarUrl: null,
+            brokerageName: branding?.businessName || null, bookingLink: null },
+          companyLogoUrl: branding?.companyLogo || null,
           shareUrl: flyer.shareUrl, qrDataUrl: await QRCode.toDataURL(flyer.shareUrl),
-          allowStreetAddress: false, allowSearchIndexing: false,
+          allowStreetAddress: false, allowSearchIndexing: false, independentlyAuthorizedPhotos: true,
         }));
       }
       let flyerData = await getPublicListingFlyerData(identifier, appOrigin);

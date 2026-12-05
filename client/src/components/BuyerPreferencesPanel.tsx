@@ -1,3 +1,4 @@
+import { resolveHousingBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { buyerPreferenceExtractionPatchSchema } from "@shared/buyerPreferenceSchema";
 import { normalizeForDisplay } from "@shared/buyerPreferenceDisplay";
 import type { SellerPreferenceProfile } from "@shared/sellerPreferenceSchema";
@@ -213,6 +214,7 @@ export function BuyerPreferencesPanel({
   const apiRaw = data?.rawProfile ?? data?.profile;
   const rawForDisplay = apiRaw ?? initialProfile;
   const profile = useMemo(() => normalizeForDisplay(rawForDisplay), [rawForDisplay]);
+  const budgetTerms = resolveHousingBudgetTerms(profile);
   const seller = contactDetails ? data?.sellerProfile : undefined;
   const verifiedEligibility = hasVerifiedContactEligibilityResponse(data);
 
@@ -240,8 +242,9 @@ export function BuyerPreferencesPanel({
     const p = profileForEdit as Record<string, { value?: unknown }> | undefined;
     setAreas((p?.targetAreas?.value as string[] | undefined)?.join(", ") || "");
     setBudgetMax(p?.priceMax?.value != null ? String(p.priceMax.value) : "");
-    setCurrency((p?.budgetCurrency?.value as string) || "");
-    setPeriod((p?.budgetPeriod?.value as string) || "");
+    const terms = profileForEdit ? resolveHousingBudgetTerms(normalizeForDisplay(profileForEdit)) : undefined;
+    setCurrency(terms?.currency ?? "");
+    setPeriod(terms?.period ?? "");
     setClearConditional(false);
     setClearAll(false);
     setExtraEdits({});
@@ -258,6 +261,7 @@ export function BuyerPreferencesPanel({
       const body: Record<string, unknown> = { confirmRealEstateEnrollment: true };
       const clearFields: string[] = [];
       const previous = normalizeForDisplay(profileForEdit);
+      const previousTerms = resolveHousingBudgetTerms(previous);
       const areaList = areas.split(",").map((s) => s.trim()).filter(Boolean);
       if (areas !== (previous.targetAreas?.value ?? []).join(", ")) {
         if (areaList.length) body.targetAreas = areaList;
@@ -269,10 +273,10 @@ export function BuyerPreferencesPanel({
         if (Number.isFinite(max) && max > 0) body.priceMax = max;
         else if (!budgetMax) clearFields.push("priceMax", "priceMin", "budgetCurrency", "budgetPeriod");
       }
-      if ((budgetChanged && max > 0) || currency !== (previous.budgetCurrency?.value ?? "")) {
+      if ((budgetChanged && max > 0) || currency !== (previousTerms.currency ?? "")) {
         body.budgetCurrency = currency || null;
       }
-      if ((budgetChanged && max > 0) || period !== (previous.budgetPeriod?.value ?? "")) {
+      if ((budgetChanged && max > 0) || period !== (previousTerms.period ?? "")) {
         body.budgetPeriod = period || null;
       }
       if (clearConditional) clearFields.push("conditionalBudgets");
@@ -456,8 +460,8 @@ export function BuyerPreferencesPanel({
         {profile.agentConfirmedAt && ` · ${inboxText("propertyMemory.realtorConfirmed")}`}
       </p>}
       {((profile.priceMin || profile.priceMax) && (
-        (profile.budgetCurrency && !profile.budgetCurrency.value) ||
-        (profile.transactionIntent?.value === "rent" && profile.budgetPeriod && !profile.budgetPeriod.value)
+        !budgetTerms.currency ||
+        (profile.transactionIntent?.value === "rent" && !budgetTerms.period)
       )) && <p className="mt-1 text-xs text-amber-800">{inboxText("propertyMemory.confirmBudget")}</p>}
       {profile.conditionalBudgets?.value.map(budget => (
         <p key={budget.condition} className="mt-1 text-xs" dir="auto">
