@@ -10797,9 +10797,13 @@ export async function registerRoutes(
       const { sanitizeInboxSearchQuery, INBOX_SEARCH_RESULT_LIMIT } = await import("@shared/inboxListMerge");
       const query = sanitizeInboxSearchQuery(typeof req.query.q === "string" ? req.query.q : "");
       const workspaceId = inboxWorkspaceId(req);
+      if (req.get("X-CRM-Inbox-Pilot") === "1" &&
+          !process.env.INBOX_LIGHTWEIGHT_WORKSPACES?.split(",").some(id => id.trim() === workspaceId)) {
+        return res.sendStatus(404);
+      }
       const assignedTo = req.query.mine === "true" ? req.user!.id : undefined;
       const items = query
-        ? await storage.searchUnifiedInbox(workspaceId, query, INBOX_SEARCH_RESULT_LIMIT, assignedTo, false)
+        ? await storage.searchUnifiedInbox(workspaceId, query, INBOX_SEARCH_RESULT_LIMIT, assignedTo, true)
         : await storage.getUnifiedInboxRowPage(workspaceId, assignedTo, after);
       return sendTimedInboxJson(res, inboxConversationRowsPage(items, after));
     } catch (error) { next(error); }

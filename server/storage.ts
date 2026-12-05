@@ -3367,7 +3367,7 @@ export class DbStorage implements IStorage {
         assignedTo ? eq(contacts.assignedTo, assignedTo) : undefined,
         inArray(contacts.id, contactIds),
       )));
-      const rows = await this.buildUnifiedInboxForContacts(userId, owned, false);
+      const rows = await this.buildUnifiedInboxForContacts(userId, owned, true);
       const byId = new Map(rows.map(row => [inboxRowKey(row), row]));
       for (const candidate of candidates) {
         const row = byId.get(candidate.id);
