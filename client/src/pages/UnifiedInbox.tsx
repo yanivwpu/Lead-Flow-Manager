@@ -149,10 +149,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { inboxReadHeaders, rememberInboxValidator } from "@/lib/inboxConditionalRead";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile, useMediaQuery } from "@/hooks/use-mobile";
-import { inboxReadHeaders, rememberInboxValidator } from "@/lib/inboxConditionalRead";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { decideEmailTrashSelectionCleanup } from "@/lib/emailTrashSelectionCleanup";
