@@ -27,3 +27,34 @@ test("Inbox row projection bounds previews and pages through equal timestamps wi
   assert.ok(JSON.stringify(first).length < JSON.stringify(source.slice(0, 30)).length / 4);
   assert.equal(parseInboxRowCursor("invalid"), null);
 });
+
+test("database seek keeps email siblings, picks one chat, and excludes foreign workspace rows", async () => {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { drizzle } = await import("drizzle-orm/pglite");
+  const { inboxRecentRowKeysSql } = await import("../server/inboxRowKeys");
+  const pg = new PGlite();
+  try {
+    await pg.exec(`
+      CREATE TABLE contacts (id text, user_id text, assigned_to text, updated_at timestamp);
+      CREATE TABLE conversations (id text, user_id text, contact_id text, channel text, last_message_at timestamp);
+      INSERT INTO contacts VALUES ('a','owner','agent',null), ('b','owner',null,null), ('other','foreign','agent',null);
+      INSERT INTO conversations VALUES
+        ('a-chat-one','owner','a','sms','2026-12-01 00:00:00.123100'),
+        ('a-chat-two','owner','a','whatsapp','2026-12-01 00:00:00.123200'),
+        ('a-email-one','owner','a','email','2026-12-01 00:00:00.123200'),
+        ('a-email-two','owner','a','email','2026-12-01 00:00:00.123300'),
+        ('wrong-tenant','foreign','a','email','2026-12-02'),
+        ('wrong-contact','foreign','other','email','2026-12-02');
+    `);
+    const db = drizzle(pg);
+    const first = await db.execute(inboxRecentRowKeysSql("owner", undefined, null, 2));
+    assert.deepEqual(first.rows.map(row => row.id), ["a-chat-two", "a-email-one"]);
+    const after = { id: String(first.rows[1].id), time: Number(first.rows[1].time) };
+    const second = await db.execute(inboxRecentRowKeysSql("owner", undefined, after, 2));
+    assert.deepEqual(second.rows.map(row => row.id), ["a-email-two", "b"]);
+    const mine = await db.execute(inboxRecentRowKeysSql("owner", "agent", null, 10));
+    assert.deepEqual(mine.rows.map(row => row.id), ["a-chat-two", "a-email-one", "a-email-two"]);
+  } finally {
+    await pg.close();
+  }
+});

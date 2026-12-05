@@ -10800,7 +10800,7 @@ export async function registerRoutes(
       const assignedTo = req.query.mine === "true" ? req.user!.id : undefined;
       const items = query
         ? await storage.searchUnifiedInbox(workspaceId, query, INBOX_SEARCH_RESULT_LIMIT, assignedTo, false)
-        : await storage.getUnifiedInbox(workspaceId, 100, assignedTo, false);
+        : await storage.getUnifiedInboxRowPage(workspaceId, assignedTo, after);
       return sendTimedInboxJson(res, inboxConversationRowsPage(items, after));
     } catch (error) { next(error); }
   });

@@ -1,12 +1,12 @@
 import type { InboxItem } from "./schema";
 
 const PREVIEW_LENGTH = 240;
-const PAGE_SIZE = 30;
+export const INBOX_ROW_PAGE_SIZE = 30;
 
 export function parseInboxRowCursor(value: unknown) {
   if (typeof value !== "string" || value.length > 512) return null;
   const [time, id, extra] = value.split(":");
-  if (!/^\d{1,15}$/.test(time) || !/^[a-zA-Z0-9_-]{1,160}$/.test(id ?? "") || extra !== undefined) return null;
+  if (!/^-?\d{1,15}$/.test(time) || !/^[a-zA-Z0-9_-]{1,160}$/.test(id ?? "") || extra !== undefined) return null;
   return { time: Number(time), id };
 }
 
@@ -22,7 +22,7 @@ export function inboxConversationRowsPage(items: InboxItem[], after: ReturnType<
   const sorted = items.map(item => ({ item, position: rowPosition(item) }))
     .filter(({ position }) => !after || compare(position, after) > 0)
     .sort((a, b) => compare(a.position, b.position));
-  const page = sorted.slice(0, PAGE_SIZE);
+  const page = sorted.slice(0, INBOX_ROW_PAGE_SIZE);
   const last = page.at(-1)?.position;
   return {
     rows: page.map(({ item, position }) => ({
