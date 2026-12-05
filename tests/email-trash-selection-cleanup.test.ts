@@ -100,7 +100,10 @@ describe("UnifiedInbox wires cleanup helper", () => {
     assert.doesNotMatch(src, /permanently deleted/i);
     assert.match(src, /inboxUi\.emailMovedToTrash/);
     assert.match(src, /inboxUi\.emailCouldNotBeMovedToTrashPlease/);
-    // Failed trash restores previous inbox snapshot.
-    assert.match(src, /onError:[\s\S]*previousInbox[\s\S]*setQueryData\(\["\/api\/inbox"\]/);
+    // Failed trash restores the snapshot to the same account-scoped query key.
+    const trashMutation = src.match(/const trashEmailMutation = useMutation\(\{([\s\S]*?)const requestEmailTrash/)?.[1];
+    assert.ok(trashMutation);
+    assert.match(trashMutation, /return \{ previousInbox, inboxKey: inboxRecentKey \}/);
+    assert.match(trashMutation, /onError:[\s\S]*setQueryData\(context\.inboxKey, context\.previousInbox\)/);
   });
 });
