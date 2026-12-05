@@ -99,6 +99,7 @@ export type ListingDetailDialogProps = {
   listingId: string | null;
   fallback: InventoryMatchListingSummary | null;
   matchReasons?: string[];
+  directShareAllowed?: boolean;
   opportunityType?: "new_listing" | "price_reduced";
   priceReductionLabel?: string | null;
   open: boolean;
@@ -112,6 +113,7 @@ export function ListingDetailDialog({
   listingId,
   fallback,
   matchReasons = [],
+  directShareAllowed,
   opportunityType,
   priceReductionLabel,
   open,
@@ -122,6 +124,7 @@ export function ListingDetailDialog({
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const sheets = fallback?.sheets;
+  const canLoadListing = !sheets || directShareAllowed === true;
   const draftKey = open && listingId ? `${contactId}:${listingId}:${matchReasons.join("|")}:${opportunityType ?? ""}` : "";
 
   const { data: listingData, isLoading: listingLoading } = useQuery({
@@ -130,7 +133,7 @@ export function ListingDetailDialog({
       const res = await apiRequest("GET", `/api/inventory/listings/${listingId}`);
       return res.json() as Promise<ListingDetail>;
     },
-    enabled: open && !!listingId,
+    enabled: open && !!listingId && canLoadListing,
     staleTime: 60_000,
   });
 
@@ -149,7 +152,7 @@ export function ListingDetailDialog({
         opportunityType,
         priceReductionLabel,
       }),
-    enabled: open && !!listingId && !!contactId && !!draftKey,
+    enabled: open && !!listingId && !!contactId && !!draftKey && canLoadListing,
     staleTime: 120_000,
     retry: 1,
   });
