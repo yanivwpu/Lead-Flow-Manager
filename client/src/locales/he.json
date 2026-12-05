@@ -1,4 +1,16 @@
 {
+  "propertyTimeline": {
+    "prepared": "המלצות נכסים הוכנו",
+    "approved": "אושר ונשלח על ידי המתווך",
+    "sent": "נכסים נשלחו",
+    "delivered": "מסירת הנכסים אושרה",
+    "followUp": "הודעת המשך אוטומטית נשלחה",
+    "interest": "הלקוח הביע עניין",
+    "clarification": "התבקשה בחירת נכס",
+    "showing": "התבקש ביקור בנכס",
+    "failed": "מסירת הנכס נכשלה",
+    "pending": "מסירת הנכס בהמתנה"
+  },
   "mobileDiagnostics": {
     "title": "אבחון ביצועים בנייד",
     "description": "התזמונים נאספים בכרטיסייה זו למשך 15 דקות. הדוח אינו כולל הודעות, פרטי לקוחות או כתובות מלאות. אפשר לחזור לכאן כדי לצפות בדוח ולהעתיק אותו.",
@@ -4899,6 +4911,12 @@
     "cardReady": "שקופית {{number}} מוכנה."
   },
   "brain3d": {
+    "propertyFollowUpDelay": "מעקב לאחר מסירה",
+    "propertyFollowUpOff": "כבוי",
+    "propertyFollowUpMinutes": "{{minutes}} דקות",
+    "propertySendingMode": "המלצות על נכסים",
+    "propertySendingReview": "נדרש אישור המתווך",
+    "propertySendingAuto": "שליחה אוטומטית של נכסים מתאימים",
     "knowledgeTeaser": "פרופיל עדכני של המוצרים, הסגנון והמידע החשוב ללקוחות, כדי שהתשובות ישקפו את העסק שלך.",
     "knowledgePreview": "שירותים · סגנון · שאלות נפוצות · מדיניות",
     "questionTeaser": "בירור מסודר של הכוונה, הדחיפות וההתאמה לפני שהצוות משקיע זמן.",
@@ -5601,6 +5619,7 @@
     "detectionKeywords": "מילות מפתח לזיהוי, מופרדות בפסיקים",
     "activeAutomations": "אוטומציות פעילות",
     "loadingWorkflows": "טוען תהליכי עבודה…",
+    "aiPropertyRecommendations": "בינה מלאכותית והמלצות על נכסים",
     "aiQualification": "סינון בעזרת בינה מלאכותית",
     "realEstateRules": "כללי נדל״ן",
     "paused": "מושהה",
@@ -5783,6 +5802,22 @@
     "chooseYear": "בחירת שנה"
   },
   "inboxUi": {
+    "currentPropertyShowingRequested": "ביקש לתאם ביקור בנכס",
+    "propertyOutreachAttached": "הנכס מצורף. אפשר לערוך את ההודעה לפני השליחה.",
+    "propertyOutreachRemove": "הסרת הנכס",
+    "propertyOutreachWhatsApp": "יש לשלוח את הנכס בשיחת WhatsApp ללא קובץ מצורף נוסף.",
+    "propertyCustomerSelected": "הלקוח בחר נכס שמעניין אותו",
+    "propertyReviewDelivered": "המלצות הנכסים נמסרו",
+    "propertyAutomaticPrepared": "הוכנו נכסים תואמים לשליחה אוטומטית",
+    "propertyApprovedDelivered": "הנכסים שאישר המתווך נמסרו",
+    "propertyAutomaticDelivered": "הנכסים שנבחרו אוטומטית נמסרו",
+    "propertyInterestClarification": "הלקוח הביע עניין בלי לציין נכס",
+    "propertyCustomerResponse": "הלקוח השיב לאחר קבלת הנכסים",
+    "selectPropertyToSend": "בחירה לשליחה בוואטסאפ",
+    "approveSelectedProperties": "אישור ושליחת הנכסים שנבחרו",
+    "propertyApprovalFailed": "לא ניתן לשלוח את הנכסים. יש לבדוק את השיחה ואת ההתאמות העדכניות.",
+    "propertyReviewReady": "נכסים תואמים ממתינים לבדיקת המתווך",
+    "propertyReviewUnavailable": "זמינות הנכסים דורשת בדיקת מתווך",
     "addToPipeline": "הוספה לצינור המכירות",
     "whatsappSetupIncomplete": "ההגדרה של WhatsApp לא הושלמה. כדי לשלוח הודעות, יש להשלים אותה במסך ההגדרות.",
     "conversationOpen": "פתוחה",
@@ -6560,6 +6595,8 @@
     "savedUnavailable": "לא זמינים או לא מתאימים להצגה ב־MLS: {{total}}",
     "listing": "נכס",
     "detailsLoading": "פרטי הנכס נטענים…",
+    "previouslyShared": "כבר נשלח ללקוח הזה",
+    "propertyOutreachIntro": "רוצה לקבל פרטים נוספים על הנכס?",
     "previewFlyer": "תצוגה מקדימה של עלון הנכס",
     "shareListing": "שיתוף נכס",
     "recommendation": "המלצת AI",
@@ -6953,7 +6990,9 @@
       "primaryImage": "כתובת תמונה ראשית",
       "images": "כתובות תמונות נוספות",
       "url": "כתובת מודעה",
-      "updated": "עדכון אחרון"
+      "updated": "עדכון אחרון",
+      "publicShare": "שיתוף ציבורי (yes מתיר עיר, סוג, מחיר ומספר חדרים)",
+      "publicPhotos": "תמונות ציבוריות (yes מתיר את כתובות התמונות שמופו)"
     }
   }
 }

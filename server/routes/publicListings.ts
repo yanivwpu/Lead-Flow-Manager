@@ -1,3 +1,6 @@
+import { flyerWhatsAppContact } from "../inventory/flyerWhatsAppContact";
+import { resolveSheetsPublicFlyer, sheetsPublicSlug } from "../inventory/googleSheetsPublicShare";
+import { storage } from "../storage";
 import { getAgentPageSettingsRow } from "../agentPage/agentPageDb";
 import type { Express, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -49,6 +52,23 @@ export function registerPublicListingRoutes(app: Express): void {
     });
 
     try {
+      if (sheetsPublicSlug.test(identifier)) {
+        const flyer = await resolveSheetsPublicFlyer(identifier, appOrigin);
+        if (!flyer) return res.status(404).type("html").send(buildPublicListingNotFoundHtml());
+        const [settings, branding] = await Promise.all([
+          getAgentPageSettingsRow(flyer.userId).catch(() => null),
+          storage.getAiBusinessKnowledge(flyer.userId).catch(() => undefined),
+        ]);
+        return res.type("html").send(buildPublicListingFlyerHtml({
+          publicLanguage: settings?.agentPageLanguage, listing: flyer.listing,
+          agent: { name: branding?.displayName || null, phone: branding?.publicPhone || null, avatarUrl: settings?.agentPageEnabled ? settings.avatarUrl : null,
+            brokerageName: branding?.businessName || null, bookingLink: null },
+          showingWhatsAppUrl: await flyerWhatsAppContact(flyer.userId, branding?.publicPhone || null, flyer.shareUrl, settings?.agentPageLanguage),
+          companyLogoUrl: branding?.companyLogo || null,
+          shareUrl: flyer.shareUrl, qrDataUrl: await QRCode.toDataURL(flyer.shareUrl),
+          allowStreetAddress: false, allowSearchIndexing: false, independentlyAuthorizedPhotos: true,
+        }));
+      }
       let flyerData = await getPublicListingFlyerData(identifier, appOrigin);
       logPublicListingShare("flyer_data_loaded", {
         identifier,
@@ -105,6 +125,9 @@ export function registerPublicListingRoutes(app: Express): void {
         publicLanguage,
         listing: inventoryRowToFlyerListing(flyerData.listing),
         agent: flyerData.agent,
+        showingWhatsAppUrl: await flyerWhatsAppContact(flyerData.listing.userId,
+          (await storage.getAiBusinessKnowledge(flyerData.listing.userId).catch(() => undefined))?.publicPhone ?? null,
+          flyerData.shareUrl, publicLanguage),
         shareUrl: flyerData.shareUrl,
         qrDataUrl,
         companyLogoUrl: flyerData.companyLogoUrl,

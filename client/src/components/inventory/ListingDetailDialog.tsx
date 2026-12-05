@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Home, Link2, Loader2, Sparkles } from "lucide-react";
+import { ExternalLink, Link2, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,14 +10,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { fetchInventoryMatchDraft } from "@/lib/inventoryDraftApi";
 import type { CopilotComposerInsert } from "@/lib/copilotComposerInsert";
 import {
   buildListingComposerMessage,
-  listingComposerDraftIncludesRequiredDetails,
 } from "@shared/inventory/inventoryComposerDraft";
 import {
   extractListingShareSegmentFromUrl,
@@ -71,6 +69,7 @@ function toPriceListingSummary(
 }
 
 type ListingDetail = {
+  shareUrl?: string;
   listing: {
     id: string;
     city: string | null;
@@ -98,6 +97,7 @@ export type ListingDetailDialogProps = {
   listingId: string | null;
   fallback: InventoryMatchListingSummary | null;
   matchReasons?: string[];
+  directShareAllowed?: boolean;
   opportunityType?: "new_listing" | "price_reduced";
   priceReductionLabel?: string | null;
   open: boolean;
@@ -111,6 +111,7 @@ export function ListingDetailDialog({
   listingId,
   fallback,
   matchReasons = [],
+  directShareAllowed,
   opportunityType,
   priceReductionLabel,
   open,
@@ -120,21 +121,23 @@ export function ListingDetailDialog({
 }: ListingDetailDialogProps) {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
+  const keepComposerFocus = useRef(false);
   const sheets = fallback?.sheets;
+  const canLoadListing = !sheets || directShareAllowed === true;
   const draftKey = open && listingId ? `${contactId}:${listingId}:${matchReasons.join("|")}:${opportunityType ?? ""}` : "";
 
-  const { data: listingData, isLoading: listingLoading } = useQuery({
+  const { data: fetchedListingData, isLoading: listingLoading } = useQuery({
     queryKey: ["/api/inventory/listings", listingId],
     queryFn: async () => {
       const res = await apiRequest("GET", `/api/inventory/listings/${listingId}`);
       return res.json() as Promise<ListingDetail>;
     },
-    enabled: open && !!listingId && !sheets,
+    enabled: open && !!listingId && canLoadListing,
     staleTime: 60_000,
   });
 
   const {
-    data: draftData,
+    data: fetchedDraftData,
     isLoading: draftLoading,
     isError: draftError,
     refetch: refetchDraft,
@@ -148,13 +151,15 @@ export function ListingDetailDialog({
         opportunityType,
         priceReductionLabel,
       }),
-    enabled: open && !!listingId && !!contactId && !!draftKey && !sheets,
+    enabled: open && !!listingId && !!contactId && !!draftKey && canLoadListing,
     staleTime: 120_000,
     retry: 1,
   });
 
-  const listing = sheets ? undefined : listingData?.listing;
-  const directShare = sheets ? undefined : listingData?.directShare;
+  const listingData = canLoadListing ? fetchedListingData : undefined;
+  const draftData = canLoadListing ? fetchedDraftData : undefined;
+  const listing = listingData?.listing;
+  const directShare = listingData?.directShare;
   const photo = listing?.photos?.[0]?.url ?? fallback?.thumbnailUrl ?? null;
   const city = listing?.city ?? fallback?.city;
   const state = listing?.state ?? fallback?.state;
@@ -241,55 +246,25 @@ export function ListingDetailDialog({
     matchReasons,
   ]);
 
-  const handleInsertDraft = useCallback(() => {
-    const draft = resolveComposerDraft();
-    if (!draft?.text || !listingId) return;
-
-    const includesRequired = listingComposerDraftIncludesRequiredDetails(draft.text, {
+  const title = sheets?.title || [city, state, sheets?.country].filter(Boolean).join(", ") || t("rgeMatching.listing");
+  const approvalDraft = draftData?.approvalDraft;
+  const previouslyShared = draftData?.previouslyShared === true;
+  const handleInsertDraft = () => {
+    if (!approvalDraft || !listingId || !directShare?.allowed || previouslyShared) return;
+    const inserted = onInsertComposerDraft?.({
+      text: approvalDraft.note,
       listingId,
-      priceCents,
-      beds: beds ?? null,
-      baths: baths ?? null,
-      city: city ?? null,
-      listingUrl,
-    }, { viewUrl: draft.viewUrl });
-    console.info(
-      "[ListingComposerDraft]",
-      JSON.stringify({
-        contactId,
-        listingId,
-        hasPrice: priceCents != null,
-        beds,
-        baths,
-        location: [city, state].filter(Boolean).join(", "),
-        viewUrl: draft.viewUrl,
-        hasPhoto: !!draft.primaryPhotoUrl,
-        includesRequiredDetails: includesRequired,
-        messageLength: draft.text.length,
-      }),
-    );
-
-    const inserted =
-      onInsertComposerDraft?.({
-        text: draft.text,
-        primaryPhotoUrl: draft.primaryPhotoUrl,
-        listingId,
-        preserveAiMode: true,
-      }) ?? false;
+      approvedProperty: { title, attachment: approvalDraft.attachment },
+      preserveAiMode: true,
+    });
     if (inserted) {
-      toast({ title: t("rgeMatching.inserted"), duration: 2000 });
+      keepComposerFocus.current = true;
       onOpenChange(false);
-    } else {
-      toast({
-        title: t("rgeMatching.insertError"),
-        description: t("rgeMatching.insertHelp"),
-        variant: "destructive",
-        duration: 3000,
-      });
     }
-  }, [resolveComposerDraft, listingId, contactId, listing?.publicSlug, priceCents, beds, baths, city, state, listingUrl, onInsertComposerDraft, onOpenChange, toast]);
+    else toast({ title: t("rgeMatching.insertError"), variant: "destructive" });
+  };
 
-  const showPreviewFlyer = shouldShowPreviewFlyerButton(listingId);
+  const showPreviewFlyer = sheets ? directShare?.allowed === true : shouldShowPreviewFlyerButton(listingId);
   const shareButton = getShareListingButtonState({
     listingId,
     directShare,
@@ -305,6 +280,11 @@ export function ListingDetailDialog({
   const handleShareListing = useCallback(async () => {
     if (!listingId) return;
     try {
+      if (listingData?.shareUrl) {
+        await navigator.clipboard.writeText(listingData.shareUrl);
+        toast({ title: t("rgeMatching.copied"), duration: 2000 });
+        return;
+      }
       const res = await apiRequest("POST", `/api/inventory/listings/${listingId}/share-link`);
       const data = (await res.json()) as { shareUrl?: string; error?: string };
       if (!res.ok || !data.shareUrl) {
@@ -319,10 +299,12 @@ export function ListingDetailDialog({
         duration: 3000,
       });
     }
-  }, [listingId, toast]);
+  }, [listingId, listingData?.shareUrl, toast, t]);
 
   const attributes = formatInventoryBedsBaths(beds ?? null, baths ?? null, t, i18n.language);
-  const composerPreview = sheets ? null : resolveComposerDraft();
+  const composerPreview = previouslyShared ? null : approvalDraft
+    ? { text: `${approvalDraft.note}\n\n${approvalDraft.attachment}` }
+    : sheets ? null : resolveComposerDraft();
   const matchBullets = draftData?.matchBullets ?? matchReasons;
   const showDraftContent = !draftLoading && !!composerPreview?.text;
   const showDraftRetry = !draftLoading && draftError && !composerPreview?.text;
@@ -330,26 +312,25 @@ export function ListingDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md p-0 overflow-hidden gap-0">
-        <ScrollArea className="max-h-[min(85vh,640px)]">
-          <div className="h-36 bg-gray-100">
-            {photo ? (
-              <img src={photo} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full items-center justify-center">
-                <Home className="h-8 w-8 text-gray-300" />
-              </div>
-            )}
-          </div>
-          <div className="p-4 space-y-3">
+      <DialogContent className="flex max-h-[90dvh] max-w-[700px] flex-col gap-0 overflow-hidden p-0"
+        onCloseAutoFocus={event => {
+          if (keepComposerFocus.current) event.preventDefault();
+          keepComposerFocus.current = false;
+        }}>
+        <div className="min-h-0 overflow-y-auto overscroll-contain">
+          {photo && <img src={photo} alt="" className="h-40 w-full object-cover sm:h-56" />}
+          <div className="space-y-4 p-5 sm:p-6">
             <DialogHeader className="space-y-1 text-start">
-              <DialogTitle className="text-base">
-                {sheets?.title || [city, state, sheets?.country].filter(Boolean).join(", ") || t("rgeMatching.listing")}
+              <DialogTitle className="pe-6 text-lg">
+                {title}
               </DialogTitle>
               <DialogDescription className="text-sm font-medium text-gray-900">
                 {formatInventoryPrice(priceCents, (sheets ? fallback : toPriceListingSummary(listing ?? fallback)) ?? undefined, undefined, { t, language: i18n.language })}
               </DialogDescription>
             </DialogHeader>
+            {previouslyShared && (
+              <p className="text-sm font-medium text-emerald-800" data-testid="listing-already-shared">{t("rgeMatching.previouslyShared")}</p>
+            )}
             {attributes && (
               <p className="text-xs text-gray-600">{attributes}</p>
             )}
@@ -365,10 +346,10 @@ export function ListingDetailDialog({
               </p>
             )}
             {listing?.description && (
-              <p className="text-xs text-gray-600 line-clamp-4 leading-relaxed" dir="auto">{listing.description}</p>
+              <p className="text-sm text-gray-600 line-clamp-4 leading-relaxed" dir="auto">{listing.description}</p>
             )}
 
-            {!sheets && (showPreviewFlyer || shareButton.show) && (
+            {(showPreviewFlyer || shareButton.show) && (
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 {showPreviewFlyer && (
                   <Button
@@ -399,7 +380,7 @@ export function ListingDetailDialog({
               </div>
             )}
 
-            {!sheets && contactId && listingId && (
+            {(!sheets || directShare?.allowed) && contactId && listingId && (
               <div
                 className="rounded-lg border border-violet-100 bg-violet-50/50 p-3 space-y-3"
                 data-testid="listing-ai-recommendation"
@@ -457,30 +438,30 @@ export function ListingDetailDialog({
                       <p className="text-[10px] font-medium text-gray-600 mb-1">
                         {t("rgeMatching.messagePreview")}
                       </p>
-                      <p className="text-[11px] text-gray-800 leading-relaxed whitespace-pre-wrap rounded-md bg-white/80 border border-violet-100/80 p-2.5" dir="auto">
+                      <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap break-words rounded-md bg-white/80 border border-violet-100/80 p-2.5" dir="auto">
                         {composerPreview.text}
                       </p>
-                      {primaryPhotoUrl && (
+                      {primaryPhotoUrl && !approvalDraft && (
                         <p className="text-[10px] text-gray-500 mt-1.5 leading-snug">
                           {t("rgeMatching.photoHelp")}
                         </p>
                       )}
                     </div>
 
-                    <Button
-                      size="sm"
-                      className="h-8 w-full text-xs"
-                      onClick={handleInsertDraft}
-                      data-testid="button-insert-listing-draft"
-                    >
-                      {t("rgeMatching.insert")}
-                    </Button>
                   </>
                 )}
               </div>
             )}
           </div>
-        </ScrollArea>
+        </div>
+        {onInsertComposerDraft && (directShare?.allowed ?? directShareAllowed) && (
+          <div className="shrink-0 border-t bg-white px-5 py-3 sm:px-6">
+            <Button type="button" className="w-full" disabled={!directShare?.allowed || !approvalDraft || previouslyShared}
+              onClick={handleInsertDraft} data-testid="button-insert-listing-draft">
+              {t("rgeMatching.insert")}
+            </Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

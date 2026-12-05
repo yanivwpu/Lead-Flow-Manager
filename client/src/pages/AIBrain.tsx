@@ -43,8 +43,6 @@ import {
 } from "@/components/aibrain/CustomerQuestions";
 
 interface AISettings {
-  rgeWhatsAppAutoEnabled?: boolean;
-  rgeWhatsAppAuto?: { installed: boolean; available: boolean; enabled: boolean; state: string; reason: string | null };
   aiMode: string;
   handoffKeywords: string[];
   aiPersona: string;
@@ -303,38 +301,6 @@ function AIBrainContent() {
     retry: false,
   });
   useMobileDataReadiness(!settingsLoading && !settingsError, settingsUpdatedAt);
-  const whatsappAuto = (aiSettings as AISettings | undefined)?.rgeWhatsAppAuto;
-  const whatsappHoldLabels: Record<string, string> = {
-    unverified_intent: t("brain3d.whatsappHold.unverified_intent"),
-    human_review: t("brain3d.whatsappHold.human_review"),
-    human_takeover: t("brain3d.whatsappHold.human_takeover"),
-    human_typing: t("brain3d.whatsappHold.human_typing"),
-    whatsapp_window_closed: t("brain3d.whatsappHold.whatsapp_window_closed"),
-    chatbot_owns_reply: t("brain3d.whatsappHold.chatbot_owns_reply"),
-    workflow_owns_reply: t("brain3d.whatsappHold.workflow_owns_reply"),
-    realtor_handoff_awaiting_time: t("brain3d.whatsappHold.realtor_handoff_awaiting_time"),
-    realtor_handoff_sent: t("brain3d.whatsappHold.realtor_handoff_sent"),
-    fair_housing_redirect_sent: t("brain3d.whatsappHold.fair_housing_redirect_sent"),
-    fair_housing_request_not_applied: t("brain3d.whatsappHold.fair_housing_request_not_applied"),
-    confidence_or_grounding: t("brain3d.whatsappHold.confidence_or_grounding"),
-    generation_unavailable: t("brain3d.whatsappHold.generation_unavailable"),
-    reply_policy_hold: t("brain3d.whatsappHold.reply_policy_hold"),
-    provider_auth_rejected: t("brain3d.whatsappHold.provider_auth_rejected"),
-    action_invalid_output: t("brain3d.whatsappHold.action_invalid_output"),
-    action_not_available: t("brain3d.whatsappHold.action_not_available"),
-    action_low_confidence: t("brain3d.whatsappHold.action_low_confidence"),
-    action_review_requested: t("brain3d.whatsappHold.action_review_requested"),
-    draft_fair_housing: t("brain3d.whatsappHold.draft_fair_housing"),
-    draft_ungrounded: t("brain3d.whatsappHold.draft_ungrounded"),
-    draft_repeats_context: t("brain3d.whatsappHold.draft_repeats_context"),
-    draft_out_of_scope: t("brain3d.whatsappHold.draft_out_of_scope"),
-    draft_verification_unavailable: t("brain3d.whatsappHold.draft_verification_unavailable"),
-    reply_context_changed: t("brain3d.whatsappHold.reply_context_changed"),
-    delivery_unknown: t("brain3d.whatsappHold.delivery_unknown"),
-    opt_out: t("brain3d.whatsappHold.opt_out"),
-    canned_reply_configured: t("brain3d.whatsappHold.canned_reply_configured"),
-    business_hours_policy: t("brain3d.whatsappHold.business_hours_policy"),
-  };
 
 
   const { data: businessKnowledge, isLoading: knowledgeLoading } = useQuery({
@@ -821,31 +787,6 @@ function AIBrainContent() {
                 <p className="text-xs text-slate-600" data-testid="text-whatsapp-ai-mode">
                   {t("brain3d.whatsappAiMode")}
                 </p>
-                {whatsappAuto?.installed && (
-                  <div className="space-y-2 rounded-lg border border-slate-200 p-3">
-                    <label className="flex items-center gap-2 text-sm font-medium">
-                      <input
-                        type="checkbox"
-                        data-testid="rge-whatsapp-unattended-opt-in"
-                        checked={whatsappAuto.enabled === true}
-                        disabled={saveSettingsMutation.isPending || (!whatsappAuto.available &&
-                          !whatsappAuto.enabled)}
-                        onChange={(event) => saveSettingsMutation.mutate({ rgeWhatsAppAutoEnabled: event.target.checked })}
-                      />
-                      {t("brain3d.whatsappUnattendedOptIn")}
-                    </label>
-                    <p className="text-xs text-slate-600">{t("brain3d.whatsappUnattendedHelp")}</p>
-                    <p className="text-xs font-medium text-slate-700" role="status">
-                      {whatsappAuto.state === "enabled"
-                        ? t("brain3d.whatsappUnattendedEnabled")
-                        : whatsappAuto.state === "unavailable"
-                          ? t("brain3d.whatsappUnattendedUnavailable") : t("brain3d.whatsappUnattendedPaused")}
-                      {whatsappAuto.reason && (
-                        <> · {whatsappHoldLabels[whatsappAuto.reason] ?? t("brain3d.whatsappHold.other")}</>
-                      )}
-                    </p>
-                  </div>
-                )}
                 {starterOnly && (
                   <p className="text-xs text-slate-500">
                     {t("brain3d.autoPlan")}

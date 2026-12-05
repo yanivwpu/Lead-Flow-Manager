@@ -1,3 +1,4 @@
+import type { projectPropertyTimeline } from "./rgePropertyTimeline";
 import { inboxWorkspaceId } from "./inboxWorkspaceContext";
 import type { RequestHandler } from "express";
 import type { Contact, Conversation, ActivityEvent } from "@shared/schema";
@@ -11,6 +12,7 @@ export function createContactDetailsHandler(deps: {
   getContact: (id: string, userId: string) => Promise<Contact | undefined>;
   getConversations: (id: string, userId: string) => Promise<Conversation[]>;
   getActivityEvents: (id: string, userId: string, limit: number) => Promise<ActivityEvent[]>;
+  projectPropertyTimeline?: typeof projectPropertyTimeline;
   isPrivacyLocked: (contact: Contact) => Promise<boolean>;
 }): RequestHandler {
   return async (req, res) => {
@@ -26,6 +28,7 @@ export function createContactDetailsHandler(deps: {
       const ownedEvents = events.filter(event => event.userId === inboxWorkspaceId(req));
       const orders = ownedEvents.filter(event => event.eventType === "shopify_order_created")
         .map(event => ({ id: event.id, ...projectShopifyOrder(event.eventData as Record<string, unknown>, event.createdAt) }));
+      const property = await deps.projectPropertyTimeline?.(contact.userId, contact.id, ownedEvents);
       const context = shopifyContactContext(contact);
       res.json({
         contact: {
@@ -43,7 +46,7 @@ export function createContactDetailsHandler(deps: {
         orders, shopify: context.linked || orders.length > 0,
         commerceCustomer: { store: context.store || orders[0]?.store || null, ordersCount: context.ordersCount, totalSpent: context.totalSpent },
         // Webhook payloads and automation internals are never returned to the browser.
-        activity: ownedEvents.map(event => {
+        activity: [...(property?.items ?? []), ...ownedEvents.filter(event => !property?.replaced.has(event.id)).map(event => {
           const item = { id: event.id, eventType: event.eventType, createdAt: event.createdAt };
           if (event.eventType !== "buyer_preference_updated") return item;
           const actor = (event.eventData as { actor?: unknown } | null)?.actor;
@@ -53,7 +56,7 @@ export function createContactDetailsHandler(deps: {
             conversationId: conversations.some(conversation => conversation.id === event.conversationId &&
               conversation.userId === contact.userId) ? event.conversationId : undefined,
           };
-        }),
+        })],
       });
     } catch {
       // Do not log raw customer records or privacy identities.

@@ -1,6 +1,7 @@
+import { validateRgeModelOutput, type RgeModelFailure, type RgeModelStage } from "./rgeModelValidation";
 import { z } from "zod";
 import { languageInstructionForConversation } from "@shared/conversationLanguage";
-import { sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
+import { isVerifiedUsBudgetSearch, sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { aiProvider } from "./aiProvider";
 import { housingFallback, isHousingAvailabilityFollowUp, type CriteriaFollowUp, type HousingContext, type HousingQuestion, type verifiedHousingHistory } from "./rgeWhatsAppConversation";
@@ -51,6 +52,8 @@ type DraftInput = {
   journey?: "market" | "showing" | "financing" | "process" | "documents" | "concern" | "closing";
   conditionalBudgetChanged?: boolean;
   confirmSavedCriteria?: boolean;
+  verifiedCountry?: string;
+  onValidation?: (stage: RgeModelStage, category: RgeModelFailure, outcome: "recovered" | "held") => void;
 };
 
 function literalFacts({ criteria, locale }: HousingContext): Record<string, string | undefined> {
@@ -72,24 +75,14 @@ function comparableReply(text: string) {
   return text.toLowerCase().normalize("NFKC").replace(/[\p{P}\s]+/gu, " ").trim();
 }
 
-function parseCompletion<T>(output: string | { content: string }, schema: z.ZodType<T>) {
-  try {
-    const parsed = schema.safeParse(JSON.parse(typeof output === "string" ? output : output.content));
-    if (parsed.success) return parsed.data;
-  } catch {
-    // A malformed provider response must reach the review path.
-  }
-  return null;
-}
-
-async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey, confirmSavedCriteria }: DraftInput) {
+async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey, confirmSavedCriteria, verifiedCountry }: DraftInput) {
   const facts = literalFacts(context);
   if (followUp && !followUp.alreadyKnown && !conditionalBudgetChanged) {
     delete facts.conditionalbudget;
     delete facts.budgetcondition;
   }
   const mentionsBudget = facts.budget && inquiry.toLowerCase().includes(facts.budget.toLowerCase());
-  const budgetTerms = mentionsBudget ? sheetsBudgetTerms([inquiry], true) : undefined;
+  const budgetTerms = mentionsBudget ? sheetsBudgetTerms([inquiry], true, isVerifiedUsBudgetSearch(verifiedCountry, context.criteria.geography, inquiry)) : undefined;
   const missingBudgetUnits = budgetTerms && (context.kind === "buyer" || context.kind === "rental")
     ? [...(!budgetTerms.currency ? ["currency"] : []),
       ...(context.kind === "rental" && !budgetTerms.period ? ["rental period"] : [])]
@@ -128,11 +121,13 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
     ].join("\n") },
     { role: "user", content: JSON.stringify(evidence) },
   ], { jsonMode: true, maxTokens: 240, timeoutMs: 10_000, logErrors: false }).catch(() => null);
-  if (!output) return { reason: "generation_unavailable" } as const;
-  const proposal = parseCompletion(output, proposedReply);
-  if (!proposal) {
-    return { reason: "action_invalid_output", recover: "format" } as const;
-  }
+  const result = validateRgeModelOutput(output, proposedReply);
+  if (result.failure) return {
+    reason: result.failure === "provider_unavailable" ? "generation_unavailable" : "action_invalid_output",
+    recover: result.failure === "provider_unavailable" ? "generation_unavailable" : "format",
+    validation: { stage: "draft", category: result.failure },
+  } as const;
+  const proposal = result.data;
   if (proposal.decision === "hold") {
     // The resolver requires accepted housing context for this exact standalone question.
     if ((context.kind === "buyer" || context.kind === "rental") && (availabilityRequest || isHousingAvailabilityFollowUp(inquiry))) {
@@ -190,8 +185,10 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
     ].join("\n") },
     { role: "user", content: JSON.stringify({ ...evidence, draft, questionTopic: question }) },
   ], { jsonMode: true, maxTokens: 80, timeoutMs: 10_000, logErrors: false }).catch(() => null);
-  const checked = review && parseCompletion(review, replyReview);
-  if (!checked) return { reason: "draft_verification_unavailable", recover: "review_unavailable" } as const;
+  const verification = validateRgeModelOutput(review, replyReview);
+  if (verification.failure) return { reason: "draft_verification_unavailable", recover: "review_unavailable",
+    validation: { stage: "review", category: verification.failure } } as const;
+  const checked = verification.data;
   if (checked.verdict === "repeats_context" && !briefConfirmation) {
     return { reason: "draft_repeats_context", recover: "review_repeat" } as const;
   }
@@ -224,6 +221,11 @@ export async function draftRgeWhatsAppReply(input: DraftInput): Promise<DraftRes
     }, input.followUp, input.questions, input.inquiry,
       input.history.filter(turn => turn.role === "assistant").at(-1)?.content, input.availabilityRequest);
   // The fallback is server-authored using verified criteria only. It goes through the same send gates.
-  if (fairHousingConcern(fallback.draft) || unsupportedLink.test(fallback.draft)) return { reason: result.reason };
+  const allowed = !fairHousingConcern(fallback.draft) && !unsupportedLink.test(fallback.draft);
+  const validation = result.validation ?? (result.recover !== "routine" && result.recover !== "availability"
+    ? { stage: result.recover.startsWith("review_") ? "review" as const : "draft" as const, category: "unsupported_evidence" as const }
+    : undefined);
+  if (validation) input.onValidation?.(validation.stage, validation.category, allowed ? "recovered" : "held");
+  if (!allowed) return { reason: result.reason };
   return { ...fallback, confidence: 1, recovery: `reply_fallback_${result.recover}` };
 }

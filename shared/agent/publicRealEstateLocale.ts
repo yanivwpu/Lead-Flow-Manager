@@ -53,6 +53,8 @@ export const publicRealEstateCopy = {
     "he": "אזור פעילות",
     "es": "Zona de servicio"
   },
+  "Request a showing": { es: "Solicitar una visita", he: "בקשת ביקור בנכס" },
+  "Contact Realtor": { es: "Contactar al agente", he: "יצירת קשר עם המתווך" },
   "Contact Agent": {
     "he": "יצירת קשר עם הסוכן",
     "es": "Contactar al agente"

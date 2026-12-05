@@ -256,7 +256,7 @@ test("profile publication, privacy, and inquiry identity retain their existing b
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       const card = page.locator(".agent-card");
       assert.equal(await card.getByRole("link", { name: publicPhone }).getAttribute("href"), "tel:+19545550100");
-      await card.getByRole("button", { name: "Contact Agent" }).click();
+      await card.getByRole("button", { name: "Request a showing" }).click();
       const dialog = page.getByRole("dialog", { name: "Contact Agent" });
       await dialog.waitFor();
       if (width === 390 || width === 1280) {
@@ -400,7 +400,7 @@ test("profile publication, privacy, and inquiry identity retain their existing b
   eligible = false;
   const fallback = await request(flyerPath);
   assert.equal(fallback.status, 200);
-  assert.match(await fallback.text(), /href="tel:\+19545550100">Contact Agent<\/a>/);
+  assert.match(await fallback.text(), /href="tel:\+19545550100">Contact Realtor<\/a>/);
   assert.equal((await postFlyer({ email: "flyer@example.test" })).status, 404);
   eligible = true;
   const limited = await Promise.all(Array.from({ length: 11 }, () => postFlyer({ email: "invalid" })));

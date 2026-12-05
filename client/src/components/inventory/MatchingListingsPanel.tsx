@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Heart, Loader2, Sparkles } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import type { InventoryMatchResult } from "@shared/inventory/inventoryMatchTypes";
@@ -81,6 +82,23 @@ export function MatchingListingsPanel({
   });
 
   const enabled = inventoryRelevant && !!contactId && !!inventoryStatus?.canUse;
+
+  const reviewUrl = `/api/contacts/${encodeURIComponent(contactId)}/inventory-matches/review`;
+  const [selected, setSelected] = useState<{ reviewId: string; ids: string[] }>();
+  const { data: reviewData } = useQuery<{ review: { id: string; listingIds: string[] } | null }>({
+    queryKey: [reviewUrl], enabled: enabled && isWorkspaceOwner, refetchInterval: 15_000,
+  });
+  const review = reviewData?.review;
+  const selectedIds = selected && selected.reviewId === review?.id ? selected.ids : [];
+  const approve = useMutation({
+    mutationFn: async (body: { reviewId: string; listingIds: string[] }) => apiRequest("POST", reviewUrl, body),
+    onSuccess: () => {
+      setSelected(undefined);
+      void queryClient.invalidateQueries({ queryKey: [reviewUrl] });
+      void queryClient.invalidateQueries({ predicate: query =>
+        query.queryKey.some(value => typeof value === "string" && value.includes("/messages")) });
+    },
+  });
 
   const {
     data, isLoading, isFetched, isError, error, isFetching, isPlaceholderData,
@@ -303,8 +321,20 @@ export function MatchingListingsPanel({
         >
           <div className="space-y-1.5" ref={cardsContainerRef}>
             {matches.map((match: InventoryMatchResult, index) => (
+              <div key={match.listingId}>
+                {review && match.directShareAllowed && review.listingIds.includes(match.listingId) && (
+                  <label className="mb-1 flex items-center gap-1.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(match.listingId)}
+                      disabled={approve.isPending || (selectedIds.length >= 3 && !selectedIds.includes(match.listingId))}
+                      onChange={event => setSelected({ reviewId: review.id, ids: event.target.checked
+                        ? [...selectedIds, match.listingId] : selectedIds.filter(id => id !== match.listingId) })}
+                    />
+                    {inboxText("inboxUi.selectPropertyToSend")}
+                  </label>
+                )}
               <InventoryMatchRecommendationCard
-                key={match.listingId}
                 contactId={contactId}
                 contactFirstName={contactFirstName}
                 match={match}
@@ -314,6 +344,7 @@ export function MatchingListingsPanel({
                 onInsertComposerDraft={onInsertComposerDraft}
                 layout="sidebar"
               />
+              </div>
             ))}
           </div>
 
@@ -321,6 +352,13 @@ export function MatchingListingsPanel({
             className="mt-3 flex flex-wrap gap-1.5"
             data-testid="inventory-match-controls"
           >
+            {review && selectedIds.length > 0 && (
+              <Button type="button" size="sm" disabled={approve.isPending}
+                onClick={() => approve.mutate({ reviewId: review.id, listingIds: selectedIds })}>
+                {inboxText("inboxUi.approveSelectedProperties")}
+              </Button>
+            )}
+            {approve.isError && <p role="alert" className="text-xs text-red-700">{inboxText("inboxUi.propertyApprovalFailed")}</p>}
             {canViewMore && (
               <Button
                 type="button"

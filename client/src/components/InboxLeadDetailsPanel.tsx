@@ -50,6 +50,7 @@ import {
   buildContextualNextActionsDetailed,
   buildCustomerInsights,
   buildCustomerSummaryBullets,
+  currentHousingSummary,
   buildSchedulingComposerDraft,
   composerSuggestionForAction,
   extractShowingTimingPhrase,
@@ -1383,8 +1384,17 @@ export function InboxLeadDetailsPanel({
       }));
   }, [businessKnowledge]);
 
+  const { data: inventoryStatus } = useQuery({
+    queryKey: ["/api/inventory/status/inbox"],
+    queryFn: fetchInboxInventoryStatus,
+    staleTime: 60_000,
+  });
+
+  const currentRgeSummary = primaryConversation?.channel === "whatsapp" &&
+    (workspaceIntelligence?.growthEngines?.rgeInstalled === true || inventoryStatus?.rgeInstalled === true);
+
   // AI Memory — AI-generated natural-language summary
-  const aiMemoryKey = messages.length > 0
+  const aiMemoryKey = !currentRgeSummary && messages.length > 0
     ? JSON.stringify([contact.id, primaryConversation?.id, messages.length])
     : null;
   const [aiMemoryResult, setAiMemoryResult] = useState<{ key: string; text: string } | null>(null);
@@ -1606,11 +1616,7 @@ export function InboxLeadDetailsPanel({
     [messages, businessKnowledge],
   );
 
-  const { data: inventoryStatus } = useQuery({
-    queryKey: ["/api/inventory/status/inbox"],
-    queryFn: fetchInboxInventoryStatus,
-    staleTime: 60_000,
-  });
+
 
   const pipelineStages = pipelineConfig?.stages ?? DEFAULT_PIPELINE_LAYOUT;
   const pipelineChoices = inboxPipelineChoices(
@@ -1975,8 +1981,15 @@ export function InboxLeadDetailsPanel({
   }, [contact.id, persistedBuyerProfile, buyerPrefChips, buyerMatchingTraceId]);
 
   const customerSummaryBullets = useMemo(
-    () =>
-      buildCustomerSummaryBullets({
+    () => {
+      if (currentRgeSummary) {
+        switch (currentHousingSummary(currentInboundForIntent)) {
+          case "callback": return [inboxText("inboxUi.callbackRequested")];
+          case "showing": return [inboxText("inboxUi.currentPropertyShowingRequested")];
+          default: return [];
+        }
+      }
+      return buildCustomerSummaryBullets({
         memoryParagraph: aiMemory,
         inboundText,
         budget: intel.budget,
@@ -1985,8 +1998,12 @@ export function InboxLeadDetailsPanel({
         intent: intel.intent,
         viewingIntent: stageSignals.viewingIntent,
         suppressCriteriaBullets: buyerPrefsHasCriteria,
-      }),
+      });
+    },
     [
+      currentRgeSummary,
+      currentInboundForIntent,
+      inboxText,
       aiMemory,
       inboundText,
       intel.budget,
@@ -2264,10 +2281,10 @@ export function InboxLeadDetailsPanel({
 
       {/* ══ COPILOT — distinct assistant region ═════════════════════════════════ */}
       <div
-        className="mx-2 mt-2 mb-2 flex min-h-0 shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm shadow-gray-900/[0.06] dark:border-gray-700 dark:bg-gray-900"
+        className="mx-2 mt-2 mb-2 flex min-h-0 shrink-0 flex-col rounded-xl border border-transparent"
       >
       <div
-        className="z-10 shrink-0 cursor-pointer border-b border-brand-green bg-brand-green text-white"
+        className="z-10 shrink-0 cursor-pointer rounded-t-xl border-b border-brand-green bg-brand-green text-white"
         onClick={() => onCopilotExpandedChange(!copilotExpanded)}
       >
         <div className="flex items-start gap-2 px-3 pt-2.5 pb-2">
@@ -2318,6 +2335,8 @@ export function InboxLeadDetailsPanel({
         </div>
       </div>
 
+      {/* Inset the lower shell so its border and shadow align with the header edges. */}
+      <div className="mx-px flex min-h-0 shrink-0 flex-col overflow-hidden rounded-b-xl border border-t-0 border-gray-200 bg-white shadow-sm shadow-gray-900/[0.06] dark:border-gray-700 dark:bg-gray-900">
       {/* Utilities (operational) — keep near top under header */}
       <div className="shrink-0 border-b border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-800">
         <div className="grid grid-cols-4 gap-1">
@@ -2887,6 +2906,7 @@ export function InboxLeadDetailsPanel({
           </div>
         </div>
         </div>
+      </div>
       </div>
       </div>
 

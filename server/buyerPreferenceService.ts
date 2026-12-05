@@ -1,7 +1,7 @@
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
-import { sheetsBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
+import { isVerifiedUsBudgetSearch, resolveHousingBudgetCurrency, sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
 import { budgetIsConditional } from "@shared/buyerPreferenceExtractionNormalize";
-import { buyerPreferenceEvidenceTranscript } from "@shared/buyerPreferenceEvidence";
+import { buyerPreferenceEvidenceTranscript, customerAuthoredText } from "@shared/buyerPreferenceEvidence";
 import { isInventoryContactEligible } from "./inventory/inventoryContactEligibility";
 /**
  * RGE Inventory Intelligence — buyer preference memory (Phase 1).
@@ -434,7 +434,8 @@ export async function mergeAndPersistBuyerPreferences(
       (!meta?.verifiedInbound && current.lastInboundAt && eventAt <= current.lastInboundAt) ||
       (meta?.verifiedInbound && current.lastInboundAt && eventAt < current.lastInboundAt) ||
       (current.agentConfirmedAt && eventAt <= current.agentConfirmedAt))) return current;
-  if (event && "content" in event && fairHousingConcern(event.content || "")) return current;
+  if (event && "content" in event && (fairHousingConcern(event.content || "") ||
+      (!meta?.agentConfirmed && await isDeliveredShortlistReaction(freshContact, event)))) return current;
   patch = { ...patch };
   if (event && "content" in event && budgetIsConditional(event.content || "")) {
     delete patch.priceMin;
@@ -445,14 +446,17 @@ export async function mergeAndPersistBuyerPreferences(
   const restart = !!searchText && supersedesBuyerSearch(searchText, patch, current);
   if (event && "content" in event && (patch.priceMin || patch.priceMax)) {
     const money = patch.priceMax ?? patch.priceMin!;
-    const terms = sheetsBudgetTerms([event.content ?? ""], true);
+    const country = patch.country ?? (!restart ? current.country : undefined);
+    const terms = sheetsBudgetTerms([money.evidence], true,
+      country?.source !== "inferred" && isVerifiedUsBudgetSearch(country?.value,
+        (patch.targetAreas ?? current.targetAreas)?.value[0], searchText));
     if (!restart && (current.priceMin?.source === "realtor" || current.priceMax?.source === "realtor" ||
         current.budgetCurrency?.source === "realtor" || current.budgetPeriod?.source === "realtor")) {
       delete patch.priceMin;
       delete patch.priceMax;
     } else {
-      patch.budgetCurrency = { ...money, value: terms.currency };
-      patch.budgetPeriod = { ...money, value: terms.period };
+      patch.budgetCurrency = { ...money, value: patch.budgetCurrency?.value ?? terms.currency };
+      patch.budgetPeriod = { ...money, value: patch.budgetPeriod?.value ?? sheetsBudgetTerms([searchText], true).period };
     }
   }
   if (eventAt) {
@@ -516,6 +520,11 @@ export async function mergeAndPersistBuyerPreferences(
   for (const key of meta?.clearFields ?? []) delete merged[key];
   for (const key of ["priceMin", "priceMax", "budgetCurrency", "budgetPeriod"] as const) {
     if (!merged.priceMin && !merged.priceMax) delete merged[key];
+  }
+  if (merged.budgetCurrency?.value === null && merged.budgetCurrency.source !== "realtor" &&
+      !meta?.clearFields?.includes("budgetCurrency")) {
+    const currency = resolveHousingBudgetCurrency(merged);
+    if (currency) merged.budgetCurrency = { ...merged.budgetCurrency, value: currency };
   }
   merged.profileStatus = deriveProfileStatus(merged);
   const changedFields = Object.keys(buyerPreferenceExtractionPatchSchema.shape).filter(name => {
@@ -689,6 +698,8 @@ export async function syncBuyerPreferencesForInboundMessage(input: {
   }
 
   let mergedProfile: BuyerPreferenceProfile | null = null;
+  const message = input.messageId ? await storage.getMessage(input.messageId) : undefined;
+  if (message && await isDeliveredShortlistReaction(freshContact, message)) return priorProfile;
   if (hasInventoryPreferenceSignals(input.inboundText)) {
     mergedProfile = await runFastPathHeuristicPreferenceUpdate(freshContact, input.inboundText, {
       conversationId: input.conversationId,
@@ -1044,6 +1055,38 @@ Rules:
   return patch;
 }
 
+/** A shortlist reaction belongs to the conversation, even if it names a price or amenity. */
+async function isDeliveredShortlistReaction(contact: Contact, incoming: Message) {
+  if (incoming.userId !== contact.userId || incoming.contactId !== contact.id || incoming.direction !== "inbound" ||
+      (incoming.generatedBy && incoming.generatedBy !== "human")) return false;
+  const { recoverDeliveredPropertyReaction } = await import("./rgePropertyReaction");
+  const reaction = recoverDeliveredPropertyReaction(customerAuthoredText(incoming.content ?? ""));
+  if (!reaction) return false;
+  const { propertyContinuationAnchor } = await import("./rgePropertyRecommendations");
+  const rows = await storage.getMessages(incoming.conversationId, 40);
+  const index = rows.findIndex(row => row.id === incoming.id);
+  return index >= 0 && !!await propertyContinuationAnchor(rows.slice(0, index + 1), incoming);
+}
+
+function groundBuyerExtractionToTurn(patch: BuyerPreferenceExtractionPatch, text: string) {
+  const original = customerAuthoredText(text).normalize("NFKC").toLowerCase();
+  for (const key of Object.keys(patch) as (keyof BuyerPreferenceExtractionPatch)[]) {
+    const quote = patch[key]?.evidence?.normalize("NFKC").toLowerCase().trim();
+    if (!quote || !original.includes(quote)) delete patch[key];
+  }
+  for (const key of ["priceMin", "priceMax"] as const) {
+    const field = patch[key];
+    if (field && !statedBudgetAmounts(field.evidence ?? "").includes(field.value)) delete patch[key];
+  }
+  if (budgetIsConditional(original)) {
+    // Only verified housing memory can split a conditional budget into separately evidenced amounts.
+    for (const key of ["priceMin", "priceMax", "budgetCurrency", "budgetPeriod", "pool", "mustHaves", "preferredAmenities", "dealBreakers"] as const) {
+      delete patch[key];
+    }
+  }
+  return patch;
+}
+
 export async function runBuyerPreferenceExtraction(
   userId: string,
   contactId: string,
@@ -1079,7 +1122,12 @@ export async function runBuyerPreferenceExtraction(
     return;
   }
 
-  const text = (options?.inboundText || "").trim();
+  const event = options?.messageId ? await storage.getMessage(options.messageId) : undefined;
+  if (options?.messageId && (!event || event.userId !== userId || event.contactId !== contactId ||
+      event.direction !== "inbound" || (event.generatedBy && event.generatedBy !== "human") ||
+      (options.conversationId && options.conversationId !== event.conversationId))) return;
+  if (event && await isDeliveredShortlistReaction(contact, event)) return;
+  const text = (event?.content ?? options?.inboundText ?? "").trim();
   if (text.length > 0) {
     const followupCommand = parseBuyerSearchCommand(text, readBuyerPreferenceProfile(contact));
     if (followupCommand.skipProfileUpdate) {
@@ -1107,8 +1155,10 @@ export async function runBuyerPreferenceExtraction(
   const profile = readBuyerPreferenceProfile(contact);
   const loaded = await loadConversationForExtraction(contactId, profile.activeSearchStartedAt);
   const { conversationId: latestConversationId, channel: latestChannel } = loaded;
-  const history = text && supersedesBuyerSearch(text, parseBuyerSearchCommand(text, profile).patch, profile)
-    ? [{ role: "user", content: text }] : loaded.history;
+  // Historical messages may provide conversational context but must not be
+  // reinterpreted as a fresh preference update on a later inbound turn.
+  const currentText = text || loaded.history.at(-1)?.content || "";
+  const history = currentText ? [{ role: "user", content: currentText }] : [];
 
   // Limited Use: never auto-send Gmail thread bodies to OpenAI via background extraction.
   if (shouldSkipAutomaticBuyerPreferenceLlmForChannel(latestChannel)) {
@@ -1151,7 +1201,7 @@ export async function runBuyerPreferenceExtraction(
   try {
     const freshForExisting = (await storage.getContact(contactId)) || contact;
     const existing = readBuyerPreferenceProfile(freshForExisting);
-    let patch = await extractPreferencesWithLlm(freshForExisting, history);
+    let patch = groundBuyerExtractionToTurn(await extractPreferencesWithLlm(freshForExisting, history), currentText);
     if (text) {
       const command = applyInboundSearchCommandOverrides(patch, text, existing);
       debugBuyerPreferenceLog("search_command_applied", {
@@ -1172,7 +1222,7 @@ export async function runBuyerPreferenceExtraction(
         });
       }
     }
-    if (patchFieldCount(patch) === 0) {
+    if (patchFieldCount(groundBuyerExtractionToTurn(patch, currentText)) === 0) {
       logTrigger("extraction_completed", {
         contactId,
         userId,

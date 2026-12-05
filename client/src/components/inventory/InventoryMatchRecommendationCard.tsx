@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useCallback, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Eye, Heart, Home, Loader2 } from "lucide-react";
+import { Eye, Heart, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { InventoryMatchResult } from "@shared/inventory/inventoryMatchTypes";
 import { apiRequest } from "@/lib/queryClient";
@@ -42,7 +42,6 @@ export function InventoryMatchRecommendationCard({
   const [detailOpen, setDetailOpen] = useState(false);
   const queryClient = useQueryClient();
   const recommendation = mapInventoryMatchToRecommendation(match, inboxText, i18n.language);
-  const isSidebar = layout === "sidebar";
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -75,18 +74,12 @@ export function InventoryMatchRecommendationCard({
       <RecommendationCard
         layout={layout}
         testId={`inventory-match-${match.listingId}`}
-        image={{
+        image={recommendation.imageSrc ? {
           src: recommendation.imageSrc,
           priority: imagePriority,
           onClick: viewListing,
           ariaLabel: inboxText("inboxUi.viewListing"),
-          fallback: (
-            <Home
-              className={cn("text-gray-300", isSidebar ? "h-8 w-8" : "h-6 w-6")}
-              aria-hidden
-            />
-          ),
-        }}
+        } : undefined}
         title={recommendation.title}
         subtitle={layout === "modal" ? recommendation.subtitle : null}
         primaryValue={recommendation.primaryValue}
@@ -125,6 +118,7 @@ export function InventoryMatchRecommendationCard({
         listingId={match.listingId}
         fallback={match.listing}
         matchReasons={match.reasons}
+        directShareAllowed={match.directShareAllowed}
         open={detailOpen}
         onOpenChange={setDetailOpen}
         onInsertComposerDraft={onInsertComposerDraft}

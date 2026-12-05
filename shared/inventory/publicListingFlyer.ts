@@ -29,6 +29,7 @@ export type PublicListingFlyerListing = {
   id: string;
   priceCents: number | null;
   currency?: string | null;
+  rentalPeriod?: "day" | "week" | "month" | "year";
   beds: number | null;
   baths: number | null;
   squareFeet: number | null;
@@ -63,8 +64,11 @@ export type PublicListingFlyerInput = {
   companyLogoUrl?: string | null;
   /** Same-origin public inquiry endpoint, supplied for eligible shares only. */
   inquiryPath?: string;
+  showingWhatsAppUrl?: string;
   /** When false, street address and map are withheld per MLS display rules. */
   allowStreetAddress?: boolean;
+  /** These photos were independently authorized and filtered by the inventory source. */
+  independentlyAuthorizedPhotos?: boolean;
   /** When false, page should not be indexed (address display restricted). */
   allowSearchIndexing?: boolean;
 };
@@ -514,10 +518,6 @@ export function renderListingErrorOpenGraphTags(): string {
   ].join("\n  ");
 }
 
-function isValidBookingLink(link: string | null | undefined): link is string {
-  return typeof link === "string" && /^https?:\/\//i.test(link.trim());
-}
-
 function buildGoogleMapsUrl(listing: PublicListingFlyerListing): string | null {
   const lat = normalizeFlyerCoordinate(listing.latitude);
   const lng = normalizeFlyerCoordinate(listing.longitude);
@@ -661,10 +661,11 @@ function buildFlyerBottomRow(text: FlyerText,
   companyLogoUrl: string | null,
   allowStreetAddress: boolean,
   inquiryPath?: string,
+  showingWhatsAppUrl?: string,
 ): string {
   const mapCol = allowStreetAddress ? renderMapColumn(text, listing) : `<div class="bottom-col bottom-col-map bottom-col-empty" aria-hidden="true"></div>`;
   const qrCol = renderQrColumn(text, qrDataUrl);
-  const agentCard = renderAgentCard(text, agent, companyLogoUrl, inquiryPath);
+  const agentCard = renderAgentCard(text, agent, companyLogoUrl, inquiryPath, showingWhatsAppUrl);
   const agentCol = agentCard
     ? `<div class="bottom-col bottom-col-agent">${agentCard}</div>`
     : `<div class="bottom-col bottom-col-agent bottom-col-empty" aria-hidden="true"></div>`;
@@ -786,29 +787,22 @@ function renderGallery(text: FlyerText,
   </section>`;
 }
 
-function renderAgentActions(text: FlyerText, agent: PublicListingFlyerAgent, inquiryPath?: string): string {
-  const bookingHref = isValidBookingLink(agent.bookingLink) ? agent.bookingLink.trim() : null;
-  const phoneHref = publicAgentPhoneHref(agent.phone);
-  const contactClass = bookingHref ? "btn agent-cta-secondary" : "btn btn-primary agent-cta";
-  const buttons: string[] = [];
-
-  if (bookingHref) {
-    buttons.push(
-      `<a class="btn btn-primary agent-cta" href="${escapeHtml(bookingHref)}" target="_blank" rel="noopener noreferrer">${text("Schedule Showing")}</a>`,
-    );
-  }
-  if (inquiryPath) buttons.push(`<button type="button" class="${contactClass}" id="open-listing-inquiry">${text("Contact Agent")}</button>`);
-  else if (phoneHref) buttons.push(`<a class="${contactClass}" href="${escapeHtml(phoneHref)}">${text("Contact Agent")}</a>`);
-
-  if (buttons.length === 0) return "";
-  return `<div class="agent-actions">${buttons.join("")}</div>`;
-}
-
-function agentInitials(agent: PublicListingFlyerAgent): string {
-  const source = agent.name || agent.brokerageName || "W";
-  const parts = source.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase();
-  return source.charAt(0).toUpperCase();
+function renderAgentActions(text: FlyerText, agent: PublicListingFlyerAgent, inquiryPath?: string, showingWhatsAppUrl?: string): string {
+  const phone = publicAgentPhoneHref(agent.phone);
+  const whatsApp = showingWhatsAppUrl && /^https:\/\/wa\.me\/[1-9]\d{7,14}\?text=/u.test(showingWhatsAppUrl) ? showingWhatsAppUrl : undefined;
+  const actions: string[] = [];
+  const inquiry = (label: string, style: string) =>
+    `<button type="button" class="btn ${style}" data-open-listing-inquiry>${label}</button>`;
+  const link = (url: string, label: string, style: string) =>
+    `<a class="btn ${style}" href="${escapeHtml(url)}">${label}</a>`;
+  const showing = text("Request a showing");
+  const contact = text("Contact Realtor");
+  if (whatsApp) actions.push(link(whatsApp, showing, "btn-primary agent-cta"));
+  else if (inquiryPath) actions.push(inquiry(showing, "btn-primary agent-cta"));
+  else if (phone) actions.push(link(phone, showing, "btn-primary agent-cta"));
+  if (phone) actions.push(link(phone, contact, "agent-cta-secondary"));
+  else if (inquiryPath) actions.push(inquiry(contact, "agent-cta-secondary"));
+  return actions.length ? `<div class="agent-actions">${actions.join("")}</div>` : "";
 }
 
 function renderListingInquiry(text: FlyerText, inquiryPath: string, language: string): string {
@@ -830,7 +824,9 @@ function renderListingInquiry(text: FlyerText, inquiryPath: string, language: st
       var form = dialog.querySelector("form");
       var status = document.getElementById("listing-inquiry-status");
       var submit = form.querySelector('button[type="submit"]');
-      document.getElementById("open-listing-inquiry").addEventListener("click", function () { dialog.showModal(); });
+      document.querySelectorAll("[data-open-listing-inquiry]").forEach(function (button) {
+        button.addEventListener("click", function () { dialog.showModal(); });
+      });
       document.getElementById("close-listing-inquiry").addEventListener("click", function () { dialog.close(); });
       form.addEventListener("submit", async function (event) {
         event.preventDefault();
@@ -873,9 +869,9 @@ function renderAgentCard(text: FlyerText,
   agent: PublicListingFlyerAgent,
   companyLogoUrl: string | null,
   inquiryPath?: string,
+  showingWhatsAppUrl?: string,
 ): string {
   const phoneHref = publicAgentPhoneHref(agent.phone);
-  const bookingHref = isValidBookingLink(agent.bookingLink) ? agent.bookingLink.trim() : null;
   const companyLogo = renderCompanyLogo(companyLogoUrl);
   const hasAgent =
     agent.name ||
@@ -884,16 +880,16 @@ function renderAgentCard(text: FlyerText,
     agent.avatarUrl ||
     companyLogo ||
     inquiryPath ||
-    bookingHref;
+    showingWhatsAppUrl;
   if (!hasAgent) return "";
 
   const avatar = agent.avatarUrl
     ? `<img class="agent-avatar" src="${escapeHtml(agent.avatarUrl)}" alt="" />`
-    : `<div class="agent-avatar placeholder" aria-hidden="true">${escapeHtml(agentInitials(agent))}</div>`;
+    : "";
 
   const lines: string[] = [];
   if (agent.name) lines.push(`<p class="agent-name">${escapeHtml(agent.name)}</p>`);
-  if (!companyLogo && agent.brokerageName) {
+  if (agent.brokerageName) {
     lines.push(`<p class="agent-brokerage">${escapeHtml(agent.brokerageName)}</p>`);
   }
   if (agent.phone) {
@@ -908,7 +904,7 @@ function renderAgentCard(text: FlyerText,
     ${avatar}
     <div class="agent-body">
       ${lines.join("")}
-      ${renderAgentActions(text, agent, inquiryPath)}
+      ${renderAgentActions(text, agent, inquiryPath, showingWhatsAppUrl)}
     </div>
     ${companyLogo ? `<div class="agent-logo-footer">${companyLogo}</div>` : ""}
   </div>`;
@@ -1038,8 +1034,18 @@ function flyerCurrency(listing: PublicListingFlyerListing): string {
 function localizedFlyerPrice(listing: PublicListingFlyerListing, language: string): string {
   if (listing.priceCents == null) return "";
   const currency = flyerCurrency(listing);
+  if (listing.rentalPeriod) {
+    const units = {
+      en: { day: "day", week: "week", month: "month", year: "year" },
+      es: { day: "día", week: "semana", month: "mes", year: "año" },
+      he: { day: "יום", week: "שבוע", month: "חודש", year: "שנה" },
+    };
+    const amount = new Intl.NumberFormat(publicRealEstateLocale(language), { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 })
+      .format(listing.priceCents / 100);
+    return `${amount} / ${units[publicRealEstateLanguage(language)][listing.rentalPeriod]}`;
+  }
   if (language === "en" && currency === "USD") return formatListingPriceForComposer(listing.priceCents) ?? "";
-  const price = new Intl.NumberFormat(publicRealEstateLocale(language), { style: "currency", currency })
+  const price = new Intl.NumberFormat(publicRealEstateLocale(language), { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 })
     .format(listing.priceCents / 100);
   return resolveFlyerListingLabel(listing) === "FOR RENT"
     ? publicRealEstateText(language, "{price}/mo", { price }) : price;
@@ -1055,6 +1061,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
     qrDataUrl,
     companyLogoUrl = null,
     inquiryPath,
+    showingWhatsAppUrl,
     allowStreetAddress: allowStreetOverride,
     allowSearchIndexing: allowIndexOverride,
   } = input;
@@ -1067,7 +1074,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
   const allowSearchIndexing = allowIndexOverride === true;
   // Provider image URLs may themselves contain a street address.
   const seoListing = allowStreetAddress ? listing : { ...listing, photos: [] };
-  const photos = pickFlyerHeroPhotos(parsePhotos(seoListing.photos));
+  const photos = pickFlyerHeroPhotos(parsePhotos(input.independentlyAuthorizedPhotos ? rawListing.photos : seoListing.photos));
   const openGraph = buildListingOpenGraphMeta({ listing: seoListing, agent, shareUrl, publicLanguage: language });
   const structuredDataJson = buildListingStructuredDataJson({ listing: seoListing, agent, shareUrl, publicLanguage: language });
   const listingLabel = text(resolveFlyerListingLabel(listing));
@@ -1094,7 +1101,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
     : "";
 
   const propertyHeaderHtml = renderPropertyHeader(text, listing, price, sqft, hoa, yearBuilt);
-  const bottomRowHtml = buildFlyerBottomRow(text, listing, qrDataUrl, agent, companyLogoUrl, allowStreetAddress, inquiryPath);
+  const bottomRowHtml = buildFlyerBottomRow(text, listing, qrDataUrl, agent, companyLogoUrl, allowStreetAddress, inquiryPath, showingWhatsAppUrl);
   const complianceAttributionHtml = renderListingComplianceAttribution(text,
     listing.listingCompliance,
     agent.brokerageName,
@@ -1329,9 +1336,9 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
       margin-top: 16px;
       align-items: stretch;
     }
-    @media (min-width: 640px) {
+    @media screen and (min-width: 768px) {
       .flyer-bottom-row {
-        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.05fr) minmax(0, 1.15fr);
+        grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
         gap: 14px;
       }
     }
@@ -1408,6 +1415,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
       text-align: center;
     }
     .bottom-col-qr { align-items: center; }
+    @media screen { .bottom-col-qr { display: none; } }
     .bottom-col-qr .bottom-col-heading { text-align: center; width: 100%; }
     .agent-card {
       display: flex;
@@ -1650,7 +1658,12 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
       .powered-by { font-size: 7pt; }
       a { color: inherit; text-decoration: none; }
     }
-    @media (max-width: 480px) {
+    @media screen and (max-width: 767px) {
+      .bottom-col-qr { display: none; }
+      .flyer-bottom-row { grid-template-columns: 1fr; gap: 10px; }
+      .agent-card { min-height: 0; }
+    }
+    @media screen and (max-width: 480px) {
       .listing-banner { font-size: 0.9375rem; padding: 8px 20px 8px 14px; }
       .gallery-nav { width: 34px; height: 34px; }
       .key-stat-sep { margin: 0 6px; }

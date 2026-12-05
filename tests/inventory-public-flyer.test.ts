@@ -119,7 +119,7 @@ assert(html.includes("gallery:has(.print-photo-strip) .hero-wrap { height: 3.85i
 assert(html.includes("FOR SALE"), "for sale header label");
 assert(!html.includes("Active"), "no MLS status on flyer");
 assert(html.includes("Jane Agent"), "agent name");
-assert(html.includes("Contact Agent"), "agent CTA");
+assert(html.includes("Contact Realtor"), "agent CTA");
 assert(html.includes("Powered by WhachatCRM"), "powered-by footer");
 assert(html.includes("listing-banner"), "for sale banner");
 assert(html.includes("gallery-banner-anchor"), "banner anchored to hero gallery");
@@ -161,7 +161,7 @@ const bookingHtml = buildPublicListingFlyerHtml({
   shareUrl: "https://app.whachatcrm.com/share/listings/x",
   qrDataUrl: "data:image/png;base64,TEST",
 });
-assert(bookingHtml.includes("Schedule Showing"), "primary booking CTA");
+assert(bookingHtml.includes("Request a showing"), "primary booking CTA");
 
 const ogMeta = buildListingOpenGraphMeta({
   listing,

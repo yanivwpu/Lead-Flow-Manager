@@ -1,3 +1,11 @@
+import { projectPropertyTimeline } from "../server/rgePropertyTimeline";
+import { propertyOutreachDraft, propertyProfileFingerprint, verifiedPropertyFirstName } from "../server/rgePropertyRecommendations";
+import { resumeAiControl } from "../shared/webchatAiPolicy";
+import { findExplicitBudgetAmount, resolveHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
+import { readFileSync } from "node:fs";
+import { findMatchingListingsForContact } from "../server/inventory/inventoryMatchingService";
+import { buildPublicListingFlyerHtml } from "../shared/inventory/publicListingFlyer";
+import { resolveSheetsPublicFlyer } from "../server/inventory/googleSheetsPublicShare";
 import { MetaWhatsAppTextSendError, parseMetaStatusWebhook } from "../server/userMeta";
 import { onInboxEvent } from "../server/inboxRealtimeBus";
 import { notifyUser, presenceOriginAllowed, setupPresenceServer } from "../server/presence";
@@ -10,13 +18,16 @@ import { beforeInboxProviderDispatch, coordinatedSend, replyState } from "../ser
 import { inboxSendRuntime } from "../server/inboxDispatchFence";
 import { aiProvider } from "../server/aiProvider";
 import { sql } from "drizzle-orm";
+import { approvePropertyReview, getPropertyReview } from "../server/rgePropertyRecommendations";
+import { processAutomationTimerJob } from "../server/automationTimerHandlers";
+import { processPropertyFollowUp, recordConfirmedPropertyDelivery } from "../server/rgePropertyFollowUp";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
 import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
 import { normalizeBuyerPreferenceProfile, type BuyerPreferenceProfile } from "../shared/buyerPreferenceSchema";
 import { heuristicPatchFromInboundText } from "../shared/buyerPreferenceExtractionNormalize";
 import { isConversationHandoffActive } from "../shared/handoffActivity";
 import { buildBuyerPreferenceSearchChips } from "../shared/buyerPreferenceDisplay";
-import { applyManualBuyerPreferencePatch, mergeAndPersistBuyerPreferences } from "../server/buyerPreferenceService";
+import { applyManualBuyerPreferencePatch, mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile, runBuyerPreferenceExtraction } from "../server/buyerPreferenceService";
 import { extractBuyerMatchCriteria, passesMatchingPoolHardGates, type MatchListingInput } from "../shared/inventory/inventoryMatchScoring";
 import type { Contact } from "../shared/schema";
 import type { Message } from "../shared/schema";
@@ -28,6 +39,7 @@ import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, processRgeWhat
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { db } from "../drizzle/db";
+import { activityEvents } from "../shared/schema";
 import { storage } from "../server/storage";
 import { subscriptionService } from "../server/subscriptionService";
 import type { AutomationTimerJob } from "../shared/schema";
@@ -55,6 +67,24 @@ test("natural buyer inquiries yield grounded drafts without changing their locat
   assert.match(groundedBuyerSuggestion("Busco una casa unifamiliar en Miami con 3 dormitorios.") ?? "", /zona: Miami, dormitorios: 3/);
   assert.match(groundedBuyerSuggestion("אני מחפש בית חד-משפחתי במיאמי עם 3 חדרים") ?? "", /אזור: מיאמי, חדרי שינה: 3/);
   assert.equal(groundedBuyerSuggestion("I only want a single-family house in Miami without children nearby"), null);
+});
+
+test("US dollar forms, explicit US searches and international ambiguity retain distinct meanings", () => {
+  for (const evidence of ["$850,000 US", "850,000 US dollars", "USD 850,000"]) {
+    assert.deepEqual(sheetsBudgetTerms([evidence], true), { currency: "USD", period: null });
+  }
+  assert.equal(findExplicitBudgetAmount("My budget is 850,000 US dollars"), "850,000 US dollars");
+  assert.equal(sheetsBudgetTerms(["$850,000"], true, true).currency, "USD");
+  assert.equal(sheetsBudgetTerms(["$850,000"], true).currency, null);
+  assert.equal(sheetsBudgetTerms(["$850,000 US or CAD 900,000"], true, true).currency, null);
+  assert.equal(sheetsBudgetTerms(["€900 per month"], true, true).currency, "EUR");
+  const field = <T>(value: T) => ({ value, source: "explicit" as const, confidence: 1, updatedAt: "2026-12-04" });
+  const profile = normalizeBuyerPreferenceProfile({
+    schemaVersion: 1, country: field("United States"), priceMax: { ...field(850000), evidence: "$850,000" },
+    budgetCurrency: field(null),
+  });
+  assert.equal(resolveHousingBudgetCurrency(profile), "USD");
+  assert.equal(resolveHousingBudgetCurrency({ ...profile, country: field("Canada") }), null);
 });
 
 test("current-turn real estate intent, neutrality and accessibility in three languages", () => {
@@ -588,13 +618,20 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const history = [prior, failed, delivered, inbound];
   let rows: object[] = [...history];
   let outcome = "";
-  let settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: true };
+  let settings = { aiMode: "full_auto", rgeWhatsAppAutoEnabled: true, rgePropertyAutoSend: false };
   const activity: Array<{ eventType: string; conversationId: string; eventData: unknown }> = [];
   let providerCalls = 0;
   let selectReview = true;
   let replaying = false;
   let returningCustomerReplay = false;
   let memoryReplay = false;
+  const livePropertyTurns = new Set<string>();
+  const liveJourneyTurns = new Set<string>();
+  const validatedJourneyTurns = new Set<string>();
+  let malformedPropertyTurn: string | undefined;
+  let malformedPropertyAttempts = 0;
+  const forcedContinuations = new Map<string, number>();
+  const interpretedLivePropertyTurns = new Set<string>();
   const useMemoryProvider = () => memoryReplay && process.env.RGE_LIVE_MEMORY_REGRESSION === "1";
   const useConfiguredProvider = () => process.env.RGE_LIVE_PROVIDER_REGRESSION === "1" ||
     (returningCustomerReplay && process.env.RGE_LIVE_PROVIDER_REGRESSION === "returning");
@@ -614,7 +651,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
   t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true, metaPhoneNumberId: "test-phone-id" }));
   t.mock.method(storage, "getMessages", async (_id, limit) => rows.slice(-(limit ?? 12)));
-  t.mock.method(storage, "getMessage", async (id) => rows.find(row => (row as Message).id === id));
+  const archivedDelivery = new Map<string, Message>();
+  t.mock.method(storage, "getMessage", async (id) => rows.find(row => (row as Message).id === id) ?? archivedDelivery.get(id));
   t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
   t.mock.method(storage, "getAiBusinessKnowledge", async () => undefined);
   t.mock.method(storage, "incrementAiUsage", async () => undefined);
@@ -624,6 +662,26 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (forcedContinuations.has(context.inquiry) && messages[0].content.startsWith("Interpret")) {
+      forcedContinuations.set(context.inquiry, forcedContinuations.get(context.inquiry)! + 1);
+      return '{"decision":"continue"}'; // Valid JSON with no required property intent.
+    }
+    if (process.env.RGE_LIVE_QA_JOURNEY === "1" && liveJourneyTurns.has(context.inquiry)) {
+      const output = await configuredComplete(_capability, messages, options);
+      validatedJourneyTurns.add(context.inquiry);
+      return output;
+    }
+    if (malformedPropertyTurn === context.inquiry && messages[0].content.startsWith("Interpret")) {
+      malformedPropertyAttempts++;
+      return "{";
+    }
+    if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1" && livePropertyTurns.has(context.inquiry) &&
+        (_capability === "extraction" || messages[0].content.startsWith("Interpret"))) {
+      const output = await configuredComplete(_capability, messages, options);
+      interpretedLivePropertyTurns.add(context.inquiry);
+      console.info("Configured provider processed a synthetic availability request");
+      return output;
+    }
     if (_capability === "extraction") {
       if (useMemoryProvider()) {
         try {
@@ -705,10 +763,13 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.after(() => pg.close());
   const fixtureDb = drizzle(pg);
   await pg.exec(`
+    SET TIME ZONE 'UTC';
+    CREATE TABLE users (id text primary key, deletion_requested_at timestamp);
+    INSERT INTO users VALUES ('owner', NULL);
     CREATE TABLE ai_settings (user_id text, ai_mode text, rge_whatsapp_auto_enabled boolean);
     INSERT INTO ai_settings VALUES ('owner', 'full_auto', true);
     CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text,
-      contact_id text, direction text, status text, conversation_id text);
+      contact_id text, direction text, status text, conversation_id text, content text, generation_meta jsonb, delivered_at timestamp, read_at timestamp);
     CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean, buyer_preference_profile jsonb);
     INSERT INTO contacts (id, user_id, automations_paused) VALUES ('contact', 'owner', false);
     CREATE TABLE conversations (id text PRIMARY KEY, user_id text, contact_id text, channel text,
@@ -736,6 +797,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     CREATE TRIGGER fail_handoff_pause BEFORE UPDATE OF ai_control ON conversations
       FOR EACH ROW EXECUTE FUNCTION fail_handoff_operation('pause');
     CREATE TABLE marketing_suppressions (workspace_user_id text, email_normalized text, scope text, reason text);
+    CREATE TABLE inbox_presence_sessions (workspace_id text, room_id text, expires_at timestamp, typing_until timestamp);
     CREATE TABLE inbox_send_attempts (id text PRIMARY KEY, sequence bigserial, workspace_id text, contact_id text,
       conversation_id text, actor_id text, scope text, fingerprint text, state text DEFAULT 'reserved',
       result jsonb, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
@@ -780,7 +842,13 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "updateMessage", async (id, patch) => {
     rows = rows.map(row => (row as Message).id === id ? { ...row, ...patch } : row);
   });
-  t.mock.method(storage, "updateConversation", async (_id, patch) => { Object.assign(conversation, patch); return conversation; });
+  t.mock.method(storage, "updateConversation", async (id, patch) => {
+    if ("aiControl" in patch) {
+      await pg.query("UPDATE conversations SET ai_control = $1::jsonb WHERE id = $2", [JSON.stringify(patch.aiControl), id]);
+    }
+    Object.assign(conversation, patch);
+    return conversation;
+  });
   Object.assign(contact, { whatsappId: "15550000001" });
   const service = new (channelService.constructor as new () => typeof channelService)();
   t.mock.method(service, "getEnabledChannels", async () => ["whatsapp"]);
@@ -795,7 +863,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const receipt = { provider: "meta", sender: "15550000001", destination: "test-phone-id", receivedAtMs: now.getTime() } as const;
   rows = [...history];
   await fixtureDb.transaction(async (tx) => {
-    await tx.execute(sql`INSERT INTO messages VALUES ('inbound', ${now.toISOString()}::timestamp, NULL,
+    await tx.execute(sql`INSERT INTO messages (id,created_at,generated_by,user_id,contact_id,direction,status,conversation_id) VALUES ('inbound', ${now.toISOString()}::timestamp, NULL,
       'owner', 'contact', 'inbound', 'received', 'conversation')`);
     await stageWhatsAppReply(tx, inbound as Message, receipt, false);
   });
@@ -876,7 +944,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     const message = { ...inbound, id: "replay-in-" + ++sequence, content: text, createdAt } as Message;
     outboundId = "replay-out-" + sequence;
     await fixtureDb.transaction(async (tx) => {
-      await tx.execute(sql`INSERT INTO messages VALUES (${message.id}, ${createdAt.toISOString()}::timestamp, NULL,
+      await tx.execute(sql`INSERT INTO messages (id,created_at,generated_by,user_id,contact_id,direction,status,conversation_id) VALUES (${message.id}, ${createdAt.toISOString()}::timestamp, NULL,
         'owner', 'contact', 'inbound', 'received', 'conversation')`);
       await stageWhatsAppReply(tx, message, { ...receipt, receivedAtMs: createdAt.getTime() }, false);
     });
@@ -1228,10 +1296,501 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.equal(matching.priceMax, 900);
 
 
+  const previousInventoryFlag = process.env.INVENTORY_CONNECTOR_ENABLED;
+  process.env.INVENTORY_CONNECTOR_ENABLED = "true";
+  t.after(() => {
+    if (previousInventoryFlag === undefined) delete process.env.INVENTORY_CONNECTOR_ENABLED;
+    else process.env.INVENTORY_CONNECTOR_ENABLED = previousInventoryFlag;
+  });
+  const confirmProperty = async (batch: Message) => {
+    const deliveredAt = new Date(Date.now() - 5 * 60_000);
+    await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,generation_meta) VALUES ($1,now(),$2,$3,'outbound','sent',$4,$5::jsonb)",
+      [batch.id, batch.userId, batch.contactId, batch.conversationId, JSON.stringify(batch.generationMeta)]);
+    assert.equal(await recordConfirmedPropertyDelivery(batch, { status: "delivered", deliveredAt }), true);
+    assert.equal(await recordConfirmedPropertyDelivery(batch, { status: "read", readAt: new Date() }), true);
+    rows[rows.length - 1] = { ...batch, status: "read", deliveredAt };
+    const jobs = (await pg.query<AutomationTimerJob & { runMs: string }>(
+      `SELECT id, user_id AS "userId", kind, extract(epoch FROM run_at)*1000 AS "runMs", dedup_key AS "dedupKey", payload
+       FROM automation_timer_jobs WHERE kind = 'rge_property_follow_up' AND payload->>'deliveredMessageId' = $1`, [batch.id],
+    )).rows;
+    assert.equal(jobs.length, 1, "delivery and read receipts create a single follow-up");
+    assert.equal(Number(jobs[0].runMs), deliveredAt.getTime() + 5 * 60_000);
+    const reviewId = (batch.generationMeta as { propertyReviewId: string }).propertyReviewId;
+    const [review] = (await pg.query<{ status: string; message_id: string }>(
+      "SELECT event_data->>'status' AS status, event_data->>'deliveredMessageId' AS message_id FROM activity_events WHERE id = $1", [reviewId],
+    )).rows;
+    assert.deepEqual(review, { status: "delivered", message_id: batch.id });
+    return jobs[0];
+  };
+  t.mock.method(channelService, "sendMessage", integrated.send);
+  const reviewedId = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const automatedId = "22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const publicSlug = "sheet-" + "a".repeat(43);
+  for (const key of ["RGE_GOOGLE_SHEETS_CLIENT_ID", "RGE_GOOGLE_SHEETS_CLIENT_SECRET", "TWILIO_ENCRYPTION_KEY",
+      "RGE_GOOGLE_SHEETS_PILOT_WORKSPACE_IDS"] as const) {
+    const previous = process.env[key];
+    if (key === "RGE_GOOGLE_SHEETS_PILOT_WORKSPACE_IDS") delete process.env[key];
+    else process.env[key] = "synthetic-fixture";
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  await pg.exec("CREATE TABLE integrations(id varchar primary key); CREATE TABLE ai_business_knowledge(user_id varchar primary key, publish_listings_publicly boolean);");
+  for (const name of ["0031_inventory_sources", "0032_inventory_listings", "0033_contact_inventory_saved_matches",
+    "0038_inventory_listing_flyer_fields", "0041_inventory_listing_public_slug",
+    "0045_inventory_listing_compliance", "0046_inventory_publication_controls"]) {
+    await pg.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
+  }
+  await pg.exec(`ALTER TABLE inventory_listings ALTER COLUMN price_cents TYPE bigint, ADD COLUMN previous_price_cents bigint,
+    ADD COLUMN last_price_change_at timestamp, ADD COLUMN sync_alert_status text NOT NULL DEFAULT 'existing';`);
+  const syncedAt = new Date().toISOString();
+  await pg.query("INSERT INTO inventory_sources (id,user_id,provider,connection_status,last_sync_at,last_sync_status,config) VALUES ('mls','owner','mls_grid','connected',$1,'success','{}'), ('sheet','owner','google_sheets','connected',$1,'success',$2)",
+    [syncedAt, JSON.stringify({ grant: "test-grant", attestation: { actor: "owner", version: 1 }, datasetGeneration: "fixture",
+      dataset: { version: 1, mappedHeaders: {}, mapping: {} }, sync: { mode: "active", lastSuccess: syncedAt } })]);
+  const compliance = { provider: "mls_grid", mlgCanView: true, internetDisplay: true,
+    listOfficeName: "Fixture office", mlsSourceName: "Fixture feed", mlsListingId: "AB123" };
+  await pg.query(`INSERT INTO inventory_listings(id,user_id,source_id,provider,provider_listing_id,status,price_cents,
+    currency,city,country,beds,baths,property_type,listing_details,listing_compliance,synced_at)
+    VALUES ($1,'owner','mls','mls_grid','AB123','active',100000,'EUR','Barcelona','ES',2,1,'condo',$2,$3,$4)`,
+    [reviewedId, JSON.stringify({ listingTransactionType: "rent", pool: true }), JSON.stringify(compliance), syncedAt]);
+  // Keep the Sheets listing unavailable until the first approval succeeds.
+  await pg.query(`INSERT INTO inventory_listings(id,user_id,source_id,provider,provider_listing_id,status,
+    currency,city,country,beds,baths,property_type,listing_details,synced_at,public_slug,description,listing_url,features,photos)
+    VALUES ($1,'owner','sheet','google_sheets','fixture:private-sheet-id','inactive',
+      'EUR','Barcelona','ES',2,1,'condo',$2,$3,$4,'private-inventory-description','https://docs.google.com/spreadsheets/d/private-sheet','["pool"]',$5)`,
+    [automatedId, JSON.stringify({ listingTransactionType: "rent", sheets: { originalPropertyId: "private-sheet-id",
+      originalPrice: { amount: "1040", currency: "EUR", rentalPeriod: "month" }, publicShare: true, publicPhotos: true } }), syncedAt, publicSlug,
+      JSON.stringify([{ url: "https://images.example.org/fixture.jpg", order: 0 },
+        { url: "https://docs.google.com/spreadsheets/d/private-sheet.jpg", order: 1 },
+        { url: "https://images.example.org/private.jpg?token=private-token", order: 2 }])]);
+  let matchRequests = 0;
+  const matchProperties: typeof findMatchingListingsForContact = (contactId, workspace, options) => {
+    matchRequests++;
+    return findMatchingListingsForContact(contactId, workspace, options);
+  };
+  Object.assign(integrated, { matchProperties });
+  livePropertyTurns.add("Do you have anything available?");
+  await ingest("Do you have anything available?");
+  assert.equal(matchRequests, 1, "retry does not invoke matching again after acceptance");
+  assert.match((rows.at(-1) as Message).content ?? "", /flagged.*review|marqué.*revise|בדיקת/iu);
+  assert.ok(!(rows.at(-1) as Message).content?.includes(reviewedId));
+  const reviews = await pg.query<{ event_data: { status: string } }>(
+    "SELECT event_data FROM activity_events WHERE event_data->>'kind' = 'rge_property_recommendation_review'",
+  );
+  assert.deepEqual(reviews.rows.map(row => row.event_data.status), ["pending_approval"]);
+
+  const review = await getPropertyReview("owner", "contact");
+  assert.ok(review);
+  assert.equal(await getPropertyReview("other-workspace", "contact"), undefined);
+  const beforeApproval = providerCalls;
+  outboundId = "approved-batch";
+  const approvalDependencies = { match: matchProperties, send: integrated.send };
+  assert.equal((await approvePropertyReview("owner", "owner", "contact", review.id, [reviewedId], approvalDependencies)).success, true);
+  assert.equal((await approvePropertyReview("owner", "owner", "contact", review.id, [reviewedId], approvalDependencies)).success, true);
+  assert.equal(providerCalls, beforeApproval + 1, "review retry never sends a second batch");
+  assert.equal(((rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string }).propertyDeliveryMode, "approved");
+  assert.equal(Boolean((await aiControl()).paused), false, "approval does not take over the conversation");
+  const approvedTimer = await confirmProperty(rows.at(-1) as Message);
+  assert.equal(await getPropertyReview("owner", "contact"), undefined);
+  outboundId = "approved-property-follow-up";
+  await processAutomationTimerJob(approvedTimer);
+  assert.equal(outcome, "completed");
+  assert.equal(providerCalls, beforeApproval + 2, "approved recommendations get a follow-up in review mode");
+
+
+  await pg.query("UPDATE inventory_listings SET status = CASE WHEN id = $1 THEN 'active' ELSE 'inactive' END", [automatedId]);
+  const flyer = await resolveSheetsPublicFlyer(publicSlug, "https://app.example.com");
+  assert.ok(flyer);
+  const flyerPayload = JSON.stringify(flyer.listing);
+  assert.doesNotMatch(flyerPayload, /private-sheet|private-inventory|private-token|docs[.]google[.]com/);
+  assert.deepEqual(flyer.listing.photos, [{ url: "https://images.example.org/fixture.jpg", order: 0 }]);
+  assert.equal(flyer.listing.rentalPeriod, "month");
+  const mobileFlyer = buildPublicListingFlyerHtml({ listing: flyer.listing, shareUrl: flyer.shareUrl,
+    qrDataUrl: "data:image/png;base64,AAAA", allowStreetAddress: false, allowSearchIndexing: false, independentlyAuthorizedPhotos: true,
+    agent: { name: "Fixture Realtor", brokerageName: "Fixture Brokerage", phone: null, avatarUrl: null, bookingLink: null },
+  });
+  assert.match(mobileFlyer, /@media screen and \(max-width: 767px\) \{\s*\.bottom-col-qr \{ display: none/);
+  assert.match(mobileFlyer, /@media print/);
+  assert.match(mobileFlyer, /Fixture Realtor/);
+  assert.match(mobileFlyer, /Fixture Brokerage/);
+  assert.match(mobileFlyer, /images\.example\.org\/fixture\.jpg/);
+  assert.doesNotMatch(mobileFlyer, /private-sheet|private-inventory|private-token|docs[.]google[.]com/);
+  await pg.query(`UPDATE inventory_listings SET listing_details =
+    jsonb_set(listing_details, '{sheets,publicPhotos}', 'false') WHERE id = $1`, [automatedId]);
+  assert.deepEqual((await resolveSheetsPublicFlyer(publicSlug, "https://app.example.com"))?.listing.photos, []);
+  await pg.query(`UPDATE inventory_listings SET listing_details =
+    jsonb_set(listing_details, '{sheets,publicPhotos}', 'true') WHERE id = $1`, [automatedId]);
+  settings = { ...settings, rgePropertyAutoSend: true };
+  // Add a new verified rental request after the human-approved send.
+  const rentalAvailability = "¿Hay apartamentos disponibles?";
+  continuationFixtures.set(rentalAvailability, continued({}, false, true));
+  livePropertyTurns.add(rentalAvailability);
+  await ingest("Quiero alquilar un apartamento en Barcelona.");
+  await ingest(rentalAvailability);
+  const automatic = rows.at(-1) as Message;
+  assert.equal((automatic.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
+  assert.match(automatic.content ?? "", /1[.,\s]?040.*EUR|EUR.*1[.,\s]?040/iu);
+  assert.ok(!automatic.content?.includes(automatedId));
+  const scheduled = await confirmProperty(automatic);
+  await ingest("Sí.");
+  assert.match((rows.at(-1) as Message).content ?? "", /anoté tu interés en una visita/iu);
+  const callsAfterReaction = providerCalls;
+  await processPropertyFollowUp(scheduled);
+  assert.equal(outcome, "property_follow_up_superseded");
+  assert.equal(providerCalls, callsAfterReaction);
+
+  const selection = await pg.query<{ listing_id: string }>(
+    "SELECT event_data->>'selectedPropertyId' AS listing_id FROM activity_events WHERE event_data ? 'selectedPropertyId' AND event_data->>'selectedPropertyId' IS NOT NULL",
+  );
+  assert.deepEqual(selection.rows.map(row => row.listing_id), [automatedId]);
+
+  await pg.query("UPDATE inventory_listings SET features = '[]' WHERE id = $1", [automatedId]);
+  const missingPool = await findMatchingListingsForContact("contact", "owner", {
+    includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds: [automatedId],
+  });
+  assert.equal(missingPool.matches.length, 0, "the conditional EUR cap requires the property amenity");
+  await pg.query("UPDATE inventory_listings SET status = 'inactive' WHERE id = $1", [automatedId]);
+  assert.equal(await resolveSheetsPublicFlyer(publicSlug, "https://app.example.com"), undefined);
+  const currentProfile = await readProfile();
+
+  await resetJourney();
+  const hebrewRental = "אני רוצה לשכור דירה בברצלונה";
+  const hebrewAvailability = "יש לכם נכסים זמינים?";
+  assert.ok(currentProfile);
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb WHERE id = 'contact'", [JSON.stringify(currentProfile)]);
+  extractionFixtures.set(hebrewRental, {
+    transactionIntent: field("rent", "לשכור"),
+    targetAreas: field(["ברצלונה"], "ברצלונה"),
+  });
+  continuationFixtures.set(hebrewAvailability, continued({}, false, true));
+  livePropertyTurns.add(hebrewAvailability);
+  await ingest(hebrewRental);
+  await ingest(hebrewAvailability);
+  assert.match((rows.at(-1) as Message).content ?? "", /לא הצלחתי לאמת נכסים/);
+  await pg.query("UPDATE inventory_listings SET status = 'active', city = 'ברצלונה', features = '[\"pool\"]' WHERE id = $1",
+    [automatedId]);
+  await ingest(hebrewAvailability);
+  const hebrewBatch = rows.at(-1) as Message;
+  assert.match(hebrewBatch.content ?? "", /מצאתי נכס/);
+  assert.equal((hebrewBatch.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
+  const hebrewJob = await confirmProperty(hebrewBatch);
+  outboundId = "hebrew-property-follow-up";
+  const beforeFollowUp = providerCalls;
+  await pg.exec("INSERT INTO inbox_presence_sessions VALUES ('owner', 'conversation', now()+interval '2 minutes', now()+interval '1 minute')");
+  await processPropertyFollowUp(hebrewJob);
+  assert.equal(outcome, "property_follow_up_blocked");
+  assert.equal(providerCalls, beforeFollowUp);
+  await pg.exec("DELETE FROM inbox_presence_sessions");
+  await processPropertyFollowUp(hebrewJob);
+  assert.equal(outcome, "completed");
+  assert.equal(providerCalls, beforeFollowUp + 1);
+  assert.match((rows.at(-1) as Message).content ?? "", /הנכס הזה מצא חן/);
+  await processPropertyFollowUp(hebrewJob);
+  assert.equal(providerCalls, beforeFollowUp + 1);
+  if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1") {
+    assert.deepEqual([...interpretedLivePropertyTurns].sort(), [...livePropertyTurns].sort());
+  }
+
+
+
+
   await applyManualBuyerPreferencePatch("owner", "contact", {
     bedsMin: { ...field(2, "manual correction"), source: "explicit" },
   });
   assert.equal((await readProfile())?.bedsMin?.source, "realtor");
+
+  await resetJourney();
+  const purchase = "I want to buy a three-bedroom house in Fort Lauderdale, Florida. My budget is $850,000. I hope to move in three months.";
+  extractionFixtures.set(purchase, {
+    country: field("United States", "Fort Lauderdale, Florida"),
+    targetAreas: field(["Fort Lauderdale"], "Fort Lauderdale"),
+  });
+  liveJourneyTurns.add(purchase);
+  await ingest(purchase);
+  const initialUs = await readProfile();
+  assert.equal(initialUs?.budgetCurrency?.value, "USD");
+  assert.equal(initialUs?.budgetPeriod?.value, null);
+  assert.ok(initialUs?.budgetCurrency);
+  const legacyUsBudget = { ...initialUs, budgetCurrency: { ...initialUs.budgetCurrency, value: null } };
+  assert.deepEqual(resolveHousingBudgetTerms(legacyUsBudget), { currency: "USD", period: null });
+  assert.deepEqual(resolveHousingBudgetTerms({ ...legacyUsBudget,
+    transactionIntent: { ...legacyUsBudget.transactionIntent!, value: "rent" } }), { currency: "USD", period: null });
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(legacyUsBudget)]);
+  assert.match(String(initialUs?.moveTimeline?.value), /^(?:in )?three months$/i);
+  assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /when are you hoping to move|\b(?:what|which) currency\b/i);
+
+  const saleListings = [
+    { id: "33333333-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "TEST-001", price: 695_000, pool: false },
+    { id: "44444444-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "QA-06", price: 800_000, pool: false },
+    { id: "55555555-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "QA-07", price: 850_000, pool: false },
+    { id: "66666666-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "QA-08", price: 875_000, pool: true },
+    { id: "77777777-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "NO-POOL", price: 890_000, pool: false },
+    { id: "88888888-aaaa-4aaa-8aaa-aaaaaaaaaaaa", listing: "PRIVATE", price: 790_000, pool: false },
+  ];
+  const [victoria, coralRidge, imperialPoint, poolHouse] = saleListings;
+  for (const { id, listing, price, pool } of saleListings) {
+    await pg.query(`INSERT INTO inventory_listings(id,user_id,source_id,provider,provider_listing_id,status,
+      currency,city,country,beds,baths,property_type,listing_details,synced_at,public_slug,features)
+      VALUES ($1,'owner','sheet','google_sheets',$2,$3,'USD','Fort Lauderdale','US',3,2,'house',$4,$5,$6,$7)`,
+    [id, "fixture:" + listing, listing === "TEST-001" ? "active" : "inactive",
+      JSON.stringify({ listingTransactionType: "sale", sheets: { originalPropertyId: listing,
+        originalPrice: { amount: String(price), currency: "USD" }, publicShare: listing !== "PRIVATE",
+        title: listing === "QA-06" ? "Coral Ridge House" : listing === "QA-08" ? "Fort Lauderdale Pool House" : undefined } }),
+      syncedAt, "sheet-" + id[0].repeat(43), JSON.stringify(pool ? ["pool"] : [])]);
+  }
+  const combined = "Just to clarify, my budget is $850,000 US, or up to $900,000 US if the house has a pool can you show me matching properties?";
+  continuationFixtures.set(combined, continued({ budget: "$900,000 US", budgetCondition: "if the house has a pool" }, false, true));
+  settings = { ...settings, rgePropertyAutoSend: false };
+  livePropertyTurns.add(combined);
+  liveJourneyTurns.add(combined);
+  if (process.env.RGE_LIVE_PROPERTY_REGRESSION !== "1" && process.env.RGE_LIVE_QA_JOURNEY !== "1") malformedPropertyTurn = combined;
+  await ingest(combined);
+  if (malformedPropertyTurn) assert.equal(malformedPropertyAttempts, 2);
+  if (process.env.RGE_LIVE_PROPERTY_REGRESSION === "1" && process.env.RGE_LIVE_QA_JOURNEY !== "1") assert.ok(interpretedLivePropertyTurns.has(combined));
+  const confirmedBudgets = await readProfile();
+  assert.equal(confirmedBudgets?.priceMax?.value, 850000);
+  assert.equal(confirmedBudgets?.budgetCurrency?.value, "USD");
+  assert.deepEqual(confirmedBudgets?.conditionalBudgets?.value, [
+    { maximum: 900000, condition: "if the house has a pool", currency: "USD", period: null },
+  ]);
+  assert.equal(confirmedBudgets?.pool?.value, undefined);
+  assert.equal(extractBuyerMatchCriteria(normalizeBuyerPreferenceProfile(confirmedBudgets)).poolBudgetMax, 900000);
+  const reviewReply = rows.at(-1) as Message;
+  const reviewMeta = reviewReply.generationMeta as { propertyDeliveryMode?: string; listingIds: string[]; validationFailures?: unknown[] };
+  assert.equal(reviewMeta.propertyDeliveryMode, undefined);
+  assert.deepEqual(reviewMeta.listingIds, []);
+  assert.doesNotMatch(reviewReply.content ?? "", /\/share\/listings/);
+  const manualReview = await getPropertyReview("owner", "contact");
+  assert.ok(manualReview);
+  assert.deepEqual(manualReview.recommendations.map(match => match.listingId), [victoria.id]);
+  if (malformedPropertyTurn && process.env.RGE_LIVE_QA_JOURNEY !== "1") assert.ok(reviewMeta.validationFailures?.length);
+
+  outboundId = "victoria-approved";
+  const previewMatch = await findMatchingListingsForContact("contact", "owner", {
+    includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds: [victoria.id], limit: 1,
+  });
+  const preview = propertyOutreachDraft(previewMatch.matches, manualReview.locale, false, "John");
+  assert.ok(preview);
+  assert.match(preview.note, /^Hi John,/);
+  const prospect = { id: "contact", userId: "owner", name: "John Smith" };
+  const introduction = (content: string) => [{ ...(rows.find(row => row.direction === "inbound") as Message), content }];
+  assert.equal(verifiedPropertyFirstName(prospect, introduction("My name is John Smith."), conversation.id), "John");
+  assert.equal(verifiedPropertyFirstName(prospect, introduction("Me llamo John Smith."), conversation.id), "John");
+  assert.equal(verifiedPropertyFirstName(prospect, introduction("שמי John Smith."), conversation.id), "John");
+  assert.equal(verifiedPropertyFirstName(prospect, introduction("Thank you, John Smith."), conversation.id), undefined);
+  assert.equal(verifiedPropertyFirstName({ ...prospect, name: "Acme Realty" }, introduction("My name is Acme Realty."), conversation.id), undefined);
+  const manualOutreach = { ...approvalDependencies, outreach: {
+    conversationId: conversation.id, attemptId: "fixture-outreach", note: "Would you like more details?", attachment: preview.attachment,
+  }};
+  await assert.rejects(approvePropertyReview("owner", "owner", "contact", undefined, [victoria.id], {
+    ...manualOutreach, outreach: { ...manualOutreach.outreach, note: "Visit https://unapproved.example/listing" },
+  }), /property_outreach_invalid/);
+  await assert.rejects(approvePropertyReview("owner", "owner", "contact", undefined, [victoria.id], {
+    ...manualOutreach, outreach: { ...manualOutreach.outreach, attachment: "https://unapproved.example/listing" },
+  }), /property_inventory_changed/);
+  assert.equal((await approvePropertyReview("owner", "owner", "contact", undefined, [victoria.id], manualOutreach)).success, true);
+  assert.match((rows.at(-1) as Message).content ?? "", /^Would you like more details\?/);
+  const victoriaBatch = rows.at(-1) as Message;
+  assert.equal(victoriaBatch.content, `${manualOutreach.outreach.note}\n\n${preview.attachment}`);
+  assert.match(victoriaBatch.content ?? "", /695,000(?!\.)/);
+  assert.equal(Boolean((await aiControl()).paused), false);
+  await confirmProperty(victoriaBatch);
+
+  await pg.exec("UPDATE inventory_listings SET status = 'active' WHERE provider_listing_id LIKE 'fixture:QA-%' OR provider_listing_id IN ('fixture:NO-POOL', 'fixture:PRIVATE')");
+  settings = { ...settings, rgePropertyAutoSend: true };
+  await pg.query("UPDATE conversations SET ai_control = $1::jsonb", [JSON.stringify(resumeAiControl(await aiControl()))]);
+  activity.unshift({ eventType: "ai_resumed", conversationId: conversation.id, eventData: {} });
+  const deliveredHistory = [...rows];
+  const personalMessage = "Are you free to talk about dinner tonight?";
+  continuationFixtures.set(personalMessage, { decision: "hold" });
+  liveJourneyTurns.add(personalMessage);
+  await ingest(personalMessage, "skip");
+  rows = [...deliveredHistory];
+  const verifiedProfile = await readProfile();
+  malformedPropertyTurn = undefined;
+  const moreRequests = [
+    "Do you have anything else?", "None of these.", "Can you show me more?", "Any other options?",
+    "What else is available?", "I don't like this one.", "Do you have something similar?",
+    "¿Me puedes enseñar otras opciones?", "אפשר לראות עוד אפשרויות?",
+    "Thank you! Do you have any other properties that match my requirements?",
+  ];
+  for (const request of moreRequests) {
+    rows = [...deliveredHistory];
+    await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(verifiedProfile)]);
+    if (request === moreRequests.at(-1)) {
+      // Replay the live retry after an unanswered inbound from the prior deployment.
+      const template = deliveredHistory.find(message => (message as Message).direction === "inbound") as Message;
+      const createdAt = new Date(victoriaBatch.createdAt!.getTime() + 1);
+      rows.push({ ...template, id: "previous-unanswered-request", createdAt, content: request });
+    }
+    continuationFixtures.set(request, { ...continued(), propertyIntent: "more_options" });
+    if (["Do you have anything else?", "None of these.", "¿Me puedes enseñar otras opciones?", "אפשר לראות עוד אפשרויות?"].includes(request)) {
+      forcedContinuations.set(request, 0);
+    } else {
+      liveJourneyTurns.add(request);
+    }
+    await ingest(request);
+    const sentProperty = (rows.at(-1) as Message).generationMeta as { propertyDeliveryMode: string; listingIds: string[] };
+    assert.equal(sentProperty.propertyDeliveryMode, "auto", request);
+    assert.deepEqual(new Set(sentProperty.listingIds), new Set([coralRidge.id, imperialPoint.id, poolHouse.id]), request);
+    if (request.startsWith("¿")) assert.match((rows.at(-1) as Message).content ?? "", /^Encontré más opciones/);
+    if (request.startsWith("אפשר")) assert.match((rows.at(-1) as Message).content ?? "", /^מצאתי עוד כמה אפשרויות/);
+  }
+  const additionalBatch = rows.at(-1) as Message;
+  assert.match(additionalBatch.content ?? "", /875,000/);
+  assert.doesNotMatch(additionalBatch.content ?? "", /695,000|890,000|790,000/);
+  const additionalTimer = await confirmProperty(additionalBatch);
+  const confirmedHistory = [...rows];
+  const poolQuestion = "Which one has a pool?";
+  continuationFixtures.set(poolQuestion, { ...continued(), propertyIntent: "pool" });
+  liveJourneyTurns.add(poolQuestion);
+  await ingest(poolQuestion);
+  const poolIndex = ((additionalBatch.generationMeta as { listingIds: string[] }).listingIds.indexOf(poolHouse.id) + 1).toString();
+  assert.ok((rows.at(-1) as Message).content?.includes("Verified pool in the list I sent: " + poolIndex));
+  rows = [...confirmedHistory];
+  const poolQuestionRecovery = "Which property has a pool?";
+  forcedContinuations.set(poolQuestionRecovery, 0);
+  await ingest(poolQuestionRecovery);
+  assert.ok((rows.at(-1) as Message).content?.includes("Verified pool in the list I sent: " + poolIndex));
+  rows = confirmedHistory;
+  outboundId = "additional-property-follow-up";
+  await processAutomationTimerJob(additionalTimer);
+  assert.equal(outcome, "completed");
+  const followUpHistory = [...rows];
+  const deliveredIds = (additionalBatch.generationMeta as { listingIds: string[] }).listingIds;
+  const interests = [
+    ["Yes, I'd love to see it.", undefined], ["Yes please.", undefined], ["I'm interested.", undefined],
+    ["Can I see both?", undefined], ["Sí, me gustaría ver una.", undefined],
+    ["כן בבקשה.", undefined],
+  ] as const;
+  // An actual Meta follow-up anchors every reaction independently.
+  for (const [text] of interests) {
+    rows = [...followUpHistory];
+    forcedContinuations.set(text, 0);
+    await ingest(text);
+    assert.match((rows.at(-1) as Message).content ?? "", /Which property|Qué propiedad|איזה נכס/iu, text);
+    assert.equal(forcedContinuations.get(text), 2);
+  }
+  const clarifyingHistory = [...rows];
+  for (const [text, listingId] of [
+    ["I like the third one.", deliveredIds[2]],
+    ["The one with the pool.", poolHouse.id],
+    ["I like Coral Ridge House.", coralRidge.id],
+    ["I'd like to visit the one at $850,000.", imperialPoint.id],
+    ["La primera.", deliveredIds[0]],
+    ["אשמח לראות את השלישי.", deliveredIds[2]],
+  ]) {
+    rows = [...clarifyingHistory];
+    forcedContinuations.set(text, 0);
+    await ingest(text);
+    assert.match((rows.at(-1) as Message).content ?? "", /showing interest|interés en una visita|התעניינות שלך בביקור/iu, text);
+    assert.ok((await handoffEvents()).some(row => row.eventData.showingInterest === true &&
+      row.eventData.deliveredMessageId === additionalBatch.id && row.eventData.selectedPropertyId === listingId), text);
+    assert.equal(forcedContinuations.get(text), 2);
+  }
+  rows = [...clarifyingHistory];
+  const flyerUrl = additionalBatch.content?.match(/https:\/\/[^\s]+/u)?.[0];
+  assert.ok(flyerUrl);
+  const showingCta = `I’d like to request a showing for this property: ${flyerUrl}`;
+  forcedContinuations.set(showingCta, 0);
+  await ingest(showingCta);
+  const specificReply = rows.at(-1) as Message;
+  assert.match(specificReply.content ?? "", /Fort Lauderdale.*USD.*[0-9]/u);
+  assert.ok((await handoffEvents()).some(row => row.eventData.inboundMessageId === (rows.at(-2) as Message).id &&
+    row.eventData.selectedPropertyId === deliveredIds[0]));
+  rows = [...followUpHistory];
+  const liveInterest = "I'd like to tour one of these.";
+  continuationFixtures.set(liveInterest, { ...continued(), propertyIntent: "showing" });
+  liveJourneyTurns.add(liveInterest);
+  await ingest(liveInterest);
+  assert.match((rows.at(-1) as Message).content ?? "", /Which property/);
+  rows = [...followUpHistory];
+  const personalReaction = "I like talking about dinner.";
+  forcedContinuations.set(personalReaction, 0);
+  await ingest(personalReaction, "skip");
+  assert.equal(forcedContinuations.get(personalReaction), 2);
+  assert.ok([...forcedContinuations.values()].every(attempts => attempts === 2));
+  if (process.env.RGE_LIVE_QA_JOURNEY === "1") {
+    assert.deepEqual([...validatedJourneyTurns].sort(), [...liveJourneyTurns].sort());
+  }
+
+  // Reproduce the live sequence after a restart. The question still points to
+  // the delivered shortlist in storage, outside the recent-message window.
+  const followUpReply = followUpHistory.at(-1) as Message;
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  archivedDelivery.set(additionalBatch.id, { ...additionalBatch, status: "delivered", createdAt: minutesAgo(51) });
+  const historicalReaction = { ...inbound, id: "prior-schema-mismatch", createdAt: minutesAgo(35),
+    content: "Yes I’d like to see it." } as Message;
+  const historicalFailed = { ...followUpReply, id: "previous-failed-attempt", status: "failed", createdAt: minutesAgo(34),
+    generationMeta: { source: "rge_whatsapp_ai_reply", inboundMessageId: historicalReaction.id } } as Message;
+  const persistedQuestion = { ...followUpReply, createdAt: minutesAgo(45) };
+  const resumedHistory = [persistedQuestion, historicalReaction, historicalFailed];
+  const profileBeforeShowing = (await readProfile())!;
+  const damagedProfile = { ...profileBeforeShowing,
+    priceMax: { ...profileBeforeShowing.priceMax!, value: 900000 },
+    pool: field(true, "if the house has a pool") };
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(damagedProfile)]);
+  for (const text of ["Yes I’d love to see it.", "Sí, quiero ver una.", "כן, אשמח לראות אותו."]) {
+    rows = [...resumedHistory];
+    forcedContinuations.set(text, 0);
+    await ingest(text);
+    assert.match((rows.at(-1) as Message).content ?? "", /Which property|Qué propiedad|איזה נכס/iu);
+    const inboundAfterRestart = rows.at(-2) as Message;
+    await runBuyerPreferenceExtraction("owner", "contact", {
+      conversationId: conversation.id, messageId: inboundAfterRestart.id, inboundText: text,
+    });
+    assert.deepEqual(await readProfile(), damagedProfile, "a showing reaction does not rewrite any saved preference");
+    assert.equal(forcedContinuations.get(text), 2);
+  }
+  rows = [persistedQuestion, { ...historicalReaction, content: "I like talking about dinner." }];
+  const bareAfterPersonal = "Sure, please.";
+  forcedContinuations.set(bareAfterPersonal, 0);
+  await ingest(bareAfterPersonal, "skip");
+  assert.deepEqual(await readProfile(), damagedProfile);
+  archivedDelivery.clear();
+  const timelineEvents = (await fixtureDb.select().from(activityEvents)).filter(event => event.userId === "owner");
+  const timeline = await projectPropertyTimeline("owner", "contact", timelineEvents);
+  assert.ok(timeline.items.some(item => item.propertyStatus === "showing" && item.properties.some(
+    property => property.title === "Fort Lauderdale Pool House" && property.amount === 875000)));
+  assert.ok(timeline.items.some(item => item.propertyStatus === "delivered"));
+
+  // Preserve the qualified conversation while removing simulated previous sends
+  // so the same eligible listings can exercise the optional manual batch.
+  await pg.exec("DELETE FROM messages WHERE direction = 'outbound'");
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(verifiedProfile)]);
+  const batchRequest = { ...inbound, id: "batch-recommendation-inbound", createdAt: new Date(),
+    content: purchase } as Message;
+  rows = [batchRequest];
+  await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,content) VALUES ($1,now(),'owner','contact','inbound','received','conversation',$2)",
+    [batchRequest.id, batchRequest.content]);
+  await pg.query(`INSERT INTO activity_events (id, user_id, contact_id, conversation_id, event_data)
+    VALUES ('optional-batch-review', 'owner', 'contact', 'conversation', $1::jsonb)`, [JSON.stringify({
+    kind: "rge_property_recommendation_review", status: "pending_approval", inboundMessageId: batchRequest.id,
+    profileFingerprint: propertyProfileFingerprint(readBuyerPreferenceProfile((await storage.getContact("contact"))!)), locale: "en",
+    recommendations: [coralRidge, poolHouse].map(listing => ({ listingId: listing.id })),
+  })]);
+  outboundId = "optional-batch-outbound";
+  assert.equal((await approvePropertyReview("owner", "owner", "contact", "optional-batch-review",
+    [coralRidge.id, poolHouse.id], approvalDependencies)).success, true);
+  const optionalBatch = rows.at(-1) as Message;
+  assert.deepEqual((optionalBatch.generationMeta as { listingIds: string[] }).listingIds, [coralRidge.id, poolHouse.id]);
+  await confirmProperty(optionalBatch);
+  assert.equal(Boolean((await aiControl()).paused), false);
+
+
+  await resetJourney();
+  const ambiguousPurchase = "I want to buy a three-bedroom house in Toronto. My budget is $850,000.";
+  extractionFixtures.set(ambiguousPurchase, {
+    country: field("Canada", "Toronto"),
+    targetAreas: field(["Toronto"], "Toronto"),
+  });
+  await ingest(ambiguousPurchase);
+  assert.equal((await readProfile())?.budgetCurrency?.value, null);
+  const requestsBeforeClarification = matchRequests;
+  await ingest("Any matches?");
+  assert.match((rows.at(-1) as Message).content ?? "", /Which currency is your property budget in/);
+  assert.equal(matchRequests, requestsBeforeClarification);
 
 });
 
