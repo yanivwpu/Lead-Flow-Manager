@@ -1,3 +1,5 @@
+import { projectPropertyTimeline } from "../server/rgePropertyTimeline";
+import { propertyProfileFingerprint } from "../server/rgePropertyRecommendations";
 import { resumeAiControl } from "../shared/webchatAiPolicy";
 import { findExplicitBudgetAmount, resolveHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
 import { readFileSync } from "node:fs";
@@ -37,6 +39,7 @@ import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, processRgeWhat
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { db } from "../drizzle/db";
+import { activityEvents } from "../shared/schema";
 import { storage } from "../server/storage";
 import { subscriptionService } from "../server/subscriptionService";
 import type { AutomationTimerJob } from "../shared/schema";
@@ -766,7 +769,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     CREATE TABLE ai_settings (user_id text, ai_mode text, rge_whatsapp_auto_enabled boolean);
     INSERT INTO ai_settings VALUES ('owner', 'full_auto', true);
     CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text,
-      contact_id text, direction text, status text, conversation_id text, generation_meta jsonb, delivered_at timestamp, read_at timestamp);
+      contact_id text, direction text, status text, conversation_id text, content text, generation_meta jsonb, delivered_at timestamp, read_at timestamp);
     CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean, buyer_preference_profile jsonb);
     INSERT INTO contacts (id, user_id, automations_paused) VALUES ('contact', 'owner', false);
     CREATE TABLE conversations (id text PRIMARY KEY, user_id text, contact_id text, channel text,
@@ -1533,7 +1536,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     [id, "fixture:" + listing, listing === "TEST-001" ? "active" : "inactive",
       JSON.stringify({ listingTransactionType: "sale", sheets: { originalPropertyId: listing,
         originalPrice: { amount: String(price), currency: "USD" }, publicShare: listing !== "PRIVATE",
-        title: listing === "QA-06" ? "Coral Ridge House" : undefined } }),
+        title: listing === "QA-06" ? "Coral Ridge House" : listing === "QA-08" ? "Fort Lauderdale Pool House" : undefined } }),
       syncedAt, "sheet-" + id[0].repeat(43), JSON.stringify(pool ? ["pool"] : [])]);
   }
   const combined = "Just to clarify, my budget is $850,000 US, or up to $900,000 US if the house has a pool can you show me matching properties?";
@@ -1729,6 +1732,32 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   await ingest(bareAfterPersonal, "skip");
   assert.deepEqual(await readProfile(), damagedProfile);
   archivedDelivery.clear();
+  const timelineEvents = (await fixtureDb.select().from(activityEvents)).filter(event => event.userId === "owner");
+  const timeline = await projectPropertyTimeline("owner", "contact", timelineEvents);
+  assert.ok(timeline.items.some(item => item.propertyStatus === "showing" && item.properties.some(
+    property => property.title === "Fort Lauderdale Pool House" && property.amount === 875000)));
+  assert.ok(timeline.items.some(item => item.propertyStatus === "delivered"));
+
+  // Optional batch selection shares the same approved delivery infrastructure.
+  await resetJourney();
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(verifiedProfile)]);
+  const batchRequest = { ...inbound, id: "batch-recommendation-inbound", createdAt: new Date(),
+    content: "Can you show me matching properties?" } as Message;
+  rows = [batchRequest];
+  await pg.query(`INSERT INTO activity_events (id, user_id, contact_id, conversation_id, event_data)
+    VALUES ('optional-batch-review', 'owner', 'contact', 'conversation', $1::jsonb)`, [JSON.stringify({
+    kind: "rge_property_recommendation_review", status: "pending_approval", inboundMessageId: batchRequest.id,
+    profileFingerprint: propertyProfileFingerprint(await readProfile()), locale: "en",
+    recommendations: [coralRidge, poolHouse].map(listing => ({ listingId: listing.id })),
+  })]);
+  outboundId = "optional-batch-outbound";
+  assert.equal((await approvePropertyReview("owner", "owner", "contact", "optional-batch-review",
+    [coralRidge.id, poolHouse.id], approvalDependencies)).success, true);
+  const optionalBatch = rows.at(-1) as Message;
+  assert.deepEqual((optionalBatch.generationMeta as { listingIds: string[] }).listingIds, [coralRidge.id, poolHouse.id]);
+  await confirmProperty(optionalBatch);
+  assert.equal(Boolean((await aiControl()).paused), false);
+
 
   await resetJourney();
   const ambiguousPurchase = "I want to buy a three-bedroom house in Toronto. My budget is $850,000.";
