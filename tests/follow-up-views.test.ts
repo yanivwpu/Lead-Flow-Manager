@@ -1,3 +1,4 @@
+import { projectFollowUpList } from "../server/followUpList";
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { build } from 'esbuild';
@@ -38,7 +39,7 @@ const stubs: Record<string, string> = {
   'ecommercePilot': `export const useEcommercePilot=()=>({available:false});`,
   '@tanstack/react-query': `export const useQueryClient=()=>({invalidateQueries:async()=>{}});
     export const useMutation=()=>({isPending:false,mutate:()=>{globalThis.__followUpRender.writes++},mutateAsync:async()=>{globalThis.__followUpRender.writes++}});
-    export const useQuery=(options)=>({data:options.queryKey.includes('/api/inbox') ? globalThis.__followUpRender.rows :
+    export const useQuery=(options)=>({data:options.queryKey.includes('/api/inbox') ? globalThis.__followUpRender.tasks :
       options.queryKey.includes('/api/appointments') ? globalThis.__followUpRender.appointments : options.queryKey.includes('/api/inbox/pipeline-layout') ? globalThis.__followUpRender.layout : [],refetch:()=>{}});`,
 };
 await build({ entryPoints: ['client/src/pages/FollowUps.tsx'], outfile: join(scratch, 'page.mjs'),
@@ -60,6 +61,7 @@ const fixture = (id: string, text = 'Thanks!', contact: object = {}) => ({
 });
 function render(view: string, filter: string | null = null) {
   Object.assign(state, { view, filter, nullState: 0 });
+  (globalThis as any).__followUpRender.tasks = projectFollowUpList(state.rows);
   const page = React.createElement(Router, { ssrPath: '/app/followups' }, React.createElement(FollowUps));
   return parseHTML(renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, page))).document;
 }

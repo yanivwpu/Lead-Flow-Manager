@@ -110,7 +110,7 @@ export function recordMobileTiming(event: EventName, startedAt?: number, source?
 }
 
 const apiCategories: Readonly<Record<string, string>> = {
-  "/api/auth/me": "auth", "/api/inbox": "inbox", "/api/inbox/rows": "inbox-rows",
+  "/api/auth/me": "auth", "/api/inbox": "inbox", "/api/inbox/rows": "inbox-rows", "/api/inbox/followups": "followups",
   "/api/inbox/workspaces": "workspaces", "/api/inbox/channel-status": "channels",
   "/api/contacts/activity": "contacts", "/api/subscription": "subscription",
 };
