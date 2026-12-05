@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import { BuyerPreferencesPanel } from "@/components/BuyerPreferencesPanel";
 import { crmAppointmentStatus, crmAppointmentType, crmChannelLabel, crmInquiryLabel, crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
 import { useTranslation } from "react-i18next";
@@ -64,6 +65,7 @@ function ContactDetailsContent({ id }: { id: string | undefined }) {
   const key = withUserQueryScope([`${path}/details`], user?.id);
   const details = useQuery<Details>({ queryKey: key, queryFn: () => request(`${path}/details`), enabled: Boolean(user && id), retry: false, gcTime: 0 });
   // Related data is requested only after contact authorization succeeds.
+  useMobileDataReadiness(Boolean(details.data) && !details.isError, details.dataUpdatedAt);
   const notes = useQuery<ContactNote[]>({ queryKey: withUserQueryScope([`${path}/notes`], user?.id), queryFn: () => request(`${path}/notes`), enabled: Boolean(details.data && user && !details.isError), retry: false });
   const team = useQuery<Array<{ id: string; memberId?: string; name: string; status: string }>>({ queryKey: withUserQueryScope(["/api/team"], user?.id), queryFn: () => request("/api/team"), enabled: Boolean(details.data && user && !details.isError), retry: false });
   const appointments = useQuery<Array<{ id: string; title: string; appointmentType: string; appointmentDate: string; status: string }>>({ queryKey: withUserQueryScope([`${path}/appointments`], user?.id), queryFn: () => request(`${path}/appointments`), enabled: Boolean(details.data && user && !details.isError), retry: false });

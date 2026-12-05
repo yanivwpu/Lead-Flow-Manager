@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import type { TFunction } from "i18next";
 import { crmAppointmentType, crmChannelLabel, crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
 import { useTranslation } from "react-i18next";
@@ -657,13 +658,14 @@ export function FollowUps() {
   const isMobile = useIsMobile();
   const [leadReviewsOnly, setLeadReviewsOnly] = useState(false);
 
-  const { data: inboxData = [], isLoading, isError: tasksError, refetch: retryTasks } = useQuery<InboxItem[]>({
+  const { data: inboxData = [], isLoading, isError: tasksError, dataUpdatedAt: primaryDataUpdatedAt, refetch: retryTasks } = useQuery<InboxItem[]>({
     queryKey: ['/api/inbox'],
     enabled: !!user,
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   });
+  useMobileDataReadiness(!isLoading && !tasksError, primaryDataUpdatedAt);
 
   const { data: appointmentsData = [], isError: appointmentsError, refetch: retryAppointments } = useQuery<AppointmentRecord[]>({
     queryKey: ['/api/appointments'],

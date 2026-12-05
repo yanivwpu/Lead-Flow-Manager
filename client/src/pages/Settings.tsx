@@ -1,3 +1,4 @@
+import { recordMobileActionable } from "@/lib/mobileDiagnostics";
 import { MobileDiagnosticsSettings } from "@/components/MobileDiagnosticsSettings";
 import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { formatRegionalDate, formatRegionalNumber, formattingLocale } from "@/lib/regionalFormatting";
@@ -376,6 +377,7 @@ class SettingsErrorBoundary extends React.Component<
 }
 
 export function Settings() {
+  useEffect(() => { recordMobileActionable(); }, []);
   const { user } = useAuth();
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();

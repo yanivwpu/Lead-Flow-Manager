@@ -1,4 +1,4 @@
-import { recordMobileTiming } from "@/lib/mobileDiagnostics";
+import { recordMobileRouteCommit, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { CommerceWelcome } from "@/components/ecommerce/CommerceWelcome";
 import { InboxWorkspaceSelector } from "@/components/InboxWorkspaceSelector";
 import { ShopifySupportContact } from "@/components/ShopifySupportContact";
@@ -299,7 +299,7 @@ function AppContent() {
 }
 
 function ReportRouteCommit({ location }: { location: string }) {
-  useEffect(() => { recordMobileTiming("route-commit"); }, [location]);
+  useEffect(() => { recordMobileRouteCommit(); }, [location]);
   return null;
 }
 

@@ -1,4 +1,4 @@
-import { recordMobileTiming } from "@/lib/mobileDiagnostics";
+import { recordMobileActionable } from "@/lib/mobileDiagnostics";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { crmChannelLabel, crmInquiryLabel, crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
 import { formatRegionalDate, formatRegionalRelativeTime } from "@/lib/regionalFormatting";
@@ -661,7 +661,8 @@ export function Contacts() {
   }
 
   useEffect(() => {
-    if (!isLoading && !isError) recordMobileTiming("first-actionable");
+    const updatedAt = queryClient.getQueryState(contactsQueryKey)?.dataUpdatedAt;
+    if (!isLoading && !isError && updatedAt) recordMobileActionable(updatedAt);
   }, [isLoading, isError]);
 
   function handleSort(field: SortField) {

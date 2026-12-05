@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import { normalizeUserLanguage } from "@shared/userLanguage";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { CommerceGuide, CommerceGuideLink } from "@/components/ecommerce/CommerceGuide";
@@ -26,11 +27,12 @@ export function EcommerceGrowthEngineDashboardContent() {
  const {user,sessionAligned}=useAuth();
  // Only the already-authorized private pilot sees in-development merchant controls.
  const {available:privatePilot}=useEcommercePilot();
- const {data,isLoading,isError,refetch}=useQuery<{connected:boolean;shop:string|null;syncEnabled:boolean}>({
+ const {data,isLoading,isError,refetch,dataUpdatedAt}=useQuery<{connected:boolean;shop:string|null;syncEnabled:boolean}>({
    queryKey:withUserQueryScope(["/api/shopify/connection-status"],user?.id),
    queryFn:async()=>{const response=await fetch("/api/shopify/connection-status",{credentials:"include"});if(!response.ok)throw new Error("Connection unavailable");return response.json();},
    enabled:!!user?.id && sessionAligned,retry:false
  });
+  useMobileDataReadiness(!isLoading && !isError, dataUpdatedAt);
  const activation = useEcommerceMerchantActivationStatus();
  const commerceStatus = useQuery<{publishedProductCount?:number;eligibleProductCount?:number;initialSyncCompleted?:boolean;sourceId?:string|null}>({
    queryKey:withUserQueryScope(["/api/sales-catalog/commerce/status"],user?.id),

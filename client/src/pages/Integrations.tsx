@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import { formatRegionalDate } from "@/lib/regionalFormatting";
 import { integrationDisplay } from "@/lib/integrationDisplay";
 import { useState, useEffect, useRef } from "react";
@@ -710,10 +711,11 @@ export function Integrations() {
     enabled: !!integrationsEnabled && !!user?.id && sessionAligned,
   });
 
-  const { data: integrations = [], isLoading: integrationsLoading } = useQuery<Integration[]>({
+  const { data: integrations = [], isLoading: integrationsLoading, isError: integrationsError, dataUpdatedAt: primaryDataUpdatedAt } = useQuery<Integration[]>({
     queryKey: withUserQueryScope(["/api/integrations"], user?.id),
     enabled: !!integrationsEnabled && !!user?.id && sessionAligned,
   });
+  useMobileDataReadiness(!integrationsLoading && !integrationsError, primaryDataUpdatedAt);
   const calendlyRowForManage = integrations.find((i) => i.type === "calendly");
   const calendlyManageTypesQuery = useQuery({
     queryKey: withUserQueryScope(["/api/integrations", calendlyRowForManage?.id, "calendly-event-types"], user?.id),

@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import type { TFunction } from "i18next";
 import { crmStageLabel } from "@/lib/crmPresentation";
 import { formatRegionalDate } from "@/lib/regionalFormatting";
@@ -1062,7 +1063,7 @@ export function RealtorGrowthEngine() {
 
   const isOnboardingPath = location.includes("/realtor-growth-engine/onboarding");
 
-  const { data: templateData, isLoading, error: queryError } = useQuery<TemplateData>({
+  const { data: templateData, isLoading, error: queryError, dataUpdatedAt: templateUpdatedAt } = useQuery<TemplateData>({
     queryKey: ["/api/templates/realtor-growth-engine", new URLSearchParams(window.location.search).get("bypass")],
     queryFn: async ({ queryKey }) => {
       const url = queryKey[1] ? `/api/templates/realtor-growth-engine?bypass=${queryKey[1]}` : "/api/templates/realtor-growth-engine";
@@ -1077,6 +1078,8 @@ export function RealtorGrowthEngine() {
     },
     retry: 1,
   });
+
+  useMobileDataReadiness(Boolean(templateData) && !queryError, templateUpdatedAt);
 
   const installMutation = useMutation({
     mutationFn: async () => {
