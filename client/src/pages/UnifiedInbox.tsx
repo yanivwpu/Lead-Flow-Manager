@@ -606,6 +606,9 @@ export function UnifiedInbox() {
               });
             }
           }
+          if (msg.type === "note_changed" && msg.propertyShowingRequested === true) {
+            toast({ title: inboxText("inboxUi.propertyShowingRequested") });
+          }
           if (["note_changed", "ai_control_changed"].includes(msg.type) && typeof msg.contactId === "string") {
             queryClient.invalidateQueries({ queryKey: [`/api/contacts/${msg.contactId}/timeline?limit=60`] });
             queryClient.invalidateQueries({ queryKey: ["/api/contacts", msg.contactId, "timeline"] });

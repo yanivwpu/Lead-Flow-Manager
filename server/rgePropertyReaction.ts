@@ -1,3 +1,5 @@
+import { flyerShowingReference } from "@shared/conversationTextSignals";
+export { flyerShowingReference };
 import { canInterpretHousingContinuation, fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
 import type { InventoryMatchResult } from "@shared/inventory/inventoryMatchTypes";
@@ -17,7 +19,6 @@ const poolQuestion = /^(?:which(?: one| (?:property|listing|house))? (?:has|have
 const alternatives = /^(?:(?:do you have|is there|are there) (?:anything else|any(?:thing)? (?:other|similar)(?: (?:options|properties|available))?|something similar)|(?:can|could|would) you (?:show|send) me (?:more|(?:some )?(?:other|similar) (?:options|properties|listings))|what else(?: is available)?|any other options|none of (?:these|them)|i (?:don't|do not) like (?:this one|these)|(?:tienes|hay|me puedes (?:mostrar|enseñar)) (?:algo parecido|más|otras opciones)|ningun[ao] de (?:est[oa]s|ell[oa]s)|(?:אפשר (?:לראות|לקבל)|יש(?: לכם)?) (?:עוד(?: אפשרויות)?|משהו דומה)|אף אחד מאלה)$/iu;
 
 const flyerReference = /https:\/\/[^\s<>]+\/share\/listings\/[a-z0-9_-]+/iu;
-const showingLink = /^(?:i['’]d like to request a showing for this property|me gustaría solicitar una visita para esta propiedad|אשמח לבקש ביקור בנכס הזה):\s*/iu;
 const numberedPoolReference = /^(?:(?:property|propiedad)\s+)?(?:(?:number|número|מספר|נכס)\s+)?([1-3])\s*,\s*(?:the one with (?:a |the )?pool|(?:la|el) (?:que tiene|con) piscina|ז[וה] עם הבריכה)$/iu;
 
 export function deliveredPropertyCard(deliveredText: string, index: number) {
@@ -29,12 +30,6 @@ export function deliveredPropertyCard(deliveredText: string, index: number) {
     block.split("\n").some(line => line.match(flyerReference)?.[0] === line)) ?? "";
   return "";
 }
-export function flyerShowingReference(inquiry: string) {
-  const original = inquiry.trim();
-  const link = original.match(flyerReference)?.[0];
-  return link && showingLink.test(original) && original.replace(showingLink, "") === link ? link : undefined;
-}
-
 export function recoverDeliveredPropertyReaction(inquiry: string):
   { kind: "more_options" | "pool" } | { kind: "showing"; reference?: string } | undefined {
   if (!canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;

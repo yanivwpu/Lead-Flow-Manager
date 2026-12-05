@@ -5803,6 +5803,7 @@
   },
   "inboxUi": {
     "currentPropertyShowingRequested": "Solicitó una visita a una propiedad",
+    "propertyShowingRequested": "Visita a la propiedad solicitada",
     "propertyOutreachAttached": "Propiedad adjunta. Edita tu nota antes de enviar.",
     "propertyOutreachRemove": "Quitar propiedad",
     "propertyOutreachWhatsApp": "Envía la propiedad por WhatsApp sin otro archivo adjunto.",

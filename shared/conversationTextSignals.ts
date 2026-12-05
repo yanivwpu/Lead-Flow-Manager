@@ -27,6 +27,15 @@ const AVAILABLE_CREDIT_OR_PRODUCT_RE =
 const PROPERTY_NOUN_RE =
   /\b(?:condo(?:minium)?s?|homes?|houses?|propert(?:y|ies)|listings?|apartments?|units?|townhouses?)\b/i;
 
+const flyerReference = /https:\/\/[^\s<>]+\/share\/listings\/[a-z0-9_-]+/iu;
+const showingLink = /^(?:i['’]d like to request a showing for this property|me gustaría solicitar una visita para esta propiedad|אשמח לבקש ביקור בנכס הזה):\s*/iu;
+
+export function flyerShowingReference(inquiry: string) {
+  const original = inquiry.trim();
+  const link = original.match(flyerReference)?.[0];
+  return link && showingLink.test(original) && original.replace(showingLink, "") === link ? link : undefined;
+}
+
 /**
  * Current-message showing / tour / visit-the-property intent.
  * Does not treat "visit example.com", "available credit", or "product availability"
@@ -36,7 +45,7 @@ export function hasPropertyShowingIntent(text: string | null | undefined): boole
   const t = String(text || "");
   if (!t.trim()) return false;
 
-  if (SHOWING_WORD_RE.test(t) || SCHEDULE_SHOWING_RE.test(t) || VISIT_PROPERTY_RE.test(t)) {
+  if (flyerShowingReference(t) || SHOWING_WORD_RE.test(t) || SCHEDULE_SHOWING_RE.test(t) || VISIT_PROPERTY_RE.test(t)) {
     return true;
   }
   if (TOUR_WORD_RE.test(t) && !/\btour\s+(?:de\s+france|guide|operator)\b/i.test(t)) {

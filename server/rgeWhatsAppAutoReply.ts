@@ -3,8 +3,8 @@ import { validateRgeModelOutput, type RgeModelFailure, type RgeModelStage } from
 import { resolveHousingBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
-import { activityEvents, automationTimerJobs, inboxSendAttempts, type AutomationTimerJob } from "@shared/schema";
-import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
+import { activityEvents, automationTimerJobs, contacts, inboxSendAttempts, type AutomationTimerJob } from "@shared/schema";
+import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, fairHousingReplies, housingLanguage } from "@shared/rgeWhatsAppReplyPolicy";
 import { isProspectEmailUnsubscribeSignal } from "@shared/prospectEmailSuppression";
 import { customerAuthoredText } from "@shared/buyerPreferenceEvidence";
 import { contactHasAutomationsPaused } from "@shared/contactAutomationsPause";
@@ -20,7 +20,7 @@ import { consumeRateLimit } from "./rateLimitMiddleware";
 import { coordinatedSend, replyState, InboxCoordinationError } from "./inboxSendCoordination";
 import { contactHasDoNotContact, withAutomationSendGuard } from "./automationSendGuard";
 import { evaluateFullAutoSend, businessKnowledgeFromAiRecord } from "./aiAutoSendGate";
-import { hasInboxHumanTyping } from "./presence";
+import { hasInboxHumanTyping, notifyUser } from "./presence";
 import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
@@ -30,6 +30,7 @@ import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rg
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
 import { previouslySharedPropertyIds, propertyDeliveryText, verifiedPropertyFirstName, propertyContinuationAnchor, propertyProfileFingerprint } from "./rgePropertyRecommendations";
+import { resolvePublicFlyerShowing } from "./inventory/publicFlyerShowing";
 import { isInventoryConnectorEnabled } from "./inventory/inventoryGate";
 import { findMatchingListingsForContact } from "./inventory/inventoryMatchingService";
 import { draftRgeWhatsAppReply } from "./rgeWhatsAppDraft";
@@ -77,7 +78,9 @@ export async function canPreferUnattendedRgeWhatsApp(userId: string, text: strin
     ? resolveHousingConversation(await storage.getMessages(conversationId, 7),
       readConversationAiControl((await storage.getConversation(conversationId))?.aiControl).generationEpoch).classification
     : classifyRgeWhatsAppTurn(text);
-  if (kind === "human_review" || (kind === "unverified_intent" && !contextualHousingEvidence(text))) return false;
+  const flyer = flyerShowingReference(customerAuthoredText(text));
+  const publicShowing = !!flyer && !fairHousingConcern(text) && !!await resolvePublicFlyerShowing(userId, flyer);
+  if (kind === "human_review" || (kind === "unverified_intent" && !contextualHousingEvidence(text) && !publicShowing)) return false;
   const [user, install, access] = await Promise.all([
     storage.getUserForSession(userId),
     storage.getTemplateInstall(userId, RGE_TEMPLATE_ID), evaluateGrowthEngineAccess(userId, { readOnly: true }),
@@ -118,7 +121,10 @@ export async function enqueueRgeWhatsAppReply(userId: string, turn: TurnJob, fir
 
 /** W1/W3 reserve their existing outbound turn. W2/routing ownership comes from their actual result. */
 export async function rgeWhatsAppWorkflowOwnsReply(userId: string, first: boolean, text: string) {
-  if (detectHighConfidenceBookingIntent(text)) return true;
+  if (detectHighConfidenceBookingIntent(text)) {
+    const flyer = flyerShowingReference(customerAuthoredText(text));
+    if (!flyer || fairHousingConcern(text) || !await resolvePublicFlyerShowing(userId, flyer)) return true;
+  }
   if (classifyRgeWhatsAppTurn(text).kind === "fair_housing") return false;
   const workflows = await storage.getActiveWorkflowsByTrigger(userId, "keyword");
   if (workflows.some((workflow) => {
@@ -141,6 +147,7 @@ type ReplyDependencies = {
   rateLimit: typeof consumeRateLimit;
   humanTyping: typeof hasInboxHumanTyping;
   matchProperties?: typeof findMatchingListingsForContact;
+  resolveFlyerShowing?: typeof resolvePublicFlyerShowing;
 };
 
 const housingIntentResponse = z.object({
@@ -354,14 +361,36 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   };
 
   const recordPropertyShowing = async (showing: {
-    deliveredMessageId: string; listingIds: string[]; selectedPropertyIds: string[]; needsPropertyClarification: boolean;
+    deliveredMessageId?: string; listingIds: string[]; selectedPropertyIds: string[]; needsPropertyClarification: boolean;
+    publicFlyer?: { id: string; label?: string };
   }) => {
-    await db.insert(activityEvents).values({
-      id: `${attemptId}:property-response`, userId: job.userId, contactId: turn.contactId,
-      conversationId: turn.conversationId, actorType: "contact", eventType: "note",
+    const publicFlyer = showing.publicFlyer;
+    const day = publicFlyer && new Date(turn.receivedAtMs).toISOString().slice(0, 10);
+    const event = {
+      id: publicFlyer ? `rge-flyer-showing:${job.userId}:${turn.contactId}:${publicFlyer.id}:${day}` : `${attemptId}:property-response`,
+      userId: job.userId, contactId: turn.contactId, conversationId: turn.conversationId,
+      actorType: "contact", eventType: "note",
       eventData: { kind: "rge_property_response", inboundMessageId: turn.messageId, showingInterest: true,
         ...showing, selectedPropertyId: showing.selectedPropertyIds[0] },
-    }).onConflictDoNothing({ target: activityEvents.id });
+    };
+    if (!publicFlyer) {
+      await db.insert(activityEvents).values(event).onConflictDoNothing({ target: activityEvents.id });
+      return;
+    }
+    const inserted = await db.transaction(async tx => {
+      const [record] = await tx.insert(activityEvents).values(event).onConflictDoNothing({ target: activityEvents.id })
+        .returning({ id: activityEvents.id });
+      if (!record) return false;
+      const title = publicFlyer.label ? `Property showing requested · ${publicFlyer.label}` : "Property showing requested";
+      const now = new Date();
+      await tx.update(contacts).set({ followUp: title, followUpDate: new Date(now.getTime() + 86_400_000), updatedAt: now }).where(and(
+        eq(contacts.userId, job.userId), eq(contacts.id, turn.contactId),
+        sql`nullif(trim(${contacts.followUp}), '') IS NULL AND ${contacts.followUpDate} IS NULL`,
+      ));
+      return true;
+    });
+    if (inserted) notifyUser(job.userId, { type: "note_changed", propertyShowingRequested: true,
+      contactId: turn.contactId, conversationId: turn.conversationId });
   };
   const state = await load();
   if (!state.inbound) {
@@ -402,6 +431,13 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const propertyHistory = resolved.classification.kind === "unverified_intent" && canInterpretHousingContinuation(inquiry)
     ? await propertyContinuationAnchor(state.rows, state.inbound, flyerReference) : undefined;
   const latestLocale = resolved.classification.locale;
+  const resolveFlyerShowing = dependencies.resolveFlyerShowing ?? resolvePublicFlyerShowing;
+  const publicShowing = flyerReference && !propertyHistory && !fairHousingConcern(inquiry) &&
+    resolved.classification.kind !== "human_review"
+    ? await resolveFlyerShowing(job.userId, flyerReference) : undefined;
+  if (flyerReference && !propertyHistory && !publicShowing && !fairHousingConcern(inquiry)) {
+    return skip("public_flyer_unavailable");
+  }
   const propertyProfile = propertyHistory ? readBuyerPreferenceProfile(state.contact) : undefined;
   // The persisted delivery and question establish eligibility. Mutable matching
   // preferences supply current criteria, while the batch supplies the referent.
@@ -427,7 +463,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const anchor = resolved.classification.kind === "unverified_intent" ||
     (awaitingRequestId && !["fair_housing", "human_review"].includes(resolved.classification.kind) && !fairHousingConcern(inquiry))
     ? propertyAnchor ?? preceding : undefined;
-  const needsContextualIntent = resolved.classification.kind === "unverified_intent" && !anchor && contextualHousingEvidence(inboundText);
+  const needsContextualIntent = resolved.classification.kind === "unverified_intent" && !publicShowing && !anchor && contextualHousingEvidence(inboundText);
   const skipUnverified = (contextDecision: "no_eligible_anchor" | "classifier_declined") => {
     console.info("[RGE WhatsApp AI] Context held", {
       jobId: job.id, inboundMessageId: turn.messageId, contextDecision,
@@ -435,7 +471,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     });
     return skip("unverified_intent");
   };
-  if (resolved.classification.kind === "unverified_intent" && !needsContextualIntent && !anchor) return skipUnverified("no_eligible_anchor");
+  if (resolved.classification.kind === "unverified_intent" && !needsContextualIntent && !anchor && !publicShowing) return skipUnverified("no_eligible_anchor");
   if (anchor && fairHousingConcern(inquiry)) return hold("human_review", "fair_housing_in_context");
   if (resolved.classification.kind === "human_review") {
     await storage.createActivityEvent({
@@ -476,11 +512,11 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   };
   let continuation: Extract<z.infer<typeof continuationResponse>, { decision: "continue" }> | undefined;
   let continuingContext;
-  if (anchor && anchor === propertyAnchor && flyerReference && (await resolvePropertyReference(flyerReference)).length === 1) {
+  if (!publicShowing && anchor && anchor === propertyAnchor && flyerReference && (await resolvePropertyReference(flyerReference)).length === 1) {
     continuation = { decision: "continue", answersQuestion: false, availabilityRequest: false, updates: {},
       propertyIntent: "showing", propertyReference: flyerReference, handoffEvidence: undefined, preferredContactTime: undefined };
     continuingContext = anchor.context;
-  } else if (anchor) {
+  } else if (!publicShowing && anchor) {
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
     let model = await interpretHousingContinuation(inquiry, anchor, !!awaitingRequestId, false, anchor === propertyAnchor);
@@ -553,19 +589,19 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const safeRedirect = classification.kind === "fair_housing";
   // An accepted callback question already establishes the contact request.
   // For its answer, ground only the newly supplied preference in this turn.
-  const propertyResponse = !!propertyAnchor && continuation?.propertyIntent === "showing";
-  if (propertyResponse && (!continuation?.propertyReference &&
+  const propertyResponse = !!publicShowing || (!!propertyAnchor && continuation?.propertyIntent === "showing");
+  if (!publicShowing && propertyResponse && (!continuation?.propertyReference &&
       (propertyHistory?.epoch !== state.control.generationEpoch || !unansweredPropertyReactions))) {
     return skip("reply_context_changed");
   }
-  const selectedPropertyIds = propertyResponse ? await resolvePropertyReference(continuation?.propertyReference) : [];
+  const selectedPropertyIds = publicShowing ? [publicShowing.id] : propertyResponse ? await resolvePropertyReference(continuation?.propertyReference) : [];
   const ambiguousInterest = propertyResponse && !selectedPropertyIds.length;
   const handoffEvidence = awaitingRequestId || propertyResponse ? undefined : continuation?.handoffEvidence;
   if (handoffEvidence && !inquiry.normalize("NFKC").toLowerCase().includes(handoffEvidence.normalize("NFKC").toLowerCase())) {
     return hold("draft_ungrounded", "handoff_evidence_invalid");
   }
   const preferredContactTime = propertyResponse ? undefined : continuation?.preferredContactTime;
-  const requestId = awaitingRequestId ?? (handoffEvidence ? turn.messageId : undefined);
+  const requestId = publicShowing ? undefined : awaitingRequestId ?? (handoffEvidence ? turn.messageId : undefined);
   if (requestId && preferredContactTime && !inquiry.includes(preferredContactTime)) {
     return hold("draft_ungrounded", "contact_time_evidence_invalid");
   }
@@ -581,7 +617,13 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     return pool ? `${details} · ${{ en: "pool", es: "piscina", he: "בריכה" }[classification.locale]}` : details;
   }).filter(Boolean);
   const selection = new Intl.ListFormat(classification.locale).format(selectedDescriptions);
-  let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : ambiguousInterest ? {
+  const showingLabel = publicShowing?.label;
+  const publicShowingReply = publicShowing && {
+    en: `Thanks for your interest in a showing${showingLabel ? ` for ${showingLabel}` : ""}. I’ll let the Realtor know so they can coordinate the next steps with you.`,
+    es: `Gracias por tu interés en visitar ${showingLabel ?? "esta propiedad"}. Avisaré a tu agente inmobiliario para que pueda coordinar los próximos pasos contigo.`,
+    he: `תודה על ההתעניינות בביקור בנכס${showingLabel ? ` ${showingLabel}` : ""}. אעדכן את המתווך כדי שיוכל לתאם איתך את הצעדים הבאים.`,
+  }[housingLanguage(inquiry)];
+  let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : publicShowingReply ?? (ambiguousInterest ? {
     en: "Which property caught your eye? You can reply with its number from the list.",
     es: "¿Qué propiedad te interesó? Puedes responder con el número que aparece en la lista.",
     he: "איזה נכס מצא חן בעיניך? אפשר להשיב עם המספר שלו ברשימה.",
@@ -592,13 +634,13 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       : "Gracias, anoté tu interés en una visita. Tu agente inmobiliario puede confirmar los siguientes pasos para una visita.",
     he: selection ? `תודה, רשמתי את ההתעניינות שלך בביקור בנכס ${selection}. המתווך יוכל לאשר את הצעדים הבאים.`
       : "תודה, רשמתי את ההתעניינות שלך בביקור. המתווך יוכל לאשר את הצעדים הבאים לביקור.",
-  }[classification.locale] : "";
-  let nextContext = context;
+  }[classification.locale] : "");
+  let nextContext = publicShowing ? undefined : context;
   let recovery: string | undefined;
   let confidence = 1;
   const history = anchor?.history ?? (context ? verifiedHousingHistory(state.rows, context) : []);
-  if (!safeRedirect && !context) return hold("reply_context_changed");
-  if (realtorHandoff) {
+  if (!safeRedirect && !context && !publicShowing) return hold("reply_context_changed");
+  if (!publicShowing && realtorHandoff) {
     draft = realtorHandoff.preferredContactTime ? {
       en: "Thanks, I’ve noted when you’re available to speak with the Realtor. A callback time hasn’t been confirmed yet.",
       es: "Gracias, he anotado cuándo te viene bien hablar con el agente inmobiliario. Aún no hay un horario confirmado.",
@@ -784,9 +826,25 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (result.superseded) return skip(result.superseded);
   }
 
+  const showingEvidence = publicShowing ? {
+    publicFlyer: publicShowing, listingIds: [publicShowing.id], selectedPropertyIds, needsPropertyClarification: false,
+  } : propertyResponse && propertyHistory ? {
+    deliveredMessageId: propertyHistory.messageId, listingIds: propertyHistory.listingIds,
+    selectedPropertyIds, needsPropertyClarification: ambiguousInterest,
+  } : undefined;
   const validateBeforeSend = async (pendingOutboundMessageId?: string) => {
     const live = await load(pendingOutboundMessageId);
     if (!live.inbound || live.inbound.content !== inboundText) throw new InboxCoordinationError(live.reason || "turn_superseded");
+    if (publicShowing && flyerReference) {
+      const current = await resolveFlyerShowing(job.userId, flyerReference);
+      if (!current || current.id !== publicShowing.id || current.label !== publicShowing.label) {
+        throw new InboxCoordinationError("public_flyer_unavailable");
+      }
+      if (live.control.generationEpoch !== state.control.generationEpoch || fairHousingConcern(draft)) {
+        throw new InboxCoordinationError("reply_context_changed");
+      }
+      return;
+    }
     if (reviewedProfile && JSON.stringify(readBuyerPreferenceProfile(live.contact)) !== reviewedProfile) {
       throw new InboxCoordinationError("reply_context_changed");
     }
@@ -847,10 +905,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
           listingIds: propertyListingIds,
           ...(validationFailures.length && { validationFailures, validationOutcome: "recovered" }),
           ...(ambiguousInterest && { propertyClarificationFor: propertyHistory?.messageId }),
-          ...(propertyResponse && propertyHistory && { propertyShowing: {
-            deliveredMessageId: propertyHistory.messageId, listingIds: propertyHistory.listingIds,
-            selectedPropertyIds, needsPropertyClarification: ambiguousInterest,
-          } }),
+          ...(showingEvidence && { propertyShowing: showingEvidence }),
           ...(propertyListingIds.length && { propertyDeliveryMode: "auto", propertyReviewId: `${attemptId}:property-review`, propertyLocale: classification.locale,
             propertyProfile: reviewedFingerprint, propertyEpoch: state.control.generationEpoch, propertySearchKind: context?.kind }),
         },
@@ -865,10 +920,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   }
   // Leave post-send failures to the timer retry. Its accepted-message path
   // repairs the Inbox state without treating an accepted send as uncertain.
-  if (propertyResponse && propertyHistory) await recordPropertyShowing({
-    deliveredMessageId: propertyHistory.messageId, listingIds: propertyHistory.listingIds,
-    selectedPropertyIds, needsPropertyClarification: ambiguousInterest,
-  });
+  if (showingEvidence) await recordPropertyShowing(showingEvidence);
   if (realtorHandoff) return recordHandoff(realtorHandoff);
   if (classification.kind === "fair_housing") {
       await storage.createActivityEvent({

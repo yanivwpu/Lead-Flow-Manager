@@ -5803,6 +5803,7 @@
   },
   "inboxUi": {
     "currentPropertyShowingRequested": "ביקש לתאם ביקור בנכס",
+    "propertyShowingRequested": "התקבלה בקשה לביקור בנכס",
     "propertyOutreachAttached": "הנכס מצורף. אפשר לערוך את ההודעה לפני השליחה.",
     "propertyOutreachRemove": "הסרת הנכס",
     "propertyOutreachWhatsApp": "יש לשלוח את הנכס בשיחת WhatsApp ללא קובץ מצורף נוסף.",
