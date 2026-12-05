@@ -1,4 +1,4 @@
-import { recordMobileRouteCommit, recordMobileTiming } from "@/lib/mobileDiagnostics";
+import { recordMobileRouteCommit, recordMobileRouteLocation, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { CommerceWelcome } from "@/components/ecommerce/CommerceWelcome";
 import { InboxWorkspaceSelector } from "@/components/InboxWorkspaceSelector";
 import { ShopifySupportContact } from "@/components/ShopifySupportContact";
@@ -81,6 +81,7 @@ function AppNavigation({ isMobile }: { isMobile: boolean }) {
 function AppContent() {
   const [location, setLocation] = useLocation();
   useEffect(() => { recordMobileTiming("shell-ready"); }, []);
+  useEffect(() => { recordMobileRouteLocation(); }, [location]);
   const isMobile = useIsMobile();
   const { user, sessionAligned } = useAuth();
   const { data: subscription, isLoading } = useSubscription();
