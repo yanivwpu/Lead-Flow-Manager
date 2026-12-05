@@ -1800,6 +1800,54 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   assert.match((rows.at(-1) as Message).content ?? "", /Which currency is your property budget in/);
   assert.equal(matchRequests, requestsBeforeClarification);
 
+  // An unaffiliated WhatsApp sender can use the public flyer directly. The same
+  // receiving contact owns every resulting task and event, with no buyer memory.
+  const { resolvePublicFlyerShowing } = await import("../server/inventory/publicFlyerShowing");
+  const previousOrigin = process.env.APP_URL;
+  process.env.APP_URL = "https://app.example.com";
+  t.after(() => previousOrigin === undefined ? delete process.env.APP_URL : (process.env.APP_URL = previousOrigin));
+  await pg.exec("ALTER TABLE contacts ADD COLUMN follow_up text, ADD COLUMN follow_up_date timestamp, ADD COLUMN updated_at timestamp");
+  await pg.query(`UPDATE inventory_listings SET status = 'active', city = 'Barcelona' WHERE id IN ($1, $2)`, [reviewedId, automatedId]);
+  await pg.query(`UPDATE inventory_listings SET listing_details = listing_details || jsonb_build_object('sheets',
+    (listing_details->'sheets') || '{"publicDetails":true,"title":"Terrace House"}'::jsonb) WHERE id = $1`, [automatedId]);
+  const sheetLink = `https://app.example.com/share/listings/${publicSlug}`;
+  const mlsLink = `https://app.example.com/share/listings/${reviewedId}`;
+  assert.equal((await resolvePublicFlyerShowing("owner", sheetLink))?.id, automatedId);
+  assert.equal((await resolvePublicFlyerShowing("owner", mlsLink))?.id, reviewedId);
+  assert.equal(await resolvePublicFlyerShowing("another-tenant", sheetLink), undefined);
+  assert.equal(await resolvePublicFlyerShowing("another-tenant", mlsLink), undefined);
+  for (const [text, id, replyPattern] of [
+    [`I’d like to request a showing for this property: ${sheetLink}`, automatedId, /Terrace House/],
+    [`I’d like to request a showing for this property: ${mlsLink}`, reviewedId, /Thanks.*Barcelona/],
+    [`Me gustaría solicitar una visita para esta propiedad: ${sheetLink}`, automatedId, /Gracias.*Terrace House/],
+    [`Me gustaría solicitar una visita para esta propiedad: ${mlsLink}`, reviewedId, /Gracias.*Barcelona/],
+    [`אשמח לבקש ביקור בנכס הזה: ${sheetLink}`, automatedId, /תודה.*Terrace House/],
+    [`אשמח לבקש ביקור בנכס הזה: ${mlsLink}`, reviewedId, /תודה.*Barcelona/],
+  ] as const) {
+    await resetJourney();
+    await pg.exec("UPDATE contacts SET follow_up = NULL, follow_up_date = NULL");
+    await ingest(text);
+    assert.match(rows.at(-1)?.content ?? "", replyPattern);
+    assert.equal(await readProfile(), null);
+    await ingest(text);
+    const events = await pg.query<{ contact_id: string; listing: string }>(`SELECT contact_id, event_data->>'selectedPropertyId' AS listing
+      FROM activity_events WHERE event_data->>'kind' = 'rge_property_response'`);
+    assert.deepEqual(events.rows, [{ contact_id: "contact", listing: id }]);
+    const task = await pg.query<{ follow_up: string }>("SELECT follow_up FROM contacts WHERE id = 'contact'");
+    assert.match(task.rows[0].follow_up, /^Property showing requested/);
+  }
+  await resetJourney();
+  await pg.query(`UPDATE inventory_listings SET listing_details = jsonb_set(listing_details, '{sheets,publicShare}', 'false')
+    WHERE id = $1`, [automatedId]);
+  await ingest(`I’d like to request a showing for this property: ${sheetLink}`, "skip");
+  assert.equal(outcome, "public_flyer_unavailable");
+  await pg.query("UPDATE inventory_listings SET status = 'inactive' WHERE id = $1", [reviewedId]);
+  for (const link of [sheetLink, "https://example.org/share/listings/" + publicSlug, mlsLink + "-fake"]) {
+    await ingest(`I’d like to request a showing for this property: ${link}`, "skip");
+    assert.equal(outcome, "public_flyer_unavailable");
+  }
+
+
 });
 
 test("Resume clears only an earlier handoff on the same conversation", () => {

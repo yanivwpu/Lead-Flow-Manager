@@ -10,7 +10,7 @@ import {
   type LeadBucket,
 } from "@shared/leadQualification";
 import { looksLikeSystemOrNotificationEmail } from "@shared/aiDomainEligibility";
-import { hasPropertyShowingIntent } from "@shared/conversationTextSignals";
+import { flyerShowingReference, hasPropertyShowingIntent } from "@shared/conversationTextSignals";
 import { classifyChatbotVisitorIntent } from "@shared/chatbotCompletionContext";
 import {
   detectBookingAcknowledgment,
@@ -841,7 +841,8 @@ export function scoreLead(
   if (dealReadyIntent) {
     // already added
   } else if (strongBookingIntent || decision.detected.includes("decision:book")) {
-    reasons.push("Customer requested a demo and is awaiting scheduling");
+    reasons.push(industry?.layer === "real_estate" || flyerShowingReference(latestInboundText(messages))
+      ? "Property showing requested" : "Customer requested a demo and is awaiting scheduling");
   } else if (decision.detected.length > 0) {
     reasons.push("Customer appears ready to move forward");
   }

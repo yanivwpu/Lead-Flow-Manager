@@ -51,6 +51,7 @@ const REASON_INSIGHTS: Record<string, InsightCandidate> = {
     rank: 92,
     bullet: "Ready to move forward",
   },
+  "Property showing requested": { group: "showing", rank: 94, bullet: "Property showing requested" },
   "Customer requested a demo and is awaiting scheduling": {
     group: "showing",
     rank: 93,
@@ -120,7 +121,8 @@ export function buildCustomerInsights(ctx: CustomerInsightContext): string[] {
     const mapped = REASON_INSIGHTS[human];
     if (!mapped) continue;
     if (mapped.group === "engagement" && !genuineActivity) continue;
-    items.push(mapped);
+    items.push(mapped.group === "showing" && hasPropertyShowingIntent(ctx.inboundText)
+      ? { ...mapped, bullet: "Property showing requested" } : mapped);
   }
 
   const showing =

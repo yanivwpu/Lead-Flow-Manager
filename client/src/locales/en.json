@@ -5777,6 +5777,7 @@
   },
   "inboxUi": {
     "currentPropertyShowingRequested": "Requested a property showing",
+    "propertyShowingRequested": "Property showing requested",
     "propertyOutreachAttached": "Property attached. Edit your note before sending.",
     "propertyOutreachRemove": "Detach property",
     "propertyOutreachWhatsApp": "Send property outreach in a WhatsApp conversation without another attachment.",
