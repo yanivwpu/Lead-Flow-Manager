@@ -559,6 +559,7 @@ export function UnifiedInbox() {
   const [pathname, setLocation] = useLocation();
   const searchString = useSearch();
   const { user, sessionAligned } = useAuth();
+  const captureConversationTaps = isMobileDiagnosticsActive();
   const { t: inboxText, i18n } = useTranslation();
   const channelLabel = (channel: string) => {
     if (channel === "webchat") return inboxText("inboxUi.websiteChat");
@@ -4011,9 +4012,9 @@ export function UnifiedInbox() {
                   href={buildInboxHref(item.contact.id, isEmailRow ? item.conversation?.id ?? null : null)}
                   className="absolute inset-0 z-10 px-3 py-1.5 touch-pan-y active:bg-gray-100/70 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2"
                   aria-current={isSelected ? "page" : undefined}
-                  onPointerDown={startConversationPointer}
-                  onPointerUp={finishConversationPointer}
-                  onPointerCancel={cancelConversationPointer}
+                  onPointerDown={captureConversationTaps ? startConversationPointer : undefined}
+                  onPointerUp={captureConversationTaps ? finishConversationPointer : undefined}
+                  onPointerCancel={captureConversationTaps ? cancelConversationPointer : undefined}
                   onClick={(event) => {
                     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                     recordConversationHandler();

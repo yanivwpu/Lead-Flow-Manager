@@ -1,4 +1,4 @@
-const KEY = "crm.mobileDiagnostics.expires";
+const KEY = "crm.mobileDiagnostics.session";
 const DURATION_MS = 15 * 60_000;
 const MAX_EVENTS = 160;
 const MAX_RESOURCES = 120;
@@ -123,13 +123,16 @@ export function recordMobileActionable(dataUpdatedAt?: number) {
   }
 }
 let expires = 0;
+let diagnosticsAccountId: string | undefined;
+let listeners: AbortController | undefined;
+let expiryTimer: number | undefined;
 
 function round(value: number) {
   return Math.min(MAX_MS, Math.max(0, Math.round(value / 5) * 5));
 }
 
 export function isMobileDiagnosticsActive() {
-  return Date.now() < expires;
+  return expires > 0 && Date.now() < expires;
 }
 
 let longTaskObserver: PerformanceObserver | undefined;
@@ -148,27 +151,36 @@ function observeLongTasks() {
   longTaskObserver.observe({ type: "longtask", buffered: true });
 }
 
-export function initMobileDiagnostics() {
+export function syncMobileDiagnostics(accountId: string | undefined) {
+  if (accountId === diagnosticsAccountId) return;
+  if (diagnosticsAccountId) stopMobileDiagnostics();
+  diagnosticsAccountId = accountId;
+  if (!accountId) return;
   try {
-    const saved = Number(sessionStorage.getItem(KEY));
-    if (saved > Date.now() && saved <= Date.now() + DURATION_MS) expires = saved;
-  } catch { /* Storage is optional. */ }
-  if (isMobileDiagnosticsActive()) {
+    const saved = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
+    const now = Date.now();
+    if (saved?.accountId !== accountId || typeof saved.expires !== "number" ||
+        saved.expires <= now || saved.expires > now + DURATION_MS) return;
+    expires = saved.expires;
+    listeners = new AbortController();
+    const { signal } = listeners;
     observeLongTasks();
-    window.addEventListener("vite:preloadError", () => recordMobileTiming("chunk-failed"));
-    document.addEventListener("click", recordNavigationTap, { capture: true, passive: true });
+    window.addEventListener("vite:preloadError", () => recordMobileTiming("chunk-failed"), { signal });
+    document.addEventListener("click", recordNavigationTap, { capture: true, passive: true, signal });
     document.addEventListener("visibilitychange", () => {
       navigationTap = undefined;
       cancelConversationPointer();
       resetConversationTap();
       recordMobileTiming(document.hidden ? "background" : "foreground");
-    });
-  }
+    }, { signal });
+    expiryTimer = window.setTimeout(stopMobileDiagnostics, expires - now);
+  } catch { /* Storage is optional. */ }
 }
 
 export function startMobileDiagnostics() {
+  if (!diagnosticsAccountId) return false;
   try {
-    sessionStorage.setItem(KEY, String(Date.now() + DURATION_MS));
+    sessionStorage.setItem(KEY, JSON.stringify({ accountId: diagnosticsAccountId, expires: Date.now() + DURATION_MS }));
     location.assign("/app/inbox");
     return true;
   } catch {
@@ -178,6 +190,10 @@ export function startMobileDiagnostics() {
 
 export function stopMobileDiagnostics() {
   expires = 0;
+  listeners?.abort();
+  listeners = undefined;
+  window.clearTimeout(expiryTimer);
+  expiryTimer = undefined;
   events.length = 0;
   cancelConversationPointer();
   resetConversationTap();
@@ -188,9 +204,9 @@ export function stopMobileDiagnostics() {
   try { sessionStorage.removeItem(KEY); } catch { /* Storage is optional. */ }
 }
 
-export function recordMobileTiming(event: EventName, startedAt?: number, source?: DataSource) {
+export function recordMobileTiming(event: EventName, startedAt?: number, source?: DataSource, observedAt?: number) {
   if (!isMobileDiagnosticsActive() || events.length >= MAX_EVENTS) return;
-  const now = performance.now();
+  const now = observedAt ?? performance.now();
   events.push({
     event,
     route: routeCategory(),
@@ -251,7 +267,7 @@ export function mobileDiagnosticsReport() {
       tlsMs: nav.secureConnectionStart > 0 ? round(nav.connectEnd - nav.secureConnectionStart) : 0,
       requestToResponseMs: round(nav.responseStart - nav.requestStart),
     } : null,
-    events: [...events],
+    events: [...events].sort((a, b) => a.atMs - b.atMs),
     ...(longTaskObserver ? { longTasks: [...longTasks] } : {}),
     resources,
   };

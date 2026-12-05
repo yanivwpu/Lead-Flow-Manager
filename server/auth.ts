@@ -1,3 +1,4 @@
+import { canUseMobileDiagnostics } from "./mobileDiagnosticsAccess";
 import { rateLimit } from "express-rate-limit";
 import { getStoredRasterAvatar, sessionAvatarReference } from "./sessionAvatar";
 import passport from 'passport';
@@ -951,6 +952,7 @@ export function registerAuthRoutes(app: Express) {
       res.json({
         ...dto,
         avatarUrl: sessionAvatarReference(dto.avatarUrl),
+        ...(canUseMobileDiagnostics(req) ? { canUseMobileDiagnostics: true } : {}),
         ...(selection?.accountId === user.id ? { loginLanguage: selection.language } : {}),
       });
     } else {

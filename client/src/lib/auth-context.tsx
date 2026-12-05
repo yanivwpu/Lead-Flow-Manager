@@ -1,4 +1,4 @@
-import { recordMobileTiming, stopMobileDiagnostics } from "./mobileDiagnostics";
+import { recordMobileTiming, syncMobileDiagnostics } from "./mobileDiagnostics";
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useLocation } from "wouter";
 import i18n from "@/lib/i18n";
@@ -49,6 +49,7 @@ interface User {
   /** Saved account language preference from /api/auth/me (en | es | he). */
   language?: string | null;
   loginLanguage?: string | null;
+  canUseMobileDiagnostics?: true;
 }
 
 export type SignupOptions = {
@@ -106,7 +107,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (prevId !== nextId) {
       if (prevId) {
         setSessionAligned(false);
-        stopMobileDiagnostics();
       }
       clearExplicitLanguageSelection();
       if (nextId) restoreLoginLanguage(nextId, next?.loginLanguage);
@@ -114,6 +114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       resetAccountQueryCache(queryClient);
       clearAccountLocalHints();
     }
+    syncMobileDiagnostics(aligned && next?.canUseMobileDiagnostics === true ? next.id : undefined);
     if (next && !deferLocale) {
       await applyDatabaseLanguagePreference(next.language, () => update === sessionUpdate.current);
     }
@@ -187,12 +188,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const startedAt = performance.now();
-    recordMobileTiming("auth-start");
     (async () => {
       try {
         await refreshSession("mount");
       } finally {
         setIsLoading(false);
+        // Only record startup after the authoritative session confirms diagnostics access.
+        recordMobileTiming("auth-start", undefined, undefined, startedAt);
         recordMobileTiming("auth-ready", startedAt);
       }
     })();
@@ -367,6 +369,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearExplicitLanguageSelection();
       clearLoginLanguage();
       clearSignInLanguageSelection();
+      syncMobileDiagnostics(undefined);
       userRef.current = null;
       setUser(null);
       setSessionAligned(false);
