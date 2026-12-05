@@ -2,11 +2,12 @@ import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import { repairRgeQaBudget, readRgeQaShowingAcceptance } from "./repair-rge-qa-budget.mjs";
 
 const STAGING = {
-  project: "1d22ff35-a259-4977-9375-377dda1cdd2b",
-  environment: "43e4c163-6da9-4be5-ad93-0a3534234613",
-  service: "7663b193-b936-41cd-a810-a4940d9912fc",
+  project: "628f296c-d744-4868-96b4-c5f7bbd06253",
+  environment: "a1b6e020-ede9-4c83-9652-e5ab6f185217",
+  service: "354b8058-f60a-49e6-935d-7d834bbe5598",
 };
 const MARKER = "whachat_staging_schema_bootstrap";
 const LOCK = 18643109;
@@ -23,9 +24,9 @@ export function validateStagingTarget(env) {
   const railway = env.RAILWAY_PROJECT_ID === STAGING.project &&
     env.RAILWAY_ENVIRONMENT_ID === STAGING.environment &&
     env.RAILWAY_SERVICE_ID === STAGING.service &&
-    env.RAILWAY_ENVIRONMENT_NAME === "staging" &&
+    env.RAILWAY_ENVIRONMENT_NAME === "qa" &&
     target.hostname === "postgres.railway.internal" &&
-    target.pathname === "/railway" &&
+    target.pathname === "/rge_qa" && target.username === "rge_qa" && target.port === "5432" &&
     !target.search && !target.hash;
   if (!disposable && !railway) throw new Error("staging_target_not_allowlisted");
   return { url: target.toString(), database: decodeURIComponent(target.pathname.slice(1)) };
@@ -67,9 +68,16 @@ export async function bootstrapStagingDatabase(env = process.env, artifactDirect
       if (rows.length !== 1 || rows[0].version !== manifest.version || rows[0].baseline_sha256 !== manifest.sha256)
         throw new Error("staging_baseline_changed_use_reviewed_migrations");
       await verify(client, manifest);
+      const budgetRepair = env.RAILWAY_ENVIRONMENT_NAME === "qa" ? await repairRgeQaBudget(client) : undefined;
       await client.query("COMMIT");
+      if (budgetRepair) {
+        console.log("[RgeQaBudgetRepair]", budgetRepair);
+        const selection = await readRgeQaShowingAcceptance(client).catch(() => undefined);
+        console.info("[RgeQaShowingAcceptance]", selection ?? { outcome: "selection_unavailable" });
+      }
       return { initialized: false, tables: manifest.tables.length };
     }
+    if (env.RAILWAY_ENVIRONMENT_NAME === "qa") throw new Error("staging_qa_bootstrap_marker_required");
     const { rows: objects } = await client.query(`
       SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'

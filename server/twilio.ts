@@ -1,3 +1,4 @@
+import { assertQaPhoneRecipient } from "./rgeQaRecipientGuard";
 import twilio from "twilio";
 import { eq, and } from "drizzle-orm";
 import { db } from "../drizzle/db";
@@ -71,6 +72,7 @@ export async function sendWhatsAppMessage(
   toPhone: string,
   message: string
 ): Promise<{ sid: string; status: string }> {
+  assertQaPhoneRecipient(toPhone);
   const client = await getTwilioClient();
   const fromNumber = await getTwilioFromPhoneNumber();
   

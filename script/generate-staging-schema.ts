@@ -22,11 +22,25 @@ try {
   if (child.status !== 0) throw new Error("staging_schema_generation_failed");
   const files = (await readdir(output)).filter(name => name.endsWith(".sql"));
   if (files.length !== 1) throw new Error("staging_schema_generation_ambiguous");
-  const ddl = await readFile(path.join(output, files[0]), "utf8");
+  // Keep the existing QA bootstrap baseline byte-for-byte. The normal
+  // application startup applies these additive patches after verification.
+  const generatedDdl = await readFile(path.join(output, files[0]), "utf8");
+  const accountHealthColumn = /^\s*"meta_account_health" jsonb,\n/m;
+  if (!accountHealthColumn.test(generatedDdl)) throw new Error("qa_baseline_account_health_column_missing");
+  const propertyAutoColumn = /^\s*"rge_property_auto_send" boolean DEFAULT false NOT NULL,\n/m;
+  const propertyDelayColumn = /^\s*"rge_property_follow_up_minutes" integer DEFAULT 5 NOT NULL,\n/m;
+  if (!propertyAutoColumn.test(generatedDdl) || !propertyDelayColumn.test(generatedDdl)) {
+    throw new Error("qa_baseline_rge_property_columns_missing");
+  }
+  const ddl = generatedDdl.replace(accountHealthColumn, "").replace(propertyAutoColumn, "").replace(propertyDelayColumn, "");
   const tables = Object.values(schema).filter(value => is(value, PgTable)).map(value => {
     const config = getTableConfig(value as PgTable);
     if (config.schema && config.schema !== "public") throw new Error("unexpected_schema");
-    return { name: config.name, columns: config.columns.map(column => column.name).sort() };
+    return { name: config.name, columns: config.columns
+      .map(column => column.name)
+      .filter(column => config.name !== "users" || column !== "meta_account_health")
+      .filter(column => config.name !== "ai_settings" || !["rge_property_auto_send", "rge_property_follow_up_minutes"].includes(column))
+      .sort() };
   }).sort((a, b) => a.name.localeCompare(b.name));
   if (!["users", "contacts", "integrations", "conversations", "messages"].every(name => tables.some(table => table.name === name)))
     throw new Error("staging_schema_missing_core_tables");
