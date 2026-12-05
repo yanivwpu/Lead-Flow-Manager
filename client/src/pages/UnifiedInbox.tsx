@@ -2732,18 +2732,11 @@ export function UnifiedInbox() {
         (old) => (old ? { ...old, contact: saved } : old),
       );
       queryClient.setQueryData<InboxItem[]>(inboxRecentKey, (old) =>
-        old?.map((item) =>
-          item.contact.id === contactId
-            ? { ...item, contact: { ...item.contact, ...saved } }
-            : item,
-        ),
-      );
-      queryClient.setQueryData<InboxItem[]>(inboxRecentKey, (old) =>
-        old?.map((item) =>
-          item.contact.id === contactId
-            ? { ...item, contact: { ...item.contact, ...saved } }
-            : item,
-        ),
+        old?.map((item) => item.contact.id === contactId ? {
+          ...item,
+          contact: { ...item.contact, ...saved },
+          listOnly: item.listOnly ? { ...item.listOnly, crmListed: isCrmListedContact(saved) } : undefined,
+        } : item),
       );
       queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/inbox"] });
