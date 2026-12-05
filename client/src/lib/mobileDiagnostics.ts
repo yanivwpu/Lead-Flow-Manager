@@ -179,7 +179,8 @@ function resourceTiming(item: PerformanceResourceTiming) {
   const url = new URL(item.name);
   if (url.origin !== location.origin) return;
   const path = url.pathname;
-  const kind = Object.prototype.hasOwnProperty.call(apiCategories, path) ? apiCategories[path] :
+  const kind = path === "/api/inbox/rows" && url.searchParams.has("contactId") ? "inbox-row-update" :
+    Object.prototype.hasOwnProperty.call(apiCategories, path) ? apiCategories[path] :
     /^\/api\/conversations\/[^/]+\/messages$/.test(path) ? "messages" :
     /^\/assets\/[\w-]+\.(js|css)$/.test(path) ? "asset" : undefined;
   if (!kind) return;
