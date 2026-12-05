@@ -551,6 +551,7 @@ export function UnifiedInbox() {
     );
 
     let attempts = 0;
+    let disconnectedAt: number | undefined;
     const connect = () => {
       reconnectTimer = undefined;
       if (destroyed) return;
@@ -560,7 +561,9 @@ export function UnifiedInbox() {
       ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
 
       presenceSocket.current=ws;
+      let openedAt: number | undefined;
       ws.onopen = () => {
+        openedAt = performance.now();
         recordMobileTiming("socket-open", startedAt);
         ws!.send(JSON.stringify({ type: "auth", userId: user.id, userName: user.name || "Agent" }));
         if(presenceRoom.current)ws!.send(JSON.stringify({type:"join_chat",chatId:presenceRoom.current}));
@@ -574,6 +577,13 @@ export function UnifiedInbox() {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
+          if (msg.type === "auth_success" && openedAt !== undefined) {
+            recordMobileTiming("socket-auth-ready", openedAt);
+            if (disconnectedAt !== undefined) {
+              recordMobileTiming("socket-recovery", disconnectedAt);
+              disconnectedAt = undefined;
+            }
+          }
           if(msg.type==="presence_update"&&msg.chatId===presenceRoom.current){
             for(const timer of activityTimers.current)clearTimeout(timer);
             setTeammateActivity(Array.isArray(msg.viewers)?msg.viewers.filter((v:any)=>v.userId!==user.id):[]);
@@ -676,6 +686,7 @@ export function UnifiedInbox() {
       };
 
       ws.onclose = (evt) => {
+        if (!destroyed) disconnectedAt ??= performance.now();
         if (!destroyed) recordMobileTiming("socket-closed");
         setTeammateActivity([]);presenceSocket.current=null;for(const timer of activityTimers.current)clearTimeout(timer);
         clearInterval(heartbeat);

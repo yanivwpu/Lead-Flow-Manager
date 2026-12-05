@@ -86,6 +86,7 @@ export function useInboxNewActivityRealtime() {
     let destroyed = false;
 
     let attempts = 0;
+    let disconnectedAt: number | undefined;
     const connect = () => {
       reconnectTimer = undefined;
       if (destroyed) return;
@@ -94,7 +95,9 @@ export function useInboxNewActivityRealtime() {
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
 
+      let openedAt: number | undefined;
       ws.onopen = () => {
+        openedAt = performance.now();
         recordMobileTiming("shell-socket-open", startedAt);
         ws!.send(
           JSON.stringify({
@@ -113,6 +116,13 @@ export function useInboxNewActivityRealtime() {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
+          if (msg.type === "auth_success" && openedAt !== undefined) {
+            recordMobileTiming("shell-socket-auth-ready", openedAt);
+            if (disconnectedAt !== undefined) {
+              recordMobileTiming("shell-socket-recovery", disconnectedAt);
+              disconnectedAt = undefined;
+            }
+          }
           if (msg.type === "calendly_booking_confirmed") {
             publishCalendlyBooking(typeof msg.title === "string" && msg.title ? msg.title : undefined);
             return;
@@ -146,6 +156,7 @@ export function useInboxNewActivityRealtime() {
       };
 
       ws.onclose = () => {
+        if (!destroyed) disconnectedAt ??= performance.now();
         if (!destroyed) recordMobileTiming("shell-socket-closed");
         if (heartbeat) clearInterval(heartbeat);
         if (!destroyed) {

@@ -7,7 +7,8 @@ const MAX_MS = 15 * 60_000;
 type EventName = "shell-ready" | "route-commit" | "first-actionable" |
   "auth-start" | "auth-ready" | "locale-loaded" | "chunk-failed" |
   "socket-open" | "socket-closed" | "socket-reconnect" | "catchup-settled" |
-  "shell-socket-open" | "shell-socket-closed" | "shell-socket-reconnect";
+  "shell-socket-open" | "shell-socket-closed" | "shell-socket-reconnect" |
+  "socket-recovery" | "socket-auth-ready" | "shell-socket-recovery" | "shell-socket-auth-ready";
 
 const routeNames = ["inbox", "contacts", "followups", "settings", "workflows", "integrations",
   "ai-brain", "templates", "ecommerce-growth-engine", "sales-catalog", "campaigns"];
