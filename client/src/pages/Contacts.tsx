@@ -1,9 +1,10 @@
+import { crmContactListRowMatches, projectCrmContactListRow, type CrmContactListRow } from "@shared/crmContactListProjection";
+import { inboxReadHeaders, rememberInboxValidator } from "@/lib/inboxConditionalRead";
 import { recordMobileActionable } from "@/lib/mobileDiagnostics";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { crmChannelLabel, crmInquiryLabel, crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
 import { formatRegionalDate, formatRegionalRelativeTime } from "@/lib/regionalFormatting";
 import { useState, useMemo, useEffect, useRef } from "react";
-import { agentInquiryLabel } from "@shared/agent/agentPageInquiry";
 import { useLocation, useSearch } from "wouter";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -14,19 +15,12 @@ import {
   MoreVertical, Trash2,
 } from "lucide-react";
 import {
-  getContactDisplayChannel,
   getContactDisplayChannelLabel,
 } from "@shared/contactChannelDisplay";
 import {
-  classifyCrmContactListTab,
-  contactMatchesCrmSearch,
   CRM_LIST_ALL,
   CRM_LIST_IDENTIFIED,
   CRM_LIST_WEBSITE_VISITORS,
-  isIdentifiedFromWebsiteChat,
-  webchatLeadSourceLabel,
-  webchatPublicPhone,
-  webchatSafeDisplayName,
   type CrmContactListTab,
 } from "@shared/webchatContactIdentity";
 import { Button } from "@/components/ui/button";
@@ -99,8 +93,8 @@ const CHANNEL_CONFIG: Record<string, { icon: any; color: string }> = {
   [DISPLAY_CHANNEL_NONE]: { icon: Smartphone, color: "#9CA3AF" },
 };
 
-function contactDisplayChannelKey(contact: Contact): string {
-  return getContactDisplayChannel(contact) ?? DISPLAY_CHANNEL_NONE;
+function contactDisplayChannelKey(contact: CrmContactListRow): string {
+  return contact.presentation.channel ?? DISPLAY_CHANNEL_NONE;
 }
 
 const CONTACTS_TABLE_COLS =
@@ -124,7 +118,7 @@ function ChannelIcon({ channel, size = "w-3.5 h-3.5" }: { channel: string; size?
   return <Icon className={size} style={{ color: cfg.color }} />;
 }
 
-function Avatar({ contact, displayName }: { contact: Contact; displayName: string }) {
+function Avatar({ contact, displayName }: { contact: CrmContactListRow; displayName: string }) {
   const ch = contactDisplayChannelKey(contact);
   const initials = (displayName || contact.name || "?")
     .split(" ")
@@ -186,8 +180,8 @@ function ContactRowMenu({
   contact,
   onDelete,
 }: {
-  contact: Contact;
-  onDelete: (contact: Contact) => void;
+  contact: CrmContactListRow;
+  onDelete: (contact: CrmContactListRow) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -217,10 +211,10 @@ function ContactRowMenu({
   );
 }
 
-function WebchatIdentityBadge({ contact }: { contact: Contact }) {
+function WebchatIdentityBadge({ contact }: { contact: CrmContactListRow }) {
   const { t } = useTranslation();
-  if (agentInquiryLabel(contact)) return null;
-  if (isIdentifiedFromWebsiteChat(contact)) {
+  if (contact.presentation.inquiry) return null;
+  if (contact.presentation.identifiedFromWebsite) {
     return (
       <span
         className="inline-flex items-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 px-1.5 py-0 text-[10px] font-medium whitespace-nowrap"
@@ -230,7 +224,7 @@ function WebchatIdentityBadge({ contact }: { contact: Contact }) {
       </span>
     );
   }
-  if (classifyCrmContactListTab(contact) === CRM_LIST_WEBSITE_VISITORS) {
+  if (contact.presentation.tab === CRM_LIST_WEBSITE_VISITORS) {
     return (
       <span
         className="inline-flex items-center rounded-full bg-sky-50 text-sky-700 border border-sky-100 px-1.5 py-0 text-[10px] font-medium whitespace-nowrap"
@@ -258,13 +252,13 @@ function LastIncomingActivity({ at }: { at?: string | null }) {
   );
 }
 
-function contactRowPhone(contact: Contact): string | null {
-  return webchatPublicPhone(contact);
+function contactRowPhone(contact: CrmContactListRow): string | null {
+  return contact.presentation.publicPhone;
 }
 
 const CONTACTS_RENDER_BATCH = 100;
 type ActivityCursor = { at: string; id: string };
-type ContactsPage = { contacts: Contact[]; nextCursor: ActivityCursor | null };
+type ContactsPage = { contacts: Array<Contact | CrmContactListRow>; nextCursor: ActivityCursor | null };
 
 export function Contacts() {
   const isMobile = useIsMobile();
@@ -310,15 +304,15 @@ export function Contacts() {
   const [addError, setAddError] = useState<"" | "name" | "identity" | "session" | "request">("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [deleteTarget, setDeleteTarget] = useState<
-    { mode: "single"; contact: Contact } | { mode: "bulk"; ids: string[] } | null
+    { mode: "single"; contact: CrmContactListRow } | { mode: "bulk"; ids: string[] } | null
   >(null);
 
-  const [snapshotContact, setSnapshotContact] = useState<Contact | null>(null);
+  const [snapshotContact, setSnapshotContact] = useState<CrmContactListRow | null>(null);
   const [snapshotText, setSnapshotText] = useState<string>("");
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [snapshotError, setSnapshotError] = useState(false);
 
-  const [notesContact, setNotesContact] = useState<Contact | null>(null);
+  const [notesContact, setNotesContact] = useState<CrmContactListRow | null>(null);
   const [notesList, setNotesList] = useState<any[]>([]);
   const [notesLoading, setNotesLoading] = useState(false);
   const [notesFailed, setNotesFailed] = useState(false);
@@ -332,7 +326,7 @@ export function Contacts() {
     },
   });
 
-  async function openNotesPopup(contact: Contact, e: React.MouseEvent) {
+  async function openNotesPopup(contact: CrmContactListRow, e: React.MouseEvent) {
     e.stopPropagation();
     setNotesContact(contact);
     setNotesList([]);
@@ -358,15 +352,27 @@ export function Contacts() {
     enabled: Boolean(user?.id) && sessionAligned,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
+    structuralSharing: false,
     initialPageParam: null as ActivityCursor | null,
     getNextPageParam: (page: ContactsPage) => page.nextCursor,
     queryFn: async ({ pageParam, signal }): Promise<ContactsPage> => {
-      const params = pageParam
-        ? `?${new URLSearchParams({ afterAt: pageParam.at, afterId: pageParam.id })}`
-        : "";
-      const res = await fetch(`/api/contacts/activity${params}`, { credentials: "include", signal });
+      const params = new URLSearchParams({ view: "list" });
+      if (pageParam) {
+        params.set("afterAt", pageParam.at);
+        params.set("afterId", pageParam.id);
+      }
+      const cache = queryClient.getQueryData<InfiniteData<ContactsPage, ActivityCursor | null>>(contactsQueryKey);
+      const cachedIndex = cache?.pageParams.findIndex(cursor =>
+        cursor?.at === pageParam?.at && cursor?.id === pageParam?.id,
+      ) ?? -1;
+      const previous = cache?.pages[cachedIndex];
+      const headers = inboxReadHeaders(previous, false);
+      const res = await fetch(`/api/contacts/activity?${params}`, { credentials: "include", signal, headers, cache: "no-store" });
+      if (res.status === 304 && previous && headers.has("If-None-Match")) return previous;
       if (!res.ok) throw new Error("Failed to fetch contacts");
-      return res.json();
+      const next: ContactsPage = await res.json();
+      rememberInboxValidator(next, res.headers.get("ETag"));
+      return next;
     },
   });
 
@@ -375,10 +381,10 @@ export function Contacts() {
   }, [fetchNextPage, hasNextPage, isError, isFetching]);
 
   const contacts = useMemo(() => {
-    const byId = new Map<string, Contact>();
+    const byId = new Map<string, CrmContactListRow>();
     for (const page of contactPages?.pages ?? []) {
       for (const contact of page.contacts) {
-        if (!byId.has(contact.id)) byId.set(contact.id, contact);
+        if (!byId.has(contact.id)) byId.set(contact.id, "presentation" in contact ? contact : projectCrmContactListRow(contact));
       }
     }
     return [...byId.values()];
@@ -445,7 +451,7 @@ export function Contacts() {
   };
 
   const deleteSingleMutation = useMutation({
-    mutationFn: async (contact: Contact) => {
+    mutationFn: async (contact: CrmContactListRow) => {
       const res = await fetch(`/api/contacts/${contact.id}`, {
         method: "DELETE",
         credentials: "include",
@@ -512,11 +518,11 @@ export function Contacts() {
   const filtered = useMemo(() => {
     let list = [...contacts];
     if (listTab !== CRM_LIST_ALL) {
-      list = list.filter((c) => classifyCrmContactListTab(c) === listTab);
+      list = list.filter((c) => c.presentation.tab === listTab);
     }
 
     if (search.trim()) {
-      list = list.filter((c) => contactMatchesCrmSearch(c, search));
+      list = list.filter((c) => crmContactListRowMatches(c, search));
     }
     if (filterTag) list = list.filter((c) => c.tag === filterTag);
     if (filterStage) list = list.filter((c) => c.pipelineStage === filterStage);
@@ -530,10 +536,10 @@ export function Contacts() {
     list.sort((a, b) => {
       let av: string, bv: string;
       if (sortField === "name") {
-        av = webchatSafeDisplayName(a).toLowerCase();
-        bv = webchatSafeDisplayName(b).toLowerCase();
+        av = a.presentation.displayName.toLowerCase();
+        bv = b.presentation.displayName.toLowerCase();
       }
-      else if (sortField === "createdAt") { av = a.createdAt; bv = b.createdAt; }
+      else if (sortField === "createdAt") { av = a.createdAt ?? ""; bv = b.createdAt ?? ""; }
       else if (sortField === "tag") { av = a.tag; bv = b.tag; }
       else { av = a.pipelineStage; bv = b.pipelineStage; }
       const cmp = av < bv ? -1 : av > bv ? 1 : 0;
@@ -642,7 +648,7 @@ export function Contacts() {
 
   const activeFiltersCount = [filterTag, filterChannel, filterStage].filter(Boolean).length;
 
-  async function openSnapshot(contact: Contact, e: React.MouseEvent) {
+  async function openSnapshot(contact: CrmContactListRow, e: React.MouseEvent) {
     e.stopPropagation();
     setSnapshotContact(contact);
     setSnapshotText("");
@@ -684,13 +690,13 @@ export function Contacts() {
         const appt = nextAppointmentByContact.get(c.id);
         return [
           c.name,
-          webchatSafeDisplayName(c),
-          webchatPublicPhone(c) || "",
+          c.presentation.displayName,
+          c.presentation.publicPhone || "",
           c.email || "",
           displayCrmTag(c.tag) || "",
           appt ? format(new Date(appt.appointmentDate), "MMM d 'at' h:mm a") : "",
           c.pipelineStage,
-          getContactDisplayChannelLabel(getContactDisplayChannel(c)),
+          getContactDisplayChannelLabel(c.presentation.channel),
           c.createdAt ? format(new Date(c.createdAt), "yyyy-MM-dd") : "",
         ];
       }),
@@ -940,10 +946,10 @@ export function Contacts() {
                 </div>
                 {renderedContacts.map((contact) => {
                   const ch = contactDisplayChannelKey(contact);
-                  const inquirySource = agentInquiryLabel(contact);
+                  const inquirySource = contact.presentation.inquiry;
                   const crmTag = displayCrmTag(contact.tag);
                   const bookedAppt = nextAppointmentByContact.get(contact.id);
-                  const displayName = webchatSafeDisplayName(contact);
+                  const displayName = contact.presentation.displayName;
                   const publicPhone = contactRowPhone(contact);
                   return (
                     <div
@@ -1031,9 +1037,9 @@ export function Contacts() {
                             <Mail className="w-3 h-3 flex-shrink-0" />
                             <bdi dir="ltr">{contact.email}</bdi>
                           </p>
-                        ) : classifyCrmContactListTab(contact) === CRM_LIST_WEBSITE_VISITORS ? (
+                        ) : contact.presentation.tab === CRM_LIST_WEBSITE_VISITORS ? (
                           <p className="text-xs text-gray-400 mt-0.5">
-                            {crmInquiryLabel(t, webchatLeadSourceLabel(contact))}
+                            {crmInquiryLabel(t, contact.presentation.leadSource)}
                           </p>
                         ) : null}
                         <LastIncomingActivity at={contact.lastIncomingAt} />
@@ -1127,10 +1133,10 @@ export function Contacts() {
               <div className="divide-y divide-gray-50">
                 {renderedContacts.map((contact) => {
                   const ch = contactDisplayChannelKey(contact);
-                  const inquirySource = agentInquiryLabel(contact);
+                  const inquirySource = contact.presentation.inquiry;
                   const crmTag = displayCrmTag(contact.tag);
                   const bookedAppt = nextAppointmentByContact.get(contact.id);
-                  const displayName = webchatSafeDisplayName(contact);
+                  const displayName = contact.presentation.displayName;
                   const publicPhone = contactRowPhone(contact);
                   return (
                     <div
@@ -1196,9 +1202,9 @@ export function Contacts() {
                               <bdi dir="ltr">{contact.email}</bdi>
                             </p>
                           )}
-                          {!publicPhone && !contact.email && classifyCrmContactListTab(contact) === CRM_LIST_WEBSITE_VISITORS && (
+                          {!publicPhone && !contact.email && contact.presentation.tab === CRM_LIST_WEBSITE_VISITORS && (
                             <p className="text-xs text-gray-400 truncate mt-0.5">
-                              {crmInquiryLabel(t, webchatLeadSourceLabel(contact))}
+                              {crmInquiryLabel(t, contact.presentation.leadSource)}
                             </p>
                           )}
                           <LastIncomingActivity at={contact.lastIncomingAt} />

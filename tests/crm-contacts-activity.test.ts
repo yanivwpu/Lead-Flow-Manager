@@ -135,3 +135,27 @@ test("Contacts keeps URL-selected filters and alternate sorting while defaulting
   assert.deepEqual(order(render("tag=Warm&channel=webchat&stage=Lead&search=amy%40example.com")), ["new"]);
   assert.deepEqual(order(render("search=stale%20search")), []);
 });
+
+test("Contacts list projection preserves public identity and search while omitting raw metadata", async () => {
+  const { projectCrmContactListRow, crmContactListRowMatches } = await import("../shared/crmContactListProjection");
+  const contact = {
+    id: "fixture", name: "Website Visitor", tag: "Warm", pipelineStage: "Lead",
+    source: "webchat", avatar: "data:image/png;base64,inline-image",
+    createdAt: new Date("2026-03-08T00:00:00Z"), phone: null,
+    sourceDetails: { privateMetadata: "not-for-list" },
+    customFields: { webchatForm: { fields: [
+      { type: "name", value: "María שלום" }, { type: "email", value: "maria@example.test" },
+      { type: "text", value: "private arbitrary form answer" },
+    ] } },
+    hasActiveCampaignEnrollment: true,
+  };
+  const row = projectCrmContactListRow(contact);
+  assert.equal(row.presentation.displayName, "María שלום");
+  assert.equal(row.presentation.channel, "webchat");
+  assert.equal(row.presentation.identifiedFromWebsite, true);
+  assert.equal(row.hasActiveCampaignEnrollment, true);
+  assert.ok(crmContactListRowMatches(row, "maria@example.test"));
+  assert.ok(crmContactListRowMatches(row, "שלום"));
+  assert.ok(crmContactListRowMatches(row, "Website Visitor"));
+  assert.doesNotMatch(JSON.stringify(row), /private|inline-image|customFields|sourceDetails/);
+});
