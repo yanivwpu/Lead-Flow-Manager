@@ -5,8 +5,8 @@ const MAX_RESOURCES = 120;
 const MAX_MS = 15 * 60_000;
 
 type EventName = "shell-ready" | "route-commit" | "first-actionable" |
-  "tap-to-route" | "tap-to-location" | "navigation-handler" | "tap-to-actionable" | "foreground" | "background" |
-  "auth-start" | "auth-ready" | "locale-loaded" | "chunk-failed" |
+  "tap-to-route" | "tap-to-actionable" | "foreground" | "background" |
+  "tap-to-location" | "navigation-handler" | "auth-start" | "auth-ready" | "locale-loaded" | "chunk-failed" |
   "socket-open" | "socket-closed" | "socket-reconnect" | "catchup-settled" |
   "shell-socket-open" | "shell-socket-closed" | "shell-socket-reconnect" |
   "socket-recovery" | "socket-auth-ready" | "shell-socket-recovery" | "shell-socket-auth-ready";
@@ -122,10 +122,10 @@ export function startMobileDiagnostics() {
 export function stopMobileDiagnostics() {
   expires = 0;
   events.length = 0;
+  navigationTap = undefined;
   longTasks.length = 0;
   longTaskObserver?.disconnect();
   longTaskObserver = undefined;
-  navigationTap = undefined;
   try { sessionStorage.removeItem(KEY); } catch { /* Storage is optional. */ }
 }
 
