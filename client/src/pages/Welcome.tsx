@@ -21,7 +21,8 @@ import { MARKETING_URL } from "@/lib/marketingUrl";
 import { getLocalizedHomepage } from "@shared/localizeMarketingContent";
 import { getCanonicalUrl, getHreflangLinks } from "@shared/localeRoutes";
 import { useMarketingUrlLocale } from "@/lib/marketingLocaleRouting";
-import { hideStaticMarketingShell, syncStaticHomepageHero } from "@/lib/marketingShell";
+import { hideStaticMarketingShell } from "@/lib/marketingShell";
+import { syncStaticHomepageHero } from "@/lib/homepageShell";
 
 /** Fixed min-heights reduce layout shift when lazy sections hydrate (approximate final block size). */
 function BelowFoldFallback({ className }: { className?: string }) {

@@ -1,3 +1,4 @@
+import { recordMobileRouteCommit, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { CommerceWelcome } from "@/components/ecommerce/CommerceWelcome";
 import { InboxWorkspaceSelector } from "@/components/InboxWorkspaceSelector";
 import { ShopifySupportContact } from "@/components/ShopifySupportContact";
@@ -6,13 +7,13 @@ import { Switch, Route, Redirect, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Sidebar } from "@/components/Sidebar";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileNav } from "@/components/MobileNav";
+import { useAppNavCategories } from "@/lib/useAppNav";
 import { UsageWarningBanner } from "@/components/UsageWarningBanner";
-import { TrialModal } from "@/components/TrialModal";
 import { TrialSetupCluster } from "@/components/TrialSetupCluster";
 import { TrialModalOpenProvider } from "@/lib/trial-modal-context";
 import { TrialEndingSoonBanner } from "@/components/TrialEndingSoonBanner";
-import { ActivationSetupModal } from "@/components/ActivationSetupModal";
 import { ShopifyGrowthEngineRedirect } from "@/components/ShopifyGrowthEngineRedirect";
 import {
   type ActivationStatusPayload,
@@ -35,6 +36,9 @@ import { supportedLanguages, type SupportedLanguage } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ShopifySuccessfulRender, useShopifyActivationObservation } from "@/components/ShopifyActivationObserver";
 import { useInboxNewActivityRealtime } from "@/lib/useInboxNewActivityBadge";
+
+const ActivationSetupModal = lazy(() => import("@/components/ActivationSetupModal").then(m => ({ default: m.ActivationSetupModal })));
+const TrialModal = lazy(() => import("@/components/TrialModal").then(m => ({ default: m.TrialModal })));
 
 const ContactDetails = lazy(() => import("./ContactDetails").then(m => ({ default: m.ContactDetails })));
 
@@ -67,8 +71,17 @@ function PageLoader() {
   );
 }
 
+function AppNavigation({ isMobile }: { isMobile: boolean }) {
+  const { categories, mobilePrimaryItems, mobileMoreCategories } = useAppNavCategories();
+  return isMobile
+    ? <MobileNav primaryItems={mobilePrimaryItems} moreCategories={mobileMoreCategories} />
+    : <Sidebar categories={categories} />;
+}
+
 function AppContent() {
   const [location, setLocation] = useLocation();
+  useEffect(() => { recordMobileTiming("shell-ready"); }, []);
+  const isMobile = useIsMobile();
   const { user, sessionAligned } = useAuth();
   const { data: subscription, isLoading } = useSubscription();
   const [trialModalOpen, setTrialModalOpen] = useState(false);
@@ -183,8 +196,8 @@ function AppContent() {
       dir={isRTL ? "rtl" : "ltr"}
     >
       <TrialModalOpenProvider openTrialModal={() => setTrialModalOpen(true)}>
-        <Sidebar />
-        <main className="flex-1 flex flex-col min-w-0 bg-white md:mx-3 md:rounded-2xl md:shadow-sm border-gray-200 md:border overflow-hidden relative pb-14 md:pb-0">
+        <AppNavigation isMobile={isMobile} />
+        <main className="flex-1 flex flex-col min-w-0 bg-white md:mx-3 md:rounded-2xl md:shadow-sm border-gray-200 md:border overflow-hidden relative pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0">
           {location.startsWith("/app/inbox") && <InboxWorkspaceSelector />}
           {subscription?.subscription?.isShopify && <div className="shrink-0 px-3 pt-3"><ShopifySupportContact /></div>}
           {showTrialEndingSoon && (
@@ -201,8 +214,9 @@ function AppContent() {
           >
             <TrialSetupCluster />
           </div>
-        <ActivationSetupModal
-          open={showActivationIntroModal && allowAccountSetupInInbox}
+        <Suspense fallback={null}>
+        {showActivationIntroModal && allowAccountSetupInInbox && <ActivationSetupModal
+          open
           shopifyConnected={!!subscription?.subscription?.isShopify}
           onOpenChange={(open) => {
             if (!open) {
@@ -214,8 +228,9 @@ function AppContent() {
             setActivationIntroDismissedSession(true);
             markActivationSetupModalShownToday();
           }}
-        />
-        <TrialModal open={trialModalOpen} onOpenChange={setTrialModalOpen} daysRemaining={daysRem} />
+        />}
+        {trialModalOpen && <TrialModal open onOpenChange={setTrialModalOpen} daysRemaining={daysRem} />}
+        </Suspense>
         {showUsageBanner && subscription?.limits && (
           <UsageWarningBanner
             conversationsUsed={subscription.limits.conversationsUsed}
@@ -226,6 +241,7 @@ function AppContent() {
         <div className="flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable]">
           <Suspense fallback={<PageLoader />}>
             <AuthenticatedAppErrorBoundary>
+            <ReportRouteCommit location={location} />
             <Switch>
               {/* One route w/ optional param so UnifiedInbox is not remounted when opening a thread (was causing list flash / state reset). */}
               <Route path="/app/inbox/:contactId?" component={UnifiedInbox} />
@@ -278,10 +294,13 @@ function AppContent() {
         </div>
       </main>
       </TrialModalOpenProvider>
-
-      <MobileNav />
     </div>
   );
+}
+
+function ReportRouteCommit({ location }: { location: string }) {
+  useEffect(() => { recordMobileRouteCommit(); }, [location]);
+  return null;
 }
 
 export function AppLayout() {

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { getTrustedLanguageCountry } from "./languageCountry";
 import { drainHttpGate, trackHttpHandlers, installDrainSignals, runtimeDrain, runScheduledWork } from "./runtimeDrain";
 import { ensureInboundDedupSchema } from "./inboundDedup";
@@ -9,8 +10,10 @@ import { csrfProtection } from "./csrfProtection";
 import compression from "compression";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
+import { serveVerifiedPublicBuildAssets } from "./publicBuildAssets";
 import { createServer } from "http";
 import { startNotificationScheduler } from "./notifications";
+import { startInboxRequestTiming } from "./inboxRequestTiming";
 import { setupAuth, registerAuthRoutes, authenticatePresenceRequest } from "./auth";
 import { startCronJobs } from "./cron";
 import { WebhookHandlers } from "./webhookHandlers";
@@ -235,6 +238,10 @@ app.use((req, res, next) => {
   next();
 });
 
+if (process.env.NODE_ENV === "production") {
+  serveVerifiedPublicBuildAssets(app, path.resolve(__dirname, "public"));
+}
+
 // Stripe: express.raw preserves the exact body Buffer for stripe-signature verification.
 app.post(
   '/api/stripe/webhook',
@@ -340,6 +347,7 @@ app.use(csrfProtection);
 app.use(oidcRouter);
 
 // Setup authentication
+app.use(startInboxRequestTiming);
 setupAuth(app);
 const presenceServer = setupPresenceServer(httpServer, authenticatePresenceRequest);
 runtimeDrain.register('presence', async () => {

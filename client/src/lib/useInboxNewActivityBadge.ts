@@ -5,10 +5,12 @@
  * Mount `useInboxNewActivityRealtime()` once in AppLayout.
  * Badges and Inbox ack use the shared React Query cache.
  */
+import { recordMobileTiming } from "./mobileDiagnostics";
 import { useCallback, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { apiRequest } from "@/lib/queryClient";
+import { publishCalendlyBooking } from "./calendlyBookingEvents";
 import {
   INBOX_ACTIVITY_QUERY_KEY,
   formatInboxActivityBadge,
@@ -71,11 +73,11 @@ export function useInboxNewActivityBadge() {
 
 /** Single app-shell WS subscriber — call once from AppLayout. */
 export function useInboxNewActivityRealtime() {
-  const { user } = useAuth();
+  const { user, sessionAligned } = useAuth();
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || !sessionAligned) return;
 
     let ws: WebSocket | null = null;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -83,12 +85,20 @@ export function useInboxNewActivityRealtime() {
     let contactsRefreshTimer: ReturnType<typeof setTimeout> | undefined;
     let destroyed = false;
 
+    let attempts = 0;
+    let disconnectedAt: number | undefined;
     const connect = () => {
+      reconnectTimer = undefined;
       if (destroyed) return;
+      if (attempts++ > 0) recordMobileTiming("shell-socket-reconnect");
+      const startedAt = performance.now();
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
 
+      let openedAt: number | undefined;
       ws.onopen = () => {
+        openedAt = performance.now();
+        recordMobileTiming("shell-socket-open", startedAt);
         ws!.send(
           JSON.stringify({
             type: "auth",
@@ -106,6 +116,17 @@ export function useInboxNewActivityRealtime() {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
+          if (msg.type === "auth_success" && openedAt !== undefined) {
+            recordMobileTiming("shell-socket-auth-ready", openedAt);
+            if (disconnectedAt !== undefined) {
+              recordMobileTiming("shell-socket-recovery", disconnectedAt);
+              disconnectedAt = undefined;
+            }
+          }
+          if (msg.type === "calendly_booking_confirmed") {
+            publishCalendlyBooking(typeof msg.title === "string" && msg.title ? msg.title : undefined);
+            return;
+          }
           if (msg.type !== "new_message") return;
           if (typeof msg.inboxNewActivityCount === "number") {
             if (contactsRefreshTimer) clearTimeout(contactsRefreshTimer);
@@ -135,6 +156,8 @@ export function useInboxNewActivityRealtime() {
       };
 
       ws.onclose = () => {
+        if (!destroyed) disconnectedAt ??= performance.now();
+        if (!destroyed) recordMobileTiming("shell-socket-closed");
         if (heartbeat) clearInterval(heartbeat);
         if (!destroyed) {
           reconnectTimer = setTimeout(connect, 3000);
@@ -142,9 +165,18 @@ export function useInboxNewActivityRealtime() {
       };
     };
 
+    const recoverSocketWhenVisible = () => {
+      if (document.hidden || !reconnectTimer) return;
+      clearTimeout(reconnectTimer);
+      connect();
+    };
+    document.addEventListener("visibilitychange", recoverSocketWhenVisible);
+    window.addEventListener("online", recoverSocketWhenVisible);
     connect();
     return () => {
       destroyed = true;
+      document.removeEventListener("visibilitychange", recoverSocketWhenVisible);
+      window.removeEventListener("online", recoverSocketWhenVisible);
       if (heartbeat) clearInterval(heartbeat);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (contactsRefreshTimer) clearTimeout(contactsRefreshTimer);
@@ -154,7 +186,7 @@ export function useInboxNewActivityRealtime() {
         /* ignore */
       }
     };
-  }, [user?.id, user?.name, queryClient]);
+  }, [user?.id, user?.name, sessionAligned, queryClient]);
 }
 
 /** Ack when Inbox is mounted and the document is visible; re-ack on visibility restore. */

@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import { prospectOutreachLabel } from "@/lib/prospectOutreachPresentation";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1801,6 +1802,8 @@ export function ProspectAI() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [autoFocusDiscover, setAutoFocusDiscover] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+
+  useMobileDataReadiness(Boolean(statusQuery.data) && !statusQuery.isError, statusQuery.dataUpdatedAt);
 
   if (statusQuery.isLoading && !localStatus) {
     return (

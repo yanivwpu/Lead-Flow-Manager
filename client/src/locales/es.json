@@ -1,4 +1,13 @@
 {
+  "mobileDiagnostics": {
+    "title": "Diagnóstico de rendimiento móvil",
+    "description": "Registra tiempos en esta pestaña durante 15 minutos. El informe no contiene mensajes, datos de clientes ni URL completas. Vuelve aquí para verlo y copiarlo.",
+    "start": "Iniciar y abrir la bandeja",
+    "report": "Ver informe de tiempos",
+    "stop": "Detener y borrar",
+    "active": "El diagnóstico está activo en esta pestaña.",
+    "unavailable": "El diagnóstico caducó o el almacenamiento de sesión no está disponible."
+  },
   "propertyMemory": {
     "priceMin": "Presupuesto mínimo",
     "bathsMin": "Mínimo de baños",
@@ -1159,6 +1168,7 @@
     "remove": "Quitar"
   },
   "common": {
+    "loadMore": "Cargar más",
     "pageError": "No se pudo cargar esta página. Actualiza la página o vuelve a intentarlo.",
     "tryAgain": "Volver a intentar",
     "previousPage": "Anterior",
@@ -2082,6 +2092,7 @@
     }
   },
   "contacts": {
+    "loadingRemaining": "Cargando los contactos restantes…",
     "contactType": "Tipo de contacto",
     "identifiedContacts": "Contactos identificados",
     "websiteVisitors": "Visitantes del sitio web",

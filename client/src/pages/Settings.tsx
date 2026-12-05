@@ -1,3 +1,5 @@
+import { recordMobileActionable } from "@/lib/mobileDiagnostics";
+import { MobileDiagnosticsSettings } from "@/components/MobileDiagnosticsSettings";
 import { shopifyBillingNotice } from "@/lib/shopifyBillingPresentation";
 import { formatRegionalDate, formatRegionalNumber, formattingLocale } from "@/lib/regionalFormatting";
 import { MarketingSenderSetup } from "@/components/settings/MarketingSenderSetup";
@@ -20,7 +22,8 @@ import { ChannelSettings } from "@/components/ChannelSettings";
 import { BusinessProfileSettings } from "@/components/settings/BusinessProfileSettings";
 import { OffersPaymentLinksSettings } from "@/components/settings/OffersPaymentLinksSettings";
 import { cn } from "@/lib/utils";
-import { getSubscriptionApiUrl, useShopifyShopHint } from "@/lib/shopifyBillingHint";
+import { useShopifyShopHint } from "@/lib/shopifyBillingHint";
+import { useDashboardSubscription } from "@/lib/useDashboardSubscription";
 import { mustUseShopifyBilling } from "@/lib/shopifyBillingContext";
 import {
   getUpgradeNavigationPath,
@@ -107,7 +110,7 @@ function AutoReplySettings() {
     autoReplyMessage: "Thanks for your message! We'll get back to you shortly.",
   });
   const [isSaving, setIsSaving] = useState(false);
-  const lastSavedRef = useRef<string>("");
+  const businessDaysTimeout = useRef<number | null>(null);
   const debounceRef = useRef<number | null>(null);
 
   const { data: userSettings } = useQuery<any>({
@@ -164,25 +167,16 @@ function AutoReplySettings() {
   };
 
   const toggleDay = (dayId: number) => {
-    setSettings(prev => ({
-      ...prev,
-      businessDays: prev.businessDays.includes(dayId)
-        ? prev.businessDays.filter(d => d !== dayId)
-        : [...prev.businessDays, dayId].sort((a, b) => a - b)
-    }));
-  };
-
-  // Persist businessDays changes with debounce (multi-click friendly)
-  useEffect(() => {
-    const snap = JSON.stringify(settings.businessDays);
-    if (snap === lastSavedRef.current) return;
-    lastSavedRef.current = snap;
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    debounceRef.current = window.setTimeout(() => {
-      patchSettings({ businessDays: settings.businessDays });
+    const businessDays = settings.businessDays.includes(dayId)
+      ? settings.businessDays.filter(day => day !== dayId)
+      : [...settings.businessDays, dayId].sort((a, b) => a - b);
+    setSettings(previous => ({ ...previous, businessDays }));
+    if (businessDaysTimeout.current !== null) window.clearTimeout(businessDaysTimeout.current);
+    businessDaysTimeout.current = window.setTimeout(() => {
+      void patchSettings({ businessDays });
+      businessDaysTimeout.current = null;
     }, 650);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.businessDays]);
+  };
 
   // If Business Hours is disabled, Away Messages cannot fire in backend; keep UI consistent.
   useEffect(() => {
@@ -383,6 +377,7 @@ class SettingsErrorBoundary extends React.Component<
 }
 
 export function Settings() {
+  useEffect(() => { recordMobileActionable(); }, []);
   const { user } = useAuth();
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
@@ -576,15 +571,7 @@ export function Settings() {
 
   const shopHint = useShopifyShopHint();
 
-  const { data: subscriptionData, isLoading: subscriptionLoading, isError: subscriptionError } = useQuery<SubscriptionData>({
-    queryKey: ["/api/subscription", shopHint ?? ""],
-    queryFn: async () => {
-      const res = await fetch(getSubscriptionApiUrl(), { credentials: "include" });
-      if (res.status === 401) throw new Error("401");
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
-  });
+  const { data: subscriptionData, isLoading: subscriptionLoading, isError: subscriptionError } = useDashboardSubscription<SubscriptionData>();
 
   const effectivePlan =
     subscriptionData?.limits?.plan &&
@@ -919,6 +906,8 @@ export function Settings() {
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
         <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8">
           
+          <MobileDiagnosticsSettings />
+
           {/* Communication Channels - First */}
           <div ref={channelsSectionRef} id="settings-channels" className="scroll-mt-4">
             <ChannelSettings />

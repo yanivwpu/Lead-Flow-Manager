@@ -1,19 +1,21 @@
-import { useState, useEffect } from "@/hooks/react-shim";
+import { useEffect, useState } from "@/hooks/react-shim";
 
-const MOBILE_BREAKPOINT = 768
-
-export function useIsMobile() {
-  const [isMobile, setIsMobile] = useState<boolean | undefined>(undefined)
+export function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia(query).matches
+  );
 
   useEffect(() => {
-    const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`)
-    const onChange = () => {
-      setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
-    }
-    mql.addEventListener("change", onChange)
-    setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
-    return () => mql.removeEventListener("change", onChange)
-  }, [])
+    const mediaQuery = window.matchMedia(query);
+    const update = () => setMatches(mediaQuery.matches);
+    mediaQuery.addEventListener("change", update);
+    update();
+    return () => mediaQuery.removeEventListener("change", update);
+  }, [query]);
 
-  return !!isMobile
+  return matches;
+}
+
+export function useIsMobile() {
+  return useMediaQuery("(width < 48rem)");
 }

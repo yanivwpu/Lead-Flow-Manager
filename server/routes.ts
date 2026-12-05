@@ -1,3 +1,5 @@
+import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
+import { markInboxAuthorized, sendTimedInboxJson } from "./inboxRequestTiming";
 import { groundedBuyerSuggestion } from "./rgeWhatsAppConversation";
 import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
 import { canPreferUnattendedRgeWhatsApp, canSendLegacyW2WhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
@@ -10789,8 +10791,26 @@ export async function registerRoutes(
     }
   });
 
+  // Project the same authorized recent or search window as the existing Inbox.
+  app.get("/api/inbox/rows", inboxContentReadLimiter, requireInboxWorkspace, async (req, res, next) => {
+    const after = parseInboxRowCursor(req.query.after);
+    if (req.query.after !== undefined && !after) return res.status(400).json({ error: "Invalid Inbox cursor" });
+    try {
+      markInboxAuthorized();
+      const { sanitizeInboxSearchQuery, INBOX_SEARCH_RESULT_LIMIT } = await import("@shared/inboxListMerge");
+      const query = sanitizeInboxSearchQuery(typeof req.query.q === "string" ? req.query.q : "");
+      const workspaceId = inboxWorkspaceId(req);
+      const assignedTo = req.query.mine === "true" ? req.user!.id : undefined;
+      const items = query
+        ? await storage.searchUnifiedInbox(workspaceId, query, INBOX_SEARCH_RESULT_LIMIT, assignedTo, false)
+        : await storage.getUnifiedInboxRowPage(workspaceId, assignedTo, after);
+      return sendTimedInboxJson(res, inboxConversationRowsPage(items, after));
+    } catch (error) { next(error); }
+  });
+
   // Get unified inbox - recent page, or server-side search via ?q= (min 2 chars).
-  app.get("/api/inbox", requireInboxWorkspace, async (req, res) => {
+  app.get("/api/inbox", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
+    markInboxAuthorized();
     const t0 = Date.now();
     const userId = req.user?.id ?? null;
     const rawQ = typeof req.query.q === "string" ? req.query.q : "";
@@ -10833,7 +10853,7 @@ export async function registerRoutes(
         ms,
         search: Boolean(searchQ),
       });
-      res.json(inbox);
+      sendTimedInboxJson(res, inbox);
     } catch (error) {
       const ms = Date.now() - t0;
       console.error("[InboxEvidence:GET /api/inbox] error", { userId, ms, error });

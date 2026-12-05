@@ -20,7 +20,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { InboxActivityNavBadge } from "@/components/InboxActivityNavBadge";
-import { useAppNavCategories } from "@/lib/useAppNav";
+import { type AppNavCategory } from "@/lib/useAppNav";
 
 
 function readCollapsed(): boolean {
@@ -55,11 +55,10 @@ function SidebarSection({ visible, children }: { visible: boolean; children: Rea
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ categories }: { categories: AppNavCategory[] }) {
   const { logout, user } = useAuth();
   const { t } = useTranslation();
   const isRTL = getDirection() === "rtl";
-  const { categories } = useAppNavCategories();
   const commerceSearch = useSearch();
   const commerceViewParam = new URLSearchParams(commerceSearch).get("view");
   const selectedCommerceView = ["products", "orders", "shopping", "recovery", "post", "settings", "guide"].includes(commerceViewParam || "") ? commerceViewParam : "overview";

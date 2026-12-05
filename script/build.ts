@@ -38,6 +38,8 @@ async function buildAll() {
     stdio: "inherit",
   });
 
+  const revision = process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.VITE_CRM_BUILD_SHA ?? "";
+  process.env.VITE_CRM_BUILD_SHA = /^[a-f0-9]{40}$/i.test(revision) ? revision : "";
   console.log("building client...");
   await viteBuild();
 

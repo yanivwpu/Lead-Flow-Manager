@@ -16,7 +16,7 @@ export function usePresetCampaignWorkspace(options: {
   const { toast } = useToast();
   const [pendingDeleteCampaignId, setPendingDeleteCampaignId] = useState<string | null>(null);
 
-  const { data: savedPresetCampaigns = [], isLoading: savedCampaignsLoading, isError: savedCampaignsError, refetch: retrySavedCampaigns } = useQuery<
+  const { data: savedPresetCampaigns = [], isLoading: savedCampaignsLoading, dataUpdatedAt: savedCampaignsUpdatedAt, isError: savedCampaignsError, refetch: retrySavedCampaigns } = useQuery<
     PresetCampaignListItem[]
   >({
     queryKey: [PRESET_CAMPAIGNS_API],
@@ -124,6 +124,7 @@ export function usePresetCampaignWorkspace(options: {
   return {
     savedPresetCampaigns,
     savedCampaignsLoading,
+    savedCampaignsUpdatedAt,
     savedCampaignsError,
     retrySavedCampaigns,
     savedCampaignDetail,

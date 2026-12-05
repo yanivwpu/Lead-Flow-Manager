@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import type { TFunction } from "i18next";
 import { crmStageLabel } from "@/lib/crmPresentation";
 import { formatRegionalDate } from "@/lib/regionalFormatting";
@@ -95,10 +96,8 @@ import {
   RGE_TEMPLATE_ONBOARDING_PATH,
   RGE_TEMPLATE_ID,
 } from "@shared/rgePaths";
-import {
-  getSubscriptionApiUrl,
-  useShopifyShopHint,
-} from "@/lib/shopifyBillingHint";
+import { useShopifyShopHint } from "@/lib/shopifyBillingHint";
+import { useDashboardSubscription } from "@/lib/useDashboardSubscription";
 import { mustUseShopifyBilling } from "@/lib/shopifyBillingContext";
 import { InAppProUpgradeButton } from "@/components/InAppProUpgradeButton";
 import { toast, useToast } from "@/hooks/use-toast";
@@ -1058,23 +1057,14 @@ export function RealtorGrowthEngine() {
   const totalSteps = 5;
   const [checkingSubscription, setCheckingSubscription] = useState(false);
   const shopHint = useShopifyShopHint();
-  const { data: billingAccount } = useQuery<{
+  const { data: billingAccount } = useDashboardSubscription<{
     subscription?: { isShopify?: boolean; canStartInternalTrial?: boolean };
-  }>({
-    queryKey: ["/api/subscription", shopHint ?? ""],
-    queryFn: async () => {
-      const res = await fetch(getSubscriptionApiUrl(), { credentials: "include" });
-      if (res.status === 401) throw new Error("401");
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
-    staleTime: 60_000,
-  });
+  }>();
   const isShopify = mustUseShopifyBilling(billingAccount?.subscription, shopHint);
 
   const isOnboardingPath = location.includes("/realtor-growth-engine/onboarding");
 
-  const { data: templateData, isLoading, error: queryError } = useQuery<TemplateData>({
+  const { data: templateData, isLoading, error: queryError, dataUpdatedAt: templateUpdatedAt } = useQuery<TemplateData>({
     queryKey: ["/api/templates/realtor-growth-engine", new URLSearchParams(window.location.search).get("bypass")],
     queryFn: async ({ queryKey }) => {
       const url = queryKey[1] ? `/api/templates/realtor-growth-engine?bypass=${queryKey[1]}` : "/api/templates/realtor-growth-engine";
@@ -1089,6 +1079,8 @@ export function RealtorGrowthEngine() {
     },
     retry: 1,
   });
+
+  useMobileDataReadiness(Boolean(templateData) && !queryError, templateUpdatedAt);
 
   const installMutation = useMutation({
     mutationFn: async () => {
