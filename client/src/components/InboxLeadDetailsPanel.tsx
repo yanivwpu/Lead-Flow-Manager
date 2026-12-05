@@ -2336,7 +2336,7 @@ export function InboxLeadDetailsPanel({
       </div>
 
       {/* Inset the lower shell so its border and shadow align with the header edges. */}
-      <div className="mx-[2px] flex min-h-0 shrink-0 flex-col overflow-hidden rounded-b-xl border border-t-0 border-gray-200 bg-white shadow-sm shadow-gray-900/[0.06] dark:border-gray-700 dark:bg-gray-900">
+      <div className="mx-px flex min-h-0 shrink-0 flex-col overflow-hidden rounded-b-xl border border-t-0 border-gray-200 bg-white shadow-sm shadow-gray-900/[0.06] dark:border-gray-700 dark:bg-gray-900">
       {/* Utilities (operational) — keep near top under header */}
       <div className="shrink-0 border-b border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-800">
         <div className="grid grid-cols-4 gap-1">
