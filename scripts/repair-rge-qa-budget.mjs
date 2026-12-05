@@ -89,8 +89,18 @@ export async function readRgeQaShowingAcceptance(client) {
        l.listing_details->'sheets'->>'originalPropertyId' AS inventory_id,
        l.listing_details->'sheets'->>'title' AS title,
        l.listing_details->'sheets'->'originalPrice'->>'amount' AS price,
-       l.listing_details->'sheets'->'originalPrice'->>'currency' AS currency
+       l.listing_details->'sheets'->'originalPrice'->>'currency' AS currency,
+       c.buyer_preference_profile #>> '{transactionIntent,value}' AS transaction,
+       c.buyer_preference_profile #> '{targetAreas,value}' AS areas,
+       c.buyer_preference_profile #>> '{country,value}' AS country,
+       c.buyer_preference_profile #>> '{bedsMin,value}' AS bedrooms,
+       c.buyer_preference_profile #> '{propertyTypes,value}' AS property_types,
+       c.buyer_preference_profile #>> '{priceMax,value}' AS base,
+       c.buyer_preference_profile #>> '{budgetCurrency,value}' AS budget_currency,
+       c.buyer_preference_profile #>> '{pool,value}' AS pool,
+       c.buyer_preference_profile #>> '{moveTimeline,value}' AS move_timeline
       FROM activity_events a
+      JOIN contacts c ON c.id = a.contact_id AND c.user_id = a.user_id
       JOIN inventory_listings l ON l.id = a.event_data->>'selectedPropertyId' AND l.user_id = a.user_id
       WHERE a.user_id = $1 AND a.contact_id = $2 AND a.conversation_id = $3
         AND a.event_data->>'kind' = 'rge_property_response'
