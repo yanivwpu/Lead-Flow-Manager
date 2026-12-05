@@ -1,3 +1,4 @@
+import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
@@ -43,6 +44,8 @@ export function Campaigns() {
       setLocation(APP_CAMPAIGNS_PATH);
     },
   });
+
+  useMobileDataReadiness(!subLoading && !workspace.savedCampaignsLoading && !workspace.savedCampaignsError, workspace.savedCampaignsUpdatedAt);
 
   const closeEditor = () => {
     setOpenInEditMode(false);

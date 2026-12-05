@@ -14,6 +14,7 @@ const routeNames = ["inbox", "contacts", "followups", "settings", "workflows", "
   "ai-brain", "templates", "ecommerce-growth-engine", "sales-catalog", "campaigns", "prospect-ai", "chatbot", "widget", "search", "help"];
 
 function routeCategory(pathname = location.pathname) {
+  if (/^\/app\/templates\/realtor-growth-engine(?:\/|$)/.test(pathname)) return "realtor-growth-engine";
   const segment = pathname.split("/")[2];
   return pathname.startsWith("/app/") && routeNames.includes(segment) ? segment : "other";
 }
