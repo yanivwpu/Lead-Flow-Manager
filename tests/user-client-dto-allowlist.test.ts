@@ -163,3 +163,28 @@ const leakedUserRow = {
 }
 
 console.log("user-client-dto-allowlist.test.ts: all assertions passed");
+
+const { getStoredRasterAvatar, sessionAvatarReference } = await import("../server/sessionAvatar");
+const { startDashboardSessionProbe, takeDashboardSessionProbe } = await import("../client/src/lib/accountQueryScope");
+const { default: test } = await import("node:test");
+
+test("inline raster pictures leave the auth response without exporting raw credentials or image bytes", () => {
+  const avatarUrl = `data:image/png;base64,${Buffer.alloc(39 * 1024).toString("base64")}`;
+  const dto = toClientUser({ id: "fixture", name: "Fixture", email: "fixture@example.test", avatarUrl });
+  const reference = sessionAvatarReference(dto.avatarUrl);
+  assert.match(reference ?? "", /^\/api\/auth\/avatar\?v=[a-f0-9]{16}$/);
+  assert.ok(JSON.stringify({ ...dto, avatarUrl: reference }).length < 500);
+  assert.equal(getStoredRasterAvatar("data:image/svg+xml;base64,PHN2Zz4="), null);
+  assert.equal(getStoredRasterAvatar("data:image/png;base64,invalid!"), null);
+  assert.equal(sessionAvatarReference("https://example.test/avatar.png"), "https://example.test/avatar.png");
+});
+
+test("the dashboard bootstrap and provider share one authoritative session request", async t => {
+  const fetchSession = t.mock.method(globalThis, "fetch", async () => Response.json({ id: "fixture" }));
+  startDashboardSessionProbe();
+  startDashboardSessionProbe();
+  const result = await takeDashboardSessionProbe();
+  assert.equal(fetchSession.mock.callCount(), 1);
+  assert.equal(result?.user?.id, "fixture");
+  assert.equal(takeDashboardSessionProbe(), undefined);
+});

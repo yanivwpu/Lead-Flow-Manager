@@ -21,6 +21,7 @@ import {
   clearAccountLocalHints,
   fetchAuthoritativeSessionUser,
   fetchAuthoritativeSessionUserResult,
+  takeDashboardSessionProbe,
   resetAccountQueryCache,
   sessionIdentitiesMatch,
   type SessionUser,
@@ -142,7 +143,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const startedAt = sessionUpdate.current;
-      const result = await fetchAuthoritativeSessionUserResult();
+      const early = reason === "mount" ? takeDashboardSessionProbe() : undefined;
+      const result = await (early ?? fetchAuthoritativeSessionUserResult());
       if (startedAt !== sessionUpdate.current) return;
       if (result.status === 401 || result.status === 429 || result.status === 0) {
         sessionHoldUntilRef.current = holdUntilAfterSessionStatus(
@@ -188,7 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     recordMobileTiming("auth-start");
     (async () => {
       try {
-        await refreshSession();
+        await refreshSession("mount");
       } finally {
         setIsLoading(false);
         recordMobileTiming("auth-ready", startedAt);
