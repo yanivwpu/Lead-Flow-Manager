@@ -914,13 +914,16 @@ function renderAgentCard(text: FlyerText,
     );
   }
 
+  const profile = avatar || lines.length || companyLogo
+    ? `<div class="agent-profile">
+      ${avatar}
+      ${lines.length ? `<div class="agent-body">${lines.join("")}</div>` : ""}
+      ${companyLogo}
+    </div>`
+    : "";
   return `<div class="agent-card">
-    ${avatar}
-    <div class="agent-body">
-      ${lines.join("")}
-      ${renderAgentActions(text, agent, inquiryPath, showingWhatsAppUrl)}
-    </div>
-    ${companyLogo ? `<div class="agent-logo-footer">${companyLogo}</div>` : ""}
+    ${profile}
+    ${renderAgentActions(text, agent, inquiryPath, showingWhatsAppUrl)}
   </div>`;
 }
 
@@ -1360,6 +1363,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
       .flyer-bottom-row {
         grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
         gap: 14px;
+        align-items: start;
       }
     }
     .bottom-col { display: flex; flex-direction: column; min-width: 0; }
@@ -1438,52 +1442,37 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
     @media screen { .bottom-col-qr { display: none; } }
     .bottom-col-qr .bottom-col-heading { text-align: center; width: 100%; }
     .agent-card {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      gap: 8px;
-      height: 100%;
-      padding: 16px 14px;
-      border: 1.5px solid #cbd5e1;
-      border-radius: 12px;
-      background: #fff;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
-    }
-    .agent-logo-footer {
-      margin-top: auto;
-      padding-top: 10px;
-      border-top: 1px solid var(--border);
       width: 100%;
-      display: flex;
-      justify-content: center;
+      max-width: 420px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
     }
+    .agent-profile {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: start;
+    }
+    .agent-body { min-width: 0; overflow-wrap: anywhere; }
     .agent-company-logo {
-      max-height: 44px;
-      max-width: 120px;
+      max-height: 32px;
+      max-width: min(76px, 25%);
       width: auto;
+      margin-inline-start: auto;
       object-fit: contain;
     }
     .agent-avatar {
-      width: 72px;
-      height: 72px;
+      width: 48px;
+      height: 48px;
       border-radius: 50%;
       object-fit: cover;
       flex-shrink: 0;
-      border: 2px solid #f1f5f9;
     }
-    .agent-avatar.placeholder {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #e2e8f0;
-      color: #475569;
-      font-weight: 700;
-      font-size: 1.375rem;
-    }
-    .agent-name { margin: 0 0 2px; font-weight: 700; font-size: 1rem; }
-    .agent-brokerage { margin: 0 0 6px; color: var(--muted); font-size: 0.8125rem; }
-    .agent-contact { margin: 0 0 3px; font-size: 0.8125rem; }
+    .agent-name { margin: 0; font-weight: 700; font-size: 0.9375rem; }
+    .agent-brokerage { margin: 0; color: var(--muted); font-size: 0.8125rem; }
+    .agent-contact { margin: 0; text-align: match-parent; font-size: 0.8125rem; }
     .agent-contact a { color: var(--ink); text-decoration: none; }
     .agent-contact a:hover { text-decoration: underline; }
     .listing-inquiry { width: min(28rem, calc(100% - 2rem)); border: 1px solid var(--border); border-radius: 12px; padding: 20px; color: var(--ink); }
@@ -1493,9 +1482,26 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
     .listing-inquiry input, .listing-inquiry textarea { width: 100%; padding: 8px; border: 1px solid #94a3b8; border-radius: 6px; font: inherit; font-weight: 400; }
     .listing-inquiry textarea { min-height: 72px; resize: vertical; }
     .listing-inquiry [role="status"]:empty { display: none; }
-    .agent-body { width: 100%; }
     .agent-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; width: 100%; }
     .agent-cta, .agent-cta-secondary { width: 100%; text-align: center; font-size: 0.8125rem; padding: 8px 12px; }
+    .agent-card .agent-actions { flex-flow: row wrap; margin-top: 0; }
+    .agent-card .agent-profile + .agent-actions { margin-top: 8px; }
+    .agent-card .btn { width: auto; min-height: 36px; gap: 6px; padding: 6px 10px; }
+    .agent-card .btn::before {
+      content: "";
+      width: 14px;
+      height: 14px;
+      flex: none;
+      background: currentColor;
+      opacity: 0.84;
+      mask: var(--agent-action-icon) center / contain no-repeat;
+    }
+    .agent-card .agent-cta {
+      --agent-action-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M16 3v4M8 3v4M3 10h18'/%3E%3C/svg%3E");
+    }
+    .agent-card .agent-cta-secondary {
+      --agent-action-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z'/%3E%3C/svg%3E");
+    }
     .agent-cta-secondary {
       background: #fff;
       border-color: var(--border);
@@ -1660,13 +1666,14 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
         border-width: 1.5pt;
         border-color: #94a3b8;
       }
-      .agent-avatar { width: 54px; height: 54px; font-size: 1.05rem; border-width: 1.5pt; }
+      .agent-avatar { width: 34px; height: 34px; }
       .agent-company-logo { max-height: 28px; max-width: 90px; }
       .agent-name { font-size: 10pt; }
       .agent-brokerage, .agent-contact { font-size: 8pt; }
       .agent-actions { gap: 4px; margin-top: 6px; }
       .agent-cta, .agent-cta-secondary { padding: 5px 8px; font-size: 7.5pt; line-height: 1.2; }
-      .agent-logo-footer { margin-top: auto; padding-top: 6px; }
+      .agent-card .btn { min-height: 0; padding: 4px 6px; }
+      .agent-card .btn::before { display: none; }
       .listing-compliance-attribution {
         margin: 8px 0 0;
         padding: 6px 0 0;
@@ -1681,7 +1688,7 @@ export function buildPublicListingFlyerHtml(input: PublicListingFlyerInput): str
     @media screen and (max-width: 767px) {
       .bottom-col-qr { display: none; }
       .flyer-bottom-row { grid-template-columns: 1fr; gap: 10px; }
-      .agent-card { min-height: 0; }
+      .agent-card .btn { min-height: 44px; }
     }
     @media screen and (max-width: 480px) {
       .listing-banner { font-size: 0.9375rem; padding: 8px 20px 8px 14px; }

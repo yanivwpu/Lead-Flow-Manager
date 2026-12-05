@@ -256,6 +256,7 @@ test("profile publication, privacy, and inquiry identity retain their existing b
       await page.goto(origin + flyerPath);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       const card = page.locator(".agent-card");
+      assert.ok((await card.boundingBox())!.width <= 440);
       assert.equal(await card.getByRole("link", { name: publicPhone }).getAttribute("href"), "tel:+19545550100");
       await card.getByRole("button", { name: "Request a showing" }).click();
       const dialog = page.getByRole("dialog", { name: "Contact Agent" });
@@ -346,6 +347,7 @@ test("profile publication, privacy, and inquiry identity retain their existing b
       const connected = t.mock.method(storage, "getUserForSession", async (id: string) => id === user.id
         ? { ...user, metaConnected: true, whatsappProvider: "meta", metaDisplayPhoneNumber: publicPhone }
         : sessionLoader(id));
+      await pg.query("UPDATE users SET avatar_url = '/fixture-agent.jpg' WHERE id = $1", [user.id]);
       for (const [lang, width, photos] of [["en", 1280, true], ["es", 390, false], ["he", 390, true]] as const) {
         assert.equal((await update({ agentPageLanguage: lang })).status, 200);
         await updateSheetConsent(true, photos);
@@ -360,6 +362,24 @@ test("profile publication, privacy, and inquiry identity retain their existing b
         assert.ok(wa);
         assert.ok(new URL(wa).searchParams.get("text")?.endsWith(origin + sheetPath));
         assert.equal(await page.locator(".agent-actions a[href^='tel:']").count(), 1);
+        const card = (await page.locator(".agent-card").boundingBox())!;
+        const avatar = (await page.locator(".agent-avatar").boundingBox())!;
+        const profile = (await page.locator(".agent-name").boundingBox())!;
+        const [showing, contact] = await Promise.all(
+          (await page.locator(".agent-card .agent-actions .btn").all()).map(button => button.boundingBox()),
+        );
+        assert.ok(card.width <= 440);
+        assert.ok(lang === "he" ? avatar.x > profile.x : avatar.x < profile.x);
+        assert.equal(showing?.y, contact?.y);
+        if (width >= 768) {
+          const map = (await page.locator(".bottom-col-map").boundingBox())!;
+          assert.ok(card.width >= 400);
+          assert.ok(map.x + map.width < card.x && Math.abs(map.y - card.y) < 1);
+          await updateSheetConsent(false, photos);
+          await page.reload();
+          assert.equal(await page.locator(".bottom-col-map").isVisible(), false);
+          assert.ok((await page.locator(".agent-card").boundingBox())!.width <= 440);
+        }
         const overflow = await page.evaluate(() => ({
           width: document.documentElement.scrollWidth,
           offenders: Array.from(document.querySelectorAll("body *")).filter(el => {
