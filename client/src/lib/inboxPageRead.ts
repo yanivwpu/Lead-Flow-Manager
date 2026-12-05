@@ -6,13 +6,14 @@ export type CachedInboxConversationPage = InboxConversationPage & { validator: s
 export class InboxPageUnavailable extends Error {}
 
 export async function readInboxPage(
-  { mine, after, diagnostics }: { mine: boolean; after?: string; diagnostics: boolean },
+  { mine, after, contactId, diagnostics }: { mine: boolean; after?: string; contactId?: string; diagnostics: boolean },
   signal: AbortSignal,
   previous?: CachedInboxConversationPage,
 ): Promise<CachedInboxConversationPage> {
   const params = new URLSearchParams();
   if (mine) params.set("mine", "true");
   if (after) params.set("after", after);
+  if (contactId) params.set("contactId", contactId);
   if (previous) rememberInboxValidator(previous, previous.validator);
   const headers = inboxReadHeaders(previous, diagnostics);
   headers.set("X-CRM-Inbox-Pilot", "1");

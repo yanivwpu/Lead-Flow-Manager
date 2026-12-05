@@ -432,6 +432,7 @@ export interface IStorage {
   deleteMessage(id: string): Promise<void>;
   
   // Unified inbox methods
+  getUnifiedInboxRowsForRecentContact(userId: string, contactId: string, assignedTo?: string): Promise<InboxItem[]>;
   getUnifiedInboxRowPage(userId: string, assignedTo: string | undefined, after: ReturnType<typeof parseInboxRowCursor>): Promise<InboxItem[]>;
   getUnifiedInbox(userId: string, limit?: number, assignedTo?: string, includeLatestEmailMessageId?: boolean): Promise<InboxItem[]>;
   searchUnifiedInbox(userId: string, query: string, limit?: number, assignedTo?: string, includeLatestEmailMessageId?: boolean): Promise<InboxItem[]>;
@@ -3349,6 +3350,16 @@ export class DbStorage implements IStorage {
       rowCount: sorted.length,
     });
     return sorted;
+  }
+
+  async getUnifiedInboxRowsForRecentContact(userId: string, contactId: string, assignedTo?: string): Promise<InboxItem[]> {
+    const scope = and(eq(contacts.userId, userId), assignedTo ? eq(contacts.assignedTo, assignedTo) : undefined);
+    const recent = db.select({ id: contacts.id }).from(contacts).where(scope)
+      .orderBy(desc(contacts.updatedAt), desc(sql`${contacts.id} COLLATE "C"`)).limit(100);
+    const owned = await timeInboxSql(db.select().from(contacts).where(and(
+      scope, eq(contacts.id, contactId), inArray(contacts.id, recent),
+    )));
+    return this.buildUnifiedInboxForContacts(userId, owned, true);
   }
 
   async getUnifiedInboxRowPage(

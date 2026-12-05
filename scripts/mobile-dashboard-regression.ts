@@ -746,21 +746,25 @@ async function runInboxPagesRegression() {
       const pageRequests: string[] = [];
       const small = language === "es";
       const fixtureRows = rows.slice(0, small ? 7 : desktop ? 100 : 60);
-      await fixture(page, language, requests);
+      const sockets: WebSocketRoute[] = [];
+      await fixture(page, language, requests, { onSocket: socket => sockets.push(socket) });
       const rowPattern = /\/api\/inbox\/rows(?:\?|$)/;
       await page.route(rowPattern, async route => {
-        const cursor = new URL(route.request().url()).searchParams.get("after");
-        pageRequests.push(cursor ?? "first");
+        const params = new URL(route.request().url()).searchParams;
+        const contactId = params.get("contactId");
+        const cursor = params.get("after");
+        pageRequests.push(contactId ? "target" : cursor ?? "first");
         const offset = cursor ? Number(cursor) : 0;
         const after = offset + 30;
         return route.fulfill({ json: {
-          rows: fixtureRows.slice(offset, after).map(item => ({
+          rows: (contactId ? fixtureRows.filter(item => item.contact.id === contactId) : fixtureRows.slice(offset, after)).map(item => ({
             id: item.conversation.id, contactId: item.contact.id, conversationId: item.conversation.id,
             contactName: item.contact.name, channel: item.channel, unreadCount: 0, status: "open",
             tag: item.contact.tag, pipelineStage: item.contact.pipelineStage,
-            lastMessage: item.lastMessage, lastMessageAt: item.lastMessageAt, crmListed: true,
+            lastMessage: contactId ? "Updated fixture preview" : item.lastMessage,
+            lastMessageAt: contactId ? new Date(Date.now() + 60_000).toISOString() : item.lastMessageAt, crmListed: true,
           })),
-          nextCursor: after < fixtureRows.length ? String(after) : null,
+          nextCursor: !contactId && after < fixtureRows.length ? String(after) : null,
         } });
       });
       await page.goto(origin + "/app/inbox");
@@ -789,6 +793,23 @@ async function runInboxPagesRegression() {
         } else {
           await page.getByTestId("inbox-copilot-column").waitFor();
         }
+      }
+      if (small) {
+        assert.equal(sockets.length, 2);
+        for (const socket of sockets) socket.send(JSON.stringify({
+          type: "new_message", contactId: "fixture-contact-2", conversationId: "fixture-thread-2",
+        }));
+        await page.getByTestId("inbox-item-fixture-thread-2").getByText("Updated fixture preview").waitFor();
+        assert.deepEqual(pageRequests, ["first", "target"]);
+        assert.ok(!requests.includes("GET /api/inbox"));
+        const fullRefresh = page.waitForResponse(response => {
+          const url = new URL(response.url());
+          return url.pathname === "/api/inbox/rows" && !url.searchParams.has("contactId");
+        });
+        for (const socket of sockets) socket.send(JSON.stringify({
+          type: "new_message", contactId: "unknown", conversationId: "unknown",
+        }));
+        await fullRefresh;
       }
       await page.unroute(rowPattern);
       await page.route(rowPattern, route => route.fulfill({ status: 404, body: "" }));

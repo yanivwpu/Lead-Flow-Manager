@@ -150,6 +150,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { inboxReadHeaders, rememberInboxValidator } from "@/lib/inboxConditionalRead";
+import { mergeInboxContactRefresh } from "@/lib/inboxContactRefresh";
 import { InboxPageUnavailable, readInboxPage, type CachedInboxConversationPage } from "@/lib/inboxPageRead";
 import type { InboxConversationRow } from "@shared/inboxConversationRows";
 import { Label } from "@/components/ui/label";
@@ -592,6 +593,8 @@ export function UnifiedInbox() {
   const ackIfVisibleRef = useRef(ackIfVisible);
   ackIfVisibleRef.current = ackIfVisible;
 
+  const refreshKnownContact = useRef<(contactId: string, conversationId: string, signal: AbortSignal) => Promise<boolean>>(async () => false);
+
   useEffect(() => {
     if (!user || !sessionAligned) return;
 
@@ -604,6 +607,37 @@ export function UnifiedInbox() {
       () => queryClient.isFetching({ queryKey: ["/api/inbox"] }) > 0,
       () => queryClient.invalidateQueries({ queryKey: ["/api/inbox"] }, { cancelRefetch: false }),
     );
+
+    const rowRequests = new AbortController();
+    const pendingRows = new Map<string, string>();
+    let rowTimer: ReturnType<typeof setTimeout> | undefined;
+    let rowRefreshRunning = false;
+    const queueRowRefresh = (contactId: string, conversationId: string) => {
+      if (!useLightweightInbox || rowRefreshRunning) {
+        listRefresh.schedule();
+        return;
+      }
+      pendingRows.set(contactId, conversationId);
+      if (rowTimer) return;
+      rowTimer = setTimeout(async () => {
+        rowTimer = undefined;
+        const [target] = pendingRows;
+        const singleTarget = pendingRows.size === 1;
+        pendingRows.clear();
+        if (!singleTarget) {
+          listRefresh.schedule();
+          return;
+        }
+        rowRefreshRunning = true;
+        try {
+          if (!await refreshKnownContact.current(target[0], target[1], rowRequests.signal) && !destroyed) {
+            listRefresh.schedule();
+          }
+        } finally {
+          rowRefreshRunning = false;
+        }
+      }, 150);
+    };
 
     let attempts = 0;
     let disconnectedAt: number | undefined;
@@ -682,7 +716,11 @@ export function UnifiedInbox() {
               });
             }
           } else if (msg.type === "new_message") {
-            listRefresh.schedule();
+            if (typeof msg.contactId === "string" && typeof msg.conversationId === "string") {
+              queueRowRefresh(msg.contactId, msg.conversationId);
+            } else {
+              listRefresh.schedule();
+            }
             ackIfVisibleRef.current();
             if (typeof msg.contactId === "string" && msg.contactId) {
               queryClient.invalidateQueries({
@@ -772,6 +810,8 @@ export function UnifiedInbox() {
       clearInterval(heartbeat);
       clearTimeout(reconnectTimer);
       listRefresh.stop();
+      clearTimeout(rowTimer);
+      rowRequests.abort();
       ws?.close();
     };
   }, [user, sessionAligned, queryClient, toast]);
@@ -1149,6 +1189,29 @@ export function UnifiedInbox() {
       }
     }
   }, [filterTab, getRecentPageState, inboxRecentKey, pageStateKey, queryClient, refetchInbox, sessionAligned]);
+
+  refreshKnownContact.current = async (contactId, conversationId, signal) => {
+    const state = getRecentPageState();
+    const previous = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
+    if (!state || state.legacy || isServerSearching || !sessionAligned || !previous ||
+        !previous.some(row => row.listOnly && row.contact.id === contactId && row.conversation?.id === conversationId) ||
+        queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return false;
+    try {
+      const page = await readInboxPage({ mine, contactId, diagnostics: isMobileDiagnosticsActive() }, signal);
+      if (signal.aborted || page.nextCursor || getRecentPageState() !== state ||
+          queryClient.getQueryData(inboxRecentKey) !== previous ||
+          queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return false;
+      const merged = mergeInboxContactRefresh(previous, page.rows.map(inboxItemFromListRow), contactId, Boolean(state.cursor));
+      if (!merged) return false;
+      queryClient.setQueryData(inboxRecentKey, mergeInboxUnreadPreservingLocalRead(
+        previous, merged, recentlyClearedConversationIdsRef.current,
+      ));
+      void queryClient.invalidateQueries({ queryKey: ["/api/inbox"], type: "inactive", refetchType: "none" });
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const hasNextInboxPage = !isServerSearching && Boolean(getRecentPageState()?.cursor);
   const discoveringFilteredInbox = !isServerSearching &&

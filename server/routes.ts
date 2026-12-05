@@ -10792,6 +10792,11 @@ export async function registerRoutes(
   app.get("/api/inbox/rows", inboxContentReadLimiter, requireInboxWorkspace, async (req, res, next) => {
     const after = parseInboxRowCursor(req.query.after);
     if (req.query.after !== undefined && !after) return res.status(400).json({ error: "Invalid Inbox cursor" });
+    const contactId = req.query.contactId;
+    if (contactId !== undefined && (typeof contactId !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,160}$/.test(contactId) || req.query.after !== undefined || req.query.q !== undefined)) {
+      return res.status(400).json({ error: "Invalid Inbox row selection" });
+    }
     try {
       markInboxAuthorized();
       const { sanitizeInboxSearchQuery, INBOX_SEARCH_RESULT_LIMIT } = await import("@shared/inboxListMerge");
@@ -10802,9 +10807,11 @@ export async function registerRoutes(
         return res.sendStatus(404);
       }
       const assignedTo = req.query.mine === "true" ? req.user!.id : undefined;
-      const items = query
-        ? await storage.searchUnifiedInbox(workspaceId, query, INBOX_SEARCH_RESULT_LIMIT, assignedTo, true)
-        : await storage.getUnifiedInboxRowPage(workspaceId, assignedTo, after);
+      const items = contactId
+        ? await storage.getUnifiedInboxRowsForRecentContact(workspaceId, contactId, assignedTo)
+        : query
+          ? await storage.searchUnifiedInbox(workspaceId, query, INBOX_SEARCH_RESULT_LIMIT, assignedTo, true)
+          : await storage.getUnifiedInboxRowPage(workspaceId, assignedTo, after);
       return sendTimedInboxJson(res, inboxConversationRowsPage(items, after));
     } catch (error) { next(error); }
   });
