@@ -152,6 +152,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile, useMediaQuery } from "@/hooks/use-mobile";
+import { createInboxRefreshScheduler } from "@/lib/schedule-inbox-refresh";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { decideEmailTrashSelectionCleanup } from "@/lib/emailTrashSelectionCleanup";
@@ -541,11 +542,18 @@ export function UnifiedInbox() {
 
     let ws: WebSocket | null = null;
     let heartbeat: ReturnType<typeof setInterval>;
-    let reconnectTimer: ReturnType<typeof setTimeout>;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let destroyed = false;
 
+    const listRefresh = createInboxRefreshScheduler(
+      () => queryClient.isFetching({ queryKey: ["/api/inbox"] }) > 0,
+      () => queryClient.invalidateQueries({ queryKey: ["/api/inbox"] }, { cancelRefetch: false }),
+    );
+
     let attempts = 0;
+    let disconnectedAt: number | undefined;
     const connect = () => {
+      reconnectTimer = undefined;
       if (destroyed) return;
       if (attempts++ > 0) recordMobileTiming("socket-reconnect");
       const startedAt = performance.now();
@@ -553,7 +561,9 @@ export function UnifiedInbox() {
       ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
 
       presenceSocket.current=ws;
+      let openedAt: number | undefined;
       ws.onopen = () => {
+        openedAt = performance.now();
         recordMobileTiming("socket-open", startedAt);
         ws!.send(JSON.stringify({ type: "auth", userId: user.id, userName: user.name || "Agent" }));
         if(presenceRoom.current)ws!.send(JSON.stringify({type:"join_chat",chatId:presenceRoom.current}));
@@ -567,6 +577,13 @@ export function UnifiedInbox() {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
+          if (msg.type === "auth_success" && openedAt !== undefined) {
+            recordMobileTiming("socket-auth-ready", openedAt);
+            if (disconnectedAt !== undefined) {
+              recordMobileTiming("socket-recovery", disconnectedAt);
+              disconnectedAt = undefined;
+            }
+          }
           if(msg.type==="presence_update"&&msg.chatId===presenceRoom.current){
             for(const timer of activityTimers.current)clearTimeout(timer);
             setTeammateActivity(Array.isArray(msg.viewers)?msg.viewers.filter((v:any)=>v.userId!==user.id):[]);
@@ -590,18 +607,14 @@ export function UnifiedInbox() {
           if(["note_changed","ai_control_changed","reply_state_changed"].includes(msg.type)){
             if(typeof msg.contactId==="string")queryClient.invalidateQueries({queryKey:["/api/contacts",msg.contactId]});
             if(typeof msg.conversationId==="string")queryClient.invalidateQueries({queryKey:["/api/conversations",msg.conversationId]});
-            queryClient.invalidateQueries({queryKey:["/api/inbox"]});
+            listRefresh.schedule();
           }
           if (msg.type === "contact_updated") {
             // Refresh the Inbox after shared contact changes, including stage moves.
-            queryClient.refetchQueries({ queryKey: ["/api/inbox"], type: "active" });
+            listRefresh.schedule();
             if (typeof msg.contactId === "string" && msg.contactId) {
               queryClient.invalidateQueries({
                 queryKey: ["/api/contacts", msg.contactId],
-              });
-              void queryClient.refetchQueries({
-                queryKey: ["/api/contacts", msg.contactId],
-                type: "active",
               });
             }
           } else if (msg.type === "ai_review_draft") {
@@ -612,21 +625,13 @@ export function UnifiedInbox() {
               queryClient.invalidateQueries({
                 queryKey: ["/api/contacts", msg.contactId, "timeline"],
               });
-              void queryClient.refetchQueries({
-                queryKey: [`/api/contacts/${msg.contactId}/timeline?limit=60`],
-                type: "active",
-              });
             }
           } else if (msg.type === "new_message") {
-            queryClient.refetchQueries({ queryKey: ["/api/inbox"], type: "active" });
+            listRefresh.schedule();
             ackIfVisibleRef.current();
             if (typeof msg.contactId === "string" && msg.contactId) {
               queryClient.invalidateQueries({
                 queryKey: ["/api/contacts", msg.contactId],
-              });
-              void queryClient.refetchQueries({
-                queryKey: ["/api/contacts", msg.contactId],
-                type: "active",
               });
             }
             if (msg.replyWindowReopened) {
@@ -648,7 +653,7 @@ export function UnifiedInbox() {
             }
           } else if (msg.type === "calendly_booking_confirmed") {
             queryClient.invalidateQueries({ queryKey: ["/api/appointments"] });
-            queryClient.refetchQueries({ queryKey: ["/api/inbox"], type: "active" });
+            listRefresh.schedule();
             if (msg.conversationId) {
               queryClient.invalidateQueries({
                 queryKey: ["/api/conversations", msg.conversationId, "messages"],
@@ -671,10 +676,6 @@ export function UnifiedInbox() {
             queryClient.invalidateQueries({
               queryKey: [`/api/contacts/${contactId}/buyer-preferences`],
             });
-            void queryClient.refetchQueries({
-              queryKey: [`/api/contacts/${contactId}/buyer-preferences`],
-              type: "active",
-            });
             scheduleInventoryMatchesRefetch(queryClient, contactId, {
               debounceMs: 400,
               clearCachedMatches: true,
@@ -685,6 +686,7 @@ export function UnifiedInbox() {
       };
 
       ws.onclose = (evt) => {
+        if (!destroyed) disconnectedAt ??= performance.now();
         if (!destroyed) recordMobileTiming("socket-closed");
         setTeammateActivity([]);presenceSocket.current=null;for(const timer of activityTimers.current)clearTimeout(timer);
         clearInterval(heartbeat);
@@ -699,12 +701,22 @@ export function UnifiedInbox() {
       };
     };
 
+    const recoverSocketWhenVisible = () => {
+      if (document.hidden || !reconnectTimer) return;
+      clearTimeout(reconnectTimer);
+      connect();
+    };
+    document.addEventListener("visibilitychange", recoverSocketWhenVisible);
+    window.addEventListener("online", recoverSocketWhenVisible);
     connect();
 
     return () => {
       destroyed = true;
+      document.removeEventListener("visibilitychange", recoverSocketWhenVisible);
+      window.removeEventListener("online", recoverSocketWhenVisible);
       clearInterval(heartbeat);
       clearTimeout(reconnectTimer);
+      listRefresh.stop();
       ws?.close();
     };
   }, [user, sessionAligned, queryClient, toast]);

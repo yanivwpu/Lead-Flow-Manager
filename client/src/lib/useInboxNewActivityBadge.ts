@@ -73,11 +73,11 @@ export function useInboxNewActivityBadge() {
 
 /** Single app-shell WS subscriber — call once from AppLayout. */
 export function useInboxNewActivityRealtime() {
-  const { user } = useAuth();
+  const { user, sessionAligned } = useAuth();
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || !sessionAligned) return;
 
     let ws: WebSocket | null = null;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -86,14 +86,18 @@ export function useInboxNewActivityRealtime() {
     let destroyed = false;
 
     let attempts = 0;
+    let disconnectedAt: number | undefined;
     const connect = () => {
+      reconnectTimer = undefined;
       if (destroyed) return;
       if (attempts++ > 0) recordMobileTiming("shell-socket-reconnect");
       const startedAt = performance.now();
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
 
+      let openedAt: number | undefined;
       ws.onopen = () => {
+        openedAt = performance.now();
         recordMobileTiming("shell-socket-open", startedAt);
         ws!.send(
           JSON.stringify({
@@ -112,6 +116,13 @@ export function useInboxNewActivityRealtime() {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
+          if (msg.type === "auth_success" && openedAt !== undefined) {
+            recordMobileTiming("shell-socket-auth-ready", openedAt);
+            if (disconnectedAt !== undefined) {
+              recordMobileTiming("shell-socket-recovery", disconnectedAt);
+              disconnectedAt = undefined;
+            }
+          }
           if (msg.type === "calendly_booking_confirmed") {
             publishCalendlyBooking(typeof msg.title === "string" && msg.title ? msg.title : undefined);
             return;
@@ -145,6 +156,7 @@ export function useInboxNewActivityRealtime() {
       };
 
       ws.onclose = () => {
+        if (!destroyed) disconnectedAt ??= performance.now();
         if (!destroyed) recordMobileTiming("shell-socket-closed");
         if (heartbeat) clearInterval(heartbeat);
         if (!destroyed) {
@@ -153,9 +165,18 @@ export function useInboxNewActivityRealtime() {
       };
     };
 
+    const recoverSocketWhenVisible = () => {
+      if (document.hidden || !reconnectTimer) return;
+      clearTimeout(reconnectTimer);
+      connect();
+    };
+    document.addEventListener("visibilitychange", recoverSocketWhenVisible);
+    window.addEventListener("online", recoverSocketWhenVisible);
     connect();
     return () => {
       destroyed = true;
+      document.removeEventListener("visibilitychange", recoverSocketWhenVisible);
+      window.removeEventListener("online", recoverSocketWhenVisible);
       if (heartbeat) clearInterval(heartbeat);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (contactsRefreshTimer) clearTimeout(contactsRefreshTimer);
@@ -165,7 +186,7 @@ export function useInboxNewActivityRealtime() {
         /* ignore */
       }
     };
-  }, [user?.id, user?.name, queryClient]);
+  }, [user?.id, user?.name, sessionAligned, queryClient]);
 }
 
 /** Ack when Inbox is mounted and the document is visible; re-ack on visibility restore. */
