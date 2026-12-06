@@ -2,7 +2,7 @@ import { buildAgentPageUrl } from "./agentPageSlug";
 import type { PolygonBoundary } from "./neighborhoodListingGeo";
 
 export const NEIGHBORHOOD_GUIDE_MAX_PHOTOS = 6;
-export const NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+export const NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES = 16 * 1024 * 1024;
 
 export type NeighborhoodPhoto = { url: string; alt: string };
 

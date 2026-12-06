@@ -6,6 +6,7 @@ import {
   neighborhoodTitle, neighborhoodContentComplete, NEIGHBORHOOD_GUIDE_MAX_PHOTOS, NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES,
   type NeighborhoodContent, type NeighborhoodPhoto, type NeighborhoodPageSettings,
 } from "@shared/agent/neighborhoodPages";
+import { declaredWebchatImageMime } from "@shared/webchatImagePolicy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -163,7 +164,8 @@ function NeighborhoodManager({ userId, publicPageUrl }: { userId: string; public
     if (file.size > NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES) {
       toast({ title: t("rgeNeighborhood.photoSize"), variant: "destructive" }); return;
     }
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    if (!declaredWebchatImageMime(file.type) &&
+        !["", "application/octet-stream", "binary/octet-stream"].includes(file.type)) {
       toast({ title: t("rgeNeighborhood.photoFormat"), variant: "destructive" }); return;
     }
     if ((values.photos?.length ?? 0) >= NEIGHBORHOOD_GUIDE_MAX_PHOTOS) return;
@@ -188,7 +190,9 @@ function NeighborhoodManager({ userId, publicPageUrl }: { userId: string; public
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || typeof result.url !== "string") {
-        throw new Error(neighborhoodApiErrorKey(result) ?? "rgeNeighborhood.photoFailed");
+        const key = neighborhoodApiErrorKey(result) ?? (response.status === 413 ? "rgeNeighborhoodErrors.imageSize" : "rgeNeighborhood.photoFailed");
+        toast({ title: t(key, { defaultValue: t("rgeNeighborhood.photoFailed") }), variant: "destructive" });
+        return;
       }
       const current = draftRef.current.entries[target.id]?.values ?? target;
       const photo: NeighborhoodPhoto = {
@@ -224,8 +228,8 @@ function NeighborhoodManager({ userId, publicPageUrl }: { userId: string; public
         toast({ title: placement ? t("rgeNeighborhoodUpload.inlineInserted") : t("rgeNeighborhood.photoUploaded"),
           description: t("rgeNeighborhoodUpload.keepPhoto") });
       }
-    } catch (error) {
-      toast({ title: t("rgeNeighborhood.photoFailed"), description: error instanceof Error ? t(error.message, { defaultValue: "" }) : undefined, variant: "destructive" });
+    } catch {
+      toast({ title: t("rgeNeighborhoodErrors.imageNetwork"), variant: "destructive" });
       return;
     } finally {
       photoUploadInProgress.current = false;
@@ -430,7 +434,7 @@ function NeighborhoodManager({ userId, publicPageUrl }: { userId: string; public
                 onClick={() => page ? photoInput.current?.click() : setOfferUploadDraft(!offerUploadDraft)}>
                 <ImagePlus className="me-1.5 h-4 w-4" aria-hidden="true" />{photoUploading ? t("rgeNeighborhood.uploading") : t("rgeNeighborhood.uploadLibrary")}
               </Button>
-              <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only"
+              <input ref={photoInput} type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" className="sr-only"
                 aria-label={t("rgeNeighborhood.uploadPhoto")} disabled={editingBusy}
                 onChange={(event) => {
                   const file = event.target.files?.[0];

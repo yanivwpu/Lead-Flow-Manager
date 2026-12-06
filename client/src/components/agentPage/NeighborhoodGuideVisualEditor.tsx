@@ -437,7 +437,7 @@ export function NeighborhoodGuideVisualEditor({
           {uploadDraftRequired && canUpload &&
             <p className="mt-1 text-xs text-slate-500">{t("rgeNeighborhoodUpload.inlineDraft")}</p>}
           <p className="mt-1 text-xs text-slate-500">{t("rgeNeighborhood.license")}</p>
-          <input ref={fileRef} type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" aria-label={t("rgeNeighborhood.uploadArticle")}
+          <input ref={fileRef} type="file" className="sr-only" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-label={t("rgeNeighborhood.uploadArticle")}
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";
