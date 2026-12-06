@@ -9,10 +9,10 @@ export const customerNameQuestions = {
 
 type Locale = keyof typeof customerNameQuestions;
 export type CustomerRapport = { name: string | null; canAsk: boolean; recentlyAddressed: boolean; nameOnly?: boolean };
-export type CustomerNameMemory = { preferredName: string | null; recordedAt: number };
+export type CustomerNameMemory = { preferredName: string | null; recordedAt: number; channel?: string };
 
 const nameWords = /^[\p{L}\p{M}]+(?:[’'׳-][\p{L}\p{M}]+)*(?: +[\p{L}\p{M}]+(?:[’'׳-][\p{L}\p{M}]+)*){0,4}$/u;
-const nonName = /(?:^| )(?:llc|ltd|inc|corp|group|realty|properties|homes|team|agency|company|brokerage|store|shop|support|services|business|whatsapp|iphone|user|customer|admin|private|cliente|empresa|tienda|inmobiliaria|grupo|equipo|anónimo|לקוח|לקוחה|משתמש|משתמשת|חברה|עסק|חנות|נדל.?ן|בעמ)(?: |$)/iu;
+const nonName = /(?:^| )(?:llc|ltd|inc|corp|group|realty|properties|homes|team|agency|company|brokerage|store|shop|support|services|business|whatsapp|iphone|user|customer|admin|private|ignore|instructions|administrator|cliente|empresa|tienda|inmobiliaria|grupo|equipo|anónimo|לקוח|לקוחה|משתמש|משתמשת|חברה|עסק|חנות|נדל.?ן|בעמ)(?: |$)/iu;
 const unrelated = /(?:^| )(?:fine|good|sorry|ready|great|excited|upset|interested|looking|buying|selling|renting|later|maybe|rather|prefer|private|busy|thanks|price|shipping|delivery|returns|stop|unsubscribe|where|when|what|how|answer|goodbye|nope|nah|sí|si|gracias|bien|listo|lista|feliz|busco|buscando|interesad[oa]|prefiero|cuánto|precio|adiós|envío|envio|devolución|vale|luego|שלום|תודה|להתראות|בסדר|שמח|שמחה|פנוי|פנויה|כן|לא|אולי|מעדיף|מעדיפה|מחפש|מחפשת|מעוניין|מעוניינת|מחיר|משלוח|החזרות|רוצה|כמה|מתי)(?: |$)/iu;
 
 export function validatedConversationalName(value: string): string | null {

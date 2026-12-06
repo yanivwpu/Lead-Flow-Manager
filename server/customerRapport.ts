@@ -28,7 +28,7 @@ export async function loadCustomerRapport(input: {
   const { userId, conversationId, inboundMessageId, allowCapture } = input;
   const empty = rapportForName(null);
   try {
-    const [owned] = await database.select({ contact: contacts, control: conversations.aiControl }).from(conversations)
+    const [owned] = await database.select({ contact: contacts, control: conversations.aiControl, channel: conversations.channel }).from(conversations)
       .innerJoin(contacts, and(eq(conversations.contactId, contacts.id), eq(contacts.userId, userId)))
       .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId))).limit(1);
     if (!owned) return empty;
@@ -53,7 +53,7 @@ export async function loadCustomerRapport(input: {
     const candidate = extractCustomerName(inbound.content, directlyAsked);
     const recordedAt = inbound.createdAt.getTime();
     if (candidate && (!memory?.recordedAt || (candidate.correction && recordedAt > memory.recordedAt))) {
-      const next: CustomerNameMemory = { preferredName: candidate.name, recordedAt };
+      const next: CustomerNameMemory = { preferredName: candidate.name, recordedAt, channel: owned.channel };
       const [updated] = await database.update(contacts).set({ customerNameMemory: next, updatedAt: new Date() }).where(and(
         eq(contacts.id, contact.id), eq(contacts.userId, userId),
         eq(contacts.automationsPaused, false), eq(contacts.tag, contact.tag), eq(contacts.pipelineStage, contact.pipelineStage),

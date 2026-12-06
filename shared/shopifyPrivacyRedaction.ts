@@ -1,3 +1,4 @@
+import type { CustomerNameMemory } from "./customerRapport";
 import type { User, Contact } from "./schema";
 import { isShopifySyntheticMerchantEmail, normalizeShopifyShopDomain } from "./shopifyBilling";
 
@@ -56,6 +57,8 @@ export function shopifyContactRedactionPatch(contact: Contact, shop: string): Pa
   const patch: Partial<Contact> = {
     customFields: scrubShopifyContactMetadata(custom, shop),
     sourceDetails: scrubShopifyContactMetadata(contact.sourceDetails, shop),
+    ...(imported || (contact.customerNameMemory as Partial<CustomerNameMemory> | null)?.channel === "shopify"
+      ? { customerNameMemory: {} } : {}),
     ...(imported ? { source: "manual", name: "Contact", email: null, phone: null, avatar: null,
       notes: "", buyerPreferenceProfile: {}, sellerPreferenceProfile: {} } : {}),
   };
