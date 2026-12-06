@@ -770,7 +770,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     INSERT INTO ai_settings VALUES ('owner', 'full_auto', true);
     CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text,
       contact_id text, direction text, status text, conversation_id text, content text, generation_meta jsonb, delivered_at timestamp, read_at timestamp);
-    CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean, buyer_preference_profile jsonb);
+    CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean, buyer_preference_profile jsonb,
+      lead_score integer, tag text NOT NULL DEFAULT 'New', pipeline_stage text NOT NULL DEFAULT 'Lead',
+      pipeline_custom_stage_id text, source_details jsonb, updated_at timestamp);
     INSERT INTO contacts (id, user_id, automations_paused) VALUES ('contact', 'owner', false);
     CREATE TABLE conversations (id text PRIMARY KEY, user_id text, contact_id text, channel text,
       channel_account_id text, external_thread_id text, status text, unread_count int, window_active boolean,
@@ -1020,7 +1022,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
 
   async function resetJourney() {
     await pg.exec("DELETE FROM messages; DELETE FROM inbox_send_attempts; DELETE FROM activity_events; UPDATE conversations SET ai_control = NULL;");
-    await pg.exec("UPDATE contacts SET buyer_preference_profile = NULL;");
+    await pg.exec("UPDATE contacts SET buyer_preference_profile = NULL, lead_score = NULL, tag = 'New', pipeline_stage = 'Lead', pipeline_custom_stage_id = NULL, source_details = NULL;");
 
     rows = [];
     activity.length = 0;
@@ -1806,7 +1808,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const previousOrigin = process.env.APP_URL;
   process.env.APP_URL = "https://app.example.com";
   t.after(() => previousOrigin === undefined ? delete process.env.APP_URL : (process.env.APP_URL = previousOrigin));
-  await pg.exec("ALTER TABLE contacts ADD COLUMN follow_up text, ADD COLUMN follow_up_date timestamp, ADD COLUMN updated_at timestamp");
+  await pg.exec("ALTER TABLE contacts ADD COLUMN follow_up text, ADD COLUMN follow_up_date timestamp");
   await pg.query(`UPDATE inventory_listings SET status = 'active', city = 'Barcelona' WHERE id IN ($1, $2)`, [reviewedId, automatedId]);
   await pg.query(`UPDATE inventory_listings SET listing_details = listing_details || jsonb_build_object('sheets',
     (listing_details->'sheets') || '{"publicDetails":true,"title":"Terrace House"}'::jsonb) WHERE id = $1`, [automatedId]);
@@ -1835,7 +1837,21 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     assert.deepEqual(events.rows, [{ contact_id: "contact", listing: id }]);
     const task = await pg.query<{ follow_up: string }>("SELECT follow_up FROM contacts WHERE id = 'contact'");
     assert.match(task.rows[0].follow_up, /^Property showing requested/);
+    const [classification] = (await pg.query("SELECT lead_score, tag, pipeline_stage FROM contacts WHERE id = 'contact'")).rows;
+    assert.deepEqual(classification, { lead_score: 80, tag: "Hot Lead", pipeline_stage: "Qualified" });
   }
+  await resetJourney();
+  await pg.exec(`UPDATE contacts SET lead_score = 94, tag = 'Warm Lead', pipeline_custom_stage_id = 'custom-review',
+    source_details = '{"leadTagManuallyManaged":true}' WHERE id = 'contact'`);
+  await ingest(`I’d like to request a showing for this property: ${sheetLink}`);
+  assert.deepEqual((await pg.query("SELECT lead_score, tag, pipeline_custom_stage_id FROM contacts WHERE id = 'contact'")).rows,
+    [{ lead_score: 94, tag: "Warm Lead", pipeline_custom_stage_id: "custom-review" }]);
+  await resetJourney();
+  settings = { ...settings, autoTaggingEnabled: false };
+  await ingest(`I’d like to request a showing for this property: ${sheetLink}`);
+  assert.deepEqual((await pg.query("SELECT lead_score, tag, pipeline_stage FROM contacts WHERE id = 'contact'")).rows,
+    [{ lead_score: 80, tag: "New", pipeline_stage: "Qualified" }]);
+  settings = { ...settings, autoTaggingEnabled: true };
   await resetJourney();
   await pg.query(`UPDATE inventory_listings SET listing_details = jsonb_set(listing_details, '{sheets,publicShare}', 'false')
     WHERE id = $1`, [automatedId]);
@@ -1846,6 +1862,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     await ingest(`I’d like to request a showing for this property: ${link}`, "skip");
     assert.equal(outcome, "public_flyer_unavailable");
   }
+  assert.equal((await pg.query("SELECT lead_score FROM contacts WHERE id = 'contact'")).rows[0].lead_score, null);
 
 
 });

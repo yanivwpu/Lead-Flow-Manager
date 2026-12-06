@@ -41,7 +41,7 @@ import { withAutomationSendGuard, type AutomationSendGuardSource } from "../auto
 import { buildContactAutomationPausePatch } from "@shared/contactAutomationsPause";
 import {
   MIN_HOT_TAG_SCORE,
-  shouldApplySystemScoreTag,
+  shouldApplySystemScoreTag, hasManualLeadTag,
   systemTagForQualification,
 } from "@shared/leadQualification";
 import OpenAI from "openai";
@@ -816,6 +816,10 @@ export function registerContactRoutes(app: Express): void {
         body.sourceDetails = { ...(body.sourceDetails ?? sourceDetails), rgeNewLeadReviewRecommended: null };
       }
 
+      if ("tag" in body) {
+        body.sourceDetails = { ...(body.sourceDetails ?? sourceDetails), leadTagManuallyManaged: true };
+      }
+
       const clearingFollowUp =
         ("followUpDate" in body && body.followUpDate === null && contact.followUpDate != null) ||
         ("followUp" in body &&
@@ -941,6 +945,10 @@ export function registerContactRoutes(app: Express): void {
       const contact = await storage.getContact(req.params.id);
       if (!contact) return res.status(404).json({ error: "Contact not found" });
       if (contact.userId !== req.user.id) return res.status(404).json({ error: "Not found" });
+
+      if (hasManualLeadTag(contact.sourceDetails) || (await storage.getAiSettings(contact.userId))?.autoTaggingEnabled === false) {
+        return res.json({ applied: false, skipped: true, reason: "automatic_tagging_unavailable" });
+      }
 
       const bucket = String(req.body?.bucket || "").toLowerCase();
       const score = typeof req.body?.score === "number" ? req.body.score : undefined;
