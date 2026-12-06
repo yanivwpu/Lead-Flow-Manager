@@ -5,9 +5,9 @@ import {
 } from "@shared/schema";
 import { MATCHABLE_INVENTORY_STATUSES } from "@shared/inventory/inventoryListingSchema";
 import { normalizeListingCompliance } from "@shared/inventory/inventoryListingCompliance";
-import { canResolveIndexedPublicListing } from "@shared/inventory/publicListingPublication";
+import { canResolveIndexedPublicListing, canShowPublicStreetAddress } from "@shared/inventory/publicListingPublication";
 import { isProductionDevSeedGuardEnabled } from "@shared/inventory/inventoryDevSeedGuard";
-import type { AgentPageListingCard } from "@shared/agent/agentPageTypes";
+import type { AgentPageListingCard, NeighborhoodListingRenderData } from "@shared/agent/agentPageTypes";
 import type { AgentPageListingBrowseFilters } from "@shared/agent/publicAgentPageBrowse";
 import { pageVerifiedNeighborhoodCards } from "@shared/agent/neighborhoodPropertyBrowse";
 import {
@@ -21,13 +21,7 @@ export const NEIGHBORHOOD_LISTING_MAX_CANDIDATES = 3000;
 // A cancelled feed must not market old inventory as presently available.
 export const NEIGHBORHOOD_PUBLIC_FRESHNESS_DAYS = 14;
 
-export type NeighborhoodListingResult = {
-  boundaryStatus: "verified" | "custom" | "unsupported" | "unmatched" | "unavailable";
-  boundarySource: string | null;
-  mode: "public" | "owner_preview";
-  sale: AgentPageListingCard[];
-  rent: AgentPageListingCard[];
-  hasOlderMatchingInventory: boolean;
+export type NeighborhoodListingResult = NeighborhoodListingRenderData & {
   totalSale: number;
   totalRent: number;
   hasMoreSale: boolean;
@@ -58,7 +52,8 @@ export async function findNeighborhoodListings(input: {
     enabled: aiBusinessKnowledge.publishListingsPublicly,
   }).from(aiBusinessKnowledge).where(eq(aiBusinessKnowledge.userId, input.userId)).limit(1);
 
-  if (!settings?.enabled) return empty(boundary.status, boundary.source);
+  const officialMapBoundary = boundary.status === "verified" ? boundary.geometry : undefined;
+  if (!settings?.enabled) return { ...empty(boundary.status, boundary.source), officialMapBoundary };
 
   const cutoff = new Date(Date.now() - NEIGHBORHOOD_PUBLIC_FRESHNESS_DAYS * 86400000);
   const conditions = [
@@ -110,6 +105,10 @@ export async function findNeighborhoodListings(input: {
     }
     if (listing.syncedAt < cutoff) hasOlderMatchingInventory = true;
     const card = inventoryListingToAgentPageCard(listing, input.appOrigin);
+    if (mode === "public" && row.longitude != null && row.latitude != null &&
+      canShowPublicStreetAddress(listing.listingCompliance)) {
+      card.publicMapPoint = [row.longitude, row.latitude];
+    }
     if (card.listingLabel === "FOR RENT") allRent.push(card);
     else if (card.listingLabel === "FOR SALE") allSale.push(card);
   }
@@ -128,7 +127,7 @@ export async function findNeighborhoodListings(input: {
     filters: input.filters ? { ...input.filters, listingType: "rent", location: null } : undefined,
   });
   return {
-    boundaryStatus: boundary.status, boundarySource: boundary.source, mode,
+    boundaryStatus: boundary.status, boundarySource: boundary.source, officialMapBoundary, mode,
     sale: salePage.listings, rent: rentPage.listings, hasOlderMatchingInventory,
     totalSale: salePage.total, totalRent: rentPage.total,
     hasMoreSale: salePage.hasMore, hasMoreRent: rentPage.hasMore,

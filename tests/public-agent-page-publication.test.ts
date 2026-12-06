@@ -23,7 +23,7 @@ import { storage } from "../server/storage";
 import { subscriptionService, type UserLimits } from "../server/subscriptionService";
 import { NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES } from "../shared/agent/neighborhoodPages";
 import { AGENT_PAGE_FORM_ACCOUNT, agentPageLeadCopilotContext } from "../shared/agent/agentPageSchema";
-import { contacts, conversations, inventoryListings, inventorySources, messages, prospectIntelligence, prospectOutreachQueueItems, teamMembers, workflows, workflowExecutions } from "../shared/schema";
+import { aiBusinessKnowledge, contacts, conversations, inventoryListings, inventorySources, messages, prospectIntelligence, prospectOutreachQueueItems, teamMembers, workflows, workflowExecutions } from "../shared/schema";
 import { buildFollowUpItems, hasScheduledFollowUp } from "../shared/followUpTasks";
 import { agentInquiryLabel, agentInquiryRecommendation, isAgentInquiryThread, validatedAgentInquiryPhone } from "../shared/agent/agentPageInquiry";
 import { INBOUND_DEDUP_SCHEMA_SQL } from "../server/inboundDedupSchema";
@@ -703,6 +703,98 @@ test("profile publication, privacy, and inquiry identity retain their existing b
   assert.match(await neighborhoodSitemap(), /\/agents\/yaniv-haramatiy\/victoria-park<\/loc>/);
   assert.match(await (await request(pilot + "?utm_source=test")).text(), /content="noindex, follow"/);
   assert.equal((await request(pilot + "?embed=1")).status, 404);
+
+  await t.test("public custom map is independent of inventory and respects address permissions", async (mapTest) => {
+    const customBoundary = { type: "Polygon", coordinates: [[
+      [-80.145, 26.115], [-80.130, 26.115], [-80.130, 26.132], [-80.145, 26.132], [-80.145, 26.115],
+    ]] };
+    const listingWhere = eq(inventoryListings.id, listingId);
+    const [originalListing] = await fixture.select().from(inventoryListings).where(listingWhere);
+    const settingsWhere = eq(aiBusinessKnowledge.userId, user.id);
+    const [originalSettings] = await fixture.select({ publishListingsPublicly: aiBusinessKnowledge.publishListingsPublicly })
+      .from(aiBusinessKnowledge).where(settingsWhere);
+    mapTest.after(async () => {
+      await fixture.update(inventoryListings).set({
+        latitude: originalListing.latitude, longitude: originalListing.longitude,
+        publishPublicly: originalListing.publishPublicly, syncedAt: originalListing.syncedAt,
+        listingCompliance: originalListing.listingCompliance,
+      }).where(listingWhere);
+      await fixture.update(aiBusinessKnowledge).set({ publishListingsPublicly: originalSettings.publishListingsPublicly }).where(settingsWhere);
+      await publishNeighborhood(true, { customBoundary: null, publicLanguage: "en" });
+    });
+    assert.equal((await publishNeighborhood(true, { customBoundary })).status, 200);
+    const empty = await (await request(pilot)).text();
+    assert.match(empty, /id="neighborhood-map"/);
+    assert.doesNotMatch(empty, /data-map-point="/);
+    assert.ok(empty.indexOf('class="neighborhood-guide-editorial"') < empty.indexOf('id="neighborhood-map"'));
+    assert.ok(empty.indexOf('id="neighborhood-map"') < empty.indexOf('id="neighborhood-properties"'));
+
+    await fixture.update(aiBusinessKnowledge).set({ publishListingsPublicly: true }).where(settingsWhere);
+    await fixture.update(inventoryListings).set({
+      latitude: 26.12431, longitude: -80.13952, publishPublicly: true, syncedAt: new Date(),
+    }).where(listingWhere);
+    const withheld = await (await request(pilot)).text();
+    assert.match(withheld, /<article class="listing-card/);
+    assert.doesNotMatch(withheld, /data-map-point="|26\.12431|42 Private Street/);
+    await fixture.update(inventoryListings).set({
+      listingCompliance: { ...originalListing.listingCompliance, internetAddressDisplay: true },
+      syncedAt: new Date(0),
+    }).where(listingWhere);
+    assert.doesNotMatch(await (await request(pilot)).text(), /data-map-point="/);
+    await fixture.update(inventoryListings).set({ syncedAt: new Date() }).where(listingWhere);
+    const allowed = await (await request(pilot)).text();
+    assert.match(allowed, /data-map-point="\[-80\.13952,26\.12431\]"/);
+
+    if (process.env.AGENT_PAGE_BROWSER_TEST !== "1") return;
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
+    mapTest.after(() => browser.close());
+    for (const [lang, width, heading] of [
+      ["en", 1280, "Neighborhood map"], ["es", 390, "Mapa del barrio"], ["he", 390, "מפת השכונה"],
+    ] as const) {
+      assert.equal((await publishNeighborhood(true, { customBoundary, publicLanguage: lang })).status, 200);
+      const page = await browser.newPage({ viewport: { width, height: 360 } });
+      let tileRequests = 0;
+      await page.route("https://tile.openstreetmap.org/**", (route) => {
+        tileRequests++;
+        return route.fulfill({ contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#ddd"/></svg>' });
+      });
+      try {
+        await page.goto(origin + pilot);
+        assert.equal(tileRequests, 0, "below-the-fold tiles are lazy-loaded");
+        const section = page.locator("#neighborhood-map");
+        assert.equal(await section.getByRole("heading", { name: heading }).isVisible(), true);
+        assert.equal(await page.locator("html").getAttribute("dir"), lang === "he" ? "rtl" : "ltr");
+        const viewport = section.getByRole("region", { name: heading });
+        await viewport.scrollIntoViewIfNeeded();
+        const polygon = viewport.locator("path[d]");
+        await polygon.waitFor({ state: "attached" });
+        await viewport.locator(".neighborhood-map-tiles img").first().waitFor({ state: "attached" });
+        assert.ok(tileRequests > 0);
+        const fits = await polygon.evaluate((node: SVGPathElement) => {
+          const box = node.getBBox();
+          const svg = node.ownerSVGElement!;
+          return box.x > 0 && box.y > 0 && box.x + box.width < svg.clientWidth && box.y + box.height < svg.clientHeight;
+        });
+        assert.equal(fits, true, "saved polygon fits the viewport");
+        const marker = viewport.getByRole("link", { name: /42 Private Street/ });
+        assert.equal(await marker.count(), 1);
+        assert.match(await marker.getAttribute("href") ?? "", /\/listing|\/share/);
+        const fitted = await polygon.getAttribute("d");
+        await viewport.locator('button[data-map-zoom="1"]').click();
+        assert.notEqual(await polygon.getAttribute("d"), fitted);
+        await viewport.locator("button[data-map-fit]").click();
+        assert.equal(await polygon.getAttribute("d"), fitted);
+        await viewport.focus();
+        await page.keyboard.press("ArrowRight");
+        assert.notEqual(await polygon.getAttribute("d"), fitted);
+        assert.equal(await viewport.locator("path").count(), 1, "panning does not add vertices or layers");
+      } finally {
+        await page.close();
+      }
+    }
+  });
 
   if (process.env.AGENT_PAGE_BROWSER_TEST === "1") {
     const { chromium } = await import("playwright");

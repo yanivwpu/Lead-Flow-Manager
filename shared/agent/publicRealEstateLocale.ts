@@ -9,6 +9,11 @@ export function publicRealEstateLocale(value: unknown): string {
 }
 
 export const publicRealEstateCopy = {
+  "Neighborhood map": { he: "מפת השכונה", es: "Mapa del barrio" },
+  "Official neighborhood boundary": { he: "גבול שכונה רשמי", es: "Límite oficial del barrio" },
+  "Zoom in": { he: "התקרבות", es: "Acercar" },
+  "Zoom out": { he: "התרחקות", es: "Alejar" },
+  "Fit neighborhood boundary": { he: "הצגת כל גבול השכונה", es: "Ajustar al límite del barrio" },
   "MLS#: {id} · Data Source: {source}": {
     he: "מספר MLS: {id} · מקור הנתונים: {source}",
     es: "N.º de MLS: {id} · Fuente de datos: {source}",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isOwnedNeighborhoodGuidePhotoUrl, neighborhoodPhotoMarker } from "../shared/agent/neighborhoodPages";
+import type { PublicAgentPageRenderInput } from "../shared/agent/agentPageTypes";
 import { buildPublicAgentPageHtml } from "../shared/agent/publicAgentPageHtml";
 import {
   EMPTY_NEIGHBORHOOD, neighborhoodDraftKey, readNeighborhoodDrafts, sameNeighborhoodContent,
@@ -38,7 +39,7 @@ test("neighborhood photo edits persist in owner-only local drafts and affect dir
 });
 
 test("neighborhood guide renders responsive photo hero/gallery with accessible alt and no invented listing cards", () => {
-  const html = buildPublicAgentPageHtml({
+  const data: PublicAgentPageRenderInput = {
     userId: owner, agentPageSlug: "jane-agent", displayName: "Jane Agent",
     bio: "Serving local buyers and sellers.", marketArea: "Fort Lauderdale",
     brokerageName: "Summit Realty", avatarUrl: null, companyLogo: null,
@@ -56,7 +57,8 @@ test("neighborhood guide renders responsive photo hero/gallery with accessible a
       photos: [{ url: photo, alt: "Street scene & trees" },
         { url: photo.replace(".jpg", ".png"), alt: "Local park & cafés" }],
     },
-  });
+  };
+  const html = buildPublicAgentPageHtml(data);
   assert.match(html, /class="neighborhood-guide"/);
   assert.match(html, /class="neighborhood-guide-cover"/);
   assert.match(html, /class="neighborhood-gallery-grid"/);
@@ -73,6 +75,20 @@ test("neighborhood guide renders responsive photo hero/gallery with accessible a
   assert.doesNotMatch(html, /class="neighborhood-guide-contact"/);
   assert.match(html, /class="neighborhood-guide-editorial"/);
   assert.doesNotMatch(html, /mailto:/);
+  assert.doesNotMatch(html, /id="neighborhood-map"/, "no map without valid geometry");
+
+  const official = buildPublicAgentPageHtml({
+    ...data,
+    neighborhoodListings: {
+      mode: "public", boundaryStatus: "verified", boundarySource: "Municipal GIS",
+      sale: [], rent: [], hasOlderMatchingInventory: false,
+      officialMapBoundary: { type: "MultiPolygon", coordinates: [[[[-80.145, 26.115], [-80.130, 26.115],
+        [-80.130, 26.132], [-80.145, 26.132], [-80.145, 26.115]]]] },
+    },
+  });
+  assert.match(official, /id="neighborhood-map-source">Official neighborhood boundary/);
+  assert.match(official, /id="neighborhood-map-data">.*MultiPolygon/);
+
 });
 
 

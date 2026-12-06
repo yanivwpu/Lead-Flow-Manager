@@ -1,3 +1,4 @@
+import { renderPublicNeighborhoodMap, publicNeighborhoodMapCss, publicNeighborhoodMapScript } from "./publicNeighborhoodMap";
 import { publicRealEstateLanguage, publicRealEstateLocale, publicRealEstateText, type publicRealEstateCopy } from "./publicRealEstateLocale";
 import { agentPageNavigationCss, agentPageNavigationScript } from "./publicAgentPageNavigation";
 import { neighborhoodTitle } from "./neighborhoodPages";
@@ -139,7 +140,7 @@ function listingCardHtml(card: AgentPageListingCard, index: number, embedMode: b
         ${renderListingShareButton(card, text)}
       </div>`;
 
-  return `<article class="listing-card${embedMode ? " listing-card-embed" : ""}" data-id="${escapeHtml(card.id)}" data-label="${escapeHtml(card.listingLabel)}" data-status="${escapeHtml(card.status)}" data-city-state="${escapeHtml(card.cityState)}" data-sort-index="${index}" data-price-cents="${card.priceCents ?? ""}" data-beds="${card.bedsNum ?? ""}" data-baths="${card.bathsNum ?? ""}" data-sqft="${card.sqftNum ?? ""}" data-property-type="${escapeHtml(propertyType)}" data-share-url="${escapeHtml(card.shareUrl)}" data-full-address="${escapeHtml(card.fullAddress)}" data-meta-summary="${escapeHtml(language === "en" && currency === "USD" ? card.metaSummary : [displayPrice, meta].filter(Boolean).join(" · "))}">
+  return `<article class="listing-card${embedMode ? " listing-card-embed" : ""}" data-id="${escapeHtml(card.id)}"${card.street && card.publicMapPoint ? ` data-map-point="${escapeHtml(JSON.stringify(card.publicMapPoint))}"` : ""} data-label="${escapeHtml(card.listingLabel)}" data-status="${escapeHtml(card.status)}" data-city-state="${escapeHtml(card.cityState)}" data-sort-index="${index}" data-price-cents="${card.priceCents ?? ""}" data-beds="${card.bedsNum ?? ""}" data-baths="${card.bathsNum ?? ""}" data-sqft="${card.sqftNum ?? ""}" data-property-type="${escapeHtml(propertyType)}" data-share-url="${escapeHtml(card.shareUrl)}" data-full-address="${escapeHtml(card.fullAddress)}" data-meta-summary="${escapeHtml(language === "en" && currency === "USD" ? card.metaSummary : [displayPrice, meta].filter(Boolean).join(" · "))}">
     <a class="card-img-link" href="${escapeHtml(card.shareUrl)}" target="_blank" rel="noopener noreferrer" data-action="listing_view" data-listing-id="${escapeHtml(card.id)}">${img}</a>
     <div class="card-body">
       <div class="card-top">
@@ -391,6 +392,7 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
   const galleryGuidePhotos = guidePhotos.slice(1).filter((photo) =>
     !inlineGuidePhotoMarkers.has(neighborhoodGuidePhotoId(photo.url) ?? ""));
 
+  const neighborhoodMap = renderPublicNeighborhoodMap(data, text);
   const guideHtml = neighborhood ? `<article class="neighborhood-guide" aria-labelledby="local-guide-title">
     <div class="neighborhood-guide-hero${guideHero ? " has-photo" : ""}">
       ${guideHero ? `<img class="neighborhood-guide-cover" src="${escapeHtml(guideHero.url)}"
@@ -417,6 +419,7 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
           <figcaption>${escapeHtml(photo.alt)}</figcaption></figure>`).join("")}</div>
       </section>` : ""}
 
+      ${neighborhoodMap}
       ${renderNeighborhoodProperties(data, language)}
       ${neighborhood.parentUrl ? `<p class="neighborhood-guide-back"><a href="${escapeHtml(neighborhood.parentUrl)}">${text("← Back to the Agent Page")}</a></p>` : ""}
       </div>
@@ -494,6 +497,7 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
   ${embedMode ? "" : `<meta name="description" content="${escapeHtml(description)}" />`}
   ${data.canonicalUrl ? `<link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />` : ""}
   <style>
+    ${neighborhoodMap ? publicNeighborhoodMapCss : ""}
     :root { --brand: ${BRAND_GREEN}; --brand-dark: ${BRAND_GREEN_DARK}; --ink: #0f172a; --muted: #64748b; --border: #e2e8f0; --bg: #f8fafc; }
     * { box-sizing: border-box; }
     html { overflow-x: hidden; ${embedMode ? "" : "scrollbar-gutter: stable;"} }
@@ -1804,6 +1808,7 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
       });
     })();
   </script>
+  ${neighborhoodMap ? `<script>${publicNeighborhoodMapScript}</script>` : ""}
 </body>
 </html>`;
 }
