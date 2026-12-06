@@ -12,6 +12,7 @@ import {
 } from "@shared/conversationSummaryDirection";
 import {
   buildTagDiagnostics,
+  bucketFromNumericScore,
   qualifiesForHotTag,
 } from "@shared/leadQualification";
 import {
@@ -348,6 +349,7 @@ export function analyzeConversation(
     businessKnowledge?: BusinessKnowledgeForScoring;
     /** When present, Copilot uses this as the primary score (aligned with `contacts.lead_score`). */
     crmLeadScore?: number | null;
+    verifiedShowingQualification?: boolean;
     fromEmail?: string | null;
     channel?: string | null;
   }
@@ -408,16 +410,12 @@ export function analyzeConversation(
     channel: opts?.channel,
   });
 
-  /**
-   * Conversation-level AI intent only. Do NOT max() with contacts.lead_score —
-   * durable CRM classification lives on the contact (tag / lead_score / W2) and
-   * must not be permanently floor-locked by stale CRM values or overwritten by
-   * sibling-thread heuristics.
-   */
-  const displayBucket: LeadBucket = scoring.bucket;
-  const displayScore = scoring.score;
-  const scoreSource: "crm" | "conversation" = "conversation";
-  const confidence01 = scoring.confidence;
+  // Only durable showing evidence tied to this conversation can override thread heuristics.
+  const showingScore = opts?.verifiedShowingQualification ? crmScore : null;
+  const displayScore = showingScore ?? scoring.score;
+  const displayBucket: LeadBucket = showingScore == null ? scoring.bucket : bucketFromNumericScore(showingScore);
+  const scoreSource: "crm" | "conversation" = showingScore == null ? "conversation" : "crm";
+  const confidence01 = showingScore == null ? scoring.confidence : 1;
   const tagDiagnostics = buildTagDiagnostics({
     score: displayScore,
     bucket: displayBucket,
@@ -432,13 +430,11 @@ export function analyzeConversation(
     inboundJoined: messages.filter((m) => m.direction === "inbound").map((m) => m.content).join(" "),
     scoreSource,
   });
-  // crmLeadScore retained only for diagnostics / future CRM panel — not merged.
-  void crmScore;
 
   const leadScore = leadScoreBadgeFromBucket(displayBucket, confidence01);
   const aiState   = computeAiState(hasBudget, hasTimeline, hasFinancing, messageCount, lastDirection, isUrgent);
 
-  const reasons = humanizeScoringReasons(scoring.reasons);
+  const reasons = humanizeScoringReasons(showingScore == null ? scoring.reasons : ["Property showing requested", ...scoring.reasons]);
 
   return {
     budget, timeline, financing, intent,

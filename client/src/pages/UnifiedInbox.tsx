@@ -1,3 +1,4 @@
+import { hasVerifiedShowingQualification } from "@shared/leadQualification";
 import { isMobileDiagnosticsActive, recordMobileActionable, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { differenceInCalendarDays } from "date-fns";
 import { crmTagLabel } from "@/lib/crmPresentation";
@@ -3360,6 +3361,7 @@ export function UnifiedInbox() {
         ? analyzeConversation(msgList, {
             industry: aiBusinessKnowledge?.industry,
             crmLeadScore: contact.leadScore ?? null,
+            verifiedShowingQualification: hasVerifiedShowingQualification(contact.sourceDetails, primaryConversation?.id ?? null),
             fromEmail: [...msgList].reverse().find((m) => m.direction === "inbound")?.fromAddress || null,
             channel: primaryConversation?.channel || null,
           })
@@ -3432,6 +3434,7 @@ export function UnifiedInbox() {
     aiBusinessKnowledge?.industry,
     persistedBuyerProfile,
     primaryConversation?.channel,
+    primaryConversation?.id,
   ]);
 
   const hasConversation = !!activeConversationId && contactMatchesSelection;

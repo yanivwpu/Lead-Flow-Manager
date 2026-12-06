@@ -5,6 +5,7 @@ import {
 } from './aiDomainEligibility';
 import { agentInquiryRecommendation, isAgentInquiryThread } from './agent/agentPageInquiry';
 import { customerAuthoredText } from './buyerPreferenceEvidence';
+import { hasVerifiedShowingQualification } from './leadQualification';
 import { isEmailInboxIdentitySource } from './contactCrmVisibility';
 
 export type FollowUpInboxItem = {
@@ -87,7 +88,7 @@ export function isSalesOpportunity(contact: FollowUpInboxItem['contact']): boole
   if (isManuallyRemovedFromPipeline(contact)) return false;
   if (isPassiveEmailIdentity(contact) && !manuallyAddedToPipeline(contact) && !hasEmailPipelineSalesEvidence(contact)) return false;
   if (manuallyAddedToPipeline(contact) && ['lead', 'contacted'].includes(stage)) return true;
-  return isClosedStage(stage) ||
+  return hasVerifiedShowingQualification(contact.sourceDetails) || isClosedStage(stage) ||
     ['opportunity', 'proposal', 'negotiation', 'qualified', 'qualified (hot)', 'qualified (warm)', 'under contract'].includes(stage) ||
     ['hot', 'warm', 'hot lead', 'warm lead', 'qualified'].includes(tag);
 }

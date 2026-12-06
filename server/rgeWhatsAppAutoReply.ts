@@ -1,3 +1,5 @@
+import { persistVerifiedShowingQualification } from "./verifiedShowingQualification";
+import { hasPropertyShowingIntent } from "@shared/conversationTextSignals";
 import { deliveredPropertyCard, flyerShowingReference, isStructuredPropertyReference, recoverDeliveredPropertyReaction, resolveDeliveredPropertyReference } from "./rgePropertyReaction";
 import { validateRgeModelOutput, type RgeModelFailure, type RgeModelStage } from "./rgeModelValidation";
 import { resolveHousingBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
@@ -362,7 +364,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
 
   const recordPropertyShowing = async (showing: {
     deliveredMessageId?: string; listingIds: string[]; selectedPropertyIds: string[]; needsPropertyClarification: boolean;
-    publicFlyer?: { id: string; label?: string };
+    publicFlyer?: { id: string; label?: string }; verifiedShowing?: boolean;
   }) => {
     const publicFlyer = showing.publicFlyer;
     const day = publicFlyer && new Date(turn.receivedAtMs).toISOString().slice(0, 10);
@@ -373,23 +375,25 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       eventData: { kind: "rge_property_response", inboundMessageId: turn.messageId, showingInterest: true,
         ...showing, selectedPropertyId: showing.selectedPropertyIds[0] },
     };
-    if (!publicFlyer) {
-      await db.insert(activityEvents).values(event).onConflictDoNothing({ target: activityEvents.id });
-      return;
-    }
+    const settings = showing.verifiedShowing ? await storage.getAiSettings(job.userId) : undefined;
     const inserted = await db.transaction(async tx => {
       const [record] = await tx.insert(activityEvents).values(event).onConflictDoNothing({ target: activityEvents.id })
         .returning({ id: activityEvents.id });
       if (!record) return false;
-      const title = publicFlyer.label ? `Property showing requested · ${publicFlyer.label}` : "Property showing requested";
       const now = new Date();
-      await tx.update(contacts).set({ followUp: title, followUpDate: new Date(now.getTime() + 86_400_000), updatedAt: now }).where(and(
-        eq(contacts.userId, job.userId), eq(contacts.id, turn.contactId),
-        sql`nullif(trim(${contacts.followUp}), '') IS NULL AND ${contacts.followUpDate} IS NULL`,
-      ));
+      if (showing.verifiedShowing) await persistVerifiedShowingQualification(
+        tx, job.userId, turn.contactId, turn.conversationId, turn.messageId, settings, now,
+      );
+      if (publicFlyer) {
+        const title = publicFlyer.label ? `Property showing requested · ${publicFlyer.label}` : "Property showing requested";
+        await tx.update(contacts).set({ followUp: title, followUpDate: new Date(now.getTime() + 86_400_000), updatedAt: now }).where(and(
+          eq(contacts.userId, job.userId), eq(contacts.id, turn.contactId),
+          sql`nullif(trim(${contacts.followUp}), '') IS NULL AND ${contacts.followUpDate} IS NULL`,
+        ));
+      }
       return true;
     });
-    if (inserted) notifyUser(job.userId, { type: "note_changed", propertyShowingRequested: true,
+    if (inserted && (publicFlyer || showing.verifiedShowing)) notifyUser(job.userId, { type: "note_changed", propertyShowingRequested: !!publicFlyer,
       contactId: turn.contactId, conversationId: turn.conversationId });
   };
   const state = await load();
@@ -827,10 +831,12 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   }
 
   const showingEvidence = publicShowing ? {
-    publicFlyer: publicShowing, listingIds: [publicShowing.id], selectedPropertyIds, needsPropertyClarification: false,
+    publicFlyer: publicShowing, listingIds: [publicShowing.id], selectedPropertyIds, needsPropertyClarification: false, verifiedShowing: true,
   } : propertyResponse && propertyHistory ? {
     deliveredMessageId: propertyHistory.messageId, listingIds: propertyHistory.listingIds,
     selectedPropertyIds, needsPropertyClarification: ambiguousInterest,
+    verifiedShowing: !!selectedPropertyIds.length && (hasPropertyShowingIntent(inquiry) ||
+      /(?:\b(?:see|visit)\b|\b(?:ver|visitar)\b|לראות|לבקר)/iu.test(inquiry)),
   } : undefined;
   const validateBeforeSend = async (pendingOutboundMessageId?: string) => {
     const live = await load(pendingOutboundMessageId);

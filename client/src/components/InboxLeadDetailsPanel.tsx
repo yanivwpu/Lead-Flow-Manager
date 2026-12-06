@@ -1,3 +1,4 @@
+import { hasVerifiedShowingQualification } from "@shared/leadQualification";
 import { InboxDetailChoice } from "@/components/InboxDetailChoice";
 import { crmStageLabel, crmTagLabel } from "@/lib/crmPresentation";
 import { copilotActionLabel, quickFollowUpDate, quickFollowUpOptions, type QuickFollowUpValue } from "@/lib/inboxCopilotPresentation";
@@ -1492,11 +1493,12 @@ export function InboxLeadDetailsPanel({
         industry: businessKnowledge?.industry,
         businessKnowledge,
         crmLeadScore: contact.leadScore ?? null,
+        verifiedShowingQualification: hasVerifiedShowingQualification(contact.sourceDetails, primaryConversation?.id ?? null),
         fromEmail: lastInbound?.fromAddress || null,
         channel: primaryConversation?.channel || null,
       });
     },
-    [messages, businessKnowledge, contact.leadScore, primaryConversation?.channel]
+    [messages, businessKnowledge, contact.leadScore, contact.sourceDetails, primaryConversation?.channel, primaryConversation?.id]
   );
 
   // ── Workflow layer — computes recommended actions from intel + contact state ──
