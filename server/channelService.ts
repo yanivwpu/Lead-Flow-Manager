@@ -750,7 +750,12 @@ class ChannelService {
         };
       }
       const recent = await storage.getMessages(conversation.id, 20);
+      const origin = generatedBy || (sentByUserId ? "human" : null);
       const duplicate = recent.find((row) =>
+        row.userId === userId &&
+        row.contactId === contactId &&
+        row.sentByUserId === (sentByUserId || null) &&
+        (row.generatedBy || (row.sentByUserId ? "human" : null)) === origin &&
         isWebchatOutboundDuplicate({ candidate: row, content, mediaUrl }),
       );
       if (duplicate) {

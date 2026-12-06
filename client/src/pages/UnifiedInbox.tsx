@@ -7,7 +7,7 @@ import { agentInquiryLabel, isAgentInquiryThread } from "@shared/agent/agentPage
 import { useInboxDraftClaim, useInboxReplySnapshot, replySnapshotKey } from "@/lib/useInboxCollaboration";
 import { AssigneeAvatar } from "@/components/InboxAssignmentControl";
 import { InboxReplyAttribution, InboxReplyAvatar } from "@/components/InboxReplyAttribution";
-import { belongsInInboxTab, inboxEmptyKind, type ReplySender } from "@shared/inboxTeam";
+import { belongsInInboxTab, inboxEmptyKind, recordedHumanSenderId, type ReplySender } from "@shared/inboxTeam";
 import { SafeMessageText } from "@/components/SafeMessageText";
 import { ShoppingActivity } from "@/components/inbox/ShoppingActivity";
 import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, type ComponentProps } from "react";
@@ -1800,12 +1800,17 @@ export function UnifiedInbox() {
     queryKey: ["/api/conversations", activeConversationId, "messages"],
     queryFn: async({signal})=>{
       const id=activeConversationId!;
-      const res=await fetch(`/api/conversations/${id}/messages`,{credentials:"include",cache:"no-store",signal});
+      const res=await fetch(`/api/conversations/${id}/messages?senderProfiles=1`,{credentials:"include",cache:"no-store",signal});
       if(!res.ok)throw new Error("Could not load conversation");
       const revision=res.headers.get("X-Inbox-Reply-Revision");
-      const payload = await res.json();
+      const payload: Message[] | { messages: Message[]; senderProfiles: ReplySender[] } = await res.json();
       if(revision)queryClient.setQueryData(replySnapshotKey(id),{revision,aiEpoch:Number(res.headers.get("X-Inbox-Ai-Epoch")||0)});
-      return payload;
+      if (Array.isArray(payload)) return payload;
+      const profiles = new Map(payload.senderProfiles.map(profile => [profile.id, profile]));
+      return payload.messages.map(message => {
+        const senderId = message.direction === "outbound" ? recordedHumanSenderId(message) : null;
+        return senderId ? { ...message, sender: profiles.get(senderId) ?? null } : message;
+      });
     },
     enabled: messagesEnabled,
     staleTime: 8_000,

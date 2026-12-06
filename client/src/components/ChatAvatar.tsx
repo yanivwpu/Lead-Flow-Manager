@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 
@@ -7,6 +8,7 @@ interface ChatAvatarProps {
   size?: "sm" | "md" | "lg";
   className?: string;
   fallbackClassName?: string;
+  fallback?: ReactNode;
 }
 
 function getInitials(name: string): string {
@@ -39,7 +41,7 @@ const sizeClasses = {
   lg: "h-11 w-11 text-sm",
 };
 
-export function ChatAvatar({ src, name, size = "md", className, fallbackClassName }: ChatAvatarProps) {
+export function ChatAvatar({ src, name, size = "md", className, fallbackClassName, fallback }: ChatAvatarProps) {
   const initials = getInitials(name);
   const hasImage = isImageUrl(src);
 
@@ -53,7 +55,7 @@ export function ChatAvatar({ src, name, size = "md", className, fallbackClassNam
         />
       )}
       <AvatarFallback className={cn("bg-brand-green/10 text-brand-green font-semibold", fallbackClassName)}>
-        {initials}
+        {fallback ?? initials}
       </AvatarFallback>
     </Avatar>
   );

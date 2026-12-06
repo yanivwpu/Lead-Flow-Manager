@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Bot, Workflow, UserRound } from "lucide-react";
+import { Brain, Workflow, UserRound } from "lucide-react";
 import { ChatAvatar } from "@/components/ChatAvatar";
 import { replyIdentity, type ReplySender } from "@shared/inboxTeam";
 
@@ -7,7 +7,7 @@ export type InboxAttributionMessage = {
   sentByUserId?: string | null;
   generatedBy?: string | null;
   sender?: ReplySender | null;
-  createdAt: string;
+  createdAt: string | Date;
   sentAt?: string | null;
 };
 
@@ -33,9 +33,9 @@ export function InboxReplyAvatar({ message }: { message: InboxAttributionMessage
   const identity = replyIdentity(message);
   const name = identity.sender?.name || t(`inboxTeam.${identity.kind === "unknown" ? "sent" : identity.kind}`);
   return <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center" title={name} aria-label={name} data-testid="reply-sender-avatar">
-    {identity.sender ? <ChatAvatar src={identity.sender.avatarUrl} name={name} size="sm" className="h-8 w-8 ring-1 ring-slate-200" fallbackClassName={teammateAvatarColor(message.sentByUserId || name)} /> :
+    {identity.sender ? <ChatAvatar src={identity.sender.avatarUrl} name={name} size="sm" fallback={<UserRound className="h-4 w-4" aria-hidden />} className="h-8 w-8 ring-1 ring-slate-200" fallbackClassName={teammateAvatarColor(message.sentByUserId || name)} /> :
       <span className={`flex h-8 w-8 items-center justify-center rounded-full ${identity.kind === "ai" ? "bg-violet-100 text-violet-700" : "bg-slate-100 text-slate-600"}`}>
-        {identity.kind === "ai" ? <Bot className="h-4 w-4" /> : identity.kind === "automation" ? <Workflow className="h-4 w-4" /> : <UserRound className="h-4 w-4" />}
+        {identity.kind === "ai" ? <Brain className="h-4 w-4" aria-hidden /> : identity.kind === "automation" ? <Workflow className="h-4 w-4" /> : <UserRound className="h-4 w-4" />}
       </span>}
   </span>;
 }

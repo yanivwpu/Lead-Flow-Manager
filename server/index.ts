@@ -307,8 +307,7 @@ app.use('/api/ghl/webhook', express.json({
   }
 }));
 
-// Do NOT run the global JSON parser on signature-verified webhook paths — a second parse can
-// consume an already-read stream and replace req.body with {}, breaking HMAC + routing.
+// Keep route-specific parsers in charge of signature verification and upload limits.
 function skipGlobalBodyParser(path: string): boolean {
   return (
     path.startsWith("/api/webhook/meta") ||
@@ -316,13 +315,13 @@ function skipGlobalBodyParser(path: string): boolean {
     path.startsWith("/api/webhooks/woocommerce") ||
     path === "/api/ext/webhook" ||
     path === "/api/ghl/webhook" ||
-    path === "/api/growth-tools/prospect-import/csv/preview"
+    path === "/api/growth-tools/prospect-import/csv/preview" ||
+    path === "/api/users/avatar"
   );
 }
 
 registerShopifyPrivacyAlertReceiver(app);
-// CSV preview is the only larger JSON body path; its payload is separately capped
-// and validated to 512 KiB of user data by the Prospect Import parser.
+// Keep the default JSON body limit for other endpoints.
 app.use("/api/growth-tools/prospect-import/csv/preview", express.json({ limit: "2mb" }));
 const globalJsonParser = express.json();
 app.use((req: Request, _res: Response, next: NextFunction) => {

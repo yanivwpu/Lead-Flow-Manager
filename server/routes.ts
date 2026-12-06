@@ -40,7 +40,7 @@ import { verifyWebhookHmac } from "./shopifyWebhookSignature";
 import { registerShopifyPrivacyAdminRoutes } from "./shopifyPrivacyAdminRoutes";
 import { registerSalesAdminLoginRoute } from "./salesAdminLogin";
 import { validateNewPassword } from "./passwordPolicy";
-import type { Express, Request, Response } from "express";
+import { json, type Express, type Request, type Response } from "express";
 import { createServer, type Server } from "http";
 import crypto from "crypto";
 import { db } from "../drizzle/db";
@@ -1172,17 +1172,22 @@ export async function registerRoutes(
     res.json({ publicKey });
   });
 
-  // Update user avatar
-  app.patch("/api/users/avatar", async (req, res) => {
-    try {
-      if (!req.user) {
-        console.error("[AVATAR] Unauthorized: req.user is null");
-        return res.status(401).json({ error: "Unauthorized" });
+  // The photo picker sends an inline image. Parse its bounded request after authentication.
+  const parseAvatarJson = json({ limit: "5mb" });
+  app.patch("/api/users/avatar", (req, res, next) => {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    parseAvatarJson(req, res, (error) => {
+      if (error) {
+        const tooLarge = error.type === "entity.too.large";
+        return res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? "Avatar payload is too large" : "Invalid avatar JSON" });
       }
-
-      const { avatarUrl } = req.body;
+      next();
+    });
+  }, async (req, res) => {
+    try {
+      const { avatarUrl } = req.body ?? {};
       
-      if (!avatarUrl) {
+      if (typeof avatarUrl !== "string" || !avatarUrl) {
         return res.status(400).json({ error: "Avatar URL is required" });
       }
 
@@ -1196,7 +1201,7 @@ export async function registerRoutes(
         return res.status(400).json({ error: "Image too large. Please use an image under 2MB" });
       }
 
-      const updated = await storage.updateUser(req.user.id, { avatarUrl });
+      const updated = await storage.updateUser(req.user!.id, { avatarUrl });
       res.json({ avatarUrl: updated?.avatarUrl });
     } catch {
       console.error("Error updating avatar");
