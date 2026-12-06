@@ -1,3 +1,4 @@
+import { assertQaPhoneRecipient } from "./rgeQaRecipientGuard";
 import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { coordinatedSend, insideCoordinatedSend, isCoordinatedPropertyApproval, beforeInboxProviderDispatch, InboxCoordinationError } from "./inboxSendCoordination";
@@ -1044,6 +1045,13 @@ class ChannelService {
     const adapter = this.adapters.get(channel);
     if (adapter) {
       const { pendingOutboundMessageId, ...outbound } = params;
+      if (channel === "whatsapp") {
+        try {
+          assertQaPhoneRecipient(freshContact.phone || "");
+        } catch {
+          return { success: false, error: "rge_qa_recipient_blocked" };
+        }
+      }
       await beforeInboxProviderDispatch(pendingOutboundMessageId);
       return adapter.send(outbound);
     }

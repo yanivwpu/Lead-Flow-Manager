@@ -1,3 +1,4 @@
+import { recoverQaBlockedShowing } from "./recover-qa-blocked-showing.mjs";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -69,7 +70,9 @@ export async function bootstrapStagingDatabase(env = process.env, artifactDirect
         throw new Error("staging_baseline_changed_use_reviewed_migrations");
       await verify(client, manifest);
       const budgetRepair = env.RAILWAY_ENVIRONMENT_NAME === "qa" ? await repairRgeQaBudget(client) : undefined;
+      const showingRecovery = env.RAILWAY_ENVIRONMENT_NAME === "qa" ? await recoverQaBlockedShowing(client) : undefined;
       await client.query("COMMIT");
+      if (showingRecovery) console.info("[RgeQaShowingRetry]", JSON.stringify(showingRecovery));
       if (budgetRepair) {
         console.log("[RgeQaBudgetRepair]", budgetRepair);
         const selection = await readRgeQaShowingAcceptance(client).catch(() => undefined);

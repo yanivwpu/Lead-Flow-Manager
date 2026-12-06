@@ -1837,6 +1837,24 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     assert.match(task.rows[0].follow_up, /^Property showing requested/);
   }
   await resetJourney();
+  const showing = `I’d like to request a showing for this property: ${sheetLink}`;
+  const allowedRecipients = process.env.RGE_QA_ALLOWED_PHONE_RECIPIENTS;
+  try {
+    process.env.RGE_QA_ALLOWED_PHONE_RECIPIENTS = "+15550000002";
+    await ingest(showing, "skip");
+    assert.equal((await replyState({ workspaceId: "owner", contactId: "contact",
+      conversationId: "conversation", channel: "whatsapp" })).uncertain, false);
+    assert.equal((await pg.query("SELECT state FROM inbox_send_attempts")).rows[0].state, "failed");
+    assert.equal((await pg.query("SELECT * FROM activity_events WHERE event_data->>'kind' = 'rge_property_response'")).rows.length, 0);
+    process.env.RGE_QA_ALLOWED_PHONE_RECIPIENTS = "+15550000001,+15550000002";
+    await ingest(showing);
+    assert.match(rows.at(-1)?.content ?? "", /Terrace House/);
+    assert.equal((await pg.query("SELECT * FROM activity_events WHERE event_data->>'kind' = 'rge_property_response'")).rows.length, 1);
+  } finally {
+    if (allowedRecipients === undefined) delete process.env.RGE_QA_ALLOWED_PHONE_RECIPIENTS;
+    else process.env.RGE_QA_ALLOWED_PHONE_RECIPIENTS = allowedRecipients;
+  }
+  await resetJourney();
   await pg.query(`UPDATE inventory_listings SET listing_details = jsonb_set(listing_details, '{sheets,publicShare}', 'false')
     WHERE id = $1`, [automatedId]);
   await ingest(`I’d like to request a showing for this property: ${sheetLink}`, "skip");
