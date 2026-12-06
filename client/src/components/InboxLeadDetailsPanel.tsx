@@ -3590,16 +3590,17 @@ export function InboxLeadDetailsPanel({
                   localStorage.setItem(`notes_viewed_${contact.id}`, new Date().toISOString());
                 }}
                 type="button"
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950 hover:border-amber-400 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 transition-colors"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-opacity"
+                aria-label={inboxText("inboxUi.addTeamNote")}
+                title={inboxText("inboxUi.addTeamNote")}
                 data-testid="button-add-note"
               >
-                <svg aria-hidden="true" className="h-6 w-6 shrink-0" viewBox="0 0 24 24" fill="none">
+                <svg aria-hidden="true" className="h-8 w-8 shrink-0" viewBox="0 0 24 24" fill="none">
                   <rect x="3" y="4" width="14" height="17" rx="3" fill="white" stroke="#475569" strokeWidth="1.5" />
                   <path d="M7 2.5v4M13 2.5v4M6 10h8M6 13h5M6 16h3" stroke="#64748b" strokeWidth="1.4" strokeLinecap="round" />
                   <path d="m10 18 1.1-4.1L19 6a1.6 1.6 0 0 1 2.3 2.3l-7.9 7.9L10 18Z" fill="#facc15" stroke="#92400e" strokeWidth="1.2" strokeLinejoin="round" />
                   <path d="m10 18 1.1-4.1 2.3 2.3L10 18Z" fill="#475569" />
                 </svg>
-                <span>{inboxText("inboxUi.addTeamNote")}</span>
               </button>
             </div>
 
