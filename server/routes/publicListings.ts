@@ -1,3 +1,7 @@
+import { flyerWhatsAppContact } from "../inventory/flyerWhatsAppContact";
+import { resolveSheetsPublicFlyer, sheetsPublicSlug } from "../inventory/googleSheetsPublicShare";
+import { storage } from "../storage";
+import { resolvePublicListingAgent } from "../businessProfileService";
 import { getAgentPageSettingsRow } from "../agentPage/agentPageDb";
 import type { Express, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -21,7 +25,7 @@ import { AGENT_INQUIRY_PHONE_ERROR } from "@shared/agent/agentPageInquiry";
 import { getRequestOrigin } from "../urlOrigins";
 import { requirePublicListingSchemaReady } from "../middleware/requirePublicListingSchemaReady";
 import { hasAgentPagePublicationAccess } from "../agentPage/agentPagePublication";
-import { processPublicListingLead } from "../agentPage/publicAgentPageLeadService";
+import { processPublicListingLead, processSheetsPublicListingLead } from "../agentPage/publicAgentPageLeadService";
 
 const listingInquirySchema = publicAgentLeadBodySchema.pick({ name: true, email: true, phone: true, message: true });
 
@@ -49,6 +53,29 @@ export function registerPublicListingRoutes(app: Express): void {
     });
 
     try {
+      if (sheetsPublicSlug.test(identifier)) {
+        const flyer = await resolveSheetsPublicFlyer(identifier, appOrigin);
+        if (!flyer) return res.status(404).type("html").send(buildPublicListingNotFoundHtml());
+        const [settings, branding, profile, inquiryEnabled] = await Promise.all([
+          getAgentPageSettingsRow(flyer.userId).catch(() => null),
+          storage.getAiBusinessKnowledge(flyer.userId).catch(() => undefined),
+          resolvePublicListingAgent(flyer.userId),
+          hasAgentPagePublicationAccess(flyer.userId).catch(() => false),
+        ]);
+        publicLanguage = settings?.agentPageLanguage;
+        const { companyLogoUrl, ...agent } = profile;
+        const publishedPhone = branding?.publicPhone?.trim() || null;
+        return res.type("html").send(buildPublicListingFlyerHtml({
+          publicLanguage, listing: flyer.listing,
+          // A connected account number is not an explicit publication choice for Sheets.
+          agent: { ...agent, phone: publishedPhone },
+          showingWhatsAppUrl: await flyerWhatsAppContact(flyer.userId, publishedPhone, flyer.shareUrl, publicLanguage),
+          companyLogoUrl,
+          inquiryPath: inquiryEnabled ? `/api/public/listings/${identifier}/leads` : undefined,
+          shareUrl: flyer.shareUrl, qrDataUrl: await QRCode.toDataURL(flyer.shareUrl),
+          allowStreetAddress: flyer.listing.publicDetails, allowSearchIndexing: false, independentlyAuthorizedPhotos: true,
+        }));
+      }
       let flyerData = await getPublicListingFlyerData(identifier, appOrigin);
       logPublicListingShare("flyer_data_loaded", {
         identifier,
@@ -105,6 +132,9 @@ export function registerPublicListingRoutes(app: Express): void {
         publicLanguage,
         listing: inventoryRowToFlyerListing(flyerData.listing),
         agent: flyerData.agent,
+        showingWhatsAppUrl: await flyerWhatsAppContact(flyerData.listing.userId,
+          (await storage.getAiBusinessKnowledge(flyerData.listing.userId).catch(() => undefined))?.publicPhone ?? null,
+          flyerData.shareUrl, publicLanguage),
         shareUrl: flyerData.shareUrl,
         qrDataUrl,
         companyLogoUrl: flyerData.companyLogoUrl,
@@ -136,7 +166,7 @@ export function registerPublicListingRoutes(app: Express): void {
 
   app.post("/api/public/listings/:listingId/leads", inquiryLimiter, requirePublicListingSchemaReady, async (req, res) => {
     const { listingId } = req.params;
-    if (!isListingShareUuid(listingId)) return res.status(404).json({ error: "This listing inquiry form is unavailable." });
+    if (!isListingShareUuid(listingId) && !sheetsPublicSlug.test(listingId)) return res.status(404).json({ error: "This listing inquiry form is unavailable." });
     const parsed = listingInquirySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       if (parsed.error.flatten().fieldErrors.phone) return res.status(400).json({ error: AGENT_INQUIRY_PHONE_ERROR, field: "phone" });
@@ -144,6 +174,15 @@ export function registerPublicListingRoutes(app: Express): void {
     }
 
     try {
+      if (sheetsPublicSlug.test(listingId)) {
+        const flyer = await resolveSheetsPublicFlyer(listingId, getRequestOrigin(req));
+        if (!flyer || !(await hasAgentPagePublicationAccess(flyer.userId))) {
+          return res.status(404).json({ error: "This listing inquiry form is unavailable." });
+        }
+        const outcome = await processSheetsPublicListingLead(flyer, parsed.data);
+        if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error, field: outcome.field });
+        return res.status(201).json({ ok: true });
+      }
       const listing = await getPublicShareListing(listingId);
       if (!listing || !(await hasAgentPagePublicationAccess(listing.userId))) {
         return res.status(404).json({ error: "This listing inquiry form is unavailable." });

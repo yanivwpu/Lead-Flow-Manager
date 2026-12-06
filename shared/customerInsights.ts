@@ -51,6 +51,7 @@ const REASON_INSIGHTS: Record<string, InsightCandidate> = {
     rank: 92,
     bullet: "Ready to move forward",
   },
+  "Property showing requested": { group: "showing", rank: 94, bullet: "Property showing requested" },
   "Customer requested a demo and is awaiting scheduling": {
     group: "showing",
     rank: 93,
@@ -120,7 +121,8 @@ export function buildCustomerInsights(ctx: CustomerInsightContext): string[] {
     const mapped = REASON_INSIGHTS[human];
     if (!mapped) continue;
     if (mapped.group === "engagement" && !genuineActivity) continue;
-    items.push(mapped);
+    items.push(mapped.group === "showing" && hasPropertyShowingIntent(ctx.inboundText)
+      ? { ...mapped, bullet: "Property showing requested" } : mapped);
   }
 
   const showing =
@@ -1174,6 +1176,15 @@ function paragraphToBullets(paragraph: string, suppressCriteria = false): string
     if (out.length >= 2) break;
   }
   return out;
+}
+
+/** Current inbound only. A callback and a request to see a property are different actions. */
+export function currentHousingSummary(inbound: string): "callback" | "showing" | null {
+  const text = inbound.trim();
+  if (!text || /\b(?:no longer|not interested|don't want|do not want|cancel|not ready|ya no|cancelar)\b|לא מעוניי|לבטל/iu.test(text)) return null;
+  if (/\b(?:(?:schedule|book|arrange|request)[ \t]{1,4}(?:a[ \t]{1,4})?(?:showing|viewing|tour)|(?:can|could|may) I (?:see|tour|visit) (?:the |this |that )?(?:property|home|house|condo|listing|apartment|unit))\b|(?:agendar|programar|coordinar) una visita|(?:לקבוע|לתאם) (?:סיור|ביקור)/iu.test(text)) return "showing";
+  if (/\b(?:call me|call us|give me a call|request a callback|speak with (?:the |a )?(?:realtor|agent))\b|ll[aá]mame|que me llame|תתקשרו אליי|שהמתווך יתקשר/iu.test(text)) return "callback";
+  return null;
 }
 
 /** Compact Customer Summary bullets for sidebar (2+ facts → bullets). */

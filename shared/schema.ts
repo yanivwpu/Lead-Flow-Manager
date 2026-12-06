@@ -2045,6 +2045,8 @@ export const aiSettings = pgTable("ai_settings", {
   userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   // AI Mode: off, suggest_only, full_auto
   aiMode: text("ai_mode").notNull().default("suggest_only"),
+  rgePropertyFollowUpMinutes: integer("rge_property_follow_up_minutes").notNull().default(5),
+  rgePropertyAutoSend: boolean("rge_property_auto_send").notNull().default(false),
   rgeWhatsAppAutoEnabled: boolean("rge_whatsapp_auto_enabled").notNull().default(false),
   // Business hours only mode
   businessHoursOnly: boolean("business_hours_only").default(false),

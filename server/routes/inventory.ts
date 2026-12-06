@@ -331,7 +331,12 @@ export function registerInventoryRoutes(app: Express): void {
       if (!gate.ok) return res.status(gate.status).json(gate.body);
 
       const listing = await getInventoryListing(req.user.id, req.params.id);
-      if (!listing) return res.status(404).json({ error: "Listing not found" });
+      if (!listing) {
+        const { resolveSheetsPublicFlyerForOwner } = await import("../inventory/googleSheetsPublicShare");
+        const flyer = await resolveSheetsPublicFlyerForOwner(req.user.id, req.params.id, getRequestOrigin(req));
+        if (!flyer) return res.status(404).json({ error: "Listing not found" });
+        return res.json({ listing: { ...flyer.listing, id: req.params.id }, directShare: { allowed: true }, shareUrl: flyer.shareUrl });
+      }
       res.json({ listing, directShare: getListingDirectShareMeta(listing) });
     } catch (error) {
       console.error("[inventory] get listing", error);
@@ -346,6 +351,17 @@ export function registerInventoryRoutes(app: Express): void {
       if (!gate.ok) return res.status(gate.status).json(gate.body);
 
       const appOrigin = getRequestOrigin(req);
+      const listing = await getInventoryListing(req.user.id, req.params.id);
+      if (!listing) {
+        const { resolveSheetsPublicFlyerForOwner } = await import("../inventory/googleSheetsPublicShare");
+        const flyer = await resolveSheetsPublicFlyerForOwner(req.user.id, req.params.id, appOrigin);
+        if (!flyer) return res.status(404).type("text/plain").send("Listing not found");
+        return res.redirect(302, flyer.shareUrl);
+      }
+      if (getListingDirectShareMeta(listing).allowed) {
+        const flyer = await createDirectShareLinkForUserListing(req.user.id, listing.id, appOrigin);
+        return res.redirect(302, flyer.shareUrl);
+      }
       const flyerData = await getAuthenticatedListingFlyerPreviewData(
         req.user.id,
         req.params.id,

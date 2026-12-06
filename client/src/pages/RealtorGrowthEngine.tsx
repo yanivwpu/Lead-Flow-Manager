@@ -72,6 +72,7 @@ import { useQuery, useMutation, type UseMutationResult } from "@tanstack/react-q
 import { useAuth } from "@/lib/auth-context";
 import { withUserQueryScope } from "@/lib/accountQueryScope";
 import { settingsChannelsHref } from "@/lib/settingsChannelsNavigation";
+import { RgeWhatsAppSettings } from "@/components/inventory/RgeWhatsAppSettings";
 import { InventorySourcesSection } from "@/components/inventory/InventorySourcesSection";
 import { InventorySidebarSummary } from "@/components/inventory/InventorySidebarSummary";
 import { AgentNetworkCard } from "@/components/agentNetwork/AgentNetworkCard";
@@ -2856,6 +2857,7 @@ export function RealtorGrowthEngine() {
 
             <AgentPageSidebarSummary />
             <InventorySidebarSummary />
+            <RgeWhatsAppSettings />
           </aside>
         </div>
 

@@ -27,6 +27,8 @@ type Details = {
   commerceCustomer?: { store: string | null; ordersCount: number | null; totalSpent: string | null };
   orders: Array<{ id: string; store: string | null; number: string | null; total: string | null; currency: string | null; paymentStatus: string | null; fulfillmentStatus: string | null; createdAt: string | null; products: Array<{ name: string | null; quantity: number | null }> }>;
   activity: Array<{ id: string; eventType: string; createdAt: string | null;
+    propertyStatus?: string;
+    properties?: Array<{ title: string | null; amount: number | null; currency: string | null }>;
     preferenceActor?: "realtor" | "ai" | "customer";
     conversationId?: string | null }>;
 };
@@ -138,10 +140,22 @@ function ContactDetailsContent({ id }: { id: string | undefined }) {
     ai: t("propertyMemory.actor.ai"),
     customer: t("propertyMemory.actor.customer"),
   };
+  const propertyActivityLabels: Record<string, string> = {
+    prepared: t("propertyTimeline.prepared"), approved: t("propertyTimeline.approved"),
+    sent: t("propertyTimeline.sent"), delivered: t("propertyTimeline.delivered"),
+    followUp: t("propertyTimeline.followUp"), interest: t("propertyTimeline.interest"),
+    clarification: t("propertyTimeline.clarification"), showing: t("propertyTimeline.showing"),
+    failed: t("propertyTimeline.failed"), pending: t("propertyTimeline.pending"),
+  };
   const history = [
     ...activity.map(event => ({
-      id: event.id, title: activityLabel(event.eventType), at: event.createdAt,
-      detail: event.preferenceActor ? preferenceActorLabels[event.preferenceActor] : "",
+      id: event.id, title: (event.propertyStatus && propertyActivityLabels[event.propertyStatus]) || activityLabel(event.eventType), at: event.createdAt,
+      detail: event.properties?.map(item => {
+        const price = item.amount && item.currency && new Intl.NumberFormat(i18n.language, {
+          style: "currency", currency: item.currency, minimumFractionDigits: 0,
+        }).format(item.amount);
+        return [item.title, price].filter(Boolean).join(" · ");
+      }).filter(Boolean).join(" · ") || (event.preferenceActor ? preferenceActorLabels[event.preferenceActor] : ""),
       evidenceHref: event.conversationId
         ? contactConversationHref(contact.id, conversations.filter(conversation => conversation.id === event.conversationId))
         : undefined,

@@ -35,6 +35,10 @@ test("buyer setup, private Sheets matches, shortlist and MLS status work across 
           sheets: { title: "Private fixture", transaction: "rent", country: "IL", postalCode: "00001",
             price: { amount: "350", currency: "ILS", rentalPeriod: "week" } } } };
       const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async () => ({ eligible: false }) } } });
+      client.setQueryData(["/api/inventory/listings", "private-property"], {
+        directShare: { allowed: true },
+        listing: { description: "Previously cached listing description", photos: [] },
+      });
       window.changeLocale = async (lang) => {
         await i18n.changeLanguage(lang);
         document.documentElement.lang = lang;
@@ -150,6 +154,7 @@ test("buyer setup, private Sheets matches, shortlist and MLS status work across 
     await dialog.getByText(next === "he" ? /לשבוע/ : /a la semana/).waitFor();
     assert.equal(await dialog.getByTestId("button-share-listing").count(), 0);
     assert.equal(await dialog.getByTestId("listing-ai-recommendation").count(), 0);
+    assert.equal(await dialog.getByText("Previously cached listing description").count(), 0);
     assert.deepEqual(privateRequests, []);
   }
 });

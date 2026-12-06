@@ -9,6 +9,8 @@ import {
   normalizeListingPropertyType,
   type MatchListingInput,
 } from "../shared/inventory/inventoryMatchScoring";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { buildMatchingPoolProfileSqlConditions } from "../shared/inventory/inventoryMatchingPoolSql";
 import { emptyBuyerPreferenceProfile } from "../shared/buyerPreferenceSchema";
 
 function assert(cond: boolean, msg: string) {
@@ -154,5 +156,48 @@ const rankedBudget = rankInventoryMatches(
 );
 assert(rankedBudget.length === 1, "only in-budget listing ranks");
 assert(rankedBudget[0].listingId === "b1", "top match is under budget");
+
+
+const conditionalPurchase = extractBuyerMatchCriteria({
+  ...emptyBuyerPreferenceProfile(),
+  transactionIntent: inf("buy"),
+  budgetCurrency: inf("USD"),
+  priceMax: inf(850_000),
+  conditionalBudgets: inf([{ maximum: 900_000, currency: "USD", period: null, condition: "if the house has a pool" }]),
+});
+const sqlParams = buildMatchingPoolProfileSqlConditions(conditionalPurchase)
+  .flatMap(condition => new PgDialect().sqlToQuery(condition).params);
+assert(sqlParams.includes(90_000_000) && !sqlParams.includes(85_000_000), "MLS SQL pool keeps listings eligible for the conditional cap");
+const overBase = base({ priceCents: 89_000_000, currency: "USD" });
+assert(listingPassesHardGatesForCriteria({ ...overBase, listingDetails: { pool: true } }, conditionalPurchase), "verified pool unlocks stretch budget");
+assert(!listingPassesHardGatesForCriteria(overBase, conditionalPurchase), "missing pool keeps base cap");
+assert(!listingPassesHardGatesForCriteria({ ...overBase, description: "Room to build a pool" }, conditionalPurchase), "a future pool is unverified");
+assert(!listingPassesHardGatesForCriteria({ ...overBase, listingDetails: { pool: false }, features: ["pool"] }, conditionalPurchase), "structured negative takes precedence");
+assert(listingPassesHardGatesForCriteria({ ...overBase, priceCents: 80_000_000 }, conditionalPurchase), "base cap does not require a pool");
+assert(rankInventoryMatches([{ ...overBase, features: ["pool"] }], conditionalPurchase, 1)[0]?.reasons.includes(
+  "Within conditional budget with a verified pool",
+), "ranking explains the conditional qualification");
+
+const conditionalRental = extractBuyerMatchCriteria({
+  ...emptyBuyerPreferenceProfile(),
+  transactionIntent: inf("rent"),
+  budgetCurrency: inf("EUR"),
+  budgetPeriod: inf("month"),
+  priceMax: inf(900),
+  conditionalBudgets: inf([{ maximum: 13_200, currency: "EUR", period: "year", condition: "si tiene piscina" }]),
+});
+const sheetsRental = base({
+  sheets: { price: { amount: "240", currency: "EUR", rentalPeriod: "week" } },
+  features: ["piscina"],
+  listingDetails: { listingTransactionType: "rent" },
+});
+assert(listingPassesHardGatesForCriteria(sheetsRental, conditionalRental), "compares weekly EUR inventory to conditional annual EUR budget");
+assert(!listingPassesHardGatesForCriteria({ ...sheetsRental, features: [] }, conditionalRental), "unverified Sheets feature keeps base cap");
+assert(!listingPassesHardGatesForCriteria({
+  ...sheetsRental, sheets: { price: { amount: "240", currency: "USD", rentalPeriod: "week" } },
+}, conditionalRental), "different currencies are incomparable");
+assert(!listingPassesHardGatesForCriteria({
+  ...sheetsRental, sheets: { price: { amount: "240", currency: "EUR" } },
+}, conditionalRental), "unknown rental period is incomparable");
 
 console.log("inventory-matching-hard-gates.test.ts: OK");

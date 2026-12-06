@@ -1,3 +1,4 @@
+import { hasVerifiedShowingQualification } from "@shared/leadQualification";
 import { cancelConversationPointer, finishConversationPointer, startConversationPointer, recordConversationHandler, recordConversationStage, isMobileDiagnosticsActive, recordMobileActionable, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { differenceInCalendarDays } from "date-fns";
 import { crmTagLabel } from "@/lib/crmPresentation";
@@ -67,6 +68,7 @@ import {
   type ProspectOutreachComposePayload,
 } from "@shared/prospectContactEnrichment";
 import { useSubscription } from "@/lib/subscription-context";
+import { usePropertyOutreach } from "@/hooks/usePropertyOutreach";
 import type { AIComposerHandle, ContactContext } from "@/components/AIComposer";
 import { WhatsAppTemplateRichPreview } from "@/components/WhatsAppTemplateRichPreview";
 import {
@@ -696,6 +698,9 @@ export function UnifiedInbox() {
               });
             }
           }
+          if (msg.type === "note_changed" && msg.propertyShowingRequested === true) {
+            toast({ title: inboxText("inboxUi.propertyShowingRequested") });
+          }
           if (["note_changed", "ai_control_changed"].includes(msg.type) && typeof msg.contactId === "string") {
             queryClient.invalidateQueries({ queryKey: [`/api/contacts/${msg.contactId}/timeline?limit=60`] });
             queryClient.invalidateQueries({ queryKey: ["/api/contacts", msg.contactId, "timeline"] });
@@ -1037,24 +1042,27 @@ export function UnifiedInbox() {
     });
   }, [selectedContactId, selectedConversationId]);
 
+  const propertyOutreach = usePropertyOutreach(selectedContactId, selectedConversationId,
+    () => toast({ title: inboxText("inboxUi.propertyApprovalFailed"), variant: "destructive" }));
+  const { attach: attachPropertyOutreach, cancel: cancelPropertyOutreach } = propertyOutreach;
+
   const insertComposerDraftFromCopilot = useCallback(
     (draft: CopilotComposerInsert): boolean => {
-      if (!selectedContactId) {
-        console.warn("[Copilot] Cannot insert draft: no conversation selected");
-        return false;
+      if (!selectedContactId || !composerRef.current) return false;
+      if (typeof draft !== "string" && draft.approvedProperty) {
+        const inserted = attachPropertyOutreach(draft);
+        if (inserted) setShowDetailsSheet(false);
+        return inserted;
       }
       const normalized = normalizeCopilotComposerInsert(draft);
-      const inserted =
-        composerRef.current?.insertExternalDraft(normalized.text, {
-          preserveAiMode: normalized.preserveAiMode,
-          primaryPhotoUrl: normalized.primaryPhotoUrl,
-        }) ?? false;
-      if (!inserted) {
-        console.warn("[Copilot] Failed to insert composer draft");
-      }
+      const inserted = composerRef.current.insertExternalDraft(normalized.text, {
+        preserveAiMode: normalized.preserveAiMode,
+        primaryPhotoUrl: normalized.primaryPhotoUrl,
+      });
+      if (inserted) cancelPropertyOutreach();
       return inserted;
     },
-    [selectedContactId],
+    [selectedContactId, attachPropertyOutreach, cancelPropertyOutreach],
   );
 
   const attachComposerPendingMedia = useCallback(
@@ -3031,7 +3039,15 @@ export function UnifiedInbox() {
   }, [selectedContactId, updateContactMutation]);
 
   const handleSendMessage = () => {
-    if (sendMessageMutation.isPending) return;
+    if (sendMessageMutation.isPending || propertyOutreach.isSending) return;
+    if (propertyOutreach.composer) {
+      if (displayedOutboundChannelRef.current !== "whatsapp" || !activeConversationId || pendingFile) {
+        toast({ title: inboxText("inboxUi.propertyOutreachWhatsApp"), variant: "destructive" });
+        return;
+      }
+      propertyOutreach.send(activeConversationId);
+      return;
+    }
     if (!messageInput.trim() && !pendingFile) return;
     if (!selectedContactId) return;
     if (
@@ -3533,6 +3549,7 @@ export function UnifiedInbox() {
         ? analyzeConversation(msgList, {
             industry: aiBusinessKnowledge?.industry,
             crmLeadScore: contact.leadScore ?? null,
+            verifiedShowingQualification: hasVerifiedShowingQualification(contact.sourceDetails, primaryConversation?.id ?? null),
             fromEmail: [...msgList].reverse().find((m) => m.direction === "inbound")?.fromAddress || null,
             channel: primaryConversation?.channel || null,
           })
@@ -3605,6 +3622,7 @@ export function UnifiedInbox() {
     aiBusinessKnowledge?.industry,
     persistedBuyerProfile,
     primaryConversation?.channel,
+    primaryConversation?.id,
   ]);
 
   const hasConversation = !!activeConversationId && contactMatchesSelection;
@@ -5161,6 +5179,7 @@ export function UnifiedInbox() {
               onAttachPendingMedia={isEmailChannel ? undefined : attachComposerPendingMedia}
               forceManualMode={forceNewEmailCompose}
               serverHeldDraft={serverHeldDraft}
+              propertyOutreach={propertyOutreach.composer}
             />
             <ConversationReadyMarker ready={!messagesLoading} />
             </Suspense>}
@@ -5385,6 +5404,7 @@ export function UnifiedInbox() {
             ) : (
               timeline.map(event => {
                 const data = event.eventData as any;
+                const propertyReview = data?.kind === "rge_property_recommendation_review";
                 let description = "";
                 if (event.eventType === "message") description = `${event.actorType === 'contact' ? 'Received' : 'Sent'}: "${data?.preview || data?.content || ''}"`;
                 else if (event.eventType === "tag_change") description = inboxText("inboxUi.eventTag", { tag: data?.to || data?.tag });
@@ -5393,6 +5413,21 @@ export function UnifiedInbox() {
                 else if (event.eventType === "note") {
                   if (data?.kind === "workflow_task") {
                     description = data?.content || inboxText("inboxUi.eventTask", { title: data?.title || inboxText("inboxUi.workflowTask") });
+                  } else if (propertyReview) {
+                    description = data.status === "pending_approval"
+                      ? inboxText("inboxUi.propertyReviewReady")
+                      : data.status === "automatic_dispatch"
+                        ? inboxText("inboxUi.propertyAutomaticPrepared")
+                        : data.status === "delivered" ? inboxText("inboxUi.propertyReviewDelivered")
+                        : inboxText("inboxUi.propertyReviewUnavailable");
+                  } else if (data?.kind === "rge_property_delivery") {
+                    description = data.deliveryMode === "approved"
+                      ? inboxText("inboxUi.propertyApprovedDelivered") : inboxText("inboxUi.propertyAutomaticDelivered");
+                  } else if (data?.kind === "rge_property_response") {
+                    description = data.needsPropertyClarification
+                      ? inboxText("inboxUi.propertyInterestClarification")
+                      : data.selectedPropertyId
+                        ? inboxText("inboxUi.propertyCustomerSelected") : inboxText("inboxUi.propertyCustomerResponse");
                   } else if (data?.kind === "language_detected") {
                     description = data?.content || inboxText("inboxUi.eventLanguage", { language: data?.language || "" });
                   } else {
@@ -5409,6 +5444,13 @@ export function UnifiedInbox() {
                     <div className="flex-1">
                       <p className="text-xs font-medium">{event.eventType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</p>
                       <p className="text-xs text-muted-foreground">{description}</p>
+                      {propertyReview && Array.isArray(data.recommendations) && data.recommendations.length > 0 && (
+                        <ul className="mt-1 list-disc ps-4 text-xs text-muted-foreground">
+                          {data.recommendations.map((item: { listingId: string; city?: string; reasons: string[] }) => (
+                            <li key={item.listingId}>{[item.city, ...item.reasons].filter(Boolean).join(" · ")}</li>
+                          ))}
+                        </ul>
+                      )}
                       <p className="text-[10px] text-muted-foreground mt-0.5">{formatRegionalDate(new Date(event.createdAt), i18n.language, { dateStyle: "medium", timeStyle: "short" })}</p>
                     </div>
                   </div>

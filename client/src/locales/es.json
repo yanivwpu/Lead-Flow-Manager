@@ -1,4 +1,16 @@
 {
+  "propertyTimeline": {
+    "prepared": "Recomendaciones preparadas",
+    "approved": "Aprobadas y enviadas por el agente",
+    "sent": "Propiedades enviadas",
+    "delivered": "Entrega de propiedades confirmada",
+    "followUp": "Seguimiento automático enviado",
+    "interest": "Cliente interesado",
+    "clarification": "Selección de propiedad solicitada",
+    "showing": "Visita solicitada",
+    "failed": "Error al entregar las propiedades",
+    "pending": "Entrega de propiedades pendiente"
+  },
   "mobileDiagnostics": {
     "advanced": "Diagnóstico avanzado",
     "title": "Diagnóstico de rendimiento móvil",
@@ -4900,6 +4912,12 @@
     "cardReady": "La diapositiva {{number}} está lista."
   },
   "brain3d": {
+    "propertyFollowUpDelay": "Seguimiento después de la entrega",
+    "propertyFollowUpOff": "Desactivado",
+    "propertyFollowUpMinutes": "{{minutes}} minutos",
+    "propertySendingMode": "Recomendaciones de propiedades",
+    "propertySendingReview": "Requerir aprobación del agente",
+    "propertySendingAuto": "Enviar automáticamente las propiedades coincidentes",
     "knowledgeTeaser": "Un perfil actualizado de lo que vendes, tu tono y lo que tus clientes deben saber para mantener tu estilo en las respuestas.",
     "knowledgePreview": "Servicios · tono · preguntas frecuentes · políticas",
     "questionTeaser": "Descubrimiento estructurado de la intención, la urgencia y el encaje antes de que tu equipo dedique tiempo.",
@@ -5602,6 +5620,7 @@
     "detectionKeywords": "Palabras clave para detección, separadas por comas",
     "activeAutomations": "Automatizaciones activas",
     "loadingWorkflows": "Cargando flujos de trabajo…",
+    "aiPropertyRecommendations": "IA y recomendaciones de propiedades",
     "aiQualification": "Calificación con IA",
     "realEstateRules": "Reglas inmobiliarias",
     "paused": "En pausa",
@@ -5784,6 +5803,23 @@
     "chooseYear": "Elegir año"
   },
   "inboxUi": {
+    "currentPropertyShowingRequested": "Solicitó una visita a una propiedad",
+    "propertyShowingRequested": "Visita a la propiedad solicitada",
+    "propertyOutreachAttached": "Propiedad adjunta. Edita tu nota antes de enviar.",
+    "propertyOutreachRemove": "Quitar propiedad",
+    "propertyOutreachWhatsApp": "Envía la propiedad por WhatsApp sin otro archivo adjunto.",
+    "propertyCustomerSelected": "El cliente seleccionó una propiedad de su interés",
+    "propertyReviewDelivered": "Recomendaciones de propiedades entregadas",
+    "propertyAutomaticPrepared": "Coincidencias preparadas para el envío automático",
+    "propertyApprovedDelivered": "Propiedades aprobadas por el agente entregadas",
+    "propertyAutomaticDelivered": "Propiedades seleccionadas automáticamente entregadas",
+    "propertyInterestClarification": "El cliente mostró interés sin indicar una propiedad",
+    "propertyCustomerResponse": "El cliente respondió tras recibir las propiedades",
+    "selectPropertyToSend": "Seleccionar para enviar por WhatsApp",
+    "approveSelectedProperties": "Aprobar y enviar selección",
+    "propertyApprovalFailed": "No se pudieron enviar estas propiedades. Revisa la conversación y las coincidencias actuales.",
+    "propertyReviewReady": "Coincidencias de propiedades pendientes de revisión",
+    "propertyReviewUnavailable": "Disponibilidad de propiedades pendiente de revisión",
     "addToPipeline": "Añadir al pipeline",
     "whatsappSetupIncomplete": "La configuración de WhatsApp está incompleta. Complétala en Configuración para poder enviar mensajes.",
     "conversationOpen": "Abierta",
@@ -6561,6 +6597,8 @@
     "savedUnavailable": "No disponibles o no aptas para mostrarse en MLS: {{total}}",
     "listing": "Propiedad",
     "detailsLoading": "Cargando detalles…",
+    "previouslyShared": "Ya se envió a este cliente",
+    "propertyOutreachIntro": "¿Te gustaría saber más sobre esta propiedad?",
     "previewFlyer": "Vista previa del folleto",
     "shareListing": "Compartir propiedad",
     "recommendation": "Recomendación de IA",
@@ -6954,7 +6992,10 @@
       "primaryImage": "URL de imagen principal",
       "images": "URLs de imágenes adicionales",
       "url": "URL del anuncio",
-      "updated": "Última actualización"
+      "updated": "Última actualización",
+      "publicShare": "Compartir públicamente (yes permite ciudad, tipo, precio y número de habitaciones)",
+      "publicDetails": "Detalles públicos (yes permite título, dirección, descripción, superficies y comodidades)",
+      "publicPhotos": "Fotos públicas (yes permite las URL de imagen asignadas)"
     }
   }
 }

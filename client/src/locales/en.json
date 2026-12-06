@@ -1,4 +1,16 @@
 {
+  "propertyTimeline": {
+    "prepared": "Property recommendations prepared",
+    "approved": "Approved and sent by Realtor",
+    "sent": "Properties sent",
+    "delivered": "Property delivery confirmed",
+    "followUp": "Automatic follow-up sent",
+    "interest": "Customer expressed interest",
+    "clarification": "Property selection requested",
+    "showing": "Showing requested",
+    "failed": "Property delivery failed",
+    "pending": "Property delivery pending"
+  },
   "mobileDiagnostics": {
     "advanced": "Advanced Diagnostics",
     "title": "Mobile performance diagnostics",
@@ -4884,6 +4896,12 @@
     "cardReady": "Slide {{number}} is ready."
   },
   "brain3d": {
+    "propertyFollowUpDelay": "Follow up after delivery",
+    "propertyFollowUpOff": "Off",
+    "propertyFollowUpMinutes": "{{minutes}} minutes",
+    "propertySendingMode": "Property recommendations",
+    "propertySendingReview": "Require Realtor approval",
+    "propertySendingAuto": "Automatically send matching properties",
     "knowledgeTeaser": "A living profile of what you sell, how you sound, and what customers should always hear — so replies stay unmistakably yours.",
     "knowledgePreview": "Services · tone · FAQs · policies",
     "questionTeaser": "Structured discovery that captures intent, urgency, and fit before your team invests time.",
@@ -5576,6 +5594,7 @@
     "detectionKeywords": "Comma-separated keywords used for detection",
     "activeAutomations": "Active Automations",
     "loadingWorkflows": "Loading workflows…",
+    "aiPropertyRecommendations": "AI & Property Recommendations",
     "aiQualification": "AI Qualification",
     "realEstateRules": "Real estate rules",
     "paused": "Paused",
@@ -5758,6 +5777,23 @@
     "chooseYear": "Choose year"
   },
   "inboxUi": {
+    "currentPropertyShowingRequested": "Requested a property showing",
+    "propertyShowingRequested": "Property showing requested",
+    "propertyOutreachAttached": "Property attached. Edit your note before sending.",
+    "propertyOutreachRemove": "Detach property",
+    "propertyOutreachWhatsApp": "Send property outreach in a WhatsApp conversation without another attachment.",
+    "propertyCustomerSelected": "Customer selected a property they would like to discuss",
+    "propertyReviewDelivered": "Property recommendations delivered",
+    "propertyAutomaticPrepared": "Property matches prepared for automatic sending",
+    "propertyApprovedDelivered": "Realtor-approved properties delivered",
+    "propertyAutomaticDelivered": "Automatically selected properties delivered",
+    "propertyInterestClarification": "Customer expressed interest without identifying a property",
+    "propertyCustomerResponse": "Customer replied after receiving properties",
+    "selectPropertyToSend": "Select to send on WhatsApp",
+    "approveSelectedProperties": "Approve and send selected",
+    "propertyApprovalFailed": "Could not send these properties. Review the latest conversation and matches.",
+    "propertyReviewReady": "Property matches ready for Realtor review",
+    "propertyReviewUnavailable": "Property availability needs Realtor review",
     "addToPipeline": "Add to pipeline",
     "whatsappSetupIncomplete": "WhatsApp setup incomplete — finish WhatsApp setup in Settings to send messages.",
     "conversationOpen": "Open",
@@ -6532,6 +6568,8 @@
     "savedUnavailable": "Unavailable or ineligible for MLS display: {{total}}",
     "listing": "Listing",
     "detailsLoading": "Loading details…",
+    "previouslyShared": "Already sent to this customer",
+    "propertyOutreachIntro": "Would you like more details about this property?",
     "previewFlyer": "Preview Flyer",
     "shareListing": "Share Listing",
     "recommendation": "AI Recommendation",
@@ -6925,7 +6963,10 @@
       "primaryImage": "Primary Image URL",
       "images": "Additional Image URLs",
       "url": "Listing URL",
-      "updated": "Last Updated"
+      "updated": "Last Updated",
+      "publicShare": "Public share (yes permits city, type, price and room counts)",
+      "publicDetails": "Public details (yes permits title, address, description, sizes and amenities)",
+      "publicPhotos": "Public photos (yes permits mapped image URLs)"
     }
   }
 }

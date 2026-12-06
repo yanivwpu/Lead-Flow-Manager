@@ -1,3 +1,4 @@
+import { readExplicitPoolBudget } from "@shared/inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
 import { findExplicitBudgetAmount } from "@shared/inventory/sheetsMatchPrice";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
@@ -29,7 +30,7 @@ function mergeHousingCriteria(previous: Criteria | undefined, captured: Criteria
     ? { geography: previous.geography, budget: previous.budget, timing: previous.timing }
     : previous;
   const criteria = { ...base, ...captured };
-  if (captured.budget) {
+  if (captured.budget && !captured.conditionalBudget) {
     delete criteria.conditionalBudget;
     delete criteria.budgetCondition;
   }
@@ -192,6 +193,7 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
   const internationalAmount = propertyFacts.priceMax && findExplicitBudgetAmount(text);
   const amount = findW2BudgetAmount(text, getW2QualificationLanguage(text)) || internationalAmount ||
     numericBudget(bareBudgetCue.exec(text)?.[1]);
+  const timing = /(?:\b(?:mov(?:e|ing)(?: in)?|relocat(?:e|ing)|mud(?:arme|arnos|anza))\b|לעבור|מעבר)[ \t]{0,4}(?:(?:in|within|in about|en|dentro de|בעוד|תוך)[ \t]{1,4})?(?:the next[ \t]{1,4})?((?:[1-9][0-9]?|one|two|three|four|five|six|un|dos|tres|cuatro|cinco|seis|אחד|שני|שלושה|שלוש)[ \t-]{1,4}(?:days?|weeks?|months?|días?|semanas?|mes(?:es)?|ימים|שבועות|חודשים))(?![\p{L}\p{N}])/iu.exec(text)?.[1];
   const bedrooms = /\b([1-9][0-9]?)[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?|חדרים)(?![\p{L}\p{N}])/iu.exec(normalized)?.[1];
   // Only echo a literal place following a housing term, with a clear end to the name.
   const latinPlace = /\b(?:house|home|apartment|condo|townhouse|casa|apartamento|piso|vivienda)(?: unifamiliar| (?:with|without) (?:a )?pool| [1-9][0-9]?[-‐‑ ]+bedrooms?(?: (?:[1-9][0-9]?|one|two|three|four|five) baths?)?(?: [0-9]{3,5} (?:sq[ .]?ft\.?|ft\.?[²2]|square feet))?)? (?:in|en) ([\p{Lu}][\p{L}'-]{1,22}(?: (?:[\p{Lu}][\p{L}'-]{1,22}|de|del|la)){0,3})(?=$|[,;.!?]| (?:with|under|within|up to|for|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)/u.exec(normalized)?.[1];
@@ -208,6 +210,7 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
   return {
     ...criteriaIn(text, null, locale),
     ...(amount && !budgetIsConditional(text) ? { budget: amount } : {}),
+    ...(timing ? { timing } : {}),
     ...(bedrooms || shortBeds ? { size: bedrooms || shortBeds } : {}),
     ...(bathrooms ? { bathrooms } : {}),
     ...(floorArea ? { squareFeet: floorArea[2], squareFeetMinimum: floorArea[1].toLowerCase() === "at least" } : {}),
@@ -262,7 +265,34 @@ export type ContextualHousingKind = "buyer" | "seller" | "rental" | "housing_sea
 
 const standaloneAvailabilityQuestion = /^(?:do you have any(?: available)?|any (?:available|matches|listings)|can you show me (?:some|any)|what(?:'s| is) available|¿(?:tienen algun[oa]s?|hay (?:alg[oú]n|alguna|algo)(?: disponible)?)|יש לכם משהו פנוי|יש לכם נכסים זמינים|יש משהו זמין)\??$/iu;
 export function isHousingAvailabilityFollowUp(text: string) {
-  return standaloneAvailabilityQuestion.test(text.trim());
+  const inquiry = text.trim();
+  return standaloneAvailabilityQuestion.test(inquiry) ||
+    /^(?:do you have (?:anything|any (?:matching )?(?:properties|listings|homes|apartments))(?: available| that (?:match|fit)(?: my criteria)?)?|¿(?:tienen|hay) (?:propiedades|inmuebles|pisos) (?:disponibles|que encajen)|(?:האם )?יש(?: לכם)? נכסים (?:שמתאימים|מתאימים|זמינים))[?？]?$/iu.test(inquiry);
+}
+
+export function recoverHousingContinuation(context: HousingContext, inquiry: string) {
+  const text = inquiry.trim();
+  if (!canInterpretHousingContinuation(text) || fairHousingConcern(text)) return;
+  const budget = context.kind === "buyer" ? readExplicitPoolBudget(text) : undefined;
+  const propertyRequest = /^[,.]?[ \t]*(?:(?:can|could) you (?:show|send) me (?:some )?(?:matching properties|matching listings|available homes)|(?:please )?send (?:some )?matching (?:homes|listings))[?!.]?$/iu;
+  if (budget && propertyRequest.test(budget.remainder)) {
+    return { availabilityRequest: true, updates: { budget: budget.stretchQuote, budgetCondition: budget.condition } };
+  }
+  if ((context.kind === "buyer" || context.kind === "rental") &&
+      (isHousingAvailabilityFollowUp(text) || propertyRequest.test(text))) {
+    return { availabilityRequest: true, updates: {} };
+  }
+  if (/^(?:(?:can|could|would) (?:you (?:have|ask) )?(?:the|my) realtor (?:to )?call me|please ask (?:the|my) realtor to call me|¿(?:puede|podría) llamarme el agente|אפשר שהמתווך יתקשר אליי)[.?!]?$/iu.test(text)) {
+    return { availabilityRequest: false, updates: {}, handoffEvidence: text };
+  }
+  if (/^(?:how (?:do|would) (?:i|we) (?:arrange|schedule|book) a (?:showing|tour|visit)|(?:can|could) i (?:see|visit|tour) (?:the |this |that )?(?:property|house|condo|apartment)|¿cómo puedo (?:coordinar|programar) una visita|איך אפשר לתאם ביקור)[.?!]?$/iu.test(text)) {
+    return { availabilityRequest: false, updates: {}, journey: "showing" as const };
+  }
+  // A current, independently recognizable housing search permits a clarification
+  // even if the interpreter fails. Earlier housing turns alone are insufficient.
+  if (contextualHousingEvidence(text)) {
+    return { availabilityRequest: false, updates: {} };
+  }
 }
 
 const availabilityQuestion = /(?:^(?:do you have any(?: available)?|any (?:available|matches|listings)|can you show me (?:some|any))\??$|\b(?:do you have any\?|can you show me (?:some|any)\??|what(?:'s| is) available\??)$|(?:¿tienen algun[oa]s?\?|¿hay (?:alg[oú]n|alguna|algo)(?: disponible)?\?)$|(?:יש לכם משהו פנוי|יש לכם נכסים זמינים|יש משהו זמין)\??$)/iu;

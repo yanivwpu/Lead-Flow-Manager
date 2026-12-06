@@ -21,6 +21,17 @@ export function bucketFromNumericScore(score: number): LeadBucket {
   return "unqualified";
 }
 
+export const VERIFIED_SHOWING_SCORE_FLOOR = 80;
+
+export function hasVerifiedShowingQualification(sourceDetails: unknown, conversationId?: string | null): boolean {
+  const evidence = (sourceDetails as { verifiedShowingQualification?: { conversationId?: string } } | null)?.verifiedShowingQualification;
+  return !!evidence?.conversationId && (conversationId === undefined || evidence.conversationId === conversationId);
+}
+
+export function hasManualLeadTag(sourceDetails: unknown): boolean {
+  return (sourceDetails as { leadTagManuallyManaged?: boolean } | null)?.leadTagManuallyManaged === true;
+}
+
 export function qualifiesForHotTag(bucket: LeadBucket, score: number): boolean {
   return bucket === "hot" && score >= MIN_HOT_TAG_SCORE;
 }

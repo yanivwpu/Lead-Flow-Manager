@@ -218,6 +218,7 @@ const STRUCTURAL_REASON_PREFIXES = [
   "matches preferred area",
   "near preferred area",
   "within budget",
+  "within conditional budget with a verified pool",
   "slightly above budget",
   "slightly below minimum",
   "matches property type",

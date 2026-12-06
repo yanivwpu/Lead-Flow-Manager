@@ -35,10 +35,15 @@ export const inventoryListingDetailsSchema = z.object({
   waterfront: z.boolean().optional(),
   pool: z.boolean().optional(),
   view: z.string().optional(),
+  neighborhood: z.string().optional(),
+  lotSize: z.object({ value: z.number().positive(), unit: z.enum(["sqm", "sqft"]) }).optional(),
   /** Normalized sale vs rent — set at RESO sync / backfill. */
   listingTransactionType: z.enum(["sale", "rent"]).optional(),
   sheets: z.object({
     originalPropertyId: z.string(),
+    publicShare: z.boolean().optional(),
+    publicDetails: z.boolean().optional(),
+    publicPhotos: z.boolean().optional(),
     title: z.string().optional(),
     neighborhood: z.string().optional(),
     originalPrice: z.object({

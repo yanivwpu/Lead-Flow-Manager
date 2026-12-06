@@ -20,7 +20,7 @@ import { getBusinessProfileForUser } from "../server/businessProfileService";
 import { storage } from "../server/storage";
 import { subscriptionService, type UserLimits } from "../server/subscriptionService";
 import { AGENT_PAGE_FORM_ACCOUNT, agentPageLeadCopilotContext } from "../shared/agent/agentPageSchema";
-import { contacts, conversations, inventoryListings, messages, prospectIntelligence, prospectOutreachQueueItems, teamMembers, workflows, workflowExecutions } from "../shared/schema";
+import { contacts, conversations, inventoryListings, inventorySources, messages, prospectIntelligence, prospectOutreachQueueItems, teamMembers, workflows, workflowExecutions } from "../shared/schema";
 import { buildFollowUpItems, hasScheduledFollowUp } from "../shared/followUpTasks";
 import { agentInquiryLabel, agentInquiryRecommendation, isAgentInquiryThread, validatedAgentInquiryPhone } from "../shared/agent/agentPageInquiry";
 import { INBOUND_DEDUP_SCHEMA_SQL } from "../server/inboundDedupSchema";
@@ -84,7 +84,7 @@ test("profile publication, privacy, and inquiry identity retain their existing b
   await pg.exec(publicLanguageMigration);
   await pg.exec(publicLanguageMigration);
   const dialect = new PgDialect();
-  for (const table of [contacts, conversations, inventoryListings, messages, prospectIntelligence, prospectOutreachQueueItems, teamMembers, workflows, workflowExecutions]) {
+  for (const table of [contacts, conversations, inventoryListings, inventorySources, messages, prospectIntelligence, prospectOutreachQueueItems, teamMembers, workflows, workflowExecutions]) {
     const { name, columns } = getTableConfig(table);
     const definitions = columns.map((column) => {
       const value = column.default;
@@ -105,7 +105,8 @@ test("profile publication, privacy, and inquiry identity retain their existing b
   const user = { id: "agent-user", name: "Jane Agent", widgetSettings: { enabled: false } };
   t.mock.method(storage, "getUser", async () => user);
   t.mock.method(storage, "getTemplateEntitlement", async () => ({ status: "purchased" }));
-  t.mock.method(storage, "getTemplateInstall", async () => undefined);
+  let sheetsInstalled = false;
+  t.mock.method(storage, "getTemplateInstall", async () => sheetsInstalled ? { installStatus: "installed" } : undefined);
   t.mock.method(storage, "getAiBusinessKnowledge", async (userId: string) => userId === user.id ? {
     displayName: "Jane Agent", businessName: "Summit Realty", publicEmail, publicPhone,
     companyLogo: "https://cdn.example.test/brokerage.png",
@@ -255,8 +256,9 @@ test("profile publication, privacy, and inquiry identity retain their existing b
       await page.goto(origin + flyerPath);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       const card = page.locator(".agent-card");
+      assert.ok((await card.boundingBox())!.width <= 440);
       assert.equal(await card.getByRole("link", { name: publicPhone }).getAttribute("href"), "tel:+19545550100");
-      await card.getByRole("button", { name: "Contact Agent" }).click();
+      await card.getByRole("button", { name: "Request a showing" }).click();
       const dialog = page.getByRole("dialog", { name: "Contact Agent" });
       await dialog.waitFor();
       if (width === 390 || width === 1280) {
@@ -284,6 +286,120 @@ test("profile publication, privacy, and inquiry identity retain their existing b
     }
   }
 
+  sheetsInstalled = true;
+  const sheetSlug = "sheet-" + "a".repeat(43);
+  const sheetPath = `/share/listings/${sheetSlug}`;
+  const sheetId = "42422111-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  for (const key of ["INVENTORY_CONNECTOR_ENABLED", "RGE_GOOGLE_SHEETS_CLIENT_ID", "RGE_GOOGLE_SHEETS_CLIENT_SECRET", "TWILIO_ENCRYPTION_KEY",
+      "RGE_GOOGLE_SHEETS_PILOT_WORKSPACE_IDS"] as const) {
+    const previous = process.env[key];
+    if (key.endsWith("_IDS")) delete process.env[key];
+    else process.env[key] = key === "INVENTORY_CONNECTOR_ENABLED" ? "true" : "synthetic-fixture";
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  const sheetSync = new Date();
+  await fixture.insert(inventorySources).values({
+    id: "sheet", userId: user.id, provider: "google_sheets", displayName: "Fixture sheet", connectionStatus: "connected",
+    lastSyncAt: sheetSync, lastSyncStatus: "success", config: { grant: "fixture-grant", attestation: { actor: user.id, version: 1 },
+      datasetGeneration: "fixture", dataset: { version: 1, mappedHeaders: {}, mapping: {} },
+      sync: { mode: "active", lastSuccess: sheetSync.toISOString() } },
+  });
+  const sheetDetails = {
+    listingTransactionType: "sale",
+    sheets: { originalPropertyId: "private-inventory-id", originalPrice: { amount: "749000", currency: "USD" },
+      title: "Rio Vista House", neighborhood: "Rio Vista", originalSize: { value: 160, unit: "sqm" },
+      originalLotSize: { value: 6400, unit: "sqft" }, publicShare: true, publicPhotos: true },
+  };
+  await fixture.insert(inventoryListings).values({
+    id: sheetId, userId: user.id, sourceId: "sheet", provider: "google_sheets", providerListingId: "fixture:private-inventory-id",
+    status: "active", syncedAt: sheetSync, publicSlug: sheetSlug, city: "Fort Lauderdale", state: "FL", zip: "33301",
+    addressLine1: "27 Rio Vista Way", description: "Renovated kitchen and a shaded terrace.", features: ["Pool", "Covered terrace"],
+    beds: "3", baths: "2", listingUrl: "https://docs.google.com/spreadsheets/d/private-sheet",
+    photos: [{ url: "https://images.example.org/rio.jpg", order: 0 }, { url: "https://images.example.org/private.jpg?token=secret-photo" }],
+    listingDetails: sheetDetails,
+  });
+  const basicSheet = await request(sheetPath);
+  assert.equal(basicSheet.status, 200);
+  const basicSheetHtml = await basicSheet.text();
+  assert.match(basicSheetHtml, /Jane Agent[\s\S]*Summit Realty/);
+  assert.match(basicSheetHtml, /Request a showing/);
+  assert.match(basicSheetHtml, /Contact Realtor/);
+  assert.match(basicSheetHtml, /images\.example\.org\/rio\.jpg/);
+  assert.doesNotMatch(basicSheetHtml, /Rio Vista House|27 Rio Vista Way|Renovated kitchen|private-inventory-id|private-sheet|secret-photo/);
+  const updateSheetConsent = (publicDetails: boolean, publicPhotos: boolean) => fixture.update(inventoryListings).set({
+    listingDetails: { ...sheetDetails, sheets: { ...sheetDetails.sheets, publicDetails, publicPhotos } },
+  }).where(eq(inventoryListings.id, sheetId));
+  await updateSheetConsent(true, false);
+  const richSheet = await (await request(sheetPath)).text();
+  for (const phrase of ["Rio Vista House", "27 Rio Vista Way", "33301", "6400", "Renovated kitchen", "Covered terrace"]) {
+    assert.ok(richSheet.replaceAll(",", "").includes(phrase), phrase);
+  }
+  assert.doesNotMatch(richSheet, /images\.example\.org\/rio\.jpg|private-inventory-id|private-sheet|secret-photo/);
+
+  if (process.env.AGENT_PAGE_BROWSER_TEST === "1") {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
+    try {
+      const sessionLoader = storage.getUserForSession.bind(storage);
+      const connected = t.mock.method(storage, "getUserForSession", async (id: string) => id === user.id
+        ? { ...user, metaConnected: true, whatsappProvider: "meta", metaDisplayPhoneNumber: publicPhone }
+        : sessionLoader(id));
+      await pg.query("UPDATE users SET avatar_url = '/fixture-agent.jpg' WHERE id = $1", [user.id]);
+      for (const [lang, width, photos] of [["en", 1280, true], ["es", 390, false], ["he", 390, true]] as const) {
+        assert.equal((await update({ agentPageLanguage: lang })).status, 200);
+        await updateSheetConsent(true, photos);
+        const page = await browser.newPage({ viewport: { width, height: 760 } });
+        await page.route("https://images.example.org/**", route => route.fulfill({ status: 204 }));
+        assert.equal((await page.goto(origin + sheetPath))?.status(), 200);
+        await page.getByRole("heading", { name: "Rio Vista House" }).waitFor();
+        assert.equal(await page.locator("html").getAttribute("dir"), lang === "he" ? "rtl" : "ltr");
+        assert.equal(await page.locator("#hero-img").count(), photos ? 1 : 0);
+        assert.equal(await page.locator(".bottom-col-qr").isVisible(), false);
+        const wa = await page.locator(".agent-actions a[href^='https://wa.me/']").getAttribute("href");
+        assert.ok(wa);
+        assert.ok(new URL(wa).searchParams.get("text")?.endsWith(origin + sheetPath));
+        assert.equal(await page.locator(".agent-actions a[href^='tel:']").count(), 1);
+        const card = (await page.locator(".agent-card").boundingBox())!;
+        const avatar = (await page.locator(".agent-avatar").boundingBox())!;
+        const profile = (await page.locator(".agent-name").boundingBox())!;
+        const [showing, contact] = await Promise.all(
+          (await page.locator(".agent-card .agent-actions .btn").all()).map(button => button.boundingBox()),
+        );
+        assert.ok(card.width <= 440);
+        assert.ok(lang === "he" ? avatar.x > profile.x : avatar.x < profile.x);
+        assert.equal(showing?.y, contact?.y);
+        if (width >= 768) {
+          const map = (await page.locator(".bottom-col-map").boundingBox())!;
+          assert.ok(card.width >= 400);
+          assert.ok(map.x + map.width < card.x && Math.abs(map.y - card.y) < 1);
+          await updateSheetConsent(false, photos);
+          await page.reload();
+          assert.equal(await page.locator(".bottom-col-map").isVisible(), false);
+          assert.ok((await page.locator(".agent-card").boundingBox())!.width <= 440);
+        }
+        const overflow = await page.evaluate(() => ({
+          width: document.documentElement.scrollWidth,
+          offenders: Array.from(document.querySelectorAll("body *")).filter(el => {
+            const box = el.getBoundingClientRect();
+            return box.width > 0 && (box.left < -1 || box.right > window.innerWidth + 1);
+          }).slice(0, 8).map(el => el.className),
+        }));
+        assert.ok(overflow.width <= width, `${lang}: ${JSON.stringify(overflow)}`);
+        await page.emulateMedia({ media: "print" });
+        assert.equal(await page.locator(".bottom-col-qr").isVisible(), true);
+        await page.close();
+      }
+      connected.mock.restore();
+      assert.equal((await update({ agentPageLanguage: "en" })).status, 200);
+    } finally {
+      await browser.close();
+    }
+  }
+
+  sheetsInstalled = false;
   const submit = (slug: string, body: Record<string, unknown>) => request(`/api/public/agents/${slug}/leads`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -400,7 +516,7 @@ test("profile publication, privacy, and inquiry identity retain their existing b
   eligible = false;
   const fallback = await request(flyerPath);
   assert.equal(fallback.status, 200);
-  assert.match(await fallback.text(), /href="tel:\+19545550100">Contact Agent<\/a>/);
+  assert.match(await fallback.text(), /href="tel:\+19545550100">Contact Realtor<\/a>/);
   assert.equal((await postFlyer({ email: "flyer@example.test" })).status, 404);
   eligible = true;
   const limited = await Promise.all(Array.from({ length: 11 }, () => postFlyer({ email: "invalid" })));

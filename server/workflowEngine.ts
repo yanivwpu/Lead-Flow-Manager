@@ -1,3 +1,4 @@
+import { flyerShowingReference } from "@shared/conversationTextSignals";
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { isInventoryContactEligible, isRgeContactEligible, requiresRgeContactIntent, requiresBuyerPropertyIntent } from "./inventory/inventoryContactEligibility";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
@@ -24,7 +25,7 @@ import {
   resolveRgeCustomerSchedulingUrl,
 } from "./rgeCustomerSchedulingUrl";
 import { formatScoreActivityEvent } from "@shared/customerBehaviorCopy";
-import { bucketFromNumericScore, systemTagForQualification } from "@shared/leadQualification";
+import { bucketFromNumericScore, systemTagForQualification, hasManualLeadTag, hasVerifiedShowingQualification, VERIFIED_SHOWING_SCORE_FLOOR } from "@shared/leadQualification";
 import { channelService } from "./channelService";
 import { isLegacyCalendlyWorkflowChat } from "./userTwilio";
 import { scheduleHubSpotAutoSync } from "./hubspotAutoSync";
@@ -1383,7 +1384,7 @@ export async function runW2QualificationEngine(
 ): Promise<W2Result> {
   const skipped = { scoreAdjustment: 0, qualificationQuestion: null, fieldUpdates: {}, signalsDetected: [] };
   if (!message.trim() || !contact || contact.userId !== userId || chat.userId !== userId ||
-      fairHousingConcern(message)) return skipped;
+      (fairHousingConcern(message) || flyerShowingReference(message))) return skipped;
   const access = await evaluateGrowthEngineAccess(userId, { readOnly: true });
   if (!access.ok) return skipped;
   // Older installs have a W2 workflow row. Newer installs run the same engine without one.
@@ -1651,6 +1652,7 @@ export async function runW2QualificationEngine(
           nextLead = 60;
         }
 
+        if (hasVerifiedShowingQualification(fresh.sourceDetails)) nextLead = Math.max(nextLead, VERIFIED_SHOWING_SCORE_FLOOR);
         const bucketBefore = leadScoreBucket(prevLead);
         const bucketAfter = leadScoreBucket(nextLead);
         const cfPrev = (fresh.customFields as Record<string, unknown>) || {};
@@ -1673,7 +1675,8 @@ export async function runW2QualificationEngine(
         const tagSuggestion = tagForLeadScore(nextLead);
         const unifiedBucket = bucketFromNumericScore(nextLead);
         const tagUpdate =
-          tagSuggestion &&
+          tagSuggestion && !hasManualLeadTag(fresh.sourceDetails) &&
+          (await storage.getAiSettings(userId))?.autoTaggingEnabled !== false &&
           fresh.tag !== "Do Not Contact" &&
           fresh.tag !== "Appointment Requested" &&
           fresh.tag !== "Appointment Booked" &&

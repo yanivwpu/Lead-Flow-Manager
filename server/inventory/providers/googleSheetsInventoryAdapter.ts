@@ -273,6 +273,9 @@ export const googleSheetsInventoryAdapter: InventoryProviderAdapter = {
         ...(record.listingDetails as NormalizedInventoryListing["listingDetails"]),
         sheets: {
           originalPropertyId: record.providerListingId,
+          publicShare: record.publicShare === true,
+          publicDetails: record.publicDetails === true,
+          publicPhotos: record.publicPhotos === true,
           title: record.title,
           neighborhood: record.neighborhood,
           originalPrice: record.price,

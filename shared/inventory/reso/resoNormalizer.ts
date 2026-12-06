@@ -218,6 +218,12 @@ export function extractResoListingDetails(row: Record<string, unknown>): Invento
   const listingTransactionType = resolveResoListingTransactionType(row);
 
   const details: InventoryListingDetails = { listingTransactionType };
+  const subdivision = typeof row.SubdivisionName === "string" ? row.SubdivisionName.trim() : "";
+  if (subdivision) details.neighborhood = subdivision.slice(0, 160);
+  const squareFeet = resoOptionalNumber(row.LotSizeSquareFeet);
+  const acres = resoOptionalNumber(row.LotSizeAcres);
+  if (squareFeet != null && squareFeet > 0) details.lotSize = { value: squareFeet, unit: "sqft" };
+  else if (acres != null && acres > 0) details.lotSize = { value: acres * 43_560, unit: "sqft" };
   if (parkingParts.length > 0) details.parkingGarage = parkingParts.join(" · ");
   if (waterfront != null) details.waterfront = waterfront;
   if (pool != null) details.pool = pool;

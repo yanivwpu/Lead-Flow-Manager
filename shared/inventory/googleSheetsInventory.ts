@@ -30,6 +30,9 @@ export const sheetColumns = {
   images: ["Additional Image URLs", "URLs de imágenes adicionales", "כתובות תמונות נוספות"],
   url: ["Listing URL", "URL del anuncio", "כתובת מודעה"],
   updated: ["Last Updated", "Última actualización", "עדכון אחרון"],
+  publicShare: ["Public share", "Compartir públicamente", "שיתוף ציבורי"],
+  publicDetails: ["Public details", "Detalles públicos", "פרטים ציבוריים"],
+  publicPhotos: ["Public photos", "Fotos públicas", "תמונות ציבוריות"],
 } as const;
 
 export type SheetField = keyof typeof sheetColumns;

@@ -129,6 +129,10 @@ async function sendW2Outbound(
 }
 
 export async function processAutomationTimerJob(job: AutomationTimerJob): Promise<void> {
+  if (job.kind === "rge_property_follow_up") {
+    const { processPropertyFollowUp } = await import("./rgePropertyFollowUp");
+    return processPropertyFollowUp(job);
+  }
   if (job.kind === "rge_whatsapp_ai_reply") {
     const { processRgeWhatsAppReply } = await import("./rgeWhatsAppAutoReply");
     return processRgeWhatsAppReply(job);
