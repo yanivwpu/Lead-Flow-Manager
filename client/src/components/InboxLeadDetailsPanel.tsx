@@ -3598,8 +3598,8 @@ export function InboxLeadDetailsPanel({
                 <svg aria-hidden="true" className="h-8 w-8 shrink-0" viewBox="0 0 24 24" fill="none">
                   <rect x="3" y="4" width="14" height="17" rx="3" fill="white" stroke="#475569" strokeWidth="1.5" />
                   <path d="M7 2.5v4M13 2.5v4M6 10h8M6 13h5M6 16h3" stroke="#64748b" strokeWidth="1.4" strokeLinecap="round" />
-                  <path d="m10 18 1.1-4.1L19 6a1.6 1.6 0 0 1 2.3 2.3l-7.9 7.9L10 18Z" fill="#facc15" stroke="#92400e" strokeWidth="1.2" strokeLinejoin="round" />
-                  <path d="m10 18 1.1-4.1 2.3 2.3L10 18Z" fill="#475569" />
+                  <path d="m8.5 21 1.5-5.7L18.9 5.1a2.4 2.4 0 0 1 3.6 3.2l-9.4 10.4L8.5 21Z" fill="#facc15" stroke="#92400e" strokeWidth="1.2" strokeLinejoin="round" />
+                  <path d="m8.5 21 1.5-5.7 3.1 3.4L8.5 21Z" fill="#475569" />
                 </svg>
               </button>
             </div>
