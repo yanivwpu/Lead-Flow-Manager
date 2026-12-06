@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { build } from "esbuild";
 import { buildPublicAgentPageHtml } from "../shared/agent/publicAgentPageHtml";
 import type { PublicAgentPageRenderInput } from "../shared/agent/agentPageTypes";
+import type { PolygonBoundary } from "../shared/agent/neighborhoodListingGeo";
 import type { NeighborhoodPageSettings } from "../shared/agent/neighborhoodPages";
 import en from "../client/src/locales/en.json";
 import es from "../client/src/locales/es.json";
@@ -34,13 +35,16 @@ test("shared logo scales on both public pages at desktop and mobile widths in LT
       : '<rect width="160" height="160" fill="#daeae4"/><circle cx="80" cy="62" r="30" fill="#487467"/><path d="M23 160v-11a57 57 0 0 1 114 0v11z" fill="#487467"/>';
     return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" ' + size + ">" + drawing + "</svg>" });
   });
-  for (const [lang, displayName, brokerageName, neighborhood] of [
-    ["en", "Jane Morgan", "Cypress Realty Group", "Victoria Park"],
-    ["es", "Elena García", "Grupo Inmobiliario Cypress", "Parque Victoria"],
-    ["he", "יעל לוי", "קבוצת התיווך סייפרס", "פארק ויקטוריה"],
+  await page.route("https://tile.openstreetmap.org/**", (route) => route.abort());
+  const cover = images + "/guide-cover.svg";
+  const inlinePhoto = images + "/bb4db2d6-de94-4895-bb4c-827ba0823901.png";
+  for (const [lang, displayName, brokerageName, neighborhood, paragraph] of [
+    ["en", "Jane Morgan", "Cypress Realty Group", "Victoria Park", "Walkable streets and quiet parks close to downtown. "],
+    ["es", "Elena García", "Grupo Inmobiliario Cypress", "Parque Victoria", "Calles tranquilas y parques cerca del centro. "],
+    ["he", "יעל לוי", "קבוצת התיווך סייפרס", "פארק ויקטוריה", "רחובות שקטים ופארקים במרחק הליכה ממרכז העיר. "],
   ]) {
     const profile: PublicAgentPageRenderInput = {
-      userId: "fixture", displayName, brokerageName, bio: "Local guidance for buyers and sellers.",
+      userId: "fixture", publicLanguage: lang, displayName, brokerageName, bio: "Local guidance for buyers and sellers.",
       marketArea: "Fort Lauderdale, FL", avatarUrl: images + "/avatar.svg", companyLogo: images + "/logo.svg",
       socialLinks: { websiteUrl: "", facebookUrl: "", instagramUrl: "", linkedinUrl: "", youtubeUrl: "" },
       publicPhone: "+19545550180", schedulingUrl: "", widgetEnabled: false, preferredLeadCapture: "phone",
@@ -50,13 +54,17 @@ test("shared logo scales on both public pages at desktop and mobile widths in LT
     for (const kind of ["agent", "neighborhood"]) {
       const data = kind === "agent" ? profile : { ...profile, neighborhood: {
         name: neighborhood, city: "Fort Lauderdale", state: "FL", slug: "victoria-park",
-        parentUrl: profile.agentPageUrl!, content: "Walkable streets and quiet parks close to downtown.",
+        parentUrl: profile.agentPageUrl!, publicLanguage: lang,
+        content: [...Array(6).fill(paragraph.repeat(10)), ...(lang === "es" ? ["[[photo:bb4db2d6-de94-4895-bb4c-827ba0823901|100]]"] : [])].join("\n\n"),
+        photos: lang === "es" ? [{ url: cover, alt: neighborhood }, { url: inlinePhoto, alt: paragraph }] : [],
+        customBoundary: { type: "Polygon" as const, coordinates: [[
+          [-80.15, 26.12], [-80.14, 26.12], [-80.14, 26.13], [-80.15, 26.13], [-80.15, 26.12],
+        ]] as PolygonBoundary["coordinates"] },
       } };
       for (const width of [1200, 390]) {
         await page.setViewportSize({ width, height: 850 });
-        // Exercise the existing public CSS with localized profile text and explicit direction.
-        await page.setContent(buildPublicAgentPageHtml(data).replace('<html lang="en">',
-          '<html lang="' + lang + '" dir="' + (lang === "he" ? "rtl" : "ltr") + '">'));
+        await page.setContent(buildPublicAgentPageHtml(data));
+        assert.equal(await page.locator("html").getAttribute("dir"), lang === "he" ? "rtl" : "ltr");
         const logo = page.locator(".agent-logo");
         const dimensions = await logo.evaluate(async (img: HTMLImageElement) => {
           await img.decode();
@@ -71,6 +79,42 @@ test("shared logo scales on both public pages at desktop and mobile widths in LT
         assert.equal(await page.getByText(displayName, { exact: true }).isVisible(), true);
         if (kind === "neighborhood") assert.equal(await page.getByText(brokerageName, { exact: true }).isVisible(), true);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        if (kind === "neighborhood") {
+          const bounds = await page.locator(".neighborhood-guide-content").evaluate((guide) => {
+            const bounds = {
+              get(selector: string) { return guide.querySelector(selector)!.getBoundingClientRect().toJSON(); },
+              textLine(paragraph: Element) {
+                const range = document.createRange();
+                range.selectNodeContents(paragraph);
+                return range.getClientRects()[0].toJSON();
+              },
+            };
+            const paragraphs = guide.querySelectorAll(".neighborhood-guide-editorial p");
+            const style = getComputedStyle(guide);
+            return {
+              firstLine: bounds.textLine(paragraphs[0]), lastLine: bounds.textLine(paragraphs[paragraphs.length - 1]),
+              card: bounds.get(".neighborhood-agent-card"), map: bounds.get(".neighborhood-map-viewport"),
+              listings: bounds.get("#neighborhood-properties"), editorial: bounds.get(".neighborhood-guide-editorial"),
+              photo: guide.querySelector(".neighborhood-guide-inline-photo")?.getBoundingClientRect().toJSON(),
+              contentWidth: guide.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+            };
+          });
+          const { firstLine, lastLine, card, map, listings, editorial, photo, contentWidth } = bounds;
+          assert.ok(Math.abs(map.width - contentWidth) < 1);
+          assert.ok(Math.abs(listings.width - contentWidth) < 1);
+          assert.ok(map.top >= card.bottom && listings.top >= map.bottom);
+          if (photo) assert.ok(Math.abs(photo.width - contentWidth) < 1 && photo.top >= card.bottom);
+          if (width === 1200) {
+            assert.ok(firstLine.top < card.bottom, "intro flows alongside the Realtor card");
+            assert.ok(lang === "he" ? firstLine.left > card.right : firstLine.right < card.left);
+            assert.ok(lastLine.top > card.bottom && lastLine.width > firstLine.width + 190,
+              "article lines reclaim the space below the Realtor card");
+            assert.ok(map.height > 420);
+          } else {
+            assert.ok(card.bottom < editorial.top, "Realtor card stays above the article on mobile");
+            assert.ok(Math.abs(card.width - contentWidth) < 1);
+          }
+        }
         if (photos && lang === "en") await page.locator(kind === "agent" ? ".agent-header" : ".neighborhood-agent-card")
           .screenshot({ path: join(photos, kind + (width === 1200 ? "-desktop.png" : "-mobile.png")) });
         if (lang === "en" && width === 1200) {
