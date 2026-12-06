@@ -46,7 +46,9 @@ test("Find neighborhood falls back to Google Places geography when Geocoding is 
   assert.ok(!calls[1].mask?.includes("nationalPhoneNumber"));
   const route = readFileSync("server/routes/agentNeighborhoodPages.ts", "utf8");
   assert.ok(route.includes("precision: cached.precision"),
-    "the cached response must preserve neighborhood vs approximate city status");
+    "the cached response must preserve precision");
+  assert.ok(route.includes('cached.precision !== "city"'));
+  assert.ok(route.includes('["v2", name, city, state, country, postalCode ?? "", nearby ?? ""]'));
 });
 
 test("Sand Lake Hills exhausts precise searches before using a downtown Orlando result", async () => {
@@ -89,6 +91,77 @@ test("Sand Lake Hills exhausts precise searches before using a downtown Orlando 
     "Sand Lake Hills, Orlando, Florida, 32819, US",
     "Sand Lake Hills residential community, Orlando, Florida, 32819, US",
   ]);
+});
+
+test("postal center outranks a cached-style Orlando result and a nearby reference", async () => {
+  const calls: string[] = [];
+  const fetchFn: typeof fetch = async (resource, init) => {
+    const url = new URL(String(resource));
+    if (init?.body) {
+      calls.push(JSON.parse(String(init.body)).textQuery);
+      return json({ places: [] });
+    }
+    const components = url.searchParams.get("components") ?? "";
+    calls.push(components);
+    if (!components.includes("postal_code:")) return json({ status: "OK", results: [{
+      types: ["locality"], geometry: { location: { lat: 28.5383, lng: -81.3792 } },
+    }] });
+    assert.equal(url.searchParams.has("address"), false);
+    return json({ status: "OK", results: [{
+      types: ["postal_code"], address_components: [{ types: ["postal_code"], short_name: "32818" }],
+      geometry: { location: { lat: 28.6, lng: -81.5 } },
+    }, {
+      types: ["postal_code"], address_components: [{ types: ["postal_code"], short_name: "32819" }],
+      geometry: { location: { lat: 28.45, lng: -81.49 } },
+    }] });
+  };
+  const result = await findNeighborhoodMapLocation({
+    ...query, name: "Sand Lake Hills", postalCode: "32819", nearby: "Turkey Lake Road",
+  }, "test-key", fetchFn);
+  assert.deepEqual(result.location, { latitude: 28.45, longitude: -81.49, precision: "postal" });
+  assert.deepEqual(calls, [
+    "country:US",
+    "Sand Lake Hills, Orlando, Florida, 32819, US",
+    "Sand Lake Hills residential community, Turkey Lake Road, Orlando, Florida, 32819, US",
+    "country:US|postal_code:32819",
+  ]);
+});
+
+test("a named nearby street can locate the map without replacing the neighborhood name", async () => {
+  const fetchFn: typeof fetch = async (_resource, init) => {
+    if (!init?.body) return json({ status: "OK", results: [{
+      types: ["locality"], geometry: { location: { lat: 28.5383, lng: -81.3792 } },
+    }] });
+    const { textQuery } = JSON.parse(String(init.body));
+    return json({ places: textQuery.startsWith("Turkey Lake Road") ? [{
+      displayName: { text: "Turkey Lake Road" }, types: ["route"],
+      location: { latitude: 28.46, longitude: -81.48 },
+    }] : [] });
+  };
+  const result = await findNeighborhoodMapLocation({
+    ...query, name: "Sand Lake Hills", nearby: "Turkey Lake Road",
+  }, "test-key", fetchFn);
+  assert.deepEqual(result.location, { latitude: 28.46, longitude: -81.48, precision: "landmark" });
+});
+
+test("postal search can use Places when Geocoding is unavailable and bounds all misses", async () => {
+  const input = { ...query, postalCode: "32819", nearby: "Turkey Lake Road" };
+  const result = await findNeighborhoodMapLocation(input, "test-key", async (_resource, init) => {
+    if (!init?.body) return json({ status: "REQUEST_DENIED" });
+    const { textQuery } = JSON.parse(String(init.body));
+    return json({ places: textQuery.startsWith("32819,") ? [{
+      displayName: { text: "32819" }, types: ["postal_code"],
+      location: { latitude: 28.45, longitude: -81.49 },
+    }] : [] });
+  });
+  assert.equal(result.location?.precision, "postal");
+
+  let calls = 0;
+  await findNeighborhoodMapLocation(input, "test-key", async (_resource, init) => {
+    calls++;
+    return init?.body ? json({ places: [] }) : json({ status: "ZERO_RESULTS" });
+  });
+  assert.equal(calls, 8);
 });
 
 test("named neighborhood aliases retain international context and a bounded city fallback", async () => {

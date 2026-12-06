@@ -30,7 +30,7 @@ for (const [language, dictionary] of Object.entries({ en, he, es })) {
       'import { NeighborhoodGuideVisualEditor } from "./client/src/components/agentPage/NeighborhoodGuideVisualEditor.tsx";',
       'import { NeighborhoodBoundaryEditor } from "./client/src/components/agentPage/NeighborhoodBoundaryEditor.tsx";',
       'window.__mapQueries = [];',
-      'window.fetch = async (url) => { window.__mapQueries.push(String(url)); return new Response(JSON.stringify({ latitude: 32.06, longitude: 34.77, precision: String(url).includes("postalCode=") ? "city" : "neighborhood" })); };',
+      'window.fetch = async (url) => { window.__mapQueries.push(String(url)); return new Response(JSON.stringify({ latitude: 32.06, longitude: 34.77, precision: String(url).includes("nearby=") ? "landmark" : String(url).includes("6510001") ? "postal" : String(url).includes("postalCode=") ? "city" : "neighborhood" })); };',
       'function MapFixture() { return <NeighborhoodBoundaryEditor persistedBoundary={null} persistedVersion={null} name="נווה צדק" city="Tel Aviv" state="Tel Aviv" country="IL" sessionKey="fixture-map" disabled={false} stale={false} onChange={(shape) => { window.__shape = shape; }} />; }',
       'const photo = { url: ' + JSON.stringify(photoUrl) + ', alt: "Victoria Park street view" };',
       'function Harness() {',
@@ -73,9 +73,22 @@ for (const [language, dictionary] of Object.entries({ en, he, es })) {
     });
     await page.getByLabel(dictionary.rgeMap.postalCode).fill("6510001");
     await page.getByRole("button", { name: dictionary.rgeMap.find, exact: true }).click();
+    await page.getByText(dictionary.rgeMap.locatedPostal, { exact: true }).waitFor();
+    const postalQuery = await page.evaluate(() => (window as any).__mapQueries.at(-1));
+    assert.equal(new URL(postalQuery, "https://fixture.test").searchParams.get("postalCode"), "6510001");
+
+    await page.getByLabel(dictionary.rgeMap.postalCode).fill("6510002");
+    await page.getByRole("button", { name: dictionary.rgeMap.find, exact: true }).click();
     await page.getByText(dictionary.rgeMap.locatedApproximate, { exact: true }).waitFor();
-    const lastQuery = await page.evaluate(() => (window as any).__mapQueries.at(-1));
-    assert.equal(new URL(lastQuery, "https://fixture.test").searchParams.get("postalCode"), "6510001");
+    const cityQuery = await page.evaluate(() => (window as any).__mapQueries.at(-1));
+
+    await page.getByLabel(dictionary.rgeMap.nearby).fill("Shabazi Street");
+    await page.getByRole("button", { name: dictionary.rgeMap.find, exact: true }).click();
+    await page.getByText(dictionary.rgeMap.locatedLandmark, { exact: true }).waitFor();
+    const landmarkQuery = await page.evaluate(() => (window as any).__mapQueries.at(-1));
+    const params = new URL(landmarkQuery, "https://fixture.test").searchParams;
+    assert.equal(params.get("name"), "נווה צדק");
+    assert.equal(params.get("nearby"), "Shabazi Street");
     await page.locator("[data-rge-map-toggle]").click();
 
     await editor.locator("h3").click();
@@ -131,7 +144,7 @@ for (const [language, dictionary] of Object.entries({ en, he, es })) {
     const otherLanguage = language === "he" ? "es" : "he";
     await page.evaluate((lang) => (window as any).__changeLanguage(lang), otherLanguage);
     await page.locator("figure[data-photo-id]").getByRole("button", { name: (otherLanguage === "he" ? he : es).rgeNeighborhood.resizeHandle }).waitFor();
-    assert.deepEqual(await page.evaluate(() => (window as any).__mapQueries), [...queries, lastQuery]);
+    assert.deepEqual(await page.evaluate(() => (window as any).__mapQueries), [...queries, postalQuery, cityQuery, landmarkQuery]);
     assert.equal(await page.evaluate(() => (window as any).__shape), undefined);
     assert.equal(await page.evaluate(() => (window as any).__guideContent), authored, "language changes do not change authored content");
     assert.equal(await page.locator("figure[data-photo-id]").evaluate((node) => (node as HTMLElement).style.width), "60%");

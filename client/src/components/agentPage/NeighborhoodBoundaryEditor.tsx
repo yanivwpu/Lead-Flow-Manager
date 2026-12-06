@@ -68,6 +68,7 @@ export function NeighborhoodBoundaryEditor({
   const [lonInput, setLonInput] = useState(String(initial.lon.toFixed(5)));
   const [status, setStatus] = useState("");
   const [postalCode, setPostalCode] = useState("");
+  const [nearby, setNearby] = useState("");
   const [locating, setLocating] = useState(false);
   const [open, setOpen] = useState(restored?.open ?? false);
   const [expanded, setExpanded] = useState(false);
@@ -207,6 +208,7 @@ export function NeighborhoodBoundaryEditor({
     try {
       const query = new URLSearchParams({ name, city, state, country });
       if (postalCode.trim()) query.set("postalCode", postalCode.trim());
+      if (nearby.trim()) query.set("nearby", nearby.trim());
       const response = await fetch(`/api/agent-page/neighborhoods/map-center?${query.toString()}`, { credentials: "include" });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !Number.isFinite(result.latitude) || !Number.isFinite(result.longitude)) {
@@ -215,7 +217,9 @@ export function NeighborhoodBoundaryEditor({
       }
       moveTo({ lat: result.latitude, lon: result.longitude }, result.precision === "city" ? 12 : 14);
       setOpen(true);
-      setStatus(result.precision === "city" ? "rgeMap.locatedApproximate" : "rgeMap.located");
+      setStatus(result.precision === "city" ? "rgeMap.locatedApproximate"
+        : result.precision === "postal" ? "rgeMap.locatedPostal"
+        : result.precision === "landmark" ? "rgeMap.locatedLandmark" : "rgeMap.located");
     } catch {
       setStatus("rgeMap.locationFailed");
     } finally { setLocating(false); }
@@ -422,6 +426,9 @@ export function NeighborhoodBoundaryEditor({
               <Input type="text" autoComplete="off" className="w-36" maxLength={16}
                 aria-label={t("rgeMap.postalCode")} placeholder={t("rgeMap.postalCode")}
                 value={postalCode} disabled={disabled || locating} onChange={(event) => setPostalCode(event.target.value)} />
+              <Input type="text" autoComplete="off" className="w-full sm:w-60" maxLength={100}
+                aria-label={t("rgeMap.nearby")} placeholder={t("rgeMap.nearby")}
+                value={nearby} disabled={disabled || locating} onChange={(event) => setNearby(event.target.value)} />
               <Button type="button" size="sm" variant="outline" disabled={disabled || locating}
                 onClick={() => void locate()}>{locating ? t("rgeMap.locating") : t("rgeMap.find")}</Button>
               <Button type="button" size="sm" variant="outline" className="h-9 w-9 p-0"

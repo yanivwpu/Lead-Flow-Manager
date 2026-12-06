@@ -31,6 +31,7 @@ const mapCenterQuery = z.object({
   state: z.string().trim().min(1).max(60),
   country: z.string().trim().regex(/^[a-zA-Z]{2}$/),
   postalCode: z.string().trim().max(16).regex(/^[\p{L}\p{N} -]*$/u).optional(),
+  nearby: z.string().trim().max(100).optional(),
 });
 const mapCenterCache = new Map<string, NeighborhoodMapLocation & { expires: number }>();
 const mapCenterDailyQuota = new Map<string, { day: string; count: number }>();
@@ -109,11 +110,11 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
     if (!parsed.success) return res.status(400).json({ code: "locationInvalid", error: "Enter a valid city, region and country first." });
     const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
     if (!key) return res.status(503).json({ code: "mapUnavailable", error: "Automatic map location is unavailable; enter map coordinates to center the map." });
-    const { name, city, state, country, postalCode } = parsed.data;
-    const queryKey = JSON.stringify([name, city, state, country, postalCode ?? ""].map((s) => s.toLowerCase()));
+    const { name, city, state, country, postalCode, nearby } = parsed.data;
+    const queryKey = JSON.stringify(["v2", name, city, state, country, postalCode ?? "", nearby ?? ""].map((s) => s.toLowerCase()));
     const now = Date.now();
     const cached = mapCenterCache.get(queryKey);
-    if (cached && cached.expires > now) return res.json({ latitude: cached.latitude, longitude: cached.longitude, precision: cached.precision });
+    if (cached && cached.precision !== "city" && cached.expires > now) return res.json({ latitude: cached.latitude, longitude: cached.longitude, precision: cached.precision });
     if (now - lastMapCenterLookup < 1000) return res.status(429).json({ code: "mapRetry", error: "Try locating again in a moment." });
     const day = new Date(now).toISOString().slice(0, 10);
     const usage = mapCenterDailyQuota.get(userId);
@@ -125,7 +126,7 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
     // Find an exact named geographic feature where available; otherwise return
     // the city only as an explicitly approximate starting point for map drawing.
     // Neither result is an official neighborhood boundary or MLS match.
-    const resolved = await findNeighborhoodMapLocation({ name, city, state, country, postalCode }, key);
+    const resolved = await findNeighborhoodMapLocation({ name, city, state, country, postalCode, nearby }, key);
     if (!resolved.location) {
       if (resolved.unavailable) {
         console.warn("[agent-neighborhoods] map-center provider unavailable (check Google Maps API permissions)");
@@ -138,7 +139,10 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
       });
     }
     if (mapCenterCache.size > 2000) mapCenterCache.clear();
-    mapCenterCache.set(queryKey, { ...resolved.location, expires: now + 7 * 24 * 3600000 });
+    if (resolved.location.precision !== "city") {
+      const ttl = resolved.location.precision === "neighborhood" ? 7 * 24 * 3600000 : 10 * 60 * 1000;
+      mapCenterCache.set(queryKey, { ...resolved.location, expires: now + ttl });
+    }
     return res.json(resolved.location);
   }));
 

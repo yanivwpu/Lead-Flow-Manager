@@ -8,9 +8,9 @@ import { normalizeNeighborhoodName } from "@shared/agent/neighborhoodListingGeo"
 export type NeighborhoodMapLocation = {
   latitude: number;
   longitude: number;
-  precision: "neighborhood" | "city";
+  precision: "neighborhood" | "postal" | "landmark" | "city";
 };
-type MapQuery = { name: string; city: string; state: string; country: string; postalCode?: string };
+type MapQuery = { name: string; city: string; state: string; country: string; postalCode?: string; nearby?: string };
 type MapFetch = typeof fetch;
 type AddressComponent = { types?: string[]; shortText?: string; longText?: string; short_name?: string; long_name?: string };
 type Candidate = {
@@ -70,11 +70,13 @@ function communityName(name: string): string {
 }
 
 type Lookup = { location: NeighborhoodMapLocation | null; unavailable: boolean };
-async function googleGeocode(address: string, scope: "neighborhood" | "city", input: MapQuery, key: string, fetchFn: MapFetch): Promise<Lookup> {
+async function googleGeocode(address: string, scope: "neighborhood" | "postal" | "city", input: MapQuery, key: string, fetchFn: MapFetch): Promise<Lookup> {
   const url = new URL(GOOGLE_GEOCODE);
-  url.searchParams.set("address", address);
+  if (scope !== "postal") url.searchParams.set("address", address);
   url.searchParams.set("key", key);
-  url.searchParams.set("components", `country:${input.country.toUpperCase()}`);
+  url.searchParams.set("components", scope === "postal"
+    ? `country:${input.country.toUpperCase()}|postal_code:${input.postalCode}`
+    : `country:${input.country.toUpperCase()}`);
   try {
     const response = await fetchFn(url.toString(), { signal: AbortSignal.timeout(8000) });
     if (!response.ok) return { location: null, unavailable: response.status !== 404 };
@@ -87,8 +89,8 @@ async function googleGeocode(address: string, scope: "neighborhood" | "city", in
     let cityFallback: NeighborhoodMapLocation | null = null;
     for (const result of Array.isArray(data.results) ? data.results : []) {
       const types = result.types ?? [];
-      const precision = geocodePrecision(types);
-      if (!precision || (scope === "city" && precision !== "city")) continue;
+      const precision = types.includes("postal_code") ? "postal" : geocodePrecision(types);
+      if (!precision || (scope === "neighborhood" ? precision === "postal" : precision !== scope)) continue;
       const components = result.address_components ?? [];
       if (!matchesContext(components, precision === "city" ? { ...input, postalCode: undefined } : input)) continue;
       const point = safeCoordinates(result.geometry?.location?.lat, result.geometry?.location?.lng);
@@ -101,6 +103,10 @@ async function googleGeocode(address: string, scope: "neighborhood" | "city", in
         continue;
       }
       if (result.partial_match) continue;
+      if (precision === "postal") {
+        if (!components.some((component) => component.types?.includes("postal_code"))) continue;
+        return { location: { ...point, precision }, unavailable: false };
+      }
       const feature = components.find((component) => component.types?.some((type) => types.includes(type) && type !== "political"));
       if (feature && ![feature.long_name, feature.short_name].some((name) =>
         name && communityName(name) === communityName(input.name))) continue;
@@ -111,7 +117,7 @@ async function googleGeocode(address: string, scope: "neighborhood" | "city", in
 }
 
 async function googlePlacesSearch(
-  textQuery: string, input: MapQuery, expectedName: string, scope: "neighborhood" | "city",
+  textQuery: string, input: MapQuery, expectedName: string, scope: "neighborhood" | "landmark" | "postal" | "city",
   key: string, fetchFn: MapFetch,
 ): Promise<Lookup> {
   try {
@@ -126,12 +132,15 @@ async function googlePlacesSearch(
     });
     if (!response.ok) return { location: null, unavailable: response.status !== 404 };
     const data = await response.json() as { places?: Candidate[] };
-    const normalizeName = scope === "city" ? comparable : communityName;
+    const normalizeName = scope === "neighborhood" ? communityName
+      : scope === "postal" ? (value: string) => comparable(value).replace(/ /g, "") : comparable;
     const expected = normalizeName(expectedName);
     for (const place of Array.isArray(data.places) ? data.places : []) {
       const name = normalizeName(place.displayName?.text ?? "");
       const types = place.types ?? [];
-      if (name !== expected || geocodePrecision(types) !== scope ||
+      const match = scope === "landmark" ? !types.includes("postal_code") && geocodePrecision(types) !== "city"
+        : scope === "postal" ? types.includes("postal_code") : geocodePrecision(types) === scope;
+      if (!expected || name !== expected || !match ||
           !matchesContext(place.addressComponents ?? [], input)) continue;
       const point = safeCoordinates(place.location?.latitude, place.location?.longitude);
       if (point) return { location: { ...point, precision: scope }, unavailable: false };
@@ -144,7 +153,7 @@ async function googlePlacesSearch(
 export async function findNeighborhoodMapLocation(
   input: MapQuery, apiKey: string, fetchFn: MapFetch = fetch,
 ): Promise<{ location: NeighborhoodMapLocation | null; unavailable: boolean }> {
-  const { name, city, state, country, postalCode } = input;
+  const { name, city, state, country, postalCode, nearby } = input;
   // An explicit alias can be entered as “Official name (local name)” or “Official name / local name”.
   const names = name.split(/[()/]/).map((value) => value.trim()).filter(Boolean).slice(0, 2);
   const primary = { ...input, name: names[0] ?? name };
@@ -156,10 +165,25 @@ export async function findNeighborhoodMapLocation(
   const places = await googlePlacesSearch(neighborhoodQuery, input, primary.name, "neighborhood", apiKey, fetchFn);
   if (places.location) return places;
   const alias = names[1];
-  const alternateQuery = [alias ?? `${primary.name} residential community`, city, state, postalCode, country]
+  const alternateQuery = [alias ?? `${primary.name} residential community`, nearby, city, state, postalCode, country]
     .filter(Boolean).join(", ");
   const alternate = await googlePlacesSearch(alternateQuery, input, alias ?? primary.name, "neighborhood", apiKey, fetchFn);
   if (alternate.location) return alternate;
+  let unavailable = geocode.unavailable || places.unavailable || alternate.unavailable;
+  if (postalCode) {
+    const postal = await googleGeocode([postalCode, state].join(", "), "postal", input, apiKey, fetchFn);
+    if (postal.location) return postal;
+    const postalPlaces = await googlePlacesSearch(
+      [postalCode, city, state, country].join(", "), input, postalCode, "postal", apiKey, fetchFn);
+    if (postalPlaces.location) return postalPlaces;
+    unavailable ||= postal.unavailable || postalPlaces.unavailable;
+  }
+  if (nearby) {
+    const reference = await googlePlacesSearch(
+      [nearby, city, state, postalCode, country].filter(Boolean).join(", "), input, nearby, "landmark", apiKey, fetchFn);
+    if (reference.location) return reference;
+    unavailable ||= reference.unavailable;
+  }
   if (geocode.location) return geocode;
   const cityGeocode = await googleGeocode(cityQuery, "city", cityInput, apiKey, fetchFn);
   if (cityGeocode.location) return cityGeocode;
@@ -167,7 +191,6 @@ export async function findNeighborhoodMapLocation(
   if (cityPlaces.location) return cityPlaces;
   return {
     location: null,
-    unavailable: geocode.unavailable || places.unavailable || alternate.unavailable ||
-      cityGeocode.unavailable || cityPlaces.unavailable,
+    unavailable: unavailable || cityGeocode.unavailable || cityPlaces.unavailable,
   };
 }
