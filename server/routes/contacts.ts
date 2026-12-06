@@ -1,3 +1,4 @@
+import { validatedConversationalName } from "@shared/customerRapport";
 import { z } from "zod";
 import { projectCrmContactListRow } from "@shared/crmContactListProjection";
 import { coordinatedSend, humanSendInput, InboxCoordinationError } from "../inboxSendCoordination";
@@ -843,6 +844,11 @@ export function registerContactRoutes(app: Express): void {
         );
       }
 
+      if (typeof body.name === "string" && body.name.trim() !== contact.name.trim()) {
+        Object.assign(body, { customerNameMemory: {
+          preferredName: validatedConversationalName(body.name), recordedAt: Date.now(),
+        } });
+      }
       const updated = await storage.updateContact(req.params.id, body, {
         expectedWorkspaceUserId: inboxWorkspaceId(req), expectedActorUserId: req.user.id,
         ...(pipelineLayoutMove ? { expectedPipelineLayoutRevision: pipelineLayoutMove.revision, admitToPipeline: pipelineLayoutMove.admit } : legacyStageAdmission ? { admitToPipeline: true } : {}),

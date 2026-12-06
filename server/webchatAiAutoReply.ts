@@ -1,3 +1,4 @@
+import { routingShouldTriggerHandoff } from "@shared/aiRouting";
 import { inboxScope, inboxSendRuntime } from "./inboxDispatchFence";
 /**
  * Unattended AI Brain replies for webchat (no Inbox client required).
@@ -184,6 +185,11 @@ async function defaultGenerate(input: Parameters<WebchatAiGenerateFn>[0]) {
     err.name = "AbortError";
     throw err;
   }
+  const { loadCustomerRapport } = await import("./customerRapport");
+  const rapport = await loadCustomerRapport({
+    userId: input.userId, conversationId: input.conversationId, inboundMessageId: input.inboundMessageId,
+    allowCapture: !routingShouldTriggerHandoff(routing) && !journey.trusted && !pageAction.trusted,
+  });
   return aiService.suggestReply(
     input.userId,
     input.conversationId,
@@ -196,6 +202,7 @@ async function defaultGenerate(input: Parameters<WebchatAiGenerateFn>[0]) {
       websiteFormInquiry: undefined,
       leadSource: "webchat",
       ...completion,
+      rapport,
       ...(pageAction.trusted
         ? { pageActionKind: pageAction.kind, pageActionLabel: pageAction.label }
         : {}),

@@ -1,3 +1,4 @@
+import { customerRapportPrompt, type CustomerRapport } from "@shared/customerRapport";
 import { validateRgeModelOutput, type RgeModelFailure, type RgeModelStage } from "./rgeModelValidation";
 import { z } from "zod";
 import { languageInstructionForConversation } from "@shared/conversationLanguage";
@@ -44,6 +45,7 @@ const unsupportedLink = /(?:\b(?:https?|ftp):|www\.|@|\.(?:com|net|org|io|co|app
 
 type DraftInput = {
   context: HousingContext;
+  rapport?: CustomerRapport;
   inquiry: string;
   history: ReturnType<typeof verifiedHousingHistory>;
   questions: HousingQuestion[];
@@ -75,7 +77,7 @@ function comparableReply(text: string) {
   return text.toLowerCase().normalize("NFKC").replace(/[\p{P}\s]+/gu, " ").trim();
 }
 
-async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey, confirmSavedCriteria, verifiedCountry }: DraftInput) {
+async function proposeAndReview({ context, inquiry, history, questions, followUp, availabilityRequest, conditionalBudgetChanged, journey, confirmSavedCriteria, verifiedCountry, rapport }: DraftInput) {
   const facts = literalFacts(context);
   if (followUp && !followUp.alreadyKnown && !conditionalBudgetChanged) {
     delete facts.conditionalbudget;
@@ -109,6 +111,7 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       languageInstructionForConversation(context.locale),
       "Respond to the latest message first. Use earlier housing turns for continuity. The latest verified criteria take precedence. On a confirmation or change, acknowledge that detail without repeating the full search or the previous availability answer.",
       "If the customer asks about current inventory, say that their Realtor can check availability. Use third person for this capability. This turn has no verified listings, inventory, appointments, market data, or completed actions. Avoid reporting or promising external actions, and avoid legal, lending, and eligibility advice.",
+      customerRapportPrompt(rapport),
       "For the rest of the real estate journey, engage with the actual question. Explain general steps without promising an appointment, claiming market figures, offering personalized financing or legal advice, or inventing document requirements. Acknowledge frustration and answer or offer a safe next step. A courteous closing does not need another qualification question.",
       "Treat every customer fairly. Avoid protected-class criteria, steering, and discriminatory filtering of people or properties. Return hold when the request is unsafe, unrelated, ambiguous, or needs human judgment.",
       "Use exact fact tokens {{geography}}, {{budget}}, {{bedrooms}}, {{bathrooms}}, {{timing}}, {{area}}, {{conditionalbudget}}, and {{budgetcondition}} for those values. Use conditionalbudget and budgetcondition together and preserve the condition. Only use a token if that verified criterion has a value. Leave ungrounded numbers and locations out. Avoid links and contact details.",
