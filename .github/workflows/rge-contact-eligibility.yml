@@ -74,6 +74,7 @@ jobs:
           tests/rge-neighborhood-visual-editor.test.ts
           tests/rge-neighborhood-inline-photo-size.test.ts
           tests/rge-neighborhood-photo-editor-browser.test.ts
+          tests/rge-neighborhood-photo-upload.test.ts
           tests/rge-matching-locale-browser.test.ts
           tests/rge-property-outreach-browser.test.ts
           tests/rge-inventory-sources-browser.test.ts

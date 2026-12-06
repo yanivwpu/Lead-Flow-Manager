@@ -11,10 +11,9 @@ import {
   isOwnedNeighborhoodGuidePhotoUrl, NEIGHBORHOOD_GUIDE_MAX_PHOTOS,
   NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES,
 } from "@shared/agent/neighborhoodPages";
-import { inspectBusinessProfileLogoUpload } from "../businessProfileLogoUpload";
+import { prepareNeighborhoodPhoto } from "../agentPage/neighborhoodPhotoUpload";
 import { uploadOutboundUserMedia } from "../mediaStorageService";
 import { findNeighborhoodListings } from "../agentPage/neighborhoodListings";
-import { prepareWebchatVisitorImage } from "../webchatVisitorMedia";
 import { canResolvePublicAgentPage } from "@shared/agent/publicAgentPage";
 import { buildPublicAgentPageData } from "../agentPage/agentPageService";
 import { getAgentPageSettingsRow } from "../agentPage/agentPageDb";
@@ -68,7 +67,7 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
   const router = Router();
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES, files: 1 },
+    limits: { fileSize: NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES + 1, files: 1, fields: 0 },
   });
   function ownedPhotos(userId: string, photos: Array<{ url: string; alt: string }> | undefined): boolean {
     return !photos || photos.every((photo) =>
@@ -77,11 +76,10 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
   function uploadOne(req: Request, res: Response, next: NextFunction): void {
     upload.single("file")(req, res, (error: unknown) => {
       if (error) {
-        const e = error as { code?: string };
-        res.status(e.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({
-          code: e.code === "LIMIT_FILE_SIZE" ? "imageSize" : "imageType",
-          error: e.code === "LIMIT_FILE_SIZE" ? "Images must be 5 MB or smaller." : "Choose a JPG, PNG, or WebP image.",
-        });
+        const reason = error instanceof multer.MulterError ? error.code : "invalid_multipart";
+        const oversized = reason === "LIMIT_FILE_SIZE";
+        console.warn("[agent-neighborhoods] photo upload rejected", { reason });
+        res.status(oversized ? 413 : 400).json({ code: oversized ? "imageSize" : "imageMultipart" });
         return;
       }
       next();
@@ -197,15 +195,14 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
     if ((page.photos?.length ?? 0) >= NEIGHBORHOOD_GUIDE_MAX_PHOTOS) {
       return res.status(400).json({ code: "imageLimit", error: "Remove an existing photo before adding another." });
     }
-    const file = (req as Request & { file?: {
-      buffer: Buffer; originalname: string; mimetype: string; size: number;
-    } }).file;
-    if (!file?.buffer) return res.status(400).json({ code: "imageType", error: "Choose a JPG, PNG, or WebP image." });
-    const checked = inspectBusinessProfileLogoUpload(file);
-    if (!checked.ok) return res.status(checked.status).json({ error: checked.error });
-    // Decode, constrain pixel dimensions, and strip metadata before placing photos on public pages.
-    const prepared = await prepareWebchatVisitorImage({ buffer: file.buffer, declaredMime: checked.mime });
-    if (!prepared.ok) return res.status(400).json({ code: "imageProcessing", error: "Could not process this image. Try a smaller JPG, PNG, or WebP." });
+    const file = req.file;
+    const prepared = await prepareNeighborhoodPhoto(file);
+    if (!prepared.ok) {
+      console.warn("[agent-neighborhoods] photo upload rejected", {
+        reason: prepared.reason, bytes: file?.size,
+      });
+      return res.status(prepared.code === "imageSize" ? 413 : 400).json({ code: prepared.code });
+    }
     // R2 is required: never put SEO photographs on Railway's ephemeral local disk.
     if (!process.env.CLOUDFLARE_R2_ACCOUNT_ID || !process.env.CLOUDFLARE_R2_ACCESS_KEY_ID ||
         !process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY || !process.env.CLOUDFLARE_R2_BUCKET ||
@@ -215,7 +212,11 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
     const stored = await uploadOutboundUserMedia({
       userId, buffer: prepared.buffer, contentType: prepared.mime,
       originChannel: "neighborhood-guide",
+    }).catch(() => {
+      console.error("[agent-neighborhoods] photo storage failed");
+      return null;
     });
+    if (!stored) return res.status(503).json({ code: "imageStorage" });
     if (!isOwnedNeighborhoodGuidePhotoUrl(stored.mediaUrl, userId, process.env.CLOUDFLARE_R2_PUBLIC_URL)) {
       return res.status(503).json({ code: "imageVerification", error: "Could not verify the uploaded image. Try again." });
     }

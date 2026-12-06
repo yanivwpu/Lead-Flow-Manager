@@ -6,6 +6,9 @@ import { build } from "esbuild";
 import { buildPublicAgentPageHtml } from "../shared/agent/publicAgentPageHtml";
 import type { PublicAgentPageRenderInput } from "../shared/agent/agentPageTypes";
 import type { NeighborhoodPageSettings } from "../shared/agent/neighborhoodPages";
+import en from "../client/src/locales/en.json";
+import es from "../client/src/locales/es.json";
+import he from "../client/src/locales/he.json";
 import { neighborhoodDraftKey } from "../client/src/lib/neighborhoodDrafts";
 import { neighborhoodMapSessionKey } from "../client/src/lib/neighborhoodMapSession";
 
@@ -94,7 +97,10 @@ test("library and article uploads preserve draft identity, placement, and map", 
     'import english from "./client/src/locales/en.json";',
     'import { useToast } from "./client/src/hooks/use-toast";',
     'import { NeighborhoodPageSettings } from "./client/src/components/agentPage/NeighborhoodPageSettings";',
-    'i18n.use(initReactI18next).init({lng:"en", resources:{en:{translation:english}}});',
+    'import spanish from "./client/src/locales/es.json";',
+    'import hebrew from "./client/src/locales/he.json";',
+    'i18n.use(initReactI18next).init({lng:"en", resources:{en:{translation:english},es:{translation:spanish},he:{translation:hebrew}}});',
+    'window.__changeUploadLocale = async locale => { await i18n.changeLanguage(locale); document.documentElement.dir = i18n.dir(locale); };',
     'function Harness() { const [visible, setVisible] = React.useState(true); const { toasts } = useToast();',
     '  window.__toggleNeighborhoodSettings = () => setVisible(value => !value);',
     '  return <>{visible && <NeighborhoodPageSettings publicPageUrl="https://rge-ux.test/agents/jane-morgan"/>}',
@@ -127,6 +133,7 @@ test("library and article uploads preserve draft identity, placement, and map", 
   let targetId = id;
   let rejectNextImage = false;
   let detachPickerOnUpload = false;
+  let localizedRejection: "imageProcessing" | "imageType" | undefined;
   const polygon = { type: "Polygon", coordinates: [[[-80.15, 26.12], [-80.14, 26.12], [-80.14, 26.13], [-80.15, 26.12]]] };
   const mapView = { open: false, center: { lat: 26.125, lon: -80.145 }, zoom: 15,
     vertices: [...polygon.coordinates[0].slice(0, -1), [-80.149, 26.128]], boundaryKey: JSON.stringify(polygon) };
@@ -151,10 +158,15 @@ test("library and article uploads preserve draft identity, placement, and map", 
       return route.fulfill({ status: 201, json: saved });
     }
     if (path === api + "/" + targetId + "/photos" && method === "POST") {
+      if (localizedRejection) {
+        assert.match(request.headers()["content-type"], /^multipart\/form-data; boundary=/);
+        assert.match(request.postData() ?? "", /name="file"; filename="park.png"/);
+        return route.fulfill({ status: 400, json: { code: localizedRejection } });
+      }
       uploads.push(path);
       if (uploads.length === 2 || rejectNextImage) {
         rejectNextImage = false;
-        return route.fulfill({ status: 503, json: { error: "Fixture upload error" } });
+        return route.fulfill({ status: 503, json: { code: "imageStorage" } });
       }
       if (detachPickerOnUpload) {
         detachPickerOnUpload = false;
@@ -204,7 +216,7 @@ test("library and article uploads preserve draft identity, placement, and map", 
   await chooser.setFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a photo") });
   assert.equal(creates.length, 0, "unsupported files cannot trigger a draft save");
 
-  const file = { name: "park.png", mimeType: "image/png", buffer: Buffer.from("fixture image") };
+  const file = { name: "park.png", mimeType: "application/octet-stream", buffer: Buffer.from("fixture image") };
   const failure = page.waitForResponse(response => response.url().endsWith(api) && response.status() === 400);
   await input.setInputFiles(file);
   await failure;
@@ -271,7 +283,7 @@ test("library and article uploads preserve draft identity, placement, and map", 
   rejectNextImage = true;
   await chooseAt("p");
   await uploadInline();
-  await page.getByTestId("fixture-toast").getByText("Photo upload failed").waitFor();
+  await page.getByTestId("fixture-toast").getByText(en.rgeNeighborhoodErrors.imageStorage).waitFor();
   assert.deepEqual(await articleShape(), ["P", "H3", "FIGURE", "P"], "failed upload leaves the article intact");
   assert.ok(await articleUpload.isEnabled(), "the original chooser can retry");
 
@@ -337,4 +349,22 @@ test("library and article uploads preserve draft identity, placement, and map", 
   await page.locator("#neighborhood-inline-image-width:enabled").waitFor();
   assert.equal(await width.isEnabled(), true, "resize controls are available after the new editor remounts");
   assert.equal(await caption.isEnabled(), true);
+
+  for (const [language, dictionary] of Object.entries({ en, es, he })) {
+    await page.evaluate(async locale => {
+      await (window as any).__changeUploadLocale(locale);
+    }, language);
+    localizedRejection = "imageProcessing";
+    await page.getByLabel(dictionary.rgeNeighborhood.uploadPhoto, { exact: true }).setInputFiles(file);
+    await page.getByTestId("fixture-toast").getByText(dictionary.rgeNeighborhoodErrors.imageProcessing, { exact: true }).waitFor();
+    await page.evaluate(async () => { await (window as any).__changeUploadLocale("en"); });
+    const picker = page.getByRole("region", { name: "Choose article image" });
+    if (!await picker.isVisible()) await chooseAt("h3");
+    await page.evaluate(async locale => { await (window as any).__changeUploadLocale(locale); }, language);
+    localizedRejection = "imageType";
+    await page.getByLabel(dictionary.rgeNeighborhood.uploadArticle, { exact: true }).setInputFiles(file);
+    await page.getByTestId("fixture-toast").getByText(dictionary.rgeNeighborhoodErrors.imageType, { exact: true }).waitFor();
+    await page.evaluate(async () => { await (window as any).__changeUploadLocale("en"); });
+    assert.deepEqual(await articleShape(), ["P", "H3", "FIGURE", "P"]);
+  }
 });

@@ -22,6 +22,21 @@
       ]
     },
     "client/src/components/agentPage/NeighborhoodPageSettings.tsx": {
+      "key": [
+        "rgeNeighborhood.photoFailed",
+        "rgeNeighborhoodErrors.imageMissing",
+        "rgeNeighborhoodErrors.imageMultipart",
+        "rgeNeighborhoodErrors.imageSize",
+        "rgeNeighborhoodErrors.imageType",
+        "rgeNeighborhoodErrors.imageMismatch",
+        "rgeNeighborhoodErrors.imageDimensions",
+        "rgeNeighborhoodErrors.imageAnimated",
+        "rgeNeighborhoodErrors.imageProcessing",
+        "rgeNeighborhoodErrors.imageOutputSize",
+        "rgeNeighborhoodErrors.imageLimit",
+        "rgeNeighborhoodErrors.imageStorage",
+        "rgeNeighborhoodErrors.imageVerification"
+      ],
       "error.message": [
         "rgeNeighborhood.photoFailed",
         "rgeNeighborhood.saveFailed",

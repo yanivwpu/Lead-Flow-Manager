@@ -7,6 +7,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { SQL, eq } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import express from "express";
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import sharp from "sharp";
 import { db } from "../drizzle/db";
 import { channelService } from "../server/channelService";
 import { setPublicListingSchemaReady } from "../server/publicListingSchemaReady";
@@ -19,6 +21,7 @@ import { registerPublicListingRoutes } from "../server/routes/publicListings";
 import { getBusinessProfileForUser } from "../server/businessProfileService";
 import { storage } from "../server/storage";
 import { subscriptionService, type UserLimits } from "../server/subscriptionService";
+import { NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES } from "../shared/agent/neighborhoodPages";
 import { AGENT_PAGE_FORM_ACCOUNT, agentPageLeadCopilotContext } from "../shared/agent/agentPageSchema";
 import { contacts, conversations, inventoryListings, inventorySources, messages, prospectIntelligence, prospectOutreachQueueItems, teamMembers, workflows, workflowExecutions } from "../shared/schema";
 import { buildFollowUpItems, hasScheduledFollowUp } from "../shared/followUpTasks";
@@ -555,6 +558,56 @@ test("profile publication, privacy, and inquiry identity retain their existing b
   assert.equal(row.published, false);
   const editUrl = endpoint + "/" + row.id;
   const previewUrl = editUrl + "/preview";
+  await t.test("owner photo endpoint validates multipart and stores sanitized images in R2", async (uploadTest) => {
+    const r2 = {
+      CLOUDFLARE_R2_ACCOUNT_ID: "fixture",
+      CLOUDFLARE_R2_ACCESS_KEY_ID: "fixture",
+      CLOUDFLARE_R2_SECRET_ACCESS_KEY: "fixture",
+      CLOUDFLARE_R2_BUCKET: "fixture",
+      CLOUDFLARE_R2_PUBLIC_URL: "https://images.example.test",
+    };
+    for (const [key, value] of Object.entries(r2)) {
+      const previous = process.env[key];
+      process.env[key] = value;
+      uploadTest.after(() => {
+        if (previous === undefined) delete process.env[key];
+        else process.env[key] = previous;
+      });
+    }
+    const put = uploadTest.mock.method(S3Client.prototype, "send", async (command: PutObjectCommand) => {
+      assert.match(command.input.Key ?? "", new RegExp(`^media/${user.id}/neighborhood-guide/`));
+      assert.equal(command.input.ContentType, "image/webp");
+      assert.equal((await sharp(command.input.Body as Buffer).metadata()).exif, undefined);
+      return {};
+    });
+    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: "green" } })
+      .withExif({ IFD0: { Artist: "Private author" } }).png().toBuffer();
+    const upload = async (field: string, type: string, buffer: Uint8Array<ArrayBufferLike> = png) => {
+      const form = new FormData();
+      form.append(field, new Blob([Uint8Array.from(buffer)], { type }), "graphic.png");
+      return request(editUrl + "/photos", { method: "POST", body: form });
+    };
+    authenticatedUser = "legacy-live";
+    try {
+      assert.equal((await upload("file", "image/png")).status, 404);
+    } finally {
+      authenticatedUser = user.id;
+    }
+    let response = await upload("image", "image/png");
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, "imageMultipart");
+    response = await upload("file", "image/jpeg");
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, "imageMismatch");
+    response = await upload("file", "application/octet-stream", Buffer.alloc(NEIGHBORHOOD_GUIDE_MAX_PHOTO_BYTES + 1));
+    assert.equal(response.status, 413);
+    assert.equal((await response.json()).code, "imageSize");
+    assert.equal(put.mock.callCount(), 0);
+    response = await upload("file", "application/octet-stream");
+    assert.equal(response.status, 201, await response.clone().text());
+    assert.match((await response.json()).url, /\/neighborhood-guide\/.+\.webp$/);
+    assert.equal(put.mock.callCount(), 1);
+  });
   const draftPreview = await request(previewUrl);
   assert.equal(draftPreview.status, 200, "owner can preview before parent is enabled");
   assert.equal(draftPreview.headers.get("X-Robots-Tag"), "noindex, nofollow");
