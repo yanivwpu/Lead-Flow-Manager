@@ -378,7 +378,7 @@ class SettingsErrorBoundary extends React.Component<
 
 export function Settings() {
   useEffect(() => { recordMobileActionable(); }, []);
-  const { user } = useAuth();
+  const { user, sessionAligned } = useAuth();
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const searchString = useSearch();
@@ -906,8 +906,6 @@ export function Settings() {
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
         <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8">
           
-          <MobileDiagnosticsSettings />
-
           {/* Communication Channels - First */}
           <div ref={channelsSectionRef} id="settings-channels" className="scroll-mt-4">
             <ChannelSettings />
@@ -1352,6 +1350,15 @@ export function Settings() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
+
+          {sessionAligned && user?.canUseMobileDiagnostics === true && (
+            <section aria-labelledby="advanced-diagnostics-heading">
+              <h2 id="advanced-diagnostics-heading" className="mb-3 text-lg font-bold">
+                {t("mobileDiagnostics.advanced")}
+              </h2>
+              <MobileDiagnosticsSettings />
+            </section>
+          )}
 
         </div>
       </div>

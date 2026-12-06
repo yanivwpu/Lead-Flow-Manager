@@ -12,6 +12,7 @@
     "pending": "Property delivery pending"
   },
   "mobileDiagnostics": {
+    "advanced": "Advanced Diagnostics",
     "title": "Mobile performance diagnostics",
     "description": "Record timing in this tab for 15 minutes. A report contains no messages, customer details, or full URLs. Return here to view and copy it.",
     "start": "Start and open Inbox",

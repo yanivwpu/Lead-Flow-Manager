@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { projectCrmContactListRow } from "@shared/crmContactListProjection";
 import { coordinatedSend, humanSendInput, InboxCoordinationError } from "../inboxSendCoordination";
 import { notifyUser } from "../presence";
 import { contactPatchSchema } from "../contactPatchSecurity";
@@ -117,8 +118,9 @@ export function registerContactRoutes(app: Express): void {
     try {
       const workspaceId = inboxWorkspaceId(req);
       const page = await getCrmContactsActivityPage(db, workspaceId, cursor ?? undefined);
+      const rows = await withActiveCampaignEnrollments(workspaceId, page.contacts);
       res.json({
-        contacts: await withActiveCampaignEnrollments(workspaceId, page.contacts),
+        contacts: req.query.view === "list" ? rows.map(projectCrmContactListRow) : rows,
         nextCursor: page.nextCursor,
       });
     } catch (error) {

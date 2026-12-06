@@ -27,13 +27,19 @@ const AVAILABLE_CREDIT_OR_PRODUCT_RE =
 const PROPERTY_NOUN_RE =
   /\b(?:condo(?:minium)?s?|homes?|houses?|propert(?:y|ies)|listings?|apartments?|units?|townhouses?)\b/i;
 
-const flyerReference = /https:\/\/[^\s<>]+\/share\/listings\/[a-z0-9_-]+/iu;
+const flyerReference = /^https:\/\/[^\s<>/]+\/share\/listings\/[a-z0-9_-]+$/iu;
 const showingLink = /^(?:i['’]d like to request a showing for this property|me gustaría solicitar una visita para esta propiedad|אשמח לבקש ביקור בנכס הזה):\s*/iu;
+
+export function isPublicFlyerReference(value: string): boolean {
+  return value.length <= 350 && flyerReference.test(value);
+}
 
 export function flyerShowingReference(inquiry: string) {
   const original = inquiry.trim();
-  const link = original.match(flyerReference)?.[0];
-  return link && showingLink.test(original) && original.replace(showingLink, "") === link ? link : undefined;
+  const prefix = showingLink.exec(original);
+  if (!prefix) return;
+  const link = original.slice(prefix[0].length);
+  return isPublicFlyerReference(link) ? link : undefined;
 }
 
 /**

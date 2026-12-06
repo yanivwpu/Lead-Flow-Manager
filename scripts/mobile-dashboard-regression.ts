@@ -24,9 +24,10 @@ async function fixture(
   page: Page,
   language: string,
   requests: string[],
-  { signedIn = true, allowReply = false, onSocket }: {
+  { signedIn = true, allowReply = false, diagnosticsAdmin = false, onSocket }: {
     signedIn?: boolean;
     allowReply?: boolean;
+    diagnosticsAdmin?: boolean;
     onSocket?: (socket: WebSocketRoute) => void;
   } = {},
 ) {
@@ -75,7 +76,8 @@ async function fixture(
       } });
     }
     const responses: Record<string, unknown> = {
-      "/api/auth/me": { id: userId, name: "Mobile Fixture", email: "fixture@example.test", language, emailVerifiedAt: timestamp },
+      "/api/auth/me": { id: userId, name: "Mobile Fixture", email: "fixture@example.test", language, emailVerifiedAt: timestamp,
+        ...(diagnosticsAdmin ? { canUseMobileDiagnostics: true } : {}) },
       "/api/subscription": { subscription: { plan: "pro", status: "active", isPaidSubscriber: true }, limits: { conversationsLimit: 1000, conversationsUsed: 1, canSendMessages: false, workflowsEnabled: true, integrationsEnabled: true } },
       "/api/activation-status": { hasAnyMessagingChannel: true },
       "/api/inbox/channel-status": { workspaceId: userId, hasAnyMessagingChannel: true },
@@ -687,9 +689,22 @@ async function runDiagnosticsRegression() {
     ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, serviceWorkers: "block",
   });
   try {
+    const customer = await context.newPage();
+    await fixture(customer, "en", []);
+    await customer.addInitScript(id => sessionStorage.setItem("crm.mobileDiagnostics.session",
+      JSON.stringify({ accountId: id, expires: Date.now() + 60_000 })), userId);
+    await customer.goto(origin + "/app/settings");
+    await customer.getByTestId("button-delete-account").waitFor({ state: "attached" });
+    assert.equal(await customer.getByRole("heading", { name: "Advanced Diagnostics" }).count(), 0);
+    const ordinaryRequest = customer.waitForRequest(request =>
+      ["/api/inbox", "/api/inbox/rows"].includes(new URL(request.url()).pathname));
+    await customer.getByTestId("mobile-nav-inbox").tap();
+    assert.equal((await ordinaryRequest).headers()["x-crm-diagnostics"], undefined);
+    await customer.close();
+
     const page = await context.newPage();
     const requests: string[] = [];
-    await fixture(page, "en", requests);
+    await fixture(page, "en", requests, { diagnosticsAdmin: true });
     const diagnosticHeaders: string[] = [];
     page.on("request", request => {
       if (new URL(request.url()).pathname === "/api/inbox") {
@@ -697,6 +712,8 @@ async function runDiagnosticsRegression() {
       }
     });
     await page.goto(origin + "/app/settings", { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "Advanced Diagnostics" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "View timing report" }).count(), 0);
     await page.getByRole("button", { name: "Start and open Inbox" }).tap();
     await page.waitForURL("**/app/inbox");
     await page.locator('[data-testid^="inbox-item-"]').first().waitFor();
@@ -713,13 +730,17 @@ async function runDiagnosticsRegression() {
     const report = await page.getByRole("textbox", { name: "View timing report" }).inputValue();
     const parsed = JSON.parse(report);
     const eventNames = parsed.events.map((item: { event: string }) => item.event);
-    for (const event of ["auth-ready", "shell-ready", "route-commit", "first-actionable", "chunk-failed"]) {
+    for (const event of ["auth-start", "auth-ready", "shell-ready", "route-commit", "first-actionable", "chunk-failed"]) {
       assert.ok(eventNames.includes(event), event);
     }
     assert.ok(parsed.events.some((item: { event: string; route: string; source?: string }) =>
       item.event === "tap-to-actionable" && item.route === "contacts" && item.source === "fresh"));
     assert.ok(parsed.events.some((item: { event: string; route: string; source?: string }) =>
       item.event === "tap-to-actionable" && item.route === "inbox" && item.source === "cached"));
+    assert.ok(eventNames.includes("navigation-handler"));
+    assert.ok(eventNames.includes("tap-to-location"));
+    assert.equal(typeof parsed.navigation.requestToResponseMs, "number");
+    if (!process.env.MOBILE_AUDIT_WEBKIT) assert.ok(Array.isArray(parsed.longTasks));
     assert.ok(parsed.resources.some((resource: { kind: string }) => resource.kind === "inbox"));
     assert.ok(diagnosticHeaders.includes("1"));
     assert.doesNotMatch(report, /fixture-contact|fixture-thread|audit-user|localhost|127\.0\.0\.1|Fixture Contact/);
@@ -731,9 +752,197 @@ async function runDiagnosticsRegression() {
   }
 }
 
+async function runInboxPagesRegression() {
+  for (const { language, desktop } of [
+    { language: "en", desktop: false }, { language: "es", desktop: false },
+    { language: "he", desktop: false }, { language: "en", desktop: true },
+  ]) {
+    const context = await browser.newContext({
+      ...(desktop ? { viewport: { width: 1280, height: 800 } } : devices["Pixel 7"]),
+      serviceWorkers: "block",
+    });
+    try {
+      const page = await context.newPage();
+      const requests: string[] = [];
+      const pageRequests: string[] = [];
+      const small = language === "es";
+      const fixtureRows = rows.slice(0, small ? 7 : desktop ? 100 : 60);
+      let emailTrashed = false;
+      const emailRowId = "fixture-thread-6";
+      const emailMessageId = "fixture-email-message";
+      const sockets: WebSocketRoute[] = [];
+      let authenticateReconnect = false;
+      await fixture(page, language, requests, { onSocket: socket => {
+        sockets.push(socket);
+        if (authenticateReconnect) socket.onMessage(data => {
+          if (JSON.parse(String(data)).type === "auth") socket.send(JSON.stringify({ type: "auth_success" }));
+        });
+      } });
+      if (small) await page.route(`**/api/messages/${emailMessageId}/trash-email`, route => {
+        assert.equal(route.request().method(), "POST");
+        emailTrashed = true;
+        return route.fulfill({ json: { ok: true, messageId: emailMessageId, conversationId: emailRowId, conversationDeleted: true } });
+      });
+      const rowPattern = /\/api\/inbox\/rows(?:\?|$)/;
+      await page.route(rowPattern, async route => {
+        const params = new URL(route.request().url()).searchParams;
+        const contactId = params.get("contactId");
+        const cursor = params.get("after");
+        pageRequests.push(contactId ? "target" : cursor ?? "first");
+        const offset = cursor ? Number(cursor) : 0;
+        const after = offset + 30;
+        return route.fulfill({ json: {
+          rows: (contactId ? fixtureRows.filter(item => item.contact.id === contactId) : fixtureRows.slice(offset, after)).filter(item => !emailTrashed || item.conversation.id !== emailRowId).map(item => ({
+            id: item.conversation.id, contactId: item.contact.id, conversationId: item.conversation.id,
+            contactName: item.contact.name, channel: small && item.conversation.id === emailRowId ? "email" : item.channel,
+            lastEmailMessageId: small && item.conversation.id === emailRowId ? emailMessageId : null,
+            unreadCount: 0, status: "open",
+            tag: item.contact.tag, pipelineStage: item.contact.pipelineStage,
+            lastMessage: contactId ? "Updated fixture preview" : item.lastMessage,
+            lastMessageAt: contactId ? new Date(Date.now() + 60_000).toISOString() : item.lastMessageAt, crmListed: true,
+          })),
+          nextCursor: !contactId && after < fixtureRows.length ? String(after) : null,
+        } });
+      });
+      await page.goto(origin + "/app/inbox");
+      const first = page.getByTestId("inbox-item-fixture-thread-0");
+      await first.waitFor();
+      const visibleRows = page.locator('[data-testid^="inbox-item-"]');
+      assert.equal(await visibleRows.count(), small ? 7 : 30);
+      assert.deepEqual(pageRequests, ["first"]);
+      assert.ok(!requests.includes("GET /api/inbox"));
+      assert.ok(!requests.includes("GET /api/contacts/fixture-contact-0"));
+      if (small) {
+        assert.equal(await page.getByTestId("inbox-load-more").count(), 0);
+      } else {
+        await page.getByTestId("inbox-load-more").click();
+        await page.getByTestId("inbox-item-fixture-thread-30").waitFor();
+        assert.equal(await visibleRows.count(), 60);
+        assert.deepEqual(pageRequests, ["first", "30"]);
+        const later = page.getByTestId("inbox-item-fixture-thread-30");
+        await later.click();
+        await page.getByTestId("inbox-selected-contact-name").waitFor();
+        assert.ok(requests.includes("GET /api/contacts/fixture-contact-30"));
+        if (!desktop) {
+          await page.getByTestId("button-back-inbox").tap();
+          await later.waitFor();
+          assert.ok(await page.getByTestId("inbox-conversation-list").evaluate(el => el.scrollTop > 0));
+        } else {
+          await page.getByTestId("inbox-copilot-column").waitFor();
+        }
+      }
+      if (small) {
+        assert.equal(sockets.length, 2);
+        for (const socket of sockets) socket.send(JSON.stringify({
+          type: "new_message", contactId: "fixture-contact-2", conversationId: "fixture-thread-2",
+        }));
+        await page.getByTestId("inbox-item-fixture-thread-2").getByText("Updated fixture preview").waitFor();
+        assert.deepEqual(pageRequests, ["first", "target"]);
+        assert.ok(!requests.includes("GET /api/inbox"));
+        const fullRefresh = page.waitForResponse(response => {
+          const url = new URL(response.url());
+          return url.pathname === "/api/inbox/rows" && !url.searchParams.has("contactId");
+        });
+        for (const socket of sockets) socket.send(JSON.stringify({
+          type: "new_message", contactId: "unknown", conversationId: "unknown",
+        }));
+        await fullRefresh;
+        const catchup = page.waitForResponse(response => new URL(response.url()).pathname === "/api/inbox/rows");
+        const originalSockets = [...sockets];
+        authenticateReconnect = true;
+        await Promise.all(originalSockets.map(socket => socket.close({ code: 1012 })));
+        assert.equal((await catchup).status(), 200);
+        assert.ok(sockets.length > originalSockets.length);
+        await page.getByTestId(`button-trash-email-row-${emailRowId}`).tap();
+        await page.getByTestId(`inbox-item-${emailRowId}`).waitFor({ state: "detached" });
+        assert.ok(emailTrashed);
+        assert.equal(new URL(page.url()).pathname, "/app/inbox");
+      }
+      await page.unroute(rowPattern);
+      await page.route(rowPattern, route => route.fulfill({ status: 404, body: "" }));
+      if (small) {
+        const legacy = page.waitForResponse(response => new URL(response.url()).pathname === "/api/inbox");
+        for (const socket of sockets.slice(2)) socket.send(JSON.stringify({ type: "inbox_resync" }));
+        assert.equal((await legacy).status(), 200);
+      } else {
+        await page.reload();
+      }
+      await first.waitFor();
+      assert.ok(requests.includes("GET /api/inbox"));
+    } finally {
+      await context.close();
+    }
+  }
+  console.log("Lightweight Inbox loads compact pages, restores scroll, catches up after reconnect, and falls back on desktop and mobile in en/es/he");
+}
+
+async function runInboxSingleTap() {
+  for (const lightweight of [false, true]) {
+    const context = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
+    try {
+      const page = await context.newPage();
+      await fixture(page, "en", [], { diagnosticsAdmin: true });
+      await page.route(/\/api\/inbox\/rows(?:\?|$)/, route => lightweight
+        ? route.fulfill({ json: { rows: rows.slice(0, 30).map(item => ({
+          id: item.conversation.id, conversationId: item.conversation.id, contactId: item.contact.id,
+          contactName: item.contact.name, status: "open", channel: item.channel, crmListed: true,
+          tag: item.contact.tag, pipelineStage: item.contact.pipelineStage, unreadCount: 0,
+          lastMessage: item.lastMessage, lastMessageAt: item.lastMessageAt,
+        })), nextCursor: null } })
+        : route.fulfill({ status: 404, body: "" }));
+      let releaseDetail!: () => void;
+      const detailPending = new Promise<void>(resolve => { releaseDetail = resolve; });
+      await page.route("**/api/contacts/fixture-contact-0", async route => {
+        await detailPending;
+        return route.fallback();
+      });
+      await page.goto(origin + "/app/settings");
+      await page.getByRole("button", { name: "Start and open Inbox" }).tap();
+      const row = page.getByTestId("inbox-item-fixture-thread-0");
+      await row.waitFor();
+      await row.getByRole("link").tap({position:{x:17,y:36}}); // avatar
+      await page.waitForURL("**/app/inbox/fixture-contact-0");
+      if (lightweight) await page.getByTestId("inbox-center-skeleton").waitFor();
+      releaseDetail();
+      await page.getByTestId("inbox-selected-contact-name").waitFor();
+      await page.getByTestId("input-message").waitFor();
+      await page.getByTestId("button-back-inbox").tap();
+      for (const position of [{x:70,y:18},{x:94,y:38},{x:235,y:60}]) {
+        await row.getByRole("link").tap({ position }); // name, preview, open space
+        await page.waitForURL("**/app/inbox/fixture-contact-0");
+        await page.getByTestId("input-message").waitFor();
+        await page.getByTestId("button-back-inbox").tap();
+      }
+      if (engine === chromium) {
+        const cdp = await context.newCDPSession(page);
+        await swipeList(cdp, page.getByTestId("inbox-conversation-list"));
+        assert.equal(new URL(page.url()).pathname, "/app/inbox");
+      }
+      await page.getByTestId("mobile-nav-more").tap();
+      await page.getByTestId("mobile-menu-settings").tap();
+      await page.getByRole("button", { name: "View timing report" }).tap();
+      const report = await page.getByRole("textbox", { name: "View timing report" }).inputValue();
+      const events = JSON.parse(report).events.map(item => item.event);
+      for (const stage of ["conversation-tap","conversation-handler","conversation-route","conversation-selection","conversation-actionable"]) {
+        assert.equal(events.filter(event => event === stage).length, 4, stage);
+      }
+      if (lightweight) assert.ok(events.includes("conversation-loading"));
+      assert.ok(!events.includes("conversation-tap-missed"));
+      assert.doesNotMatch(report, /fixture-contact|fixture-thread|Fixture Contact/);
+    } finally {
+      await context.close();
+    }
+  }
+  console.log("Single taps open avatar, name, preview and blank areas in both Inbox modes.");
+}
+
 try {
   const desktopOnly = process.env.MOBILE_AUDIT_DESKTOP_ONLY === "1";
-  if (process.env.MOBILE_AUDIT_DIAGNOSTICS_ONLY === "1") {
+  if (process.env.MOBILE_AUDIT_SINGLE_TAP === "1") {
+    await runInboxSingleTap();
+  } else if (process.env.MOBILE_AUDIT_INBOX_PAGES === "1") {
+    await runInboxPagesRegression();
+  } else if (process.env.MOBILE_AUDIT_DIAGNOSTICS_ONLY === "1") {
     await runDiagnosticsRegression();
   } else if (dashboardBenchmark) {
     await benchmarkDashboard();

@@ -327,7 +327,7 @@ test("profile publication, privacy, and inquiry identity retain their existing b
   assert.match(basicSheetHtml, /Jane Agent[\s\S]*Summit Realty/);
   assert.match(basicSheetHtml, /Request a showing/);
   assert.match(basicSheetHtml, /Contact Realtor/);
-  assert.match(basicSheetHtml, /images.example.org\/rio.jpg/);
+  assert.match(basicSheetHtml, /images\.example\.org\/rio\.jpg/);
   assert.doesNotMatch(basicSheetHtml, /Rio Vista House|27 Rio Vista Way|Renovated kitchen|private-inventory-id|private-sheet|secret-photo/);
   const updateSheetConsent = (publicDetails: boolean, publicPhotos: boolean) => fixture.update(inventoryListings).set({
     listingDetails: { ...sheetDetails, sheets: { ...sheetDetails.sheets, publicDetails, publicPhotos } },
@@ -337,7 +337,7 @@ test("profile publication, privacy, and inquiry identity retain their existing b
   for (const phrase of ["Rio Vista House", "27 Rio Vista Way", "33301", "6400", "Renovated kitchen", "Covered terrace"]) {
     assert.ok(richSheet.replaceAll(",", "").includes(phrase), phrase);
   }
-  assert.doesNotMatch(richSheet, /images.example.org\/rio.jpg|private-inventory-id|private-sheet|secret-photo/);
+  assert.doesNotMatch(richSheet, /images\.example\.org\/rio\.jpg|private-inventory-id|private-sheet|secret-photo/);
 
   if (process.env.AGENT_PAGE_BROWSER_TEST === "1") {
     const { chromium } = await import("playwright");

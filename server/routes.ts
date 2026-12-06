@@ -1,5 +1,6 @@
+import { projectFollowUpList } from "./followUpList";
 import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
-import { markInboxAuthorized, sendTimedInboxJson } from "./inboxRequestTiming";
+import { markInboxAuthorized, sendTimedInboxJson, startInboxRequestTiming } from "./inboxRequestTiming";
 import { groundedBuyerSuggestion } from "./rgeWhatsAppConversation";
 import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
 import { canPreferUnattendedRgeWhatsApp, canSendLegacyW2WhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
@@ -10791,25 +10792,45 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/inbox/followups", inboxContentReadLimiter, requireInboxWorkspace, async (req, res, next) => {
+    try {
+      const rows = await storage.getUnifiedInbox(inboxWorkspaceId(req), 100, undefined, false);
+      return res.json(projectFollowUpList(rows));
+    } catch (error) { next(error); }
+  });
+
   // Project the same authorized recent or search window as the existing Inbox.
-  app.get("/api/inbox/rows", inboxContentReadLimiter, requireInboxWorkspace, async (req, res, next) => {
+  app.get("/api/inbox/rows", inboxContentReadLimiter, startInboxRequestTiming, requireInboxWorkspace, async (req, res, next) => {
+    const workspaceId = inboxWorkspaceId(req);
+    const globalRollout = process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+    const pilotEnabled = globalRollout === undefined &&
+      process.env.INBOX_LIGHTWEIGHT_WORKSPACES?.split(",").some(id => id.trim() === workspaceId);
+    if (globalRollout !== "1" && !pilotEnabled) {
+      return res.set("Cache-Control", "private, no-store").sendStatus(404);
+    }
     const after = parseInboxRowCursor(req.query.after);
     if (req.query.after !== undefined && !after) return res.status(400).json({ error: "Invalid Inbox cursor" });
+    const contactId = req.query.contactId;
+    if (contactId !== undefined && (typeof contactId !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,160}$/.test(contactId) || req.query.after !== undefined || req.query.q !== undefined)) {
+      return res.status(400).json({ error: "Invalid Inbox row selection" });
+    }
     try {
       markInboxAuthorized();
       const { sanitizeInboxSearchQuery, INBOX_SEARCH_RESULT_LIMIT } = await import("@shared/inboxListMerge");
       const query = sanitizeInboxSearchQuery(typeof req.query.q === "string" ? req.query.q : "");
-      const workspaceId = inboxWorkspaceId(req);
       const assignedTo = req.query.mine === "true" ? req.user!.id : undefined;
-      const items = query
-        ? await storage.searchUnifiedInbox(workspaceId, query, INBOX_SEARCH_RESULT_LIMIT, assignedTo, false)
-        : await storage.getUnifiedInboxRowPage(workspaceId, assignedTo, after);
+      const items = contactId
+        ? await storage.getUnifiedInboxRowsForRecentContact(workspaceId, contactId, assignedTo)
+        : query
+          ? await storage.searchUnifiedInbox(workspaceId, query, INBOX_SEARCH_RESULT_LIMIT, assignedTo, true)
+          : await storage.getUnifiedInboxRowPage(workspaceId, assignedTo, after);
       return sendTimedInboxJson(res, inboxConversationRowsPage(items, after));
     } catch (error) { next(error); }
   });
 
   // Get unified inbox - recent page, or server-side search via ?q= (min 2 chars).
-  app.get("/api/inbox", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
+  app.get("/api/inbox", inboxContentReadLimiter, startInboxRequestTiming, requireInboxWorkspace, async (req, res) => {
     markInboxAuthorized();
     const t0 = Date.now();
     const userId = req.user?.id ?? null;

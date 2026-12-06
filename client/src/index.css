@@ -1317,9 +1317,16 @@ section h2 + p {
  * Do not rely solely on Tailwind `group-hover:opacity-*` (can miss in production CSS).
  * Layout (absolute top-right time / bottom-right trash) is unchanged; this only toggles opacity.
  */
-[data-inbox-email-row="true"]:hover [data-inbox-email-trash="true"] {
-  opacity: 1 !important;
-  pointer-events: auto !important;
+@media (hover: hover) and (pointer: fine) {
+  [data-inbox-email-row="true"] [data-inbox-email-trash="true"]:not(:disabled) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  [data-inbox-email-row="true"]:hover [data-inbox-email-trash="true"],
+  [data-inbox-email-row="true"] [data-inbox-email-trash="true"]:focus-visible {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
 }
 
 

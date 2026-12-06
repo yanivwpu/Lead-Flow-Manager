@@ -1,3 +1,5 @@
+import { isCrmListedContact } from "./contactCrmVisibility";
+import { agentInquiryLabel, isAgentInquiryThread } from "./agent/agentPageInquiry";
 import type { InboxItem } from "./schema";
 
 const PREVIEW_LENGTH = 240;
@@ -30,6 +32,20 @@ export function inboxConversationRowsPage(items: InboxItem[], after: ReturnType<
       contactId: item.contact.id,
       conversationId: item.conversation?.id ?? null,
       name: item.formIdentity?.displayName ?? item.contact.name,
+      contactName: item.contact.name,
+      contactEmail: item.contact.email,
+      contactPhone: item.contact.phone,
+      crmListed: isCrmListedContact(item.contact),
+      inquiry: isAgentInquiryThread(item.conversation),
+      inquiryLabel: agentInquiryLabel(item.contact) ?? null,
+      followUp: item.contact.followUp,
+      followUpDate: item.contact.followUpDate,
+      lastEmailMessageId: item.lastEmailMessageId ?? null,
+      formIdentity: item.formIdentity ? {
+        displayName: item.formIdentity.displayName,
+        displayEmail: item.formIdentity.displayEmail,
+        subjectLine: item.formIdentity.subjectLine,
+      } : null,
       // Some channel avatars are stored as inline base64 images. Keep those out of list JSON.
       avatar: item.contact.avatar && item.contact.avatar.length <= 2048 &&
         !item.contact.avatar.startsWith("data:") ? item.contact.avatar : null,
@@ -49,3 +65,11 @@ export function inboxConversationRowsPage(items: InboxItem[], after: ReturnType<
     nextCursor: last && sorted.length > page.length ? `${last.time}:${last.id}` : null,
   };
 }
+
+
+type RowProjection = ReturnType<typeof inboxConversationRowsPage>["rows"][number];
+export type InboxConversationRow = Omit<RowProjection, "lastMessageAt" | "followUpDate"> & {
+  lastMessageAt: string | null;
+  followUpDate: string | null;
+};
+export type InboxConversationPage = { rows: InboxConversationRow[]; nextCursor: string | null };

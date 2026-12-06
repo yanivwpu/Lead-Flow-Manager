@@ -1,4 +1,4 @@
-import { initMobileDiagnostics } from "./lib/mobileDiagnostics";
+import { startDashboardSessionProbe } from "./lib/accountQueryScope";
 
-initMobileDiagnostics();
+if (/^\/app(?:\/|$)/.test(location.pathname)) startDashboardSessionProbe();
 import("./bootstrap");

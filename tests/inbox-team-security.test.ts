@@ -65,7 +65,7 @@ async function fixture() {
   const originalFence=inboxSendRuntime.withFence;
   inboxSendRuntime.withFence=async(_key,work)=>work();
   const { storage } = await import("../server/storage");
-  const { setupAuth, authenticatePresenceRequest } = await import("../server/auth");
+  const { setupAuth, registerAuthRoutes, authenticatePresenceRequest } = await import("../server/auth");
   const { setupPresenceServer, notifyUser } = await import("../server/presence");
   const { registerRoutes } = await import("../server/routes");
   for (const id of ["owner-a", "owner-b", "agent", "admin", "pending", "inactive", "unlinked", "multi"]) {
@@ -88,6 +88,7 @@ async function fixture() {
   app.use(csrfProtection);
   const sessions = new session.MemoryStore();
   setupAuth(app, { store: sessions });
+  registerAuthRoutes(app);
   // Test-only login creates genuine signed cookies and uses the production serializer/deserializer.
   app.post("/__login", rateLimit({ windowMs: 60_000, limit: 30, legacyHeaders: false }), async (req, res, next) => {
     const user = await storage.getUserForSession(req.body.id);
@@ -164,6 +165,96 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
       }
       assert.equal((await f.request("owner-a", "/api/contacts/contact-a/details")).status, 200);
       assert.equal((await f.request("agent", "/api/contacts/contact-a/details")).status, 200);
+    });
+    await t.test("lightweight rollout includes existing and fresh workspaces and rollback blocks all row reads", async () => {
+      const savedGlobal = process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+      const savedPilot = process.env.INBOX_LIGHTWEIGHT_WORKSPACES;
+      const path = "/api/inbox/rows";
+      const pilotHeader = { "X-CRM-Inbox-Pilot": "1" };
+      try {
+        delete process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+        process.env.INBOX_LIGHTWEIGHT_WORKSPACES = "owner-a";
+        assert.equal((await f.request("agent", path)).status, 200);
+        assert.equal((await f.request("owner-b", path, "GET", undefined, pilotHeader)).status, 404);
+        assert.equal((await f.request("owner-b", path)).status, 404);
+
+        process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = "1";
+        delete process.env.INBOX_LIGHTWEIGHT_WORKSPACES;
+        assert.equal((await fetch(f.origin + path, { headers: pilotHeader })).status, 401);
+        await f.database.update(schema.users).set({ subscriptionPlan: "pro" }).where(eq(schema.users.id, "owner-a"));
+        await f.database.insert(schema.users).values({
+          id: "ga-new", name: "New customer", email: "ga-new@example.com", password: "unused",
+          emailVerifiedAt: new Date(),
+        });
+        const fresh = await f.request("ga-new", path);
+        assert.equal(fresh.status, 200);
+        assert.deepEqual(await fresh.json(), { rows: [], nextCursor: null });
+        await f.database.update(schema.conversations).set({ unreadCount: 3 }).where(eq(schema.conversations.id, "conv-a"));
+        const shared = await (await f.request("agent", path, "GET", undefined, pilotHeader)).json();
+        assert.deepEqual(shared.rows.map((row: { contactId: string; unreadCount: number }) =>
+          [row.contactId, row.unreadCount]), [["contact-a", 3]]);
+        const separate = await (await f.request("owner-b", path)).json();
+        assert.deepEqual(separate.rows.map((row: { contactId: string }) => row.contactId), ["contact-b"]);
+        assert.deepEqual((await (await f.request("agent", path + "?contactId=contact-b")).json()).rows, []);
+        assert.deepEqual((await (await f.request("agent", path + "?q=Customer%20b")).json()).rows, []);
+        const search = await (await f.request("agent", path + "?q=Customer%20a")).json();
+        assert.deepEqual(search.rows.map((row: { contactId: string }) => row.contactId), ["contact-a"]);
+        assert.deepEqual((await (await f.request("agent", path + "?mine=true")).json()).rows, []);
+        await f.database.update(schema.contacts).set({ assignedTo: "agent" }).where(eq(schema.contacts.id, "contact-a"));
+        const targeted = await (await f.request("agent", path + "?mine=true&contactId=contact-a")).json();
+        assert.deepEqual(targeted.rows.map((row: { contactId: string }) => row.contactId), ["contact-a"]);
+
+        process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = "0";
+        process.env.INBOX_LIGHTWEIGHT_WORKSPACES = "owner-a";
+        for (const headers of [{}, pilotHeader] as Record<string, string>[]) {
+          const response = await f.request("agent", path, "GET", undefined, headers);
+          assert.equal(response.status, 404);
+          assert.equal(response.headers.get("cache-control"), "private, no-store");
+        }
+        assert.equal((await f.request("agent", path + "?contactId=contact-a")).status, 404);
+        assert.equal((await f.request("agent", "/api/inbox")).status, 200);
+      } finally {
+        await f.database.update(schema.contacts).set({ assignedTo: null }).where(eq(schema.contacts.id, "contact-a"));
+        await f.database.update(schema.conversations).set({ unreadCount: 0 }).where(eq(schema.conversations.id, "conv-a"));
+        await f.database.update(schema.users).set({ subscriptionPlan: "free" }).where(eq(schema.users.id, "owner-a"));
+        await f.database.delete(schema.users).where(eq(schema.users.id, "ga-new"));
+        if (savedGlobal === undefined) delete process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+        else process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = savedGlobal;
+        if (savedPilot === undefined) delete process.env.INBOX_LIGHTWEIGHT_WORKSPACES;
+        else process.env.INBOX_LIGHTWEIGHT_WORKSPACES = savedPilot;
+      }
+    });
+    await t.test("mobile timing requires a verified platform administrator even in a shared workspace", async () => {
+      const savedTiming = process.env.MOBILE_DIAGNOSTICS_ENABLED;
+      const savedRollout = process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+      const headers = { "X-CRM-Diagnostics": "1", "X-Admin-Token": "untrusted" };
+      try {
+        process.env.MOBILE_DIAGNOSTICS_ENABLED = "1";
+        process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = "1";
+        for (const actor of ["owner-a", "admin"]) {
+          const session = await (await f.request(actor, "/api/auth/me")).json();
+          assert.equal(session.canUseMobileDiagnostics, undefined);
+          for (const path of ["/api/inbox", "/api/inbox/rows"]) {
+            const response = await f.request(actor, path, "GET", undefined, headers);
+            assert.equal(response.status, 200);
+            assert.equal(response.headers.get("Server-Timing"), null);
+          }
+        }
+        await f.database.update(schema.users).set({ email: "yanivharamaty@gmail.com" }).where(eq(schema.users.id, "owner-a"));
+        assert.equal((await (await f.request("owner-a", "/api/auth/me")).json()).canUseMobileDiagnostics, true);
+        for (const path of ["/api/inbox", "/api/inbox/rows"]) {
+          const response = await f.request("owner-a", path, "GET", undefined, headers);
+          assert.equal(response.status, 200);
+          assert.match(response.headers.get("Server-Timing") ?? "", /crm_auth;dur=/);
+          assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+        }
+      } finally {
+        await f.database.update(schema.users).set({ email: "owner-a@example.com" }).where(eq(schema.users.id, "owner-a"));
+        if (savedTiming === undefined) delete process.env.MOBILE_DIAGNOSTICS_ENABLED;
+        else process.env.MOBILE_DIAGNOSTICS_ENABLED = savedTiming;
+        if (savedRollout === undefined) delete process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;
+        else process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED = savedRollout;
+      }
     });
     await t.test("shared CSRF guard rejects foreign and missing browser provenance before contact writes", async () => {
       const path = "/api/contacts/contact-a";

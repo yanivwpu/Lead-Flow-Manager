@@ -12,6 +12,7 @@
     "pending": "Entrega de propiedades pendiente"
   },
   "mobileDiagnostics": {
+    "advanced": "Diagnóstico avanzado",
     "title": "Diagnóstico de rendimiento móvil",
     "description": "Registra tiempos en esta pestaña durante 15 minutos. El informe no contiene mensajes, datos de clientes ni URL completas. Vuelve aquí para verlo y copiarlo.",
     "start": "Iniciar y abrir la bandeja",

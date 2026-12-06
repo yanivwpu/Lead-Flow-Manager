@@ -18,7 +18,13 @@ function PageError({ retry }: { retry: () => void }) {
   );
 }
 
-type BoundaryState = { hasError: boolean };
+type BoundaryState = { hasError: boolean; reloadOnRetry: boolean };
+
+function isRouteAssetFailure(error: unknown) {
+  return error instanceof Error &&
+    (error.name === "ChunkLoadError" ||
+      /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|unable to preload css/i.test(error.message));
+}
 
 /**
  * Keeps the authenticated app shell mounted if a page render throws
@@ -27,11 +33,11 @@ type BoundaryState = { hasError: boolean };
 export class AuthenticatedAppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState> {
   constructor(props: { children: ReactNode }) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, reloadOnRetry: false };
   }
 
-  static getDerivedStateFromError(): BoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown): BoundaryState {
+    return { hasError: true, reloadOnRetry: isRouteAssetFailure(error) };
   }
 
   componentDidCatch(error: Error) {
@@ -40,7 +46,10 @@ export class AuthenticatedAppErrorBoundary extends Component<{ children: ReactNo
 
   render() {
     if (this.state.hasError) {
-      return <PageError retry={() => this.setState({ hasError: false })} />;
+      return <PageError retry={() => {
+        if (this.state.reloadOnRetry) window.location.reload();
+        else this.setState({ hasError: false, reloadOnRetry: false });
+      }} />;
     }
     return this.props.children;
   }

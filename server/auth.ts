@@ -1,3 +1,6 @@
+import { canUseMobileDiagnostics } from "./mobileDiagnosticsAccess";
+import { rateLimit } from "express-rate-limit";
+import { getStoredRasterAvatar, sessionAvatarReference } from "./sessionAvatar";
 import passport from 'passport';
 import { Strategy as LocalStrategy } from 'passport-local';
 import bcrypt from 'bcryptjs';
@@ -929,14 +932,27 @@ export function registerAuthRoutes(app: Express) {
     });
   });
 
+  app.get('/api/auth/avatar', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false }), (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    const image = getStoredRasterAvatar((req.user as User).avatarUrl);
+    if (!image) return res.sendStatus(404);
+    res.set("X-Content-Type-Options", "nosniff");
+    res.set("Content-Security-Policy", "default-src 'none'; sandbox");
+    return res.type(image.mime).send(Buffer.from(image.base64, "base64"));
+  });
+
   // Check if user is authenticated
   app.get('/api/auth/me', (req, res) => {
     if (req.isAuthenticated()) {
       res.set('Cache-Control', 'no-store, private');
       const user = req.user as User;
       const selection = req.session.loginLanguage;
+      const dto = toClientUser(req.user);
       res.json({
-        ...toClientUser(user),
+        ...dto,
+        avatarUrl: sessionAvatarReference(dto.avatarUrl),
+        ...(canUseMobileDiagnostics(req) ? { canUseMobileDiagnostics: true } : {}),
         ...(selection?.accountId === user.id ? { loginLanguage: selection.language } : {}),
       });
     } else {

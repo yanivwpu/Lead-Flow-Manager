@@ -1,4 +1,4 @@
-import { flyerShowingReference } from "@shared/conversationTextSignals";
+import { flyerShowingReference, isPublicFlyerReference } from "@shared/conversationTextSignals";
 export { flyerShowingReference };
 import { canInterpretHousingContinuation, fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
@@ -18,7 +18,6 @@ const poolQuestion = /^(?:which(?: one| (?:property|listing|house))? (?:has|have
 
 const alternatives = /^(?:(?:do you have|is there|are there) (?:anything else|any(?:thing)? (?:other|similar)(?: (?:options|properties|available))?|something similar)|(?:can|could|would) you (?:show|send) me (?:more|(?:some )?(?:other|similar) (?:options|properties|listings))|what else(?: is available)?|any other options|none of (?:these|them)|i (?:don't|do not) like (?:this one|these)|(?:tienes|hay|me puedes (?:mostrar|enseñar)) (?:algo parecido|más|otras opciones)|ningun[ao] de (?:est[oa]s|ell[oa]s)|(?:אפשר (?:לראות|לקבל)|יש(?: לכם)?) (?:עוד(?: אפשרויות)?|משהו דומה)|אף אחד מאלה)$/iu;
 
-const flyerReference = /https:\/\/[^\s<>]+\/share\/listings\/[a-z0-9_-]+/iu;
 const numberedPoolReference = /^(?:(?:property|propiedad)\s+)?(?:(?:number|número|מספר|נכס)\s+)?([1-3])\s*,\s*(?:the one with (?:a |the )?pool|(?:la|el) (?:que tiene|con) piscina|ז[וה] עם הבריכה)$/iu;
 
 export function deliveredPropertyCard(deliveredText: string, index: number) {
@@ -27,7 +26,7 @@ export function deliveredPropertyCard(deliveredText: string, index: number) {
   if (numbered.length) return numbered[index] ?? "";
   // Single-property messages omit the number. The authorized URL is on its own line.
   if (index === 0) return deliveredText.split(/\n\n/u).reverse().find(block =>
-    block.split("\n").some(line => line.match(flyerReference)?.[0] === line)) ?? "";
+    block.split("\n").some(line => isPublicFlyerReference(line))) ?? "";
   return "";
 }
 export function recoverDeliveredPropertyReaction(inquiry: string):
@@ -53,14 +52,14 @@ export function recoverDeliveredPropertyReaction(inquiry: string):
   }
 }
 
-export const isStructuredPropertyReference = (value: string) => reference.test(clean(value).replace(/^את /u, "")) || priceReference.test(clean(value)) || numberedPoolReference.test(clean(value)) || value.match(flyerReference)?.[0] === value;
+export const isStructuredPropertyReference = (value: string) => reference.test(clean(value).replace(/^את /u, "")) || priceReference.test(clean(value)) || numberedPoolReference.test(clean(value)) || isPublicFlyerReference(value);
 
 export function resolveDeliveredPropertyReference(
   referenceText: string | undefined, listingIds: string[], matches: InventoryMatchResult[], deliveredText: string,
 ): string[] {
   if (!referenceText || noReference.test(clean(referenceText))) return listingIds.length === 1 ? [...listingIds] : [];
   const exactLink = referenceText.trim();
-  if (exactLink.match(flyerReference)?.[0] === exactLink) {
+  if (isPublicFlyerReference(exactLink)) {
     return listingIds.filter((_id, index) => deliveredPropertyCard(deliveredText, index).split("\n").includes(exactLink));
   }
   const value = clean(referenceText).replace(/^את /u, "");
