@@ -3,6 +3,7 @@ export type AgentPageListingCard = {
   shareUrl: string;
   imageUrl: string | null;
   street: string | null;
+  publicMapPoint?: import("./neighborhoodListingGeo").Position;
   /** Street + city, state, zip for lead context and modal display */
   fullAddress: string;
   /** Price + beds + baths + sqft, e.g. "$2,300/mo • 2 bed • 2 bath • 1,008 sq ft" */
@@ -27,6 +28,7 @@ export type AgentPageListingCard = {
 export type NeighborhoodListingRenderData = {
   boundaryStatus: "verified" | "custom" | "unsupported" | "unmatched" | "unavailable";
   boundarySource: string | null;
+  officialMapBoundary?: import("./neighborhoodListingGeo").NeighborhoodBoundary;
   mode: "public" | "owner_preview";
   sale: AgentPageListingCard[];
   rent: AgentPageListingCard[];

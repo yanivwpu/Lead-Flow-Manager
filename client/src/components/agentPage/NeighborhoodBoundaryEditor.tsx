@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input";
 import { readCustomNeighborhoodBoundary } from "@shared/agent/neighborhoodCustomBoundary";
 import type { PolygonBoundary, Position } from "@shared/agent/neighborhoodListingGeo";
 import { readNeighborhoodMapSession, writeNeighborhoodMapSession } from "@/lib/neighborhoodMapSession";
+import { OSM_TILE_ORIGIN, OSM_TILE_SIZE as TILE } from "@shared/agent/neighborhoodMapTiles";
 
-const TILE = 256;
 const MAP_HEIGHT = 340;
 const MAX_ZOOM = 17;
 const MIN_ZOOM = 2;
@@ -284,7 +284,7 @@ export function NeighborhoodBoundaryEditor({
       const wrapped = ((x % maxTile) + maxTile) % maxTile;
       tiles.push({ id: `${zoom}/${x}/${y}`, left: x * TILE - centerX + size.width / 2,
         top: y * TILE - centerY + size.height / 2,
-        url: `https://tile.openstreetmap.org/${zoom}/${wrapped}/${y}.png` });
+        url: `${OSM_TILE_ORIGIN}/${zoom}/${wrapped}/${y}.png` });
     }
   }
   const points = vertices.map(([lon, lat]) => {
