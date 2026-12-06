@@ -776,7 +776,10 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
     .neighborhood-guide-editorial { padding: 4px 0 14px; }
     .neighborhood-guide-editorial p { font-size: 1rem; line-height: 1.85; color: #334155; margin: 0 0 20px; overflow-wrap: anywhere; }
     .neighborhood-guide-editorial .neighborhood-guide-subheading { font-size: 1.15rem; margin: 28px 0 10px; }
-    .neighborhood-guide-inline-photo { display: flow-root; margin: 26px auto; max-width: 100%; }
+    .neighborhood-guide-inline-photo { margin: 26px auto; max-width: 100%; }
+    @media (min-width: 861px) {
+      .neighborhood-guide-inline-photo { display: flow-root; }
+    }
     .neighborhood-guide-inline-photo img { display: block; width: 100%; max-height: 480px; object-fit: cover; border-radius: 12px; }
     .neighborhood-guide-inline-photo figcaption { margin-top: 8px; color: #64748b; font-size: .85rem; line-height: 1.5; }
     .neighborhood-guide-gallery { margin-top: 10px; padding-top: 26px; border-top: 1px solid var(--border); }
