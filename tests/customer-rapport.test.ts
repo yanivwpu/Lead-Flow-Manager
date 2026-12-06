@@ -1,3 +1,5 @@
+import { shopifyContactRedactionPatch } from "../shared/shopifyPrivacyRedaction";
+import type { Contact } from "../shared/schema";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -51,4 +53,13 @@ test("asks one localized rapport question only after the substantive answer and 
   assert.equal(addressCustomer("הנה האפשרויות.", { ...known, recentlyAddressed: true }), "הנה האפשרויות.");
   assert.match(customerRapportPrompt(known), /שרה/);
   assert.doesNotMatch(customerRapportPrompt({ ...known, recentlyAddressed: true }), /שרה/);
+});
+
+test("Shopify redaction clears conversational name memory within its existing contact scope", () => {
+  const shop = "example.myshopify.com";
+  const contact = { source: "manual", customerNameMemory: { preferredName: "John", channel: "shopify" } } as Contact;
+  assert.deepEqual(shopifyContactRedactionPatch(contact, shop).customerNameMemory, {});
+  const independent = { ...contact, customerNameMemory: { preferredName: "John", channel: "whatsapp" } };
+  assert.equal(shopifyContactRedactionPatch(independent, shop).customerNameMemory, undefined);
+  assert.deepEqual(shopifyContactRedactionPatch({ ...independent, source: "shopify" }, shop).customerNameMemory, {});
 });
