@@ -83,7 +83,10 @@ async function fixture() {
     await database.insert(schema.messages).values({ id: `message-${suffix}`, conversationId: `conv-${suffix}`, contactId: `contact-${suffix}`, userId: `owner-${suffix}`, direction: "inbound", content: `Private ${suffix}` });
     await database.insert(schema.emailMessageDetails).values({messageId:`message-${suffix}`,subject:"Private email",textBody:`Email ${suffix}`,fromAddress:"customer@example.com"});
   }
-  const app = express(); app.use(express.json()); app.use(cookieParser());
+  const app = express();
+  const parseJson = express.json();
+  app.use((req, res, next) => req.path === "/api/users/avatar" ? next() : parseJson(req, res, next));
+  app.use(cookieParser());
   // Match production middleware ordering; do not bypass CSRF in the fixture.
   app.use(csrfProtection);
   const sessions = new session.MemoryStore();
@@ -539,7 +542,16 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
       await f.database.update(schema.users).set({avatarUrl:"/avatars/support.png"}).where(eq(schema.users.id,"agent"));
       const team=await (await f.request("agent","/api/team")).json();
       assert.equal(team.find((m:any)=>m.memberId==="agent").avatarUrl,"/avatars/support.png");
-      for(const [id,actor,origin] of [["known-human","agent","human"],["known-ai",null,"ai_brain"],["historical",null,null],["foreign-actor","owner-b","human"]]) {
+      await f.database.update(schema.users).set({ avatarUrl: "/avatars/owner.png" }).where(eq(schema.users.id, "owner-a"));
+      const examples = [
+        ["known-human", "agent", "human"],
+        ["repeat-human", "agent", "human"],
+        ["known-owner", "owner-a", "human"],
+        ["known-ai", "agent", "ai_brain"],
+        ["historical", null, null],
+        ["foreign-actor", "owner-b", "human"],
+      ] as const;
+      for (const [id, actor, origin] of examples) {
         await f.database.insert(schema.messages).values({id:String(id),conversationId:"conv-a",contactId:"contact-a",userId:"owner-a",direction:"outbound",content:"Unchanged customer content",sentByUserId:actor,generatedBy:origin});
       }
       const replies=await (await f.request("agent","/api/conversations/conv-a/messages")).json();
@@ -547,7 +559,35 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
       assert.equal(replies.find((m:any)=>m.id==="known-human").sender.avatarUrl,"/avatars/support.png");
       for(const id of ["known-ai","historical","foreign-actor"]) assert.equal(replies.find((m:any)=>m.id===id).sender,null);
       assert.equal((await f.request("owner-b","/api/conversations/conv-a/messages")).status,404);
-      await f.database.delete(schema.messages).where(inArray(schema.messages.id,["known-human","known-ai","historical","foreign-actor"]));
+      const loadBatch = async (viewer: string) => {
+        const response = await f.request(viewer, "/api/conversations/conv-a/messages?senderProfiles=1");
+        assert.equal(response.status, 200);
+        return response.json();
+      };
+      const batch = await loadBatch("agent");
+      assert.deepEqual(
+        Object.fromEntries(batch.senderProfiles.map((profile: any) => [profile.id, profile.avatarUrl])),
+        { agent: "/avatars/support.png", "owner-a": "/avatars/owner.png" },
+      );
+      assert.equal(batch.senderProfiles.length, 2);
+      assert.ok(batch.messages.every((message: any) => !Object.hasOwn(message, "sender")));
+      assert.equal(batch.messages.find((message: any) => message.id === "known-ai").generatedBy, "ai_brain");
+      assert.equal((await f.request("owner-b", "/api/conversations/conv-a/messages?senderProfiles=1")).status, 404);
+
+      // A realistic inline upload exceeds the default Express JSON limit.
+      const photo = "data:image/svg+xml;base64," + Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">' +
+        '<rect width="32" height="32" fill="blue"/>' + " ".repeat(100_000) + "</svg>",
+      ).toString("base64");
+      assert.equal((await f.request("agent", "/api/users/avatar", "PATCH", { avatarUrl: photo })).status, 200);
+      const refreshed = await loadBatch("owner-a");
+      assert.equal(refreshed.senderProfiles.find((profile: any) => profile.id === "agent").avatarUrl, photo);
+
+      await f.database.update(schema.users).set({ avatarUrl: null }).where(eq(schema.users.id, "agent"));
+      const updated = await loadBatch("owner-a");
+      assert.equal(updated.senderProfiles.find((profile: any) => profile.id === "agent").avatarUrl, null);
+      assert.equal(updated.senderProfiles.find((profile: any) => profile.id === "owner-a").avatarUrl, "/avatars/owner.png");
+      await f.database.delete(schema.messages).where(inArray(schema.messages.id, examples.map(([id]) => id)));
     });
     await t.test("HTTP sends require a draft revision and reject stale or foreign reply context", async () => {
       const cookie=await f.login("agent");

@@ -10,5 +10,7 @@ export async function inboxTeamProfiles(workspaceId: string, ids: string[]): Pro
     inArray(users.id, unique),
     or(eq(users.id, workspaceId), sql`EXISTS (SELECT 1 FROM ${teamMembers} WHERE ${teamMembers.ownerId} = ${workspaceId} AND ${teamMembers.memberId} = ${users.id})`),
   ));
-  return new Map(profiles.map(p => [p.id, { ...p, name: p.name || "" }]));
+  // Business Profile and account photos share users.avatarUrl. The owner row
+  // supplies this photo only when the recorded sender is the owner.
+  return new Map(profiles.map(p => [p.id, { ...p, name: p.name || "", avatarUrl: p.avatarUrl?.trim() || null }]));
 }

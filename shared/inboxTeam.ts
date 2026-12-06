@@ -25,9 +25,18 @@ export function inboxEmptyKind(input: { tab: string; searching: boolean; channel
   if (input.tab === "unread") return "unread";
   return input.rawCount === 0 && input.hasAnyChannel === false ? "noChannels" : "empty";
 }
+function automatedReplyKind(generatedBy?: string | null) {
+  if (generatedBy === "ai_brain") return "ai" as const;
+  if (["chatbot", "workflow", "auto_reply", "campaign", "approved_asset"].includes(generatedBy || "")) return "automation" as const;
+}
+
+export function recordedHumanSenderId(message: { generatedBy?: string | null; sentByUserId?: string | null }) {
+  return automatedReplyKind(message.generatedBy) ? null : message.sentByUserId || null;
+}
+
 export function replyIdentity(message: { generatedBy?: string | null; sentByUserId?: string | null; sender?: ReplySender | null }) {
-  if (message.generatedBy === "ai_brain") return { kind: "ai" as const, sender: null };
-  if (["chatbot", "workflow", "auto_reply", "campaign", "approved_asset"].includes(message.generatedBy || "")) return { kind: "automation" as const, sender: null };
+  const kind = automatedReplyKind(message.generatedBy);
+  if (kind) return { kind, sender: null };
   if (message.sentByUserId && message.sender?.id === message.sentByUserId) return { kind: "human" as const, sender: message.sender };
   return { kind: "unknown" as const, sender: null };
 }

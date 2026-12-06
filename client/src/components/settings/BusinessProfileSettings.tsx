@@ -71,7 +71,7 @@ function businessProfileSaveMessage(t: TFunction, payload: {
 
 export function BusinessProfileSettings() {
   const { t, i18n } = useTranslation();
-  const { user } = useAuth();
+  const { user, refreshSession } = useAuth();
   const queryClient = useQueryClient();
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -129,8 +129,12 @@ export function BusinessProfileSettings() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/business-profile"] });
+      void refreshSession();
+      void queryClient.invalidateQueries({ queryKey: ["/api/business-profile"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["/api/conversations"],
+        predicate: ({ queryKey }) => queryKey[2] === "messages",
+      });
       toast({ title: t("accountSettings.photoUpdated") });
     },
   });
@@ -179,8 +183,8 @@ export function BusinessProfileSettings() {
       if (!file) return;
       try {
         const dataUrl = await readImageFile(file);
-        setAvatarPreview(dataUrl);
         await updateAvatarMutation.mutateAsync(dataUrl);
+        setAvatarPreview(dataUrl);
       } catch (error) {
         toast({
           title: t("accountSettings.uploadFailed"),

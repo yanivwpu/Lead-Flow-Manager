@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { InboxReplyAttribution } from "@/components/InboxReplyAttribution";
+import { InboxReplyAttribution, InboxReplyAvatar } from "@/components/InboxReplyAttribution";
 import type { ReplySender } from "@shared/inboxTeam";
 /**
  * Document-style email message card for Unified Inbox (Gmail/Outlook-like).
@@ -66,8 +66,9 @@ export function EmailThreadMessage({
           className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 bg-slate-50/80 px-3 py-2.5 sm:px-5"
           data-testid="email-document-header"
         >
+          {isOut && <InboxReplyAvatar message={message} />}
           <div className="min-w-0 flex-1 space-y-0.5">
-            {isOut && <InboxReplyAttribution message={{ ...message, createdAt: new Date(message.createdAt).toISOString() }} />}
+            {isOut && <InboxReplyAttribution message={message} />}
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={cn(

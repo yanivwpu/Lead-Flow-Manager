@@ -1,6 +1,7 @@
 import { replyState, InboxCoordinationError } from "../inboxSendCoordination";
 import { inboxScope, inboxSendRuntime } from "../inboxDispatchFence";
 import { notifyUser } from "../presence";
+import { recordedHumanSenderId } from "@shared/inboxTeam";
 import { inboxTeamProfiles } from "../inboxTeamProfiles";
 import { requireInboxWorkspace, inboxWorkspaceId, isInboxAdmin } from "../inboxWorkspaceAccess";
 import { inboxContentReadLimiter } from "../inboxContentRateLimit";
@@ -160,10 +161,19 @@ export function registerConversationRoutes(app: Express): void {
       const messages = (await storage.getMessages(conversationId, limit, offset))
         .filter(message => message.userId === inboxWorkspaceId(req) && message.contactId === conversation.contactId);
       const payload = enrichConversationMessagesForClient(messages);
-      const profiles = await inboxTeamProfiles(inboxWorkspaceId(req), messages.filter(m => m.direction === "outbound").map(m => m.sentByUserId || ""));
-      for (const row of payload) {
-        const record = row as Record<string, unknown>;
-        record.sender = record.direction === "outbound" && typeof record.sentByUserId === "string" ? profiles.get(record.sentByUserId) || null : null;
+      const senderIds = messages.flatMap(message => {
+        const id = message.direction === "outbound" ? recordedHumanSenderId(message) : null;
+        return id ? [id] : [];
+      });
+      const profiles = await inboxTeamProfiles(inboxWorkspaceId(req), senderIds);
+      const batchSenderProfiles = req.query.senderProfiles === "1";
+      if (!batchSenderProfiles) {
+        for (const row of payload) {
+          const record = row as Record<string, unknown>;
+          const message = record as { direction?: string; sentByUserId?: string; generatedBy?: string };
+          const id = message.direction === "outbound" ? recordedHumanSenderId(message) : null;
+          record.sender = id ? profiles.get(id) ?? null : null;
+        }
       }
       if (String(conversation.channel || "").toLowerCase() === "email") {
         const { getEmailFromAddressesByMessageIds } = await import("../emailChannel/mailboxStore");
@@ -185,7 +195,7 @@ export function registerConversationRoutes(app: Express): void {
           ms: Date.now() - t0,
         });
       }
-      return res.json(payload);
+      return res.json(batchSenderProfiles ? { messages: payload, senderProfiles: [...profiles.values()] } : payload);
     } catch (error) {
       console.error("[GET /api/conversations/:id/messages] fatal", {
         conversationId,
