@@ -28,3 +28,12 @@ shop_deletion_url = "https://app.whachatcrm.com/api/shopify/webhooks/shop/redact
 url = "/api/shopify/consent-storefront"
 prefix = "apps"
 subpath = "whachat-consent"
+
+# Shopify storefront network access declaration (required for apps with theme
+# extensions or an app proxy). The Shopify-hosted consent extension only loads
+# its bundled assets and fetches the SAME-ORIGIN /apps/whachat-consent proxy.
+# No cross-origin requests are made by this extension.
+[network_access]
+allowed_sources = []
+# Consent links deliberately open WhatsApp's official host on user action.
+allowed_navigation_hosts = ["wa.me"]
