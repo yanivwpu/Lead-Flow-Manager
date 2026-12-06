@@ -48,7 +48,7 @@ test("Find neighborhood falls back to Google Places geography when Geocoding is 
   assert.ok(route.includes("precision: cached.precision"),
     "the cached response must preserve precision");
   assert.ok(route.includes('cached.precision !== "city"'));
-  assert.ok(route.includes('["v2", name, city, state, country, postalCode ?? "", nearby ?? ""]'));
+  assert.ok(route.includes('[nearby ? "v3" : "v2", name, city, state, country, postalCode ?? "", nearby ?? ""]'));
 });
 
 test("Sand Lake Hills exhausts precise searches before using a downtown Orlando result", async () => {
@@ -93,7 +93,7 @@ test("Sand Lake Hills exhausts precise searches before using a downtown Orlando 
   ]);
 });
 
-test("postal center outranks a cached-style Orlando result and a nearby reference", async () => {
+test("postal center follows both nearby providers when no valid reference is found", async () => {
   const calls: string[] = [];
   const fetchFn: typeof fetch = async (resource, init) => {
     const url = new URL(String(resource));
@@ -123,8 +123,34 @@ test("postal center outranks a cached-style Orlando result and a nearby referenc
     "country:US",
     "Sand Lake Hills, Orlando, Florida, 32819, US",
     "Sand Lake Hills residential community, Turkey Lake Road, Orlando, Florida, 32819, US",
+    "country:US",
+    "Turkey Lake Road, Orlando, Florida, 32819, US",
     "country:US|postal_code:32819",
   ]);
+});
+
+test("Banyan Boulevard geocoding wins over ZIP 32819 without accepting a wrong ZIP or city", async () => {
+  const input = { ...query, name: "Sand Lake Hills", postalCode: "32819", nearby: "Banyan Boulevard" };
+  let requests = 0;
+  const result = await findNeighborhoodMapLocation(input, "test-key", async (resource, init) => {
+    requests++;
+    if (init?.body) return json({ places: [] });
+    const address = new URL(String(resource)).searchParams.get("address");
+    const city = { types: ["locality"], geometry: { location: { lat: 28.5383, lng: -81.3792 } } };
+    if (address === "Sand Lake Hills, Orlando, Florida, 32819, US") return json({ status: "OK", results: [city] });
+    assert.equal(address, "Banyan Boulevard, Orlando, Florida, 32819, US");
+    const route = (name: string, zip: string, lat: number) => ({
+      types: ["route"], address_components: [
+        { types: ["route"], short_name: name }, { types: ["postal_code"], short_name: zip },
+      ], geometry: { location: { lat, lng: -81.49 } },
+    });
+    return json({ status: "OK", results: [city,
+      route("Banyan Blvd", "32818", 28.6), route("Other Blvd", "32819", 28.7),
+      route("Banyan Blvd", "32819", 28.45),
+    ] });
+  });
+  assert.equal(requests, 4, "a verified street ends the search before postal lookup");
+  assert.deepEqual(result.location, { latitude: 28.45, longitude: -81.49, precision: "landmark" });
 });
 
 test("a named nearby street can locate the map without replacing the neighborhood name", async () => {
@@ -139,7 +165,7 @@ test("a named nearby street can locate the map without replacing the neighborhoo
     }] : [] });
   };
   const result = await findNeighborhoodMapLocation({
-    ...query, name: "Sand Lake Hills", nearby: "Turkey Lake Road",
+    ...query, name: "Sand Lake Hills", nearby: "Turkey Lake Road", postalCode: "32819",
   }, "test-key", fetchFn);
   assert.deepEqual(result.location, { latitude: 28.46, longitude: -81.48, precision: "landmark" });
 });
@@ -161,7 +187,7 @@ test("postal search can use Places when Geocoding is unavailable and bounds all 
     calls++;
     return init?.body ? json({ places: [] }) : json({ status: "ZERO_RESULTS" });
   });
-  assert.equal(calls, 8);
+  assert.equal(calls, 9);
 });
 
 test("named neighborhood aliases retain international context and a bounded city fallback", async () => {

@@ -111,7 +111,8 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
     const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
     if (!key) return res.status(503).json({ code: "mapUnavailable", error: "Automatic map location is unavailable; enter map coordinates to center the map." });
     const { name, city, state, country, postalCode, nearby } = parsed.data;
-    const queryKey = JSON.stringify(["v2", name, city, state, country, postalCode ?? "", nearby ?? ""].map((s) => s.toLowerCase()));
+    // Nearby searches may have cached a postal fallback under the previous priority.
+    const queryKey = JSON.stringify([nearby ? "v3" : "v2", name, city, state, country, postalCode ?? "", nearby ?? ""].map((s) => s.toLowerCase()));
     const now = Date.now();
     const cached = mapCenterCache.get(queryKey);
     if (cached && cached.precision !== "city" && cached.expires > now) return res.json({ latitude: cached.latitude, longitude: cached.longitude, precision: cached.precision });
