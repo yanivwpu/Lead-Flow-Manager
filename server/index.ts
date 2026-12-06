@@ -674,6 +674,15 @@ app.use((req, res, next) => {
   // Dev-only fallback polling for Instagram DMs (when webhooks aren't delivering)
   startInstagramDevPolling();
 
+  if (process.env.RAILWAY_ENVIRONMENT_NAME === "qa") {
+    try {
+      const { backfillQaShowingQualification } = await import("./rgeQaShowingQualificationBackfill");
+      console.info("[RgeQaShowingQualification]", JSON.stringify(await backfillQaShowingQualification()));
+    } catch {
+      console.warn("[RgeQaShowingQualification] unavailable");
+    }
+  }
+
   // Start durable flow job worker (handles Wait/delay steps that survive restarts)
   const { startFlowJobWorker } = await import("./flowJobWorker");
   startFlowJobWorker();
