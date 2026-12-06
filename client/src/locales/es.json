@@ -6380,7 +6380,8 @@
     "enterLocation": "Introduce el vecindario, la ciudad, la región y el país antes de buscar el mapa.",
     "locationUnavailable": "Ubicación no disponible",
     "locationFailed": "No se pudo ubicar el mapa",
-    "located": "Ubicación encontrada. Arrastra para revisar las calles y haz clic o toca para delimitar el vecindario.",
+    "postalCode": "Código postal (opcional)",
+    "located": "Encontramos el barrio. Revisa las calles antes de dibujar el límite.",
     "locatedApproximate": "Se encontró el centro de la ciudad, pero no el vecindario exacto. Arrastra el mapa hasta las calles correctas antes de dibujar el área.",
     "zoomRequired": "Acerca el mapa antes de delimitar el vecindario.",
     "editUnavailable": "Edición no disponible.",
@@ -6401,6 +6402,8 @@
     "stale": "La página guardada cambió — revísala antes de editar"
   },
   "rgeNeighborhood": {
+    "searchPages": "Buscar por barrio, ciudad o región",
+    "noSearchResults": "No hay páginas de barrios que coincidan con tu búsqueda.",
     "publicLanguage": "Idioma de la página pública",
     "empty": "Todavía no hay páginas de barrios.",
     "unavailable": "Las páginas de barrios no están disponibles para esta cuenta.",

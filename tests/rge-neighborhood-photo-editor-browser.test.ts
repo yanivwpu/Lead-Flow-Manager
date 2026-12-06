@@ -30,7 +30,7 @@ for (const [language, dictionary] of Object.entries({ en, he, es })) {
       'import { NeighborhoodGuideVisualEditor } from "./client/src/components/agentPage/NeighborhoodGuideVisualEditor.tsx";',
       'import { NeighborhoodBoundaryEditor } from "./client/src/components/agentPage/NeighborhoodBoundaryEditor.tsx";',
       'window.__mapQueries = [];',
-      'window.fetch = async (url) => { window.__mapQueries.push(String(url)); return new Response(JSON.stringify({ latitude: 32.06, longitude: 34.77, precision: "neighborhood" })); };',
+      'window.fetch = async (url) => { window.__mapQueries.push(String(url)); return new Response(JSON.stringify({ latitude: 32.06, longitude: 34.77, precision: String(url).includes("postalCode=") ? "city" : "neighborhood" })); };',
       'function MapFixture() { return <NeighborhoodBoundaryEditor persistedBoundary={null} persistedVersion={null} name="נווה צדק" city="Tel Aviv" state="Tel Aviv" country="IL" sessionKey="fixture-map" disabled={false} stale={false} onChange={(shape) => { window.__shape = shape; }} />; }',
       'const photo = { url: ' + JSON.stringify(photoUrl) + ', alt: "Victoria Park street view" };',
       'function Harness() {',
@@ -71,6 +71,11 @@ for (const [language, dictionary] of Object.entries({ en, he, es })) {
     assert.deepEqual(Object.fromEntries(new URL(queries[0], "https://fixture.test").searchParams), {
       name: "נווה צדק", city: "Tel Aviv", state: "Tel Aviv", country: "IL",
     });
+    await page.getByLabel(dictionary.rgeMap.postalCode).fill("6510001");
+    await page.getByRole("button", { name: dictionary.rgeMap.find, exact: true }).click();
+    await page.getByText(dictionary.rgeMap.locatedApproximate, { exact: true }).waitFor();
+    const lastQuery = await page.evaluate(() => (window as any).__mapQueries.at(-1));
+    assert.equal(new URL(lastQuery, "https://fixture.test").searchParams.get("postalCode"), "6510001");
     await page.locator("[data-rge-map-toggle]").click();
 
     await editor.locator("h3").click();
@@ -126,7 +131,7 @@ for (const [language, dictionary] of Object.entries({ en, he, es })) {
     const otherLanguage = language === "he" ? "es" : "he";
     await page.evaluate((lang) => (window as any).__changeLanguage(lang), otherLanguage);
     await page.locator("figure[data-photo-id]").getByRole("button", { name: (otherLanguage === "he" ? he : es).rgeNeighborhood.resizeHandle }).waitFor();
-    assert.deepEqual(await page.evaluate(() => (window as any).__mapQueries), queries);
+    assert.deepEqual(await page.evaluate(() => (window as any).__mapQueries), [...queries, lastQuery]);
     assert.equal(await page.evaluate(() => (window as any).__shape), undefined);
     assert.equal(await page.evaluate(() => (window as any).__guideContent), authored, "language changes do not change authored content");
     assert.equal(await page.locator("figure[data-photo-id]").evaluate((node) => (node as HTMLElement).style.width), "60%");

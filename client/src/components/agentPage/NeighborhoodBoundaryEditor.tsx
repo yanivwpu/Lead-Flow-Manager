@@ -67,6 +67,7 @@ export function NeighborhoodBoundaryEditor({
   const [latInput, setLatInput] = useState(String(initial.lat.toFixed(5)));
   const [lonInput, setLonInput] = useState(String(initial.lon.toFixed(5)));
   const [status, setStatus] = useState("");
+  const [postalCode, setPostalCode] = useState("");
   const [locating, setLocating] = useState(false);
   const [open, setOpen] = useState(restored?.open ?? false);
   const [expanded, setExpanded] = useState(false);
@@ -163,7 +164,7 @@ export function NeighborhoodBoundaryEditor({
   useEffect(() => {
     if (!expanded) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape") return;
       if (moreOpen) {
         setMoreOpen(false);
         moreRef.current?.focus();
@@ -205,13 +206,14 @@ export function NeighborhoodBoundaryEditor({
     setStatus("");
     try {
       const query = new URLSearchParams({ name, city, state, country });
+      if (postalCode.trim()) query.set("postalCode", postalCode.trim());
       const response = await fetch(`/api/agent-page/neighborhoods/map-center?${query.toString()}`, { credentials: "include" });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !Number.isFinite(result.latitude) || !Number.isFinite(result.longitude)) {
         setStatus(neighborhoodApiErrorKey(result) ?? "rgeMap.locationUnavailable");
         return;
       }
-      moveTo({ lat: result.latitude, lon: result.longitude }, 14);
+      moveTo({ lat: result.latitude, lon: result.longitude }, result.precision === "city" ? 12 : 14);
       setOpen(true);
       setStatus(result.precision === "city" ? "rgeMap.locatedApproximate" : "rgeMap.located");
     } catch {
@@ -409,7 +411,7 @@ export function NeighborhoodBoundaryEditor({
       </button>
       {open && <>
         {expanded && <div className="fixed inset-0 z-[79] bg-slate-950/65" aria-hidden="true" />}
-        <div id={panelId} ref={panelRef} data-rge-map-panel="true"
+        <div id={panelId} ref={panelRef} data-rge-map-panel="true" data-expanded={expanded || undefined}
           role={expanded ? "dialog" : undefined} aria-modal={expanded || undefined}
           aria-label={t("rgeMap.title")} onKeyDown={onPanelKeyDown}
           className={expanded
@@ -417,6 +419,9 @@ export function NeighborhoodBoundaryEditor({
             : "relative mt-3 overflow-hidden rounded-md border bg-white"}>
           <div className="max-h-[50dvh] shrink-0 overflow-y-auto border-b border-slate-200 p-2">
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("rgeMap.drawingControls")}>
+              <Input type="text" autoComplete="off" className="w-36" maxLength={16}
+                aria-label={t("rgeMap.postalCode")} placeholder={t("rgeMap.postalCode")}
+                value={postalCode} disabled={disabled || locating} onChange={(event) => setPostalCode(event.target.value)} />
               <Button type="button" size="sm" variant="outline" disabled={disabled || locating}
                 onClick={() => void locate()}>{locating ? t("rgeMap.locating") : t("rgeMap.find")}</Button>
               <Button type="button" size="sm" variant="outline" className="h-9 w-9 p-0"

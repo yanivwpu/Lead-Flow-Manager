@@ -30,6 +30,7 @@ const mapCenterQuery = z.object({
   city: z.string().trim().min(1).max(80),
   state: z.string().trim().min(1).max(60),
   country: z.string().trim().regex(/^[a-zA-Z]{2}$/),
+  postalCode: z.string().trim().max(16).regex(/^[\p{L}\p{N} -]*$/u).optional(),
 });
 const mapCenterCache = new Map<string, NeighborhoodMapLocation & { expires: number }>();
 const mapCenterDailyQuota = new Map<string, { day: string; count: number }>();
@@ -108,8 +109,8 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
     if (!parsed.success) return res.status(400).json({ code: "locationInvalid", error: "Enter a valid city, region and country first." });
     const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
     if (!key) return res.status(503).json({ code: "mapUnavailable", error: "Automatic map location is unavailable; enter map coordinates to center the map." });
-    const { name, city, state, country } = parsed.data;
-    const queryKey = [name, city, state, country].map((s) => s.toLowerCase()).join("|");
+    const { name, city, state, country, postalCode } = parsed.data;
+    const queryKey = JSON.stringify([name, city, state, country, postalCode ?? ""].map((s) => s.toLowerCase()));
     const now = Date.now();
     const cached = mapCenterCache.get(queryKey);
     if (cached && cached.expires > now) return res.json({ latitude: cached.latitude, longitude: cached.longitude, precision: cached.precision });
@@ -124,7 +125,7 @@ export function registerAgentNeighborhoodPagesRoutes(app: Express): void {
     // Find an exact named geographic feature where available; otherwise return
     // the city only as an explicitly approximate starting point for map drawing.
     // Neither result is an official neighborhood boundary or MLS match.
-    const resolved = await findNeighborhoodMapLocation({ name, city, state, country }, key);
+    const resolved = await findNeighborhoodMapLocation({ name, city, state, country, postalCode }, key);
     if (!resolved.location) {
       if (resolved.unavailable) {
         console.warn("[agent-neighborhoods] map-center provider unavailable (check Google Maps API permissions)");

@@ -6352,7 +6352,8 @@
     "enterLocation": "Enter neighborhood, city, region and country before locating the map.",
     "locationUnavailable": "Location unavailable",
     "locationFailed": "Map location failed",
-    "located": "Location found. Drag to inspect the streets, then click or tap to outline the neighborhood.",
+    "postalCode": "Postal code (optional)",
+    "located": "Neighborhood match found. Inspect the streets before drawing your boundary.",
     "locatedApproximate": "Found the city center, but not the exact neighborhood. Drag the map to the correct streets before drawing your area.",
     "zoomRequired": "Zoom in before outlining a neighborhood.",
     "editUnavailable": "Editing unavailable.",
@@ -6373,6 +6374,8 @@
     "stale": "Saved page changed — review before editing"
   },
   "rgeNeighborhood": {
+    "searchPages": "Search neighborhood, city, or state",
+    "noSearchResults": "No neighborhood pages match your search.",
     "publicLanguage": "Public page language",
     "empty": "No neighborhood pages yet.",
     "unavailable": "Neighborhood Pages are unavailable for this account.",
