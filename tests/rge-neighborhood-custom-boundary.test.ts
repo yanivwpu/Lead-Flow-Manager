@@ -315,6 +315,8 @@ test("map editor visibly restores saved geometry when draft is discarded or chan
   await page.keyboard.press("Tab");
   assert.equal(await panel.getByLabel("rgeMap.postalCode", { exact: true }).evaluate(el => el === document.activeElement), true);
   await page.keyboard.press("Tab");
+  assert.equal(await panel.getByLabel("rgeMap.nearby", { exact: true }).evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press("Tab");
   assert.equal(await control("find").evaluate(el => el === document.activeElement), true);
   await control("more").focus();
   await page.keyboard.press("Enter");

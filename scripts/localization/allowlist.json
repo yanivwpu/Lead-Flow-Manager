@@ -7,6 +7,8 @@
         "rgeMap.enterLocation",
         "rgeMap.locationUnavailable",
         "rgeMap.locatedApproximate",
+        "rgeMap.locatedLandmark",
+        "rgeMap.locatedPostal",
         "rgeMap.located",
         "rgeMap.locationFailed",
         "rgeMap.coordsInvalid",
