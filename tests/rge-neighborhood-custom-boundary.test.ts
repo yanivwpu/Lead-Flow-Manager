@@ -228,13 +228,13 @@ test("map editor visibly restores saved geometry when draft is discarded or chan
   assert.ok(bounds, "map drawing surface is visible");
   const midX = bounds!.x + bounds!.width / 2;
   const midY = bounds!.y + bounds!.height / 2;
-  const initialLatitude = await page.locator('input').first().inputValue();
+  const initialLatitude = await page.getByLabel("rgeMap.latitude", { exact: true }).inputValue();
   await page.mouse.move(midX, midY);
   await page.mouse.down();
   await page.mouse.move(midX + 120, midY + 75, { steps: 8 });
   await page.mouse.up();
   assert.equal(await circles.count(), 4, "dragging pans the map, never adding a boundary corner");
-  assert.notEqual(await page.locator('input').first().inputValue(), initialLatitude,
+  assert.notEqual(await page.getByLabel("rgeMap.latitude", { exact: true }).inputValue(), initialLatitude,
     "dragging changes the map center");
   await map.click({ position: { x: 220, y: 140 } });
   assert.equal(await circles.count(), 5, "a stationary click still adds a corner");
@@ -283,7 +283,7 @@ test("map editor visibly restores saved geometry when draft is discarded or chan
     assert.equal(await page.locator('[data-rge-custom-map="true"]').count(), 1);
   }
 
-  const beforeSwitch = await page.locator("input").first().inputValue();
+  const beforeSwitch = await page.getByLabel("rgeMap.latitude", { exact: true }).inputValue();
   await page.waitForFunction(() => {
     const view = sessionStorage.getItem("rge-test-map-view");
     return Boolean(view && JSON.parse(view).open && JSON.parse(view).zoom >= 14);
@@ -296,7 +296,7 @@ test("map editor visibly restores saved geometry when draft is discarded or chan
   assert.equal(await disclosure.getAttribute("aria-expanded"), "true",
     "the map stays open on returning to its dashboard page");
   assert.equal(await circles.count(), 4, "unapplied map work remains in the same browser tab");
-  assert.equal(await page.locator("input").first().inputValue(), beforeSwitch,
+  assert.equal(await page.getByLabel("rgeMap.latitude", { exact: true }).inputValue(), beforeSwitch,
     "the map center survives dashboard tab switching");
 
   // New behavior: the toolbar works inside the expanded panel on a phone,
@@ -312,6 +312,8 @@ test("map editor visibly restores saved geometry when draft is discarded or chan
   assert.equal(await control("undo").getAttribute("title"), "rgeMap.undo");
   assert.equal(await control("undo").textContent(), "");
   await panel.getByRole("link").focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await panel.getByLabel("rgeMap.postalCode", { exact: true }).evaluate(el => el === document.activeElement), true);
   await page.keyboard.press("Tab");
   assert.equal(await control("find").evaluate(el => el === document.activeElement), true);
   await control("more").focus();
