@@ -1,5 +1,5 @@
 {
-  "intentionalText": ["AI", "AI Brain", "AI Copilot", "Chatbot Builder", "CRM", "CSV", "Email", "Facebook", "Gmail", "GoHighLevel", "HubSpot", "Instagram", "Meta", "Messenger", "MLS", "PayPal", "Pro", "Prospect AI", "QR", "Realtor® Growth Engine", "Salesforce", "Shopify", "SMS", "Stripe", "Telegram", "TikTok", "Twilio", "URL", "WhatsApp", "WhachatCRM"],
+  "intentionalText": ["AI", "AI Brain", "AI Copilot", "Chatbot Builder", "CRM", "CSV", "Email", "Facebook", "Gmail", "GoHighLevel", "HubSpot", "Instagram", "Meta", "Messenger", "MLS", "PayPal", "Pro", "Prospect AI", "QR", "Realtor Growth Engine: Connect and activate Google Sheets inventory", "Realtor Growth Engine: conectar y activar el inventario de Google Sheets", "Realtor Growth Engine: חיבור והפעלת מלאי נכסים ב-Google Sheets", "Realtor® Growth Engine", "Salesforce", "Shopify", "SMS", "Stripe", "Telegram", "TikTok", "Twilio", "URL", "WhatsApp", "WhachatCRM"],
   "legacyDictionaryKeys": ["nav.followUps", "nav.automation", "rge.footer.gettingStarted", "rge.footer.helpCenter", "pricingPage.compare.aiAssistBasicIncluded", "pricingPage.compare.aiAssistEnhancedIncluded", "pricingPage.compare.integrationsWebhooks"],
   "dynamicKeys": {
     "client/src/components/agentPage/NeighborhoodBoundaryEditor.tsx": {
