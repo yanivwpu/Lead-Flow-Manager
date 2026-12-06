@@ -379,6 +379,12 @@
 
   <!-- Individual Blog Posts -->
   <url>
+    <loc>https://www.whachatcrm.com/blog/shopify-whatsapp-conversational-commerce</loc>
+    <lastmod>2026-12-06</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://www.whachatcrm.com/blog/real-estate-seo-2027-organic-leads</loc>
     <lastmod>2026-11-29</lastmod>
     <changefreq>monthly</changefreq>

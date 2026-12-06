@@ -175,3 +175,101 @@ A network of helpful local pages, an accessible agent presence and a reliable wa
 
 If you're ready to explore a different approach to real estate lead generation, [see how the Realtor Growth Engine works](https://www.whachatcrm.com/realtor-growth-engine).
 `;
+
+export const SHOPIFY_CONVERSATIONAL_COMMERCE_CONTENT = `
+A shopper has found a jacket they like, added it to their cart and stopped before paying. Maybe they are unsure about the fit. Maybe they need it delivered by Friday. Or maybe they simply got distracted.
+
+A standard abandoned checkout reminder might bring them back. But if the real problem is an unanswered question, another reminder may not help.
+
+That is where conversational commerce becomes useful. Instead of thinking of WhatsApp as another place to send promotions, think of it as a way to help customers make decisions before, during and after a purchase.
+
+## Why conversational commerce matters for Shopify in 2027
+
+On July 29, 2026, [Shopify announced WhatsApp marketing support in Shopify Messaging](https://changelog.shopify.com/posts/shopify-messaging-now-supports-whatsapp-marketing). Its marketing automation tools also support WhatsApp for eligible abandoned browse, cart and checkout journeys.
+
+This is a meaningful development: business messaging is becoming part of mainstream e-commerce infrastructure, not just an extra support channel. But sending a campaign and managing a real customer conversation are different jobs.
+
+A small store may need to answer a sizing question, see an order, coordinate a return and follow up with a shopper who also contacted the business on Instagram. The opportunity is to connect those activities rather than create another isolated inbox.
+
+## 1. Answer questions before shoppers leave
+
+Start with the questions your team answers repeatedly. Will this fit? Is this item in stock? How long does shipping take? Can I exchange it?
+
+Imagine a home goods store receives a message asking whether a lamp comes in black and can be delivered next week. A useful reply checks the current catalog, explains the delivery policy and links the shopper to the correct product. If delivery cannot be confirmed, it says so and offers to check.
+
+Catalog-backed AI can help identify relevant products and prepare replies. Keep product information current and make sure a person can take over when an answer depends on uncertain stock, a special delivery request or a refund decision.
+
+A good initial workflow is simple:
+
+- Invite shoppers to ask questions from product pages or a clearly marked chat entry point.
+- Connect the current Shopify catalog to your messaging workspace where supported.
+- Use AI assistance to find products and draft replies, not to invent stock levels or guarantee delivery.
+- Assign unresolved questions to a team member, and record whether the customer got an answer.
+
+## 2. Recover abandoned checkouts without pestering customers
+
+A cart and an abandoned checkout are not the same thing. A shopper can add products without entering checkout. A checkout recovery workflow depends on the actual checkout event and the information your integration is allowed to access.
+
+Shopify's [marketing automation documentation](https://help.shopify.com/en/manual/promoting-marketing/create-marketing/shopify-messaging/marketing-automations/create) describes different recovery options for browsing, carts and checkouts. Choose the trigger that matches your objective.
+
+For an eligible customer who agreed to receive this kind of follow-up, a useful recovery message might be:
+
+"Hi Sam, did you have any questions about the items you were considering? We're happy to help. You can return to your checkout here: [your verified checkout link]."
+
+This is an illustrative message, not an approved WhatsApp template. Use an appropriately approved template for proactive WhatsApp outreach, and include a valid private recovery link only for its intended customer.
+
+Before sending, check that the order has not already been completed, that the checkout is still eligible, that the customer has not opted out, and that another reminder has not already been sent by Shopify or another app. If someone replies, stop the reminder sequence and address their question.
+
+Start with one well-timed reminder. Discounts should be a deliberate business decision, not an automatic reward for every abandoned checkout.
+
+## 3. Make order updates useful, not noisy
+
+Many customer conversations begin after payment. Someone wants to know whether their order went through, when it shipped or what to do if a parcel arrives damaged.
+
+Design order confirmations and shipment notifications around real order events. Send a confirmation only when the relevant order state is verified. Send a shipment update when fulfillment and tracking information are available, not simply when a label is expected to be created.
+
+An illustrative shipping message: "Your order is on its way. You can check its status using your order tracking link. Reply if you need help."
+
+If a shopper replies with a problem, the support team should be able to see the relevant order context and take ownership. Keep sensitive payment and identity information out of chat; direct customers to secure Shopify pages when needed.
+
+Separate service notifications from offers. A shipping update should not become an unexpected sales campaign. Use the appropriate template category and respect the customer's messaging preferences.
+
+## 4. Build repeat purchases around actual customer needs
+
+For a coffee merchant, a customer might appreciate a reminder when they are likely to run out of beans. For an apparel store, a buyer may appreciate help with a recent purchase before hearing about a new collection.
+
+Use a purchase history signal and a sensible interval to decide when an opted-in customer might benefit from a message. Exclude customers with an unresolved complaint, recent return or opt-out. Do not assume that placing an order means someone agreed to future promotions.
+
+Post-purchase support can be just as valuable as a win-back campaign. If a customer is unhappy, resolving the issue is more important than trying to sell another item.
+
+Track whether repeat orders actually increase, not just whether messages are opened. For a small store, a simple comparison with a similar group that did not receive the campaign can help distinguish incremental sales from customers who would have returned anyway.
+
+## 5. Put consent and eligibility before automation
+
+The [WhatsApp Business Messaging Policy](https://business.whatsapp.com/policy), updated September 23, 2026, makes customer permission, appropriate templates and the ability to stop messages central to business messaging.
+
+Keep these safeguards in your workflow:
+
+- Collect and record permission for the intended message purpose. An order phone number or an inbound support question is not blanket permission for future marketing.
+- Use Meta-approved templates for business-initiated messages and when the customer service window has closed. The window resets when the customer sends a new message.
+- Offer a clear opt-out and synchronize suppression across connected tools. Provide a way to reach a human when automation is used.
+- Check recipient geography, applicable law and provider availability. [Shopify's current WhatsApp marketing requirements](https://help.shopify.com/en/manual/promoting-marketing/create-marketing/shopify-messaging/whatsapp/requirements) state that marketing messages cannot be sent to customers in the United States through Shopify Messaging. A US-based store may still reach eligible subscribers in supported countries. Do not try to bypass regional restrictions.
+
+If an existing WhatsApp number is already connected to a provider, review [Shopify's setup and conversation routing guidance](https://help.shopify.com/en/manual/promoting-marketing/create-marketing/shopify-messaging/whatsapp/setup) before changing connections. Avoid accidentally disconnecting your support inbox or losing opt-out handling.
+
+## 6. Start small and measure the results
+
+For the first month, connect the store and test catalog and order context. Choose one supported service workflow, verify consent and template readiness, and test the customer and staff experience before activating it. Add recovery or retention only after checking availability, eligibility and duplicate-message controls.
+
+Review four measures: time to a useful first response, unresolved shopper inquiries, incremental recovered orders net of messaging costs and discounts, and opt-outs or delivery failures. A workflow that saves time without irritating customers is worth keeping. One that produces complaints or duplicate messages needs attention.
+
+## Where the WhachatCRM Shopify Growth Engine fits
+
+The [Shopify Growth Engine](https://www.whachatcrm.com/shopify-growth-engine) brings Shopify product synchronization, catalog-backed AI Shopping, customer and order context, and a shared messaging inbox into WhachatCRM. Merchants can configure approved templates, purpose-specific consent and post-purchase journeys. Live delivery depends on the connected account, permissions, consent, template approval and release readiness.
+
+Automatic cart recovery and AI Checkout Assistance have separate eligibility and release controls. Do not assume that either is live just because the engine is activated; check your merchant dashboard for current availability. The workflows described above are practical designs, not a promise that every automation is enabled for every store.
+
+For more about setup, see the [WhachatCRM user guide](https://www.whachatcrm.com/user-guide) and our [e-commerce messaging overview](https://www.whachatcrm.com/solutions/ecommerce).
+
+If you run a Shopify store and want your product questions, order support and customer follow-ups to work together, explore [WhachatCRM in the Shopify App Store](https://apps.shopify.com/whachatcrm). Start with one customer journey and expand only when it works reliably.
+`;

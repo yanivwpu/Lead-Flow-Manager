@@ -28,6 +28,16 @@ export interface BlogPostMeta {
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    slug: "shopify-whatsapp-conversational-commerce",
+    title: "Beyond Abandoned Carts: How Shopify Merchants Can Turn Conversations Into Sales",
+    excerpt: "A practical Shopify WhatsApp guide to product questions, abandoned checkout recovery, order updates, consent and customer retention.",
+    category: "E-commerce",
+    readTime: "7 min read",
+    date: "2026-12-06",
+    seoTitle: "Shopify WhatsApp Commerce: Beyond Abandoned Carts",
+    keywords: "Shopify WhatsApp, Shopify Growth Engine, conversational commerce, abandoned checkout recovery, Shopify order updates, WhatsApp consent, ecommerce customer retention",
+  },
+  {
     slug: "real-estate-seo-2027-organic-leads",
     title: "Real Estate SEO in 2027: How Agents Can Generate Their Own Leads Instead of Buying Them",
     excerpt: "Build your own organic real estate lead sources with neighborhood pages, local SEO, property discovery and AI-assisted buyer qualification. A practical guide for agents heading into 2027.",
