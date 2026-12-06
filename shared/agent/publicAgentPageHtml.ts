@@ -404,25 +404,6 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
       </div>
     </div>
     <div class="neighborhood-guide-content">
-      <div class="neighborhood-guide-main">
-      <div class="neighborhood-guide-editorial">
-        <div class="neighborhood-guide-section-label">${text("GET TO KNOW THE AREA")}</div>
-        <h2>${text("Living in {name}", { name: guideTitle })}</h2>
-        ${guideParagraphs.length ? guideEditorialHtml :
-          neighborhood.preview ? `<p>${text("Add your own neighborhood insights to see how the guide will appear.")}</p>` : ""}
-      </div>
-      ${galleryGuidePhotos.length > 0 ? `<section class="neighborhood-guide-gallery" aria-labelledby="guide-gallery-title">
-        <div class="neighborhood-guide-section-label">${text("PICTURE THE NEIGHBORHOOD")}</div>
-        <h3 id="guide-gallery-title">${text("Around {name}", { name: guideTitle })}</h3>
-        <div class="neighborhood-gallery-grid">${galleryGuidePhotos.map((photo) =>
-          `<figure><img src="${escapeHtml(photo.url)}" alt="${escapeHtml(photo.alt)}" loading="lazy" decoding="async" />
-          <figcaption>${escapeHtml(photo.alt)}</figcaption></figure>`).join("")}</div>
-      </section>` : ""}
-
-      ${neighborhoodMap}
-      ${renderNeighborhoodProperties(data, language)}
-      ${neighborhood.parentUrl ? `<p class="neighborhood-guide-back"><a href="${escapeHtml(neighborhood.parentUrl)}">${text("← Back to the Agent Page")}</a></p>` : ""}
-      </div>
       <aside class="neighborhood-agent-sidebar" id="agent-contact" aria-label="${text("Contact the local real estate agent")}">
         <div class="neighborhood-agent-card">
           <div class="neighborhood-guide-section-label">${text("YOUR LOCAL REAL ESTATE AGENT")}</div>
@@ -445,6 +426,23 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
           ${renderSocialLinks(data)}
         </div>
       </aside>
+      <div class="neighborhood-guide-editorial">
+        <div class="neighborhood-guide-section-label">${text("GET TO KNOW THE AREA")}</div>
+        <h2>${text("Living in {name}", { name: guideTitle })}</h2>
+        ${guideParagraphs.length ? guideEditorialHtml :
+          neighborhood.preview ? `<p>${text("Add your own neighborhood insights to see how the guide will appear.")}</p>` : ""}
+      </div>
+      ${galleryGuidePhotos.length > 0 ? `<section class="neighborhood-guide-gallery" aria-labelledby="guide-gallery-title">
+        <div class="neighborhood-guide-section-label">${text("PICTURE THE NEIGHBORHOOD")}</div>
+        <h3 id="guide-gallery-title">${text("Around {name}", { name: guideTitle })}</h3>
+        <div class="neighborhood-gallery-grid">${galleryGuidePhotos.map((photo) =>
+          `<figure><img src="${escapeHtml(photo.url)}" alt="${escapeHtml(photo.alt)}" loading="lazy" decoding="async" />
+          <figcaption>${escapeHtml(photo.alt)}</figcaption></figure>`).join("")}</div>
+      </section>` : ""}
+
+      ${neighborhoodMap}
+      ${renderNeighborhoodProperties(data, language)}
+      ${neighborhood.parentUrl ? `<p class="neighborhood-guide-back"><a href="${escapeHtml(neighborhood.parentUrl)}">${text("← Back to the Agent Page")}</a></p>` : ""}
     </div>
   </article>` : "";
   const pageTitle = neighborhood ? `${neighborhoodTitle(neighborhood)} | ${data.displayName}` : embedMode
@@ -769,16 +767,19 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
     .neighborhood-guide-hero h1 { color: #fff; font-size: clamp(2rem, 4.5vw, 3.35rem);
       line-height: 1.12; margin: 14px 0 6px; letter-spacing: -.035em; }
     .neighborhood-guide-hero p { font-size: 1.05rem; opacity: .94; margin: 0; }
-    .neighborhood-guide-content { display: grid; grid-template-columns: minmax(0, 1fr) 292px;
-      gap: 30px; padding: 32px 34px 34px; align-items: start; }
-    .neighborhood-guide-main { min-width: 0; }
+    .neighborhood-guide-content { display: flow-root; padding: 32px 34px 34px; }
+    .neighborhood-guide-gallery, .neighborhood-guide-content > #neighborhood-map,
+    .neighborhood-properties, .neighborhood-guide-back { clear: both; }
     .neighborhood-guide-section-label { font-size: .73rem; letter-spacing: .105em;
       font-weight: 800; color: #08735c; margin: 0 0 10px; }
     .neighborhood-guide h2 { color: #0f172a; font-size: clamp(1.3rem, 2vw, 1.7rem); margin: 0 0 18px; }
     .neighborhood-guide-editorial { padding: 4px 0 14px; }
-    .neighborhood-guide-editorial p { font-size: 1rem; line-height: 1.85; color: #334155; margin: 0 0 20px; }
+    .neighborhood-guide-editorial p { font-size: 1rem; line-height: 1.85; color: #334155; margin: 0 0 20px; overflow-wrap: anywhere; }
     .neighborhood-guide-editorial .neighborhood-guide-subheading { font-size: 1.15rem; margin: 28px 0 10px; }
     .neighborhood-guide-inline-photo { margin: 26px auto; max-width: 100%; }
+    @media (min-width: 861px) {
+      .neighborhood-guide-inline-photo { display: flow-root; }
+    }
     .neighborhood-guide-inline-photo img { display: block; width: 100%; max-height: 480px; object-fit: cover; border-radius: 12px; }
     .neighborhood-guide-inline-photo figcaption { margin-top: 8px; color: #64748b; font-size: .85rem; line-height: 1.5; }
     .neighborhood-guide-gallery { margin-top: 10px; padding-top: 26px; border-top: 1px solid var(--border); }
@@ -787,7 +788,8 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
       border-radius: 12px; background: #f8fafc; }
     .neighborhood-gallery-grid img { display: block; width: 100%; height: 180px; object-fit: cover; }
     .neighborhood-gallery-grid figcaption { padding: 10px 13px; color: #475569; font-size: .8rem; }
-    .neighborhood-agent-sidebar { min-width: 0; position: sticky; top: 20px; scroll-margin-top: 16px; }
+    .neighborhood-agent-sidebar { float: inline-end; inline-size: 292px; margin-inline-start: 30px;
+      margin-block-end: 24px; scroll-margin-top: 16px; }
     .neighborhood-agent-card { background: #fff; border: 1px solid #dbe5e7; border-radius: 16px;
       padding: 22px 18px; box-shadow: 0 8px 28px rgba(15,23,42,.08); }
     .neighborhood-agent-person { display: flex; align-items: center; gap: 12px; margin: 14px 0 12px; }
@@ -855,12 +857,11 @@ export function buildPublicAgentPageHtml(data: PublicAgentPageRenderInput): stri
     .neighborhood-guide-back { margin: 22px 0 0; font-size: .9rem; }
     .neighborhood-guide-back a { color: #047857; text-underline-offset: 3px; }
     @media (max-width: 860px) {
-      .neighborhood-guide-content { grid-template-columns: minmax(0,1fr); gap: 24px; padding: 26px 22px; }
-      .neighborhood-agent-sidebar { position: static; order: -1; }
+      .neighborhood-guide-content { padding: 26px 22px; }
+      .neighborhood-agent-sidebar { float: none; inline-size: auto; margin-inline-start: 0; }
       .neighborhood-agent-card { max-width: none; }
       .neighborhood-agent-actions { flex-direction: row; flex-wrap: wrap; }
       .neighborhood-agent-actions .btn { width: auto; flex: 1 1 180px; }
-      .neighborhood-guide-main { order: 1; }
     }
     @media (max-width: 639px) {
       .neighborhood-guide-hero,.neighborhood-guide-hero.has-photo { min-height: 290px; }

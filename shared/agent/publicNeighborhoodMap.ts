@@ -46,6 +46,9 @@ export const publicNeighborhoodMapCss = `
   #neighborhood-map-source { margin: 0 0 .75rem; color: #475569; }
   .neighborhood-map-viewport { position: relative; height: clamp(260px, 46vw, 420px); overflow: hidden;
     border: 1px solid #cbd5e1; border-radius: .75rem; background: #e9eef1; isolation: isolate; }
+  @media (min-width: 861px) {
+    .neighborhood-map-viewport { height: clamp(360px, 40vw, 500px); }
+  }
   .neighborhood-map-viewport[data-ready] { cursor: grab; touch-action: none; }
   .neighborhood-map-viewport[data-dragging] { cursor: grabbing; }
   .neighborhood-map-layer, .neighborhood-map-tiles, .neighborhood-map-outline, .neighborhood-map-markers { position: absolute; inset: 0; }

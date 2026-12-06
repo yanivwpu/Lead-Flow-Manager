@@ -235,7 +235,15 @@ test("Sheets uses the inventory grid and its editor survives background refresh 
     await sheetsSource.getByRole("button", { name: dictionary.rgeSheets.sync.activate }).click();
     await sheetsSource.getByRole("button", { name: dictionary.rgeSheets.sync.now }).click();
     await sheetsSource.getByRole("button", { name: dictionary.rgeSheets.sync.pause }).click();
-    await sheetsSource.getByRole("button", { name: dictionary.rgeSheets.sync.resume }).click();
+    const [resumeResponse] = await Promise.all([
+      page.waitForResponse((response) => {
+        const request = response.request();
+        return new URL(request.url()).pathname.endsWith("/sync") &&
+          request.method() === "POST" && request.postDataJSON()?.action === "resume";
+      }),
+      sheetsSource.getByRole("button", { name: dictionary.rgeSheets.sync.resume }).click(),
+    ]);
+    assert.equal(resumeResponse.ok(), true);
     assert.deepEqual(syncActions, ["activate", "sync", "pause", "resume"]);
     await second.close();
     await context.close();
