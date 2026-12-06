@@ -1256,6 +1256,8 @@ export const contacts = pgTable("contacts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  /** Confirmed conversational identity, independent of the CRM display and document names. */
+  customerNameMemory: jsonb("customer_name_memory").notNull().default(sql`'{}'::jsonb`),
   email: text("email"),
   phone: text("phone"), // Primary phone number (E.164 format)
   avatar: text("avatar"),
@@ -1528,6 +1530,7 @@ export const channelSettings = pgTable("channel_settings", {
 
 // Insert schemas
 export const insertContactSchema = createInsertSchema(contacts).omit({
+  customerNameMemory: true,
   pipelineCustomStageId: true,
   id: true,
   createdAt: true,

@@ -53,7 +53,7 @@ import {
   detectBookingLinkResendRequest,
   lastAssistantCalendlyUrl,
 } from "@shared/bookingIntent";
-import { usableVisitorPersonalizationName } from "@shared/visitorNamePersonalization";
+import { addCustomerNameQuestion, addressCustomer, customerRapportPrompt, type CustomerRapport } from "@shared/customerRapport";
 import {
   ensureVerifiedBookingUrlInDraft,
   isTrustedCalendlySchedulingUrl,
@@ -115,6 +115,7 @@ export class AIService {
     language?: string,
     contactContext?: {
       name?: string;
+      rapport?: CustomerRapport;
       tag?: string;
       pipelineStage?: string;
       notes?: string;
@@ -219,7 +220,8 @@ export class AIService {
     const explicitRealEstateTurn = isExplicitRealEstateShoppingOverride(lastUserMessage);
     const shopping = explicitRealEstateTurn ? null : await (execution?.shoppingSuggestion ?? shoppingSuggestion)({userId, conversationId: chatId, text: lastUserMessage, channel, locale: detectedLanguage});
     if (shopping) return {
-      suggestion: shopping.reply,
+      suggestion: shopping.handoff || shopping.intelligenceReview ? shopping.reply :
+        addCustomerNameQuestion(addressCustomer(shopping.reply, contactContext?.rapport), contactContext?.rapport, detectedLanguage),
       confidence: shopping.handoff || shopping.intelligenceReview ? 0 : 1,
       confidenceProvided: true,
       knowledgeGrounded: !shopping.handoff && !shopping.intelligenceReview,
@@ -879,8 +881,11 @@ export class AIService {
         marketingCatalogIds,
       );
 
+      const rapportSuggestion = knowledgeGrounded && !sendApprovedAssetId && !requiresPaymentLinkApproval &&
+        !(routing && routingShouldTriggerHandoff(routing))
+        ? addCustomerNameQuestion(suggestion, contactContext?.rapport, detectedLanguage) : suggestion;
       return {
-        suggestion,
+        suggestion: rapportSuggestion,
         confidence: typeof rawConfidence === "number" ? rawConfidence : 0.7,
         confidenceProvided: confidenceProvided === true,
         knowledgeGrounded,
@@ -1335,6 +1340,7 @@ Return JSON only: { "summary": "..." }`;
     language?: string,
     contactContext?: {
       name?: string;
+      rapport?: CustomerRapport;
       tag?: string;
       pipelineStage?: string;
       notes?: string;
@@ -1461,7 +1467,7 @@ ${heading}
 ${cap}`;
 })()}
 ${contactContext ? `LEAD CRM CONTEXT (use this to personalize your reply):
-${usableVisitorPersonalizationName({ name: contactContext.name }) ? `- Lead name: ${usableVisitorPersonalizationName({ name: contactContext.name })}` : ''}
+${customerRapportPrompt(contactContext.rapport)}
 ${contactContext.leadSource ? `- Lead source: ${contactContext.leadSource}` : ''}
 ${contactContext.email ? `- Email already supplied: ${contactContext.email}` : ''}
 ${contactContext.phone ? `- Phone already supplied: ${contactContext.phone}` : ''}

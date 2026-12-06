@@ -1,3 +1,5 @@
+import { addCustomerNameQuestion } from "@shared/customerRapport";
+import { loadCustomerRapport } from "./customerRapport";
 import { persistVerifiedShowingQualification } from "./verifiedShowingQualification";
 import { hasPropertyShowingIntent } from "@shared/conversationTextSignals";
 import { deliveredPropertyCard, flyerShowingReference, isStructuredPropertyReference, recoverDeliveredPropertyReaction, resolveDeliveredPropertyReference } from "./rgePropertyReaction";
@@ -148,6 +150,7 @@ type ReplyDependencies = {
   send: typeof channelService.sendMessage;
   rateLimit: typeof consumeRateLimit;
   humanTyping: typeof hasInboxHumanTyping;
+  loadRapport?: typeof loadCustomerRapport;
   matchProperties?: typeof findMatchingListingsForContact;
   resolveFlyerShowing?: typeof resolvePublicFlyerShowing;
 };
@@ -243,6 +246,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   send: channelService.sendMessage.bind(channelService),
   rateLimit: consumeRateLimit,
   humanTyping: hasInboxHumanTyping,
+  loadRapport: loadCustomerRapport,
 }) {
   const turn = job.payload as TurnJob;
   const validationFailures: Array<{ stage: RgeModelStage; category: RgeModelFailure }> = [];
@@ -425,6 +429,12 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   }
   const inboundText = state.inbound.content || "";
   const inquiry = customerAuthoredText(inboundText);
+  const rapport = !fairHousingConcern(inquiry) ? await dependencies.loadRapport?.({
+    userId: job.userId, conversationId: turn.conversationId, inboundMessageId: turn.messageId, allowCapture: true,
+  }) : undefined;
+  // A name-only reply is identity evidence. It must not be interpreted as a
+  // geography, timing, or other answer to an older qualification question.
+  if (rapport?.nameOnly) return storage.markAutomationTimerJobCompleted(job.id, "customer_name_captured");
   const resolved = resolveHousingConversation(state.rows, state.control.generationEpoch);
   const preceding = housingContinuationAnchor(state.rows, state.control.generationEpoch);
   const precedingMeta = preceding?.reply.generationMeta as { pendingRealtorRequestId?: string } | null;
@@ -798,6 +808,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     const result = await draftRgeWhatsAppReply({
       context: draftContext, inquiry, history, questions, followUp, confirmSavedCriteria,
       onValidation: trackValidation,
+      rapport,
       verifiedCountry: sameSavedMarket && savedPreferences.country?.source !== "inferred" ? savedPreferences.country?.value : undefined,
       availabilityRequest: continuation?.availabilityRequest,
       journey: continuation?.journey,
@@ -808,7 +819,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (result.draft === undefined) return hold(result.reason);
     const unansweredQuestion = continuation || (followUp && context.ask !== followUp.field) ? context.ask : null;
     nextContext = { ...context, ask: result.question ?? unansweredQuestion };
-    draft = result.draft;
+    draft = addCustomerNameQuestion(result.draft, rapport, classification.locale);
     recovery = result.recovery;
     confidence = result.confidence;
   }

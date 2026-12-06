@@ -1,3 +1,5 @@
+import { addressCustomer, preferredCustomerName } from "@shared/customerRapport";
+import { rapportForName } from "./customerRapport";
 import { and, eq, sql } from "drizzle-orm";
 import { activityEvents, automationTimerJobs, messages, type AutomationTimerJob, type Message } from "@shared/schema";
 import { contactHasAutomationsPaused } from "@shared/contactAutomationsPause";
@@ -101,7 +103,8 @@ export async function processPropertyFollowUp(job: AutomationTimerJob) {
       listingIds: meta.listingIds, requireCurrentInventory: true, includeSheets: true, requireShareLinks: true, limit: 3,
     });
     if (!current.matches.length) throw new InboxCoordinationError("property_inventory_changed");
-    return { epoch: control.generationEpoch, locale: meta.propertyLocale ?? "en", single: meta.listingIds.length === 1 };
+    const rapport = rapportForName(preferredCustomerName(contact.customerNameMemory), [delivered.content]);
+    return { epoch: control.generationEpoch, locale: meta.propertyLocale ?? "en", single: meta.listingIds.length === 1, rapport };
   };
   try {
     const recent = await storage.getMessages(conversationId, 10);
@@ -111,11 +114,11 @@ export async function processPropertyFollowUp(job: AutomationTimerJob) {
         message.direction === "outbound" && ["sent", "delivered", "read"].includes(message.status) &&
         meta?.source === PROPERTY_FOLLOW_UP_JOB && meta.deliveredMessageId === deliveredMessageId;
     })) return storage.markAutomationTimerJobCompleted(job.id);
-    const { epoch, locale, single } = await validate();
+    const { epoch, locale, single, rapport } = await validate();
     const before = await replyState(target);
     if (before.uncertain) return skip("delivery_unknown");
     const attemptId = job.dedupKey;
-    const content = (single ? {
+    const baseContent = (single ? {
       en: "Did this property catch your eye? If you’d like to see it, I can pass a showing request to your Realtor.",
       es: "¿Te interesó esta propiedad? Si quieres visitarla, puedo pasarle la solicitud a tu agente inmobiliario.",
       he: "הנכס הזה מצא חן בעיניך? אם תרצה לראות אותו, אוכל להעביר למתווך בקשה לביקור.",
@@ -124,9 +127,15 @@ export async function processPropertyFollowUp(job: AutomationTimerJob) {
       es: "¿Te interesó alguna de las propiedades? Si quieres visitar alguna, puedo pasarle la solicitud a tu agente inmobiliario.",
       he: "אחד מהנכסים מצא חן בעיניך? אם תרצה לראות נכס מסוים, אוכל להעביר למתווך בקשה לביקור.",
     })[locale];
+    const content = addressCustomer(baseContent, rapport);
     const result = await coordinatedSend({
       ...target, ai: true, aiEpoch: epoch, attemptId, revision: before.revision, payload: { content },
-      beforeDispatch: async pendingId => { await validate(pendingId); },
+      beforeDispatch: async pendingId => {
+        const current = await validate(pendingId);
+        if (addressCustomer(baseContent, current.rapport) !== content) {
+          throw new InboxCoordinationError("reply_context_changed");
+        }
+      },
     }, async () => {
       const guarded = await withAutomationSendGuard({
         userId: job.userId, contactId, conversationId, channel: "whatsapp", source: "delayed_job", idempotencyKey: attemptId,

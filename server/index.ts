@@ -495,6 +495,7 @@ app.use((req, res, next) => {
   if (!schemaPatches.whatsappAccountHealthPatchOk) {
     throw new Error("[StartupSchema] WhatsApp account health schema is unavailable");
   }
+  await (await import("./customerRapportSchema")).ensureCustomerRapportSchema();
   await (await import("./inboxCollaborationSchema")).ensureInboxCollaborationSchema();
   await (await import("./agentNetworkRoutes")).ensureAgentNetworkSchema();
   (await import("./inboxRealtimeBus")).startInboxRealtimeBus();

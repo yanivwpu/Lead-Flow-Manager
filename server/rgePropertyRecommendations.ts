@@ -1,3 +1,4 @@
+import { preferredCustomerName } from "@shared/customerRapport";
 import { customerAuthoredText } from "@shared/buyerPreferenceEvidence";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { storage } from "./storage";
@@ -30,10 +31,13 @@ export async function previouslySharedPropertyIds(userId: string, contactId: str
 }
 
 export function verifiedPropertyFirstName(
-  contact: { id: string; userId: string; name?: string | null },
+  contact: { id: string; userId: string; name?: string | null; customerNameMemory?: unknown },
   history: Message[],
   conversationId: string,
 ) {
+  if ((contact.customerNameMemory as { recordedAt?: number } | null)?.recordedAt) {
+    return preferredCustomerName(contact.customerNameMemory) ?? undefined;
+  }
   const name = contact.name?.trim();
   if (!name || !/^[\p{L}\p{M}’'-]+(?: +[\p{L}\p{M}’'-]+){0,3}$/u.test(name) ||
       /\b(?:llc|ltd|inc|corp|group|realty|properties|homes|team|agency|company|brokerage)\b|בע״מ|נדל״ן/iu.test(name)) return;

@@ -12186,7 +12186,7 @@ export async function registerRoutes(
                         description: listing.description,
                         photos: listing.photos,
                       },
-                      contactFirstName: (contactForPrefs.name || "").trim().split(/\s+/)[0],
+                      contactFirstName: undefined,
                       featureHints: [],
                       viewUrl: followUpViewUrl,
                     });
@@ -12237,6 +12237,11 @@ export async function registerRoutes(
       let modelGenerationSucceeded = false;
       if (!skipAiModelForAutoNonText) {
         modelWasInvoked = true;
+        const { loadCustomerRapport } = await import("./customerRapport");
+        const rapport = resolvedConversationId ? await loadCustomerRapport({
+          userId, conversationId: resolvedConversationId,
+          allowCapture: !!settings?.aiMode && settings.aiMode !== "off" && !routingShouldTriggerHandoff(aiRouting),
+        }) : undefined;
         suggestion = await aiService.suggestReply(
           userId,
           chatId,
@@ -12245,7 +12250,7 @@ export async function registerRoutes(
           settings || undefined,
           selectedTone,
           aiLanguage,
-          enrichedContactContext ? { ...enrichedContactContext, conversationLanguage: aiLanguage } : undefined,
+          { ...enrichedContactContext, conversationLanguage: aiLanguage, rapport },
           aiRouting,
           messagingChannel,
         );
