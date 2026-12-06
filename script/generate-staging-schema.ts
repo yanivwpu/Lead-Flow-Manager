@@ -32,7 +32,9 @@ try {
   if (!propertyAutoColumn.test(generatedDdl) || !propertyDelayColumn.test(generatedDdl)) {
     throw new Error("qa_baseline_rge_property_columns_missing");
   }
-  const ddl = generatedDdl.replace(accountHealthColumn, "").replace(propertyAutoColumn, "").replace(propertyDelayColumn, "");
+  const customerNameColumn = /^\s*"customer_name_memory" jsonb DEFAULT '\{\}'::jsonb NOT NULL,\n/m;
+  if (!customerNameColumn.test(generatedDdl)) throw new Error("qa_baseline_customer_name_column_missing");
+  const ddl = generatedDdl.replace(customerNameColumn, "").replace(accountHealthColumn, "").replace(propertyAutoColumn, "").replace(propertyDelayColumn, "");
   const tables = Object.values(schema).filter(value => is(value, PgTable)).map(value => {
     const config = getTableConfig(value as PgTable);
     if (config.schema && config.schema !== "public") throw new Error("unexpected_schema");
@@ -40,6 +42,7 @@ try {
       .map(column => column.name)
       .filter(column => config.name !== "users" || column !== "meta_account_health")
       .filter(column => config.name !== "ai_settings" || !["rge_property_auto_send", "rge_property_follow_up_minutes"].includes(column))
+      .filter(column => config.name !== "contacts" || column !== "customer_name_memory")
       .sort() };
   }).sort((a, b) => a.name.localeCompare(b.name));
   if (!["users", "contacts", "integrations", "conversations", "messages"].every(name => tables.some(table => table.name === name)))

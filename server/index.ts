@@ -496,6 +496,9 @@ app.use((req, res, next) => {
     throw new Error("[StartupSchema] WhatsApp account health schema is unavailable");
   }
   await (await import("./customerRapportSchema")).ensureCustomerRapportSchema();
+  if (process.env.RAILWAY_ENVIRONMENT_NAME === "qa") {
+    await (await import("./rgeQaCustomerRapportAcceptance")).runRgeQaCustomerRapportAcceptance();
+  }
   await (await import("./inboxCollaborationSchema")).ensureInboxCollaborationSchema();
   await (await import("./agentNetworkRoutes")).ensureAgentNetworkSchema();
   (await import("./inboxRealtimeBus")).startInboxRealtimeBus();
