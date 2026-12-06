@@ -117,18 +117,16 @@ test("library and article uploads preserve draft identity, placement, and map", 
       builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: 'export const useAuth = () => ({ user: { id: "fixture" } });' }));
     } }],
   });
-  let style = "";
-  if (photos) {
-    const { compile } = await import("@tailwindcss/node");
-    const { Scanner } = await import("@tailwindcss/oxide");
-    const candidates = new Scanner({ sources: [] }).scanFiles([
-      "client/src/components/agentPage/NeighborhoodPageSettings.tsx",
-      "client/src/components/agentPage/NeighborhoodGuideVisualEditor.tsx",
-      "client/src/components/ui/button.tsx", "client/src/components/ui/input.tsx",
-    ].map(file => ({ content: readFileSync(file, "utf8"), extension: "tsx" })));
-    const css = await compile(readFileSync("client/src/index.css", "utf8"), { base: process.cwd(), onDependency() {} });
-    style = css.build(candidates);
-  }
+  const { compile } = await import("@tailwindcss/node");
+  const { Scanner } = await import("@tailwindcss/oxide");
+  const candidates = new Scanner({ sources: [] }).scanFiles([
+    "client/src/components/agentPage/NeighborhoodPageSettings.tsx",
+    "client/src/components/agentPage/NeighborhoodGuideVisualEditor.tsx",
+    "client/src/components/agentPage/NeighborhoodBoundaryEditor.tsx",
+    "client/src/components/ui/button.tsx", "client/src/components/ui/input.tsx",
+  ].map(file => ({ content: readFileSync(file, "utf8"), extension: "tsx" })));
+  const css = await compile(readFileSync("client/src/index.css", "utf8"), { base: process.cwd(), onDependency() {} });
+  const style = css.build(candidates);
   const id = "7a4670e2-e86d-43e1-9df8-cdcde30ae940";
   let targetId = id;
   let rejectNextImage = false;
@@ -140,6 +138,7 @@ test("library and article uploads preserve draft identity, placement, and map", 
   const guide = "Walk to local parks and find shaded streets near downtown.\n\n## Around the block\n\nVisit the neighborhood park on a quiet morning.";
   const image = (i: number) => images + "/media/fixture/neighborhood-guide/bb4db2d6-de94-4895-bb4c-827ba082390" + i + ".png";
   let saved: NeighborhoodPageSettings | undefined;
+  let extraPages: NeighborhoodPageSettings[] = [];
   const creates: NeighborhoodPageSettings[] = [];
   const updates: NeighborhoodPageSettings[] = [];
   const uploads: string[] = [];
@@ -149,7 +148,7 @@ test("library and article uploads preserve draft identity, placement, and map", 
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
-    if (path === api && method === "GET") return route.fulfill({ json: { canPublish: true, pages: saved ? [saved] : [] } });
+    if (path === api && method === "GET") return route.fulfill({ json: { canPublish: true, pages: saved ? [...extraPages, saved] : [] } });
     if (path === api && method === "POST") {
       const body = request.postDataJSON();
       creates.push(body);
@@ -188,6 +187,13 @@ test("library and article uploads preserve draft identity, placement, and map", 
   };
   await mount();
   await page.getByRole("button", { name: "+ Add", exact: true }).click();
+  await page.getByRole("dialog").waitFor();
+  await page.locator('[data-rge-map-toggle="true"]').click();
+  await page.getByRole("button", { name: en.rgeMap.expand, exact: true }).click();
+  await page.getByRole("dialog", { name: en.rgeMap.title, exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: en.rgeMap.title, exact: true }).waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("dialog").count(), 1);
   const openLibrary = () => page.getByText(/^Cover photo & media library/).click();
   const upload = page.getByRole("button", { name: "Upload to library" });
   const choose = page.getByRole("button", { name: "Choose photo and create draft" });
@@ -318,6 +324,7 @@ test("library and article uploads preserve draft identity, placement, and map", 
   assert.equal(await inlineFigure.getAttribute("data-photo-width"), "40");
   assert.equal(await inlineFigure.locator("figcaption").textContent(), "Shaded walk near the park");
 
+  await page.getByRole("button", { name: en.rgeNeighborhood.close, exact: true }).click();
   await page.getByRole("button", { name: "+ Add", exact: true }).click();
   await page.getByRole("button", { name: "Insert image", exact: true }).click();
   await page.getByRole("region", { name: "Choose article image" })
@@ -366,5 +373,43 @@ test("library and article uploads preserve draft identity, placement, and map", 
     await page.getByTestId("fixture-toast").getByText(dictionary.rgeNeighborhoodErrors.imageType, { exact: true }).waitFor();
     await page.evaluate(async () => { await (window as any).__changeUploadLocale("en"); });
     assert.deepEqual(await articleShape(), ["P", "H3", "FIGURE", "P"]);
+  }
+
+  extraPages = Array.from({ length: 70 }, (_, index) => ({
+    ...saved!, id: `fixture-${index}`, name: `Example neighborhood ${index}`, city: "Miami", state: "Florida",
+  }));
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await mount();
+  const edit = page.getByRole("button", { name: /^Edit Palm Gardens/ });
+  await edit.scrollIntoViewIfNeeded();
+  const listScroll = await page.evaluate(() => window.scrollY);
+  assert.ok(listScroll > 500);
+  await edit.click();
+  const dialog = page.getByRole("dialog", { name: "Palm Gardens" });
+  await dialog.waitFor();
+  assert.equal(await dialog.getByRole("button", { name: en.rgeNeighborhood.saveDraft }).isVisible(), true);
+  assert.equal(await dialog.getByRole("link", { name: en.rgeNeighborhood.previewSaved }).isVisible(), true);
+  await dialog.locator('[data-rge-neighborhood-editor="true"]').evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  assert.ok(await dialog.locator('[data-rge-neighborhood-editor="true"]').evaluate((node) => node.scrollTop) > 0);
+  await dialog.getByRole("button", { name: en.rgeNeighborhood.close }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.waitForFunction((scroll) => window.scrollY === scroll, listScroll);
+
+  for (const [lang, dictionary] of Object.entries({ en, es, he })) {
+    await page.setViewportSize({ width: lang === "en" ? 1000 : 390, height: 750 });
+    await page.evaluate(async locale => { await (window as any).__changeUploadLocale(locale); }, lang);
+    const search = page.getByRole("searchbox", { name: dictionary.rgeNeighborhood.searchPages });
+    await search.fill("Miami Florida 63");
+    assert.equal(await page.getByText("Example neighborhood 63", { exact: false }).count(), 1);
+    assert.equal(await edit.count(), 0);
+    await search.fill("no-such-neighborhood");
+    await page.getByText(dictionary.rgeNeighborhood.noSearchResults, { exact: true }).waitFor();
+    await search.fill("Palm Gardens Fort Lauderdale");
+    await page.locator('button[title="' + dictionary.rgeNeighborhood.edit + '"]').click();
+    await dialog.waitFor();
+    assert.equal(await dialog.getAttribute("dir"), lang === "he" ? "rtl" : "ltr");
+    const panel = await dialog.boundingBox();
+    assert.ok(panel && panel.width <= (lang === "en" ? 1000 : 390));
+    await dialog.getByRole("button", { name: dictionary.rgeNeighborhood.close }).click();
   }
 });

@@ -49,6 +49,78 @@ test("Find neighborhood falls back to Google Places geography when Geocoding is 
     "the cached response must preserve neighborhood vs approximate city status");
 });
 
+test("Sand Lake Hills exhausts precise searches before using a downtown Orlando result", async () => {
+  const input = { ...query, name: "Sand Lake Hills", postalCode: "32819" };
+  const calls: string[] = [];
+  const fetchFn: typeof fetch = async (resource, init) => {
+    const url = new URL(String(resource));
+    if (url.pathname.endsWith("geocode/json")) {
+      assert.equal(url.searchParams.get("components"), "country:US");
+      calls.push(url.searchParams.get("address") ?? "");
+      return json({ status: "OK", results: [{
+        types: ["locality"], partial_match: true, geometry: { location: { lat: 28.5383, lng: -81.3792 } },
+      }] });
+    }
+    const { textQuery } = JSON.parse(String(init?.body));
+    calls.push(textQuery);
+    if (!textQuery.includes("residential community")) return json({ places: [] });
+    return json({ places: [{
+      displayName: { text: "Sand Lake Hills Subdivision" }, types: ["housing_complex"],
+      addressComponents: [
+        { types: ["country"], shortText: "US" },
+        { types: ["administrative_area_level_1"], longText: "Georgia" },
+      ],
+      location: { latitude: 33.7, longitude: -84.4 },
+    }, {
+      displayName: { text: "Sand Lake Hills Subdivision" }, types: ["housing_complex"],
+      addressComponents: [
+        { types: ["country"], shortText: "US" },
+        { types: ["administrative_area_level_1"], longText: "Florida", shortText: "FL" },
+        { types: ["postal_code"], longText: "32819" },
+      ],
+      location: { latitude: 28.45, longitude: -81.49 },
+    }] });
+  };
+  assert.deepEqual(await findNeighborhoodMapLocation(input, "test-key", fetchFn), {
+    location: { latitude: 28.45, longitude: -81.49, precision: "neighborhood" }, unavailable: false,
+  });
+  assert.deepEqual(calls, [
+    "Sand Lake Hills, Orlando, Florida, 32819, US",
+    "Sand Lake Hills, Orlando, Florida, 32819, US",
+    "Sand Lake Hills residential community, Orlando, Florida, 32819, US",
+  ]);
+});
+
+test("named neighborhood aliases retain international context and a bounded city fallback", async () => {
+  const input = { name: "Neve Tzedek (נווה צדק)", city: "Tel Aviv", state: "Tel Aviv", country: "IL" };
+  const calls: string[] = [];
+  const fetchFn: typeof fetch = async (resource, init) => {
+    const url = new URL(String(resource));
+    const textQuery = init?.body ? JSON.parse(String(init.body)).textQuery : url.searchParams.get("address");
+    calls.push(textQuery);
+    if (textQuery.startsWith("נווה צדק")) return json({ places: [{
+      displayName: { text: "נווה צדק" }, types: ["neighborhood"],
+      addressComponents: [
+        { types: ["country"], shortText: "IL" },
+        { types: ["administrative_area_level_1"], longText: "Tel Aviv District" },
+      ],
+      location: { latitude: 32.061, longitude: 34.765 },
+    }] });
+    return init?.body ? json({ places: [] }) : json({ status: "ZERO_RESULTS" });
+  };
+  assert.deepEqual((await findNeighborhoodMapLocation(input, "test-key", fetchFn)).location,
+    { latitude: 32.061, longitude: 34.765, precision: "neighborhood" });
+  assert.equal(calls.length, 3);
+
+  let misses = 0;
+  const missing: typeof fetch = async (_resource, init) => {
+    misses++;
+    return init?.body ? json({ places: [] }) : json({ status: "ZERO_RESULTS" });
+  };
+  assert.equal((await findNeighborhoodMapLocation(input, "test-key", missing)).location, null);
+  assert.equal(misses, 5);
+});
+
 test("Find neighborhood discloses an approximate city center rather than inventing a neighborhood", async () => {
   const fetchFn = (async (resource: RequestInfo | URL, init?: RequestInit) => {
     const url = String(resource);
@@ -84,7 +156,7 @@ test("street-level geocoding results fall through to geographic lookup", async (
     }] });
   };
   const result = await findNeighborhoodMapLocation(query, "test-key", fetchFn);
-  assert.deepEqual(decisions, ["Doctor Phillips, Orlando, Florida, US", "Places", "Orlando, Florida, US"]);
+  assert.deepEqual(decisions, ["Doctor Phillips, Orlando, Florida, US", "Places", "Places", "Orlando, Florida, US"]);
   assert.deepEqual(result.location, { latitude: 28.5, longitude: -81.4, precision: "city" });
 });
 
