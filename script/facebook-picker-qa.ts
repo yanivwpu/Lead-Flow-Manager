@@ -75,7 +75,24 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "text/plain" });
       return res.end("qa-picker");
     }
-    if (req.method === "POST" && req.headers.origin !== origin) return html(res, "<p>Forbidden.</p>", 403);
+    // Browsers can send Origin: null on a navigational POST from a
+    // no-referrer document. Only the clean form page needs same-origin policy.
+    if (req.method === "GET" && url.pathname === "/") {
+      res.setHeader("Referrer-Policy", "same-origin");
+    }
+    if (req.method === "POST" && req.headers.origin !== origin) {
+      if (url.pathname === "/unlock") {
+        const supplied = req.headers.origin;
+        console.info("QA unlock origin rejected", {
+          origin: supplied === undefined ? "missing" : supplied === "null" ? "null" : "mismatch",
+          externalHostMatches: req.headers.host === new URL(origin).host,
+          forwardedHostMatches: req.headers["x-forwarded-host"] === new URL(origin).host,
+          proxyUsesHttps: req.headers["x-forwarded-proto"] === "https",
+          sameOriginFetch: req.headers["sec-fetch-site"] === "same-origin",
+        });
+      }
+      return html(res, "<p>Forbidden.</p>", 403);
+    }
     if (!configured) return html(res, "<p>Awaiting secure QA configuration.</p>", 503);
     const cookie = (req.headers.cookie ?? "").split(";").map(part => part.trim()).find(part => part.startsWith(cookieName + "="));
     const sessionId = cookie?.slice(cookieName.length + 1);
@@ -151,6 +168,27 @@ if (process.env.RAILWAY_ENVIRONMENT_NAME === "qa") {
     void fetch(url, { redirect: "error", signal: AbortSignal.timeout(8000) })
       .then(response => console.info("QA ingress probe", { status: response.status }))
       .catch(() => console.info("QA ingress probe unavailable"));
+    // These synthetic requests never use the real QA key. Classify only which
+    // guard replied and whether Railway preserved the null Origin header.
+    if (configured) {
+      for (const probeOrigin of [origin, "null"]) {
+        void fetch(new URL("/unlock", origin), {
+          method: "POST",
+          headers: { Origin: probeOrigin },
+          body: new URLSearchParams({ key: nonce() }),
+          redirect: "error",
+          signal: AbortSignal.timeout(8000),
+        }).then(async response => {
+          const body = await response.text();
+          console.info("QA unlock ingress check", {
+            test: probeOrigin === origin ? "configured-origin" : "null-origin",
+            status: response.status,
+            reachedAccessKeyCheck: body.includes("Access denied."),
+            blockedAtOriginCheck: body.includes("Forbidden."),
+          });
+        }).catch(() => console.info("QA unlock ingress check unavailable"));
+      }
+    }
   }, 12_000);
   probe.unref();
 }
