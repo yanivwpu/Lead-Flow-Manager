@@ -124,6 +124,15 @@ export function ConnectMetaFbIgWizard({
   existingInstagramAccountId,
 }: ConnectMetaFbIgWizardProps) {
   const { t, i18n } = useTranslation();
+  const discoveryMessages = {
+    noPages: t("integrationSettings.facebookDiscovery.noPages"),
+    missingPermissions: t("integrationSettings.facebookDiscovery.missingPermissions"),
+    declinedPermissions: t("integrationSettings.facebookDiscovery.declinedPermissions"),
+    incomplete: t("integrationSettings.facebookDiscovery.incomplete"),
+    metaFailure: t("integrationSettings.facebookDiscovery.metaFailure"),
+    workspaceConflict: t("integrationSettings.facebookDiscovery.workspaceConflict"),
+    webhookFailure: t("integrationSettings.facebookDiscovery.webhookFailure"),
+  };
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const isFacebook = channel === "facebook";
@@ -260,7 +269,7 @@ export function ConnectMetaFbIgWizard({
           : result.failedAt === "webhook" ? "webhookFailure"
           : "metaFailure";
         throw new Error(isFacebook
-          ? t(`integrationSettings.facebookDiscovery.${key}`)
+          ? discoveryMessages[key]
           : result.error || "Connection could not be completed");
       }
     } catch (e: any) {
@@ -462,7 +471,7 @@ export function ConnectMetaFbIgWizard({
               <div role="status" className="flex gap-2 rounded-lg border border-amber-100 bg-amber-50 p-3 text-start text-xs text-amber-800">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <div className="space-y-2">
-                  {discoveryIssues.map(issue => <p key={issue}>{t(`integrationSettings.facebookDiscovery.${issue}`)}</p>)}
+                  {discoveryIssues.map(issue => <p key={issue}>{discoveryMessages[issue]}</p>)}
                 </div>
               </div>
             )}

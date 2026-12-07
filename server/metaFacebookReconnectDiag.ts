@@ -3,7 +3,7 @@
  * Emits JSON lines to stdout for Railway — never logs raw tokens or token-bearing URLs.
  */
 
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 
 export const FB_RECONNECT_DIAG_TAG = "[FB_RECONNECT_DIAG]";
 
@@ -15,13 +15,6 @@ export type MetaErrorSanitized = {
   fbtraceId: string | null;
   message: string | null;
 };
-
-/** Short one-way fingerprint — never reversible to the token. */
-export function facebookTokenFingerprint(token: unknown): string | null {
-  const t = typeof token === "string" ? token.trim() : "";
-  if (!t) return null;
-  return createHash("sha256").update(t).digest("hex").slice(0, 12);
-}
 
 export function newFacebookReconnectCorrelationId(): string {
   return `fbrec_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;

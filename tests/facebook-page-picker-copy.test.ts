@@ -34,7 +34,7 @@ run("explains authorized-only Page list and missing-Page recovery", () => {
   assert.ok(wizard.includes("Only Facebook Pages authorized for WhachatCRM appear here."));
   assert.ok(wizard.includes("Missing a Page?"));
   assert.ok(wizard.includes("Authorize additional Facebook Pages"));
-  assert.match(wizard, /facebookDiscovery\.\$\{issue\}/);
+  assert.match(wizard, /discoveryMessages\[issue\]/);
   assert.match(en.integrationSettings.facebookDiscovery.noPages, /no authorized Pages/);
   assert.ok(wizard.includes("All current and future Pages"));
   assert.ok(wizard.includes("Granting access to multiple Pages does not connect all of them"));

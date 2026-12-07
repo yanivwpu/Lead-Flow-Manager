@@ -15,7 +15,6 @@ import {
   isFacebookPsidShapedId,
 } from "@shared/facebookContactNaming";
 import {
-  facebookTokenFingerprint,
   sanitizeMetaError,
 } from "./metaFacebookReconnectDiag";
 
@@ -205,7 +204,6 @@ export async function fetchFacebookSenderProfile(
     conversationId: ctx.conversationIdForLog ?? null,
     messageMid: ctx.messageMid ?? null,
     tokenPresent: true,
-    tokenFingerprint: facebookTokenFingerprint(token),
     graphApiVersion: GRAPH_VERSION,
     requestedFields: USER_PROFILE_FIELDS.split(","),
   });

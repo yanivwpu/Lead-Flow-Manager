@@ -19,7 +19,6 @@ import {
 import { fetchFacebookSenderProfile } from "./facebookSenderProfile";
 import { notifyUser } from "./presence";
 import { storage } from "./storage";
-import { facebookTokenFingerprint } from "./metaFacebookReconnectDiag";
 
 const DEFAULT_RETRY_DELAYS_MS = [0, 5_000, 25_000] as const; // 3 attempts max
 
@@ -141,7 +140,6 @@ async function applyEnrichmentOnce(
     contactId: params.contactId,
     conversationId: params.conversationId,
     tokenPresent: Boolean(params.pageAccessToken),
-    tokenFingerprint: facebookTokenFingerprint(params.pageAccessToken),
     messageMidPresent: Boolean(messageMid),
   });
 

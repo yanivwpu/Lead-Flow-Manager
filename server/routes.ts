@@ -5297,7 +5297,6 @@ export async function registerRoutes(
       const {
         newFacebookReconnectCorrelationId,
         logFacebookReconnectDiag,
-        facebookTokenFingerprint,
         graphErrorForDiag,
       } = await import("./metaFacebookReconnectDiag");
       const correlationId = pending.correlationId || newFacebookReconnectCorrelationId();
@@ -5336,12 +5335,10 @@ export async function registerRoutes(
       {
         const priorFb = await storage.getChannelSetting(req.user.id, channel);
         const priorCfg = (priorFb?.config || {}) as Record<string, unknown>;
-        const selectedTokenFp = facebookTokenFingerprint(page.accessToken);
-        const pageTokenFps = (pending.pages || []).map((p: any) => ({
+        const oauthPages = pending.pages.map(p => ({
           pageId: String(p?.id || ""),
           pageName: String(p?.name || "").slice(0, 80),
           tokenPresent: Boolean(p?.accessToken),
-          tokenFingerprint: facebookTokenFingerprint(p?.accessToken),
         }));
         logFacebookReconnectDiag("connect_page_selected", {
           correlationId,
@@ -5353,8 +5350,7 @@ export async function registerRoutes(
           previousStoredPageName: priorCfg.pageName ?? null,
           previousTokenPresent: Boolean(priorCfg.accessToken || priorCfg.pageAccessToken),
           previousIsConnected: priorFb?.isConnected ?? null,
-          oauthPages: pageTokenFps,
-          selectedTokenFingerprint: selectedTokenFp,
+          oauthPages,
           selectedTokenSource: "oauth_session_page.access_token",
         });
       }
@@ -5385,7 +5381,7 @@ export async function registerRoutes(
       const cryptoMod = await import("crypto");
       const verifyTokenRaw = cryptoMod
         .createHmac("sha256", process.env.SESSION_SECRET || "whachat-fb-verify-salt")
-        .update(`${req.user.id}:${channel}`)
+        .update(channel === "facebook" ? `${req.user.id}:facebook` : `${req.user.id}:instagram`)
         .digest("hex")
         .slice(0, 32);
 
@@ -5486,7 +5482,6 @@ export async function registerRoutes(
             storedPageId,
             storedPageName,
             tokenPresent: Boolean(savedTok),
-            tokenFingerprint: facebookTokenFingerprint(savedTok),
             graphReturnedPageId,
             graphReturnedPageName,
             idExactMatch,
@@ -6286,7 +6281,7 @@ export async function registerRoutes(
               isOptionalFacebookPageMetadataProbeError,
               messengerPageVerifiedWithoutMetadataRead,
             } = await import("@shared/facebookPageHealthMessage");
-            const { graphErrorForDiag, logFacebookReconnectDiag, facebookTokenFingerprint } =
+            const { graphErrorForDiag, logFacebookReconnectDiag } =
               await import("./metaFacebookReconnectDiag");
 
             const [tokenRes, pageRes, subRes] = await Promise.all([
@@ -6449,7 +6444,6 @@ export async function registerRoutes(
                 storedPageId: pageId,
                 storedPageName: cfg?.pageName ?? null,
                 tokenPresent: Boolean(accessToken),
-                tokenFingerprint: facebookTokenFingerprint(accessToken),
                 graphReturnedPageId: pageJson?.id != null ? String(pageJson.id) : null,
                 graphReturnedPageName:
                   typeof pageJson?.name === "string" ? pageJson.name.slice(0, 80) : null,
@@ -7630,7 +7624,7 @@ export async function registerRoutes(
 
       // #region agent log
       {
-        const { logFacebookReconnectDiag, facebookTokenFingerprint } = await import(
+        const { logFacebookReconnectDiag } = await import(
           "./metaFacebookReconnectDiag"
         );
         logFacebookReconnectDiag("facebook_disconnect", {
@@ -7646,9 +7640,6 @@ export async function registerRoutes(
             pageId: beforeCfg.pageId ?? null,
             pageName: beforeCfg.pageName ?? null,
             tokenPresent: Boolean(beforeCfg.accessToken || beforeCfg.pageAccessToken),
-            tokenFingerprint: facebookTokenFingerprint(
-              beforeCfg.accessToken || beforeCfg.pageAccessToken,
-            ),
             isConnected: beforeFb?.isConnected ?? null,
             isEnabled: beforeFb?.isEnabled ?? null,
             configKeyCount: Object.keys(beforeCfg).length,
