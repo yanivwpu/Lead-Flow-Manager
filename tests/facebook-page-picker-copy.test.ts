@@ -34,7 +34,8 @@ run("explains authorized-only Page list and missing-Page recovery", () => {
   assert.ok(wizard.includes("Only Facebook Pages authorized for WhachatCRM appear here."));
   assert.ok(wizard.includes("Missing a Page?"));
   assert.ok(wizard.includes("Authorize additional Facebook Pages"));
-  assert.ok(wizard.includes("No authorized Facebook Pages were returned."));
+  assert.match(wizard, /discoveryMessages\[issue\]/);
+  assert.match(en.integrationSettings.facebookDiscovery.noPages, /no authorized Pages/);
   assert.ok(wizard.includes("All current and future Pages"));
   assert.ok(wizard.includes("Granting access to multiple Pages does not connect all of them"));
   assert.ok(wizard.includes("Showing {pages.length} authorized Page"));
@@ -45,7 +46,7 @@ run("explains personal Facebook login versus Page Messenger before authorization
   assert.equal(en.integrationSettings.facebookPageRequired, "A Facebook Page is required for Messenger");
   assert.ok(en.integrationSettings.facebookPageHelp.includes("messages sent to your selected Facebook Page"));
   assert.ok(en.integrationSettings.facebookPageHelp.includes("not messages sent to your personal profile"));
-  assert.ok(wizard.includes("Personal Messenger conversations cannot be connected."));
+  assert.match(wizard, /t\("integrationSettings.facebookPageHelp"\)/);
   assert.match(wizard, /t\("integrationSettings.facebookReturn"\)/);
   assert.ok(en.integrationSettings.facebookReturn.includes("After creating your Page, return here"));
   // Verify the complete trusted destination, not a URL substring.
@@ -59,7 +60,7 @@ run("explains personal Facebook login versus Page Messenger before authorization
   assert.ok(wizard.includes('target="_blank"'));
   assert.ok(wizard.includes('rel="noopener noreferrer"'));
   assert.ok(wizard.includes("{isFacebook && ("));
-  assert.ok(wizard.includes('onClick={() => setStage("idle")}'));
+  assert.match(wizard, /handleConnect\(discoveryIssues\.includes\("declinedPermissions"\)\)/);
   assert.ok(wizard.includes("data-testid=\"button-connect-meta-oauth\""));
 });
 

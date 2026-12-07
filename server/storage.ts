@@ -445,6 +445,8 @@ export interface IStorage {
   // Channel settings methods
   getChannelSettings(userId: string): Promise<ChannelSetting[]>;
   getChannelSetting(userId: string, channel: Channel): Promise<ChannelSetting | undefined>;
+  facebookPageConnectedElsewhere(userId: string, pageId: string): Promise<boolean>;
+  saveFacebookOAuthConnection(userId: string, channelConfig: Record<string, string>, integration: Pick<InsertIntegration, "name" | "config">): Promise<boolean>;
   upsertChannelSetting(userId: string, channel: Channel, updates: Partial<ChannelSetting>): Promise<ChannelSetting>;
   
   // AI Brain methods
@@ -3500,6 +3502,51 @@ export class DbStorage implements IStorage {
         eq(channelSettings.channel, channel)
       ));
     return result[0];
+  }
+
+  private facebookPageConflict(userId: string, pageId: string) {
+    return and(
+      ne(channelSettings.userId, userId),
+      eq(channelSettings.channel, "facebook"),
+      eq(channelSettings.isConnected, true),
+      sql`coalesce(${channelSettings.config}->>'pageId', ${channelSettings.config}->>'page_id') = ${pageId}`,
+    );
+  }
+
+  async facebookPageConnectedElsewhere(userId: string, pageId: string): Promise<boolean> {
+    const rows = await db.select({ id: channelSettings.id }).from(channelSettings)
+      .where(this.facebookPageConflict(userId, pageId)).limit(1);
+    return rows.length > 0;
+  }
+
+  async saveFacebookOAuthConnection(userId: string, channelConfig: Record<string, string>, integration: Pick<InsertIntegration, "name" | "config">): Promise<boolean> {
+    return db.transaction(async tx => {
+      // Serialize OAuth claims by Page and connection writes by workspace.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`facebook-page:${channelConfig.pageId}`}, 0))`);
+      const [conflict] = await tx.select({ id: channelSettings.id }).from(channelSettings)
+        .where(this.facebookPageConflict(userId, channelConfig.pageId)).limit(1);
+      if (conflict) return false;
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+      const channelFilter = and(eq(channelSettings.userId, userId), eq(channelSettings.channel, "facebook"));
+      const [current] = await tx.select({ id: channelSettings.id }).from(channelSettings).where(channelFilter);
+      const settings = { isConnected: true, isEnabled: true, config: channelConfig };
+      if (current) {
+        await tx.update(channelSettings).set({ ...settings, updatedAt: new Date() })
+          .where(eq(channelSettings.id, current.id));
+      } else {
+        await tx.insert(channelSettings).values({ ...settings, userId, channel: "facebook" });
+      }
+
+      const type = "meta_facebook";
+      const integrationFilter = and(eq(integrations.userId, userId), eq(integrations.type, type), eq(integrations.isActive, true));
+      const [existing] = await tx.select({ id: integrations.id }).from(integrations).where(integrationFilter);
+      if (existing) {
+        await tx.update(integrations).set({ config: integration.config }).where(eq(integrations.id, existing.id));
+      } else {
+        await tx.insert(integrations).values({ ...integration, userId, type, isActive: true });
+      }
+      return true;
+    });
   }
 
   async upsertChannelSetting(userId: string, channel: Channel, updates: Partial<ChannelSetting>): Promise<ChannelSetting> {
