@@ -45,14 +45,16 @@ async function readGraph<T>(url: URL, token: string, discoveryDeadline: AbortSig
   }
 }
 
+interface FacebookPermissionAudit {
+  businessManagementOnToken: boolean;
+  businessManagementStatus: "granted" | "declined" | "missing" | "unverified";
+  granularPageTargetCounts: Partial<Record<string, number>>;
+}
+
 export async function discoverFacebookPages(userToken: string): Promise<{
   pages: MetaPage[];
   issues: FacebookDiscoveryIssue[];
-  permissionAudit?: {
-    businessManagementOnToken: boolean;
-    businessManagementStatus: "granted" | "declined" | "missing" | "unverified";
-    granularPageTargetCounts: Partial<Record<string, number>>;
-  };
+  permissionAudit?: FacebookPermissionAudit;
 }> {
   const discoveryDeadline = AbortSignal.timeout(25_000);
   const base = getMetaGraphApiBase();
@@ -92,10 +94,10 @@ export async function discoverFacebookPages(userToken: string): Promise<{
   const granularPageGrants = (Array.isArray(token.granular_scopes) ? token.granular_scopes : [])
     .filter(grant => PAGE_PERMISSIONS.includes(grant?.scope) && Array.isArray(grant.target_ids));
   const businessStatus = statuses.get(BUSINESS_PERMISSION);
-  const permissionAudit = {
+  const permissionAudit: FacebookPermissionAudit = {
     businessManagementOnToken: token.scopes.includes(BUSINESS_PERMISSION),
     businessManagementStatus: businessStatus === "granted" || businessStatus === "declined" ? businessStatus
-      : Array.isArray(permissions?.data) && !permissions.paging?.next ? "missing" as const : "unverified" as const,
+      : Array.isArray(permissions?.data) && !permissions.paging?.next ? "missing" : "unverified",
     granularPageTargetCounts: Object.fromEntries(granularPageGrants.map(grant => [grant.scope, grant.target_ids!.length])),
   };
 
