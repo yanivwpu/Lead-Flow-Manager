@@ -87,6 +87,8 @@ export interface AIComposerProps {
   };
   onChange: (val: string, meta?: ComposerDraftMeta) => void;
   onSend: () => void;
+  onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
+  attachmentUploading?: boolean;
   /** Direct send callback for Auto mode — bypasses controlled state */
   onAutoSend?: (message: string, meta?: { idempotencyKey?: string; sendAttemptId?:string; replyRevision?:string; aiEpoch?:number }) => void;
   aiEnabled: boolean;
@@ -174,6 +176,8 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
   propertyOutreach,
   onChange,
   onSend,
+  onPaste,
+  attachmentUploading = false,
   onAutoSend,
   aiEnabled,
   hasFullAIBrain = false,
@@ -916,7 +920,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
     }
   };
 
-  const canSend = replyStateReady && (propertyOutreach
+  const canSend = replyStateReady && !attachmentUploading && (propertyOutreach
     ? !propertyOutreach.pending && !hasPendingAttachment
     : value.trim().length > 0 || !!hasPendingAttachment);
 
@@ -1143,6 +1147,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
             value={value}
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
+            onPaste={e => { if (!e.currentTarget.readOnly) onPaste?.(e); }}
             onBlur={() => setTyping && setTyping(false)}
             readOnly={!replyStateReady || (propertyOutreach ? propertyOutreach.pending : isSuggestMode && isDrafting)}
             maxLength={propertyOutreach ? 600 : undefined}

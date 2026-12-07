@@ -19,7 +19,7 @@ import {
   carouselDefaultMediaUrlsForLivePreview,
   type TemplateCarouselDefaultMediaMap,
 } from "@shared/metaTemplateSend";
-import { waUploadFileSizeCheck, waUploadTooLargeMessage } from "@shared/whatsappMediaLimits";
+import { waMaxSizeLabelMb, waUploadFileSizeCheck, waUploadTooLargeMessage } from "@shared/whatsappMediaLimits";
 import { shouldBlockListingRecommendationMissingText } from "@shared/inboxComposerAttachmentGuard";
 import { Link, useRoute, useLocation, useSearch } from "wouter";
 import { useAuth } from "@/lib/auth-context";
@@ -997,6 +997,13 @@ export function UnifiedInbox() {
     attachmentSource: "manual_upload" | "listing_recommendation";
   } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const attachmentScopeRef = useRef<symbol | undefined>(undefined);
+  const attachmentUploadRef = useRef<AbortController | null>(null);
+  const manualSendLockRef = useRef(false);
+  const previewUrl = pendingFile?.localPreview;
+  useEffect(() => {
+    if (previewUrl?.startsWith("blob:")) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
   /** Inline hint under composer (replaces toast for picker / type validation). */
   const [filePickerHint, setFilePickerHint] = useState<string | null>(null);
 
@@ -1032,14 +1039,6 @@ export function UnifiedInbox() {
     }
     return `/app/inbox/${contactId}`;
   }, []);
-
-  useEffect(() => {
-    setFilePickerHint(null);
-    setPendingFile((prev) => {
-      if (prev?.localPreview) URL.revokeObjectURL(prev.localPreview);
-      return null;
-    });
-  }, [selectedContactId, selectedConversationId]);
 
   const propertyOutreach = usePropertyOutreach(selectedContactId, selectedConversationId,
     () => toast({ title: inboxText("inboxUi.propertyApprovalFailed"), variant: "destructive" }));
@@ -1758,7 +1757,7 @@ export function UnifiedInbox() {
   /** Conversation actually being viewed — same as selection primary (sticky-aware). */
   const viewedConversation = primaryConversation;
 
-  /** Single source for POST /send `channel`: mirrors header label each render; mutation reads at request time. */
+  /** Mirrors the displayed channel. Media sends capture it before the mutation starts. */
   const displayedOutboundChannelRef = useRef<Channel | undefined>(undefined);
   const contactReachableChannelsRef = useRef<Channel[]>([]);
   displayedOutboundChannelRef.current = activeChannel;
@@ -1766,6 +1765,17 @@ export function UnifiedInbox() {
 
   const isWhatsAppContact = activeChannel === 'whatsapp';
   const isEmailChannel = activeChannel === 'email';
+  useLayoutEffect(() => {
+    attachmentScopeRef.current = Symbol();
+    setPendingFile(null);
+    setFilePickerHint(null);
+    setIsUploading(false);
+    return () => {
+      attachmentScopeRef.current = undefined;
+      attachmentUploadRef.current?.abort();
+      attachmentUploadRef.current = null;
+    };
+  }, [user?.id, selectedContactId, selectedConversationId, activeConversationId, activeChannel, composerScopeKey]);
   const conversationLayoutMode = resolveConversationLayoutMode(activeChannel);
   const inboxScrollMode = resolveInboxScrollMode(activeChannel);
   inboxScrollModeRef.current = inboxScrollMode;
@@ -2396,8 +2406,10 @@ export function UnifiedInbox() {
       coordination?: ReturnType<typeof collaboration.prepare>;
       idempotencyKey?: string;
       emailSubject?: string;
+      attachmentScope?: symbol;
+      attachmentChannel?: Channel;
     }) => {
-      const channel = clampOutboundChannel(
+      const channel = data.attachmentChannel ?? clampOutboundChannel(
         displayedOutboundChannelRef.current,
         contactReachableChannelsRef.current
       );
@@ -2555,7 +2567,13 @@ export function UnifiedInbox() {
     },
     onSuccess: (_result,data)=>{
       if(data.source!=="ai_auto")collaboration.sent(data.coordination);
-      if(data.source!=="ai_auto"&&data.coordination?.storageKey===collaboration.storageKey&&messageInputRef.current===data.content){setMessageInput("");if(composerScopeKey)clearComposerDraft(composerScopeKey,"manual");setPendingFile(null);}
+      if (data.source === "ai_auto" || data.coordination?.storageKey !== collaboration.storageKey ||
+          (data.attachmentScope && data.attachmentScope !== attachmentScopeRef.current)) return;
+      if (data.mediaUrl) setPendingFile(file => file?.mediaUrl === data.mediaUrl ? null : file);
+      if (messageInputRef.current === data.content) {
+        setMessageInput("");
+        if (composerScopeKey) clearComposerDraft(composerScopeKey, "manual");
+      }
     },
     onError: (error: Error, data, context) => {
       const code=(error as any).sendPayload?.code;
@@ -2568,6 +2586,8 @@ export function UnifiedInbox() {
       const isReplyWindow = isMetaReplyWindowExpiredError(errMsg);
       const isMediaValidation = isMediaChannelValidationError(errMsg);
       const isAutomatedAutoSend = isAutomatedInboxSendSource(data.source);
+      const isCurrentAttachment = data.attachmentScope !== undefined &&
+        data.attachmentScope === attachmentScopeRef.current;
 
       if (isAutomatedAutoSend) {
         if (context?.conversationId) {
@@ -2591,6 +2611,7 @@ export function UnifiedInbox() {
       }
 
       if (isReplyWindow && context?.conversationId) {
+        if (isCurrentAttachment) setFilePickerHint(inboxText("inboxUi.replyWindowUseTemplate"));
         const messagesKey = ["/api/conversations", context.conversationId, "messages"] as const;
         queryClient.setQueryData<Message[]>(messagesKey, (old) =>
           (old ?? []).filter((m) => !(m.id.startsWith("optimistic-") && m.status === "sending"))
@@ -2598,7 +2619,7 @@ export function UnifiedInbox() {
         if (context.previousInbox !== undefined) {
           queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
-        if (data.contactId === selectedContactId) {
+        if (data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
         }
         void queryClient.invalidateQueries({ queryKey: messagesKey });
@@ -2637,18 +2658,11 @@ export function UnifiedInbox() {
         if (context.previousInbox !== undefined) {
           queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
-        if (data.contactId === selectedContactId) {
+        if (data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
         }
-        if (data.mediaUrl && data.mediaType) {
-          setPendingFile({
-            localPreview: data.mediaUrl,
-            mediaUrl: data.mediaUrl,
-            mediaType: String(data.mediaType),
-            mediaFilename: data.mediaFilename || "Attachment",
-            mimeType: "",
-            attachmentSource: "manual_upload",
-          });
+        if (isCurrentAttachment && data.mediaType === "image") {
+          setFilePickerHint(inboxText("inboxUi.imageSendRejected"));
         }
         setTimeout(() => {
           justSentRef.current = true;
@@ -2684,7 +2698,7 @@ export function UnifiedInbox() {
         if (context.previousInbox !== undefined) {
           queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
-        if (data.contactId === selectedContactId) {
+        if (data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
         }
         setTimeout(() => {
@@ -2695,7 +2709,7 @@ export function UnifiedInbox() {
       }
       toast({
         title: inboxText("inboxUi.messageNotSent"),
-        description: formatOutboundSendErrorDescription(
+        description: data.mediaType === "image" ? inboxText("inboxUi.imageSendFailed") : formatOutboundSendErrorDescription(
           errMsg,
           (error as Error & { sendPayload?: { errorCode?: string } }).sendPayload?.errorCode,
         ),
@@ -2703,6 +2717,7 @@ export function UnifiedInbox() {
       });
     },
     onSettled: (_data, error, vars, context) => {
+      if (vars.source !== "ai_auto") manualSendLockRef.current = false;
       if (!error) {
         setForceNewEmailCompose(false);
         void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-intelligence"] });
@@ -3064,7 +3079,8 @@ export function UnifiedInbox() {
   }, [selectedContactId, updateContactMutation]);
 
   const handleSendMessage = () => {
-    if (sendMessageMutation.isPending || propertyOutreach.isSending) return;
+    if (manualSendLockRef.current || sendMessageMutation.isPending ||
+        attachmentUploadRef.current || propertyOutreach.isSending) return;
     if (propertyOutreach.composer) {
       if (displayedOutboundChannelRef.current !== "whatsapp" || !activeConversationId || pendingFile) {
         toast({ title: inboxText("inboxUi.propertyOutreachWhatsApp"), variant: "destructive" });
@@ -3104,11 +3120,15 @@ export function UnifiedInbox() {
       return;
     }
     setFilePickerHint(null);
+    const outboundChannel = clampOutboundChannel(
+      displayedOutboundChannelRef.current,
+      contactReachableChannelsRef.current
+    );
     if (pendingFile) {
-      const outboundChannel = clampOutboundChannel(
-        displayedOutboundChannelRef.current,
-        contactReachableChannelsRef.current
-      );
+      if (metaComposerWindowNotice?.variant === "expired") {
+        setFilePickerHint(metaComposerWindowNotice.text);
+        return;
+      }
       const docHint = outboundDocumentBlockHint(outboundChannel, pendingFile.mediaType);
       if (docHint) {
         setFilePickerHint(docHint);
@@ -3128,11 +3148,14 @@ export function UnifiedInbox() {
       });
       return;
     }
+    manualSendLockRef.current = true;
     sendMessageMutation.mutate({
       contactId: selectedContactId,
       content: messageInput,
       emailSubject: isEmailChannel ? emailSubject : undefined,
       ...(pendingFile ? {
+        attachmentScope: attachmentScopeRef.current,
+        attachmentChannel: outboundChannel ?? undefined,
         mediaUrl: pendingFile.mediaUrl,
         mediaType: pendingFile.mediaType,
         mediaFilename: pendingFile.mediaFilename,
@@ -3183,22 +3206,28 @@ export function UnifiedInbox() {
     "video/mp4": "video",
   };
 
-  const handleFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (e.target) e.target.value = "";
+  const uploadComposerAttachment = async (file: File, fromClipboard = false) => {
+    if (!selectedContactId || !attachmentScopeRef.current ||
+        attachmentUploadRef.current || manualSendLockRef.current) return;
+    if (fromClipboard && (pendingFile || propertyOutreach.composer)) {
+      setFilePickerHint(inboxText("inboxUi.removeAttachmentBeforePasting"));
+      return;
+    }
     setFilePickerHint(null);
 
     const mediaType = ACCEPTED_TYPES[file.type];
     if (!mediaType) {
       setFilePickerHint(
-        "That file type is not supported here. Use JPEG, PNG, WebP, PDF, MP3, M4A, OGG, or MP4.",
+        fromClipboard ? inboxText("inboxUi.unsupportedPastedImage") :
+          "That file type is not supported here. Use JPEG, PNG, WebP, PDF, MP3, M4A, OGG, or MP4.",
       );
       return;
     }
     const cap = waUploadFileSizeCheck(file.type, file.size);
     if (!cap.ok) {
-      setFilePickerHint(waUploadTooLargeMessage(cap.kind));
+      setFilePickerHint(mediaType === "image"
+        ? inboxText("inboxUi.imageTooLarge", { size: waMaxSizeLabelMb(cap.maxBytes) })
+        : waUploadTooLargeMessage(cap.kind));
       return;
     }
 
@@ -3206,6 +3235,14 @@ export function UnifiedInbox() {
       displayedOutboundChannelRef.current,
       contactReachableChannelsRef.current
     );
+    if (fromClipboard && (!outboundChannel || outboundChannel === "email" || whatsappNotReady)) {
+      setFilePickerHint(inboxText("inboxUi.imageChannelUnavailable"));
+      return;
+    }
+    if (fromClipboard && metaComposerWindowNotice?.variant === "expired") {
+      setFilePickerHint(metaComposerWindowNotice.text);
+      return;
+    }
     const docHint = outboundDocumentBlockHint(outboundChannel, mediaType);
     if (docHint) {
       setFilePickerHint(docHint);
@@ -3217,7 +3254,8 @@ export function UnifiedInbox() {
       return;
     }
 
-    const localPreview = URL.createObjectURL(file);
+    const upload = new AbortController();
+    attachmentUploadRef.current = upload;
     setIsUploading(true);
 
     try {
@@ -3227,25 +3265,51 @@ export function UnifiedInbox() {
         method: "POST",
         credentials: "include",
         body: formData,
+        signal: upload.signal,
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Upload failed");
+      if (!res.ok || !json.mediaUrl) throw new Error(json.error || "Upload failed");
+      if (upload.signal.aborted) return;
       setFilePickerHint(null);
       setPendingFile({
-        localPreview,
+        localPreview: URL.createObjectURL(file),
         mediaUrl: json.mediaUrl,
         mediaType: json.mediaType,
         mediaFilename: json.mediaFilename,
         mimeType: json.mimeType,
         attachmentSource: "manual_upload",
       });
-    } catch (err: any) {
-      URL.revokeObjectURL(localPreview);
-      toast({ title: inboxText("inboxUi.uploadFailed"), description: err.message, variant: "destructive" });
+    } catch (err: unknown) {
+      if (!upload.signal.aborted) {
+        if (fromClipboard) setFilePickerHint(inboxText("inboxUi.pastedImageUploadFailed"));
+        else toast({
+          title: inboxText("inboxUi.uploadFailed"),
+          description: err instanceof Error ? err.message : undefined,
+          variant: "destructive",
+        });
+      }
     } finally {
-      setIsUploading(false);
+      if (attachmentUploadRef.current === upload) {
+        attachmentUploadRef.current = null;
+        setIsUploading(false);
+      }
     }
-  }, [toast]);
+  };
+
+  const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (file) void uploadComposerAttachment(file);
+  };
+
+  const handleComposerPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const { files, items } = event.clipboardData;
+    const image = Array.from(files).find(file => file.type.startsWith("image/")) ??
+      Array.from(items).find(item => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile();
+    if (!image) return;
+    event.preventDefault();
+    void uploadComposerAttachment(image, true);
+  };
 
   const handleSaveToContacts = () => {
     const source = matchedContact || displayContact;
@@ -3685,10 +3749,10 @@ export function UnifiedInbox() {
   }, [diagnosticsActionable, selectedContactId]);
 
   return (
-    <div className="flex flex-1 min-h-0 w-full max-w-full overflow-clip bg-white" data-testid="unified-inbox">
+    <div className="flex flex-1 min-h-0 w-full max-w-full overflow-clip bg-white [container-type:inline-size]" data-testid="unified-inbox">
 
       {/* ── LEFT COLUMN: Conversation List ── */}
-      {!(isMobile && selectedContactId) && <div className="w-full md:w-60 lg:w-64 min-[1200px]:w-80 min-h-0 border-e flex flex-col shrink-0 bg-white dark:bg-gray-900">
+      {!(isMobile && selectedContactId) && <div className="w-full md:w-[clamp(15rem,calc(20cqw+8rem),20rem)] min-h-0 border-e flex flex-col shrink-0 bg-white dark:bg-gray-900">
         {/* Header */}
         <div className="px-3 py-3 md:py-2 border-b border-gray-200">
           <div className="flex items-center gap-2 mb-2">
@@ -5050,7 +5114,7 @@ export function UnifiedInbox() {
             </UnifiedConversationMessagesPane>
 
             {filePickerHint && (
-              <div className="border-t border-amber-100 bg-amber-50/70 px-4 py-2.5 text-xs text-gray-800 flex gap-2 items-start shrink-0">
+              <div role="status" data-testid="inbox-attachment-hint" className="border-t border-amber-100 bg-amber-50/70 px-4 py-2.5 text-xs text-gray-800 flex gap-2 items-start shrink-0">
                 <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden />
                 <span>{filePickerHint}</span>
               </div>
@@ -5058,7 +5122,7 @@ export function UnifiedInbox() {
 
             {/* File preview strip */}
             {(pendingFile || isUploading) && (
-              <div className="border-t border-gray-100 bg-gray-50 px-4 py-2 flex items-center gap-3">
+              <div data-testid="inbox-attachment-preview" className="shrink-0 border-t border-gray-100 bg-gray-50 px-4 py-2 flex items-center gap-3">
                 {isUploading ? (
                   <div className="flex items-center gap-2 text-sm text-gray-500">
                     <Loader2 className="w-4 h-4 animate-spin text-gray-500" />{inboxText("inboxUi.uploading")}</div>
@@ -5084,9 +5148,9 @@ export function UnifiedInbox() {
                       onClick={() => {
                         setPendingFile(null);
                         setFilePickerHint(null);
-                        URL.revokeObjectURL(pendingFile.localPreview);
                       }}
-                      className="ml-auto p-1 rounded-full hover:bg-gray-200 text-gray-500"
+                      className="ms-auto p-1 rounded-full hover:bg-gray-200 text-gray-500"
+                      aria-label={inboxText("inboxUi.removeAttachment")}
                       title={inboxText("inboxUi.removeAttachment")}
                     >
                       <X className="w-4 h-4" />
@@ -5203,6 +5267,8 @@ export function UnifiedInbox() {
               onTemplate={isWhatsAppContact && hasConversation ? handleOpenTemplatePicker : undefined}
               fileInputRef={isEmailChannel ? undefined : fileInputRef}
               handleFileSelect={isEmailChannel ? undefined : handleFileSelect}
+              onPaste={isEmailChannel ? undefined : handleComposerPaste}
+              attachmentUploading={isUploading}
               metaReplyWindowNotice={hasConversation && !isEmailChannel ? metaComposerWindowNotice : null}
               hasPendingAttachment={!!pendingFile && !isEmailChannel}
               onAttachPendingMedia={isEmailChannel ? undefined : attachComposerPendingMedia}
