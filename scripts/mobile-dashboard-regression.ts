@@ -26,11 +26,12 @@ async function fixture(
   page: Page,
   language: string,
   requests: string[],
-  { signedIn = true, allowReply = false, diagnosticsAdmin = false, layout = false, onSocket }: {
+  { signedIn = true, allowReply = false, diagnosticsAdmin = false, layout = false, aiMode = "full_auto", onSocket }: {
     signedIn?: boolean;
     allowReply?: boolean;
     diagnosticsAdmin?: boolean;
     layout?: boolean;
+    aiMode?: "full_auto" | "suggest";
     onSocket?: (socket: WebSocketRoute) => void;
   } = {},
 ) {
@@ -83,7 +84,7 @@ async function fixture(
         ...(diagnosticsAdmin ? { canUseMobileDiagnostics: true } : {}) },
       "/api/subscription": { subscription: { plan: "pro", status: "active", isPaidSubscriber: true }, limits: { ...(layout ? { plan: "pro", effectiveHasAIBrain: true } : {}), conversationsLimit: 1000, conversationsUsed: 1, canSendMessages: false, workflowsEnabled: true, integrationsEnabled: true } },
       ...(layout ? {
-        "/api/ai/settings": { aiMode: "full_auto" },
+        "/api/ai/settings": { aiMode },
         "/api/ai/usage": {
           plan: "pro", hasAIBrain: true, canUseAuto: true, canUseSuggest: true,
           canUseCopilotIntelligence: true, creditsUsed: 0, monthlyLimit: 1000, creditsRemaining: 1000, creditPercent: 0,
@@ -890,7 +891,7 @@ async function verifyInboxClipboard() {
   for (const language of ["en", "es", "he"]) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, serviceWorkers: "block" });
     try {
-      await fixture(page, language, [], { layout: true, allowReply: true });
+      await fixture(page, language, [], { layout: true, allowReply: true, aiMode: "suggest" });
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
       let uploads = 0;
       let failUpload = false;
@@ -1019,7 +1020,10 @@ async function verifyInboxClipboard() {
       await page.getByTestId("button-remove-attachment").click();
 
       await page.getByTestId("composer-ai-mode-suggest").click();
-      await page.waitForFunction(() => !document.querySelector<HTMLTextAreaElement>('[data-testid="input-message"]')?.readOnly);
+      await page.waitForFunction(() => {
+        const input = document.querySelector<HTMLTextAreaElement>('[data-testid="input-message"]');
+        return input && !input.readOnly;
+      });
       await pasteImage("image/png", 32);
       await thumbnail.waitFor();
       assert.equal(await page.getByTestId("composer-ai-mode-suggest").getAttribute("aria-pressed"), "true");
