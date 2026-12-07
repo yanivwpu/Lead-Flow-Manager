@@ -1183,9 +1183,9 @@ export function UnifiedInbox() {
 
   const loadNextInboxPage = useCallback(async () => {
     const state = getRecentPageState();
-    const cursor = state?.cursor;
-    if (!cursor || !queryClient.getQueryData(inboxRecentKey) || pageRequest.current || !sessionAligned ||
+    if (!state?.cursor || !queryClient.getQueryData(inboxRecentKey) || pageRequest.current || !sessionAligned ||
         queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return;
+    const cursor = state.cursor;
     const controller = new AbortController();
     let useLegacy = false;
     setLoadingInboxPage(true);
