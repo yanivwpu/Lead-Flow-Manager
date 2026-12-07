@@ -88,6 +88,11 @@ import {
   type WhatsAppProvider,
 } from "./whatsappService";
 import { storage } from "./storage";
+import { discoverFacebookPages } from "./facebookPageDiscovery";
+import {
+  findMetaOAuthPage, matchMetaOAuthState, metaOAuthSelectionStatus, metaPageDisplay, META_OAUTH_TTL_MS,
+  type MetaOAuthPending, type MetaOAuthState,
+} from "./metaOAuthSession";
 import { evaluateAutomationSendGuard } from "./automationSendGuard";
 import { requireAdmin as requireSalesAdmin } from "./adminAuth";
 import { getWidgetPublicIdForUser, rotateWidgetPublicId } from "./widgetIdentity";
@@ -165,7 +170,6 @@ import {
   findUserByMetaPhoneNumberId,
   getMetaMessageTemplates,
   markMessageAsRead,
-  computeMetaWebhookSignature,
   verifyMetaWebhookSignature,
   decryptCredential as decryptMetaCredential,
   isEncrypted as isMetaEncrypted,
@@ -2585,9 +2589,9 @@ export async function registerRoutes(
       const token = req.query["hub.verify_token"];
       const challenge = req.query["hub.challenge"];
 
-      console.log("Meta webhook verification attempt:", { mode, token });
+      console.log("Meta webhook verification attempt:", { subscribe: mode === "subscribe", tokenPresent: typeof token === "string" && !!token });
 
-      if (mode === "subscribe") {
+      if (mode === "subscribe" && typeof token === "string" && token.length > 0) {
         // Check 1: users table (WhatsApp Meta connections)
         const allUsers = await db.select().from(users).where(eq(users.metaConnected, true));
         const matchingUser = allUsers.find(u => u.metaWebhookVerifyToken === token);
@@ -2615,13 +2619,13 @@ export async function registerRoutes(
           return res.status(200).send(challenge);
         }
 
-        console.warn(`[Webhook Verify] FAILED — token did not match any user or channelSettings record. Token: ${String(token).slice(0, 8)}...`);
+        console.warn("[Webhook Verify] No matching verification token");
       }
 
       console.log("Meta webhook verification failed");
       res.status(403).send("Verification failed");
     } catch (error) {
-      console.error("Meta webhook verification error:", error);
+      console.error("Meta webhook verification failed during credential lookup");
       res.status(500).send("Error");
     }
   });
@@ -2799,54 +2803,9 @@ export async function registerRoutes(
       const globalAppSecret = globalAppSecretRaw?.trim();
       const instagramAppSecretRaw = process.env.INSTAGRAM_APP_SECRET;
       const instagramAppSecret = instagramAppSecretRaw?.trim();
-      const receivedSignatureHash =
-        typeof signature === "string" ? signature.replace(/^sha256=/, "") : "";
       let signatureValid = false;
       let hasSecretToVerify = false;
       let matchedSecretSource: string | null = null;
-
-      let globalComputedSignaturePrefix: string | null = null;
-      if (globalAppSecret) {
-        try {
-          globalComputedSignaturePrefix = computeMetaWebhookSignature(
-            verificationPayload,
-            globalAppSecret
-          ).slice(0, 12);
-        } catch {
-          globalComputedSignaturePrefix = null;
-        }
-      }
-      let instagramComputedSignaturePrefix: string | null = null;
-      if (webhookObjectType === "instagram" && instagramAppSecret) {
-        try {
-          instagramComputedSignaturePrefix = computeMetaWebhookSignature(
-            verificationPayload,
-            instagramAppSecret
-          ).slice(0, 12);
-        } catch {
-          instagramComputedSignaturePrefix = null;
-        }
-      }
-
-      console.info(
-        `[Meta Webhook] signature diagnostics ${JSON.stringify({
-          object: webhookObjectType ?? null,
-          metaAppSecretExists: !!globalAppSecretRaw,
-          metaAppSecretLength: globalAppSecretRaw?.length ?? 0,
-          metaAppSecretTrimmedLength: globalAppSecret?.length ?? 0,
-          instagramAppSecretExists: !!instagramAppSecretRaw,
-          instagramAppSecretLength: instagramAppSecretRaw?.length ?? 0,
-          instagramAppSecretTrimmedLength: instagramAppSecret?.length ?? 0,
-          rawBodyExists: !!rawBodyBuffer,
-          rawBodyByteLength: rawBodyBuffer?.length ?? 0,
-          xHubSignature256Exists: !!signature,
-          computedSignaturePrefix: globalComputedSignaturePrefix,
-          metaAppSecretComputedSignaturePrefix: globalComputedSignaturePrefix,
-          instagramAppSecretComputedSignaturePrefix: instagramComputedSignaturePrefix,
-          receivedSignaturePrefix: receivedSignatureHash.slice(0, 12) || null,
-          bodySource: rawBodyBuffer ? "rawBody buffer" : "JSON.stringify fallback",
-        })}`
-      );
 
       if (globalAppSecret) {
         hasSecretToVerify = true;
@@ -2861,23 +2820,6 @@ export async function registerRoutes(
         hasSecretToVerify = true;
         signatureValid = verifyMetaWebhookSignature(verificationPayload, signature, instagramAppSecret);
         if (signatureValid) matchedSecretSource = "INSTAGRAM_APP_SECRET";
-        console.info(
-          `[Meta Webhook] Instagram secret check ${JSON.stringify({
-            secretSource: "INSTAGRAM_APP_SECRET",
-            length: instagramAppSecretRaw?.length ?? 0,
-            trimmedLength: instagramAppSecret.length,
-            computedSignaturePrefix: instagramComputedSignaturePrefix,
-            matched: signatureValid,
-          })}`
-        );
-      } else if (!signatureValid && webhookObjectType === "instagram") {
-        console.info(
-          `[Meta Webhook] Instagram secret check skipped ${JSON.stringify({
-            secretSource: "INSTAGRAM_APP_SECRET",
-            exists: !!instagramAppSecretRaw,
-            length: instagramAppSecretRaw?.length ?? 0,
-          })}`
-        );
       }
 
       // If app-level secrets didn't verify, try legacy user-level secrets only for WhatsApp payloads.
@@ -2920,7 +2862,7 @@ export async function registerRoutes(
             console.error(`[Meta Webhook] REJECTED (production): No app secret configured — cannot verify signature. Set META_APP_SECRET env var or store metaAppSecret on user account.`);
           } else {
             console.error(
-              `[Meta Webhook] REJECTED (production): Signature verification failed. Signature prefix: ${receivedSignatureHash.slice(0, 12) || "missing"}... Body source: ${rawBodyBuffer ? "rawBody buffer" : "JSON.stringify fallback"}`
+              "[Meta Webhook] REJECTED (production): Signature verification failed"
             );
           }
           return res.status(403).send("Invalid signature");
@@ -5200,123 +5142,110 @@ export async function registerRoutes(
 
   // ── Meta OAuth flow ──────────────────────────────────────────────────────
 
-  // GET /api/integrations/meta/auth-url?channel=facebook|instagram
-  // Returns the Meta OAuth redirect URL. Stores CSRF state in session.
+  const reloadMetaSession = (req: Request) =>
+    new Promise<boolean>(resolve => req.session.reload(error => resolve(!error)));
+
+  // Starting a new OAuth attempt supersedes the previous picker in this session.
   app.get("/api/integrations/meta/auth-url", async (req, res) => {
     try {
+      res.set("Cache-Control", "no-store");
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-      const channel = req.query.channel as string;
+      const channel = req.query.channel;
       if (channel !== "facebook" && channel !== "instagram") {
         return res.status(400).json({ error: "channel must be facebook or instagram" });
       }
       const { buildMetaOAuthUrl } = await import("./metaOAuth");
       const appUrl = getAppOrigin().replace(/\/+$/, "");
-      // Dedicated stable callbacks per channel (must be in Meta “Valid OAuth Redirect URIs”)
-      const redirectUri =
-        channel === "facebook"
-          ? `${appUrl}/api/integrations/facebook/callback`
-          : `${appUrl}/api/integrations/instagram/callback`;
+      const redirectUri = `${appUrl}/api/integrations/${channel}/callback`;
       const stateToken = crypto.randomBytes(16).toString("hex");
-      (req.session as any).metaOAuthState = { stateToken, channel, userId: req.user.id, redirectUri };
-      console.log("[Meta OAuth] auth-url", {
-        channel,
-        redirectUri,
-        host: req.get("host"),
-        origin: req.get("origin") || req.get("referer") || null,
-      });
-      const url = buildMetaOAuthUrl(`${stateToken}:${channel}`, redirectUri, channel as "facebook" | "instagram");
-      res.json({ url, redirectUri });
-    } catch (err: any) {
-      console.error("[Meta OAuth] auth-url error:", err);
-      res.status(500).json({ error: err.message || "Failed to build OAuth URL" });
+      const url = buildMetaOAuthUrl(`${stateToken}:${channel}`, redirectUri, channel, req.query.rerequest === "1");
+      req.session.metaOAuthState = {
+        stateToken, channel, userId: req.user.id, redirectUri, expiresAt: Date.now() + META_OAUTH_TTL_MS,
+      } satisfies MetaOAuthState;
+      delete req.session.metaOAuthPending;
+      return res.json({ url, redirectUri });
+    } catch {
+      console.error("[Meta OAuth] Could not build authorization URL");
+      return res.status(500).json({ error: "Failed to build OAuth URL" });
     }
   });
 
-  async function handleMetaOAuthCallback(req: any, res: any, callbackHint: "facebook" | "instagram" | "legacy_meta") {
+  async function handleMetaOAuthCallback(req: Request, res: Response, callbackHint: "facebook" | "instagram" | "legacy_meta") {
+    res.set("Cache-Control", "no-store");
+    const { code, state, error } = req.query;
+    const failed = "/app/settings?meta_oauth=error";
     try {
-      const { code, state, error: oauthError } = req.query as Record<string, string>;
-
-      if (oauthError) {
-        return res.redirect(`/app/settings?meta_oauth=denied`);
+      const userId = req.user?.id;
+      const sessionState: MetaOAuthState | undefined = req.session.metaOAuthState;
+      if (!userId || !matchMetaOAuthState(sessionState, state, userId, callbackHint)) {
+        return res.redirect(failed);
       }
-      if (!code || !state) {
-        return res.redirect(`/app/settings?meta_oauth=error&reason=missing_params`);
-      }
-
-      const sessionState = (req.session as any).metaOAuthState as
-        | { stateToken: string; channel: string; userId: string; redirectUri?: string }
-        | undefined;
-      const [stateToken, channel] = state.split(":");
-      if (!sessionState || sessionState.stateToken !== stateToken) {
-        return res.redirect(`/app/settings?meta_oauth=error&reason=invalid_state`);
-      }
-      if (channel !== "facebook" && channel !== "instagram") {
-        return res.redirect(`/app/settings?meta_oauth=error&reason=invalid_channel`);
-      }
-
-      const { exchangeCodeForToken, exchangeForLongLivedToken, fetchUserPages, enrichWithInstagramData } =
-        await import("./metaOAuth");
-
-      const redirectUri =
-        typeof sessionState.redirectUri === "string" && sessionState.redirectUri.length > 0
-          ? sessionState.redirectUri
-          : `${getAppOrigin().replace(/\/+$/, "")}/api/integrations/${channel}/callback`;
-
-      console.log("[Meta OAuth] callback", {
-        callbackHint,
+      const { channel, redirectUri } = sessionState;
+      const pending: MetaOAuthPending = {
+        attemptId: crypto.randomUUID(),
         channel,
-        redirectUriUsed: redirectUri,
-        host: req.get("host"),
-        origin: req.get("origin") || req.get("referer") || null,
-      });
-
-      const shortToken = await exchangeCodeForToken(code, redirectUri);
-      const userAccessToken = await exchangeForLongLivedToken(shortToken);
-      let pages = await fetchUserPages(userAccessToken);
-      pages = await enrichWithInstagramData(pages, userAccessToken);
-
-      const {
-        newFacebookReconnectCorrelationId,
-        logFacebookReconnectDiag,
-      } = await import("./metaFacebookReconnectDiag");
-      const correlationId = newFacebookReconnectCorrelationId();
-
-      (req.session as any).metaOAuthPending = {
-        channel,
-        userAccessToken,
-        pages,
-        userId: sessionState.userId,
-        expiresAt: Date.now() + 10 * 60 * 1000, // 10 min TTL
-        correlationId,
+        pages: [],
+        userId,
+        expiresAt: Date.now() + META_OAUTH_TTL_MS,
+        correlationId: crypto.randomUUID(),
+        issues: [],
       };
-      delete (req.session as any).metaOAuthState;
 
-      // Never log full metaOAuthPending (contains tokens). Authorized page IDs/names only.
-      logFacebookReconnectDiag("oauth_callback", {
-        correlationId,
-        userId: sessionState.userId,
-        channel,
-        pageCount: pages.length,
-        pages: pages.map((p: { id?: string; name?: string; accessToken?: string }) => ({
-          pageId: p.id ?? null,
-          pageName: typeof p.name === "string" ? p.name.slice(0, 80) : null,
-          tokenPresent: Boolean(p.accessToken),
-        })),
-      });
-
-      console.log(`[Meta OAuth] callback success for user ${sessionState.userId} — ${pages.length} page(s) fetched`);
-      return res.redirect(`/app/settings?meta_oauth=ready&channel=${encodeURIComponent(channel)}`);
-    } catch (err: any) {
-      console.error("[Meta OAuth] callback error:", err);
-      try {
-        const { logFacebookReconnectDiag } = await import("./metaFacebookReconnectDiag");
-        logFacebookReconnectDiag("oauth_callback_error", {
-          error: String(err?.message || err).slice(0, 200),
-        });
-      } catch {
-        /* ignore diag failures */
+      let permissionAudit: Awaited<ReturnType<typeof discoverFacebookPages>>["permissionAudit"];
+      if (error || typeof code !== "string" || !code) {
+        if (channel === "instagram") {
+          delete req.session.metaOAuthState;
+          return res.redirect(error === "access_denied" ? "/app/settings?meta_oauth=denied" : failed);
+        }
+        pending.issues = [error === "access_denied" || error === "user_denied" ? "declinedPermissions" : "metaFailure"];
+      } else {
+        try {
+          const { exchangeCodeForToken, exchangeForLongLivedToken, fetchUserPages, enrichWithInstagramData } =
+            await import("./metaOAuth");
+          const shortToken = await exchangeCodeForToken(code, redirectUri);
+          const userToken = await exchangeForLongLivedToken(shortToken);
+          if (channel === "facebook") {
+            const discovered = await discoverFacebookPages(userToken);
+            pending.pages = discovered.pages;
+            pending.issues = discovered.issues;
+            permissionAudit = discovered.permissionAudit;
+          } else {
+            pending.pages = await enrichWithInstagramData(await fetchUserPages(userToken), userToken);
+          }
+        } catch {
+          console.warn("[Meta OAuth] Token exchange or discovery failed", { channel });
+          if (channel === "instagram") return res.redirect(failed);
+          pending.issues = ["metaFailure"];
+        }
       }
-      return res.redirect(`/app/settings?meta_oauth=error&reason=${encodeURIComponent(err.message || "unknown")}`);
+
+      const { logFacebookReconnectDiag } = await import("./metaFacebookReconnectDiag");
+      // Discovery can take several requests. Re-read the session before publishing its result.
+      if (!await reloadMetaSession(req) ||
+          !matchMetaOAuthState(req.session.metaOAuthState, state, userId, callbackHint)) {
+        return res.redirect(failed);
+      }
+
+      logFacebookReconnectDiag("oauth_callback", {
+        correlationId: pending.correlationId,
+        userId,
+        channel,
+        pageCount: pending.pages.length,
+        pageIds: pending.pages.map(page => page.id),
+        discoveryIssues: pending.issues,
+        permissionAudit,
+      });
+      pending.pages = pending.pages.map(page => ({
+        ...page,
+        accessToken: page.accessToken ? encryptCredential(page.accessToken) : "",
+      }));
+      pending.expiresAt = Date.now() + META_OAUTH_TTL_MS;
+      delete req.session.metaOAuthState;
+      req.session.metaOAuthPending = pending;
+      return res.redirect(`/app/settings?meta_oauth=ready&channel=${channel}&attempt=${pending.attemptId}`);
+    } catch {
+      console.error("[Meta OAuth] Callback failed");
+      return res.redirect(failed);
     }
   }
 
@@ -5332,18 +5261,17 @@ export async function registerRoutes(
   app.get("/api/integrations/meta/oauth-pages", async (req, res) => {
     try {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-      const pending = (req.session as any).metaOAuthPending as
-        | { channel: string; pages: any[]; userId: string; expiresAt: number }
-        | undefined;
-      if (!pending) return res.status(404).json({ error: "No OAuth session found — please reconnect" });
-      if (pending.userId !== req.user.id) return res.status(403).json({ error: "Session mismatch" });
-      if (Date.now() > pending.expiresAt) {
-        delete (req.session as any).metaOAuthPending;
-        return res.status(410).json({ error: "OAuth session expired — please reconnect" });
-      }
-      res.json({ channel: pending.channel, pages: pending.pages });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || "Failed to retrieve OAuth pages" });
+      res.set("Cache-Control", "no-store");
+      const pending: MetaOAuthPending | undefined = req.session.metaOAuthPending;
+      const status = metaOAuthSelectionStatus(pending, req.query.attempt, req.user.id);
+      if (status || !pending) return res.status(status ?? 404).json({ error: "Restart authorization" });
+      return res.json({
+        channel: pending.channel,
+        pages: pending.pages.map(metaPageDisplay),
+        issues: pending.issues,
+      });
+    } catch {
+      return res.status(500).json({ error: "Failed to retrieve OAuth pages" });
     }
   });
 
@@ -5355,25 +5283,15 @@ export async function registerRoutes(
     try {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
 
-      const { pageId, manualInstagramAccountId } = req.body as { pageId: string; manualInstagramAccountId?: string };
-      if (!pageId) return res.status(400).json({ error: "pageId is required" });
+      res.set("Cache-Control", "no-store");
+      const { pageId, manualInstagramAccountId, attemptId } = (req.body ?? {}) as {
+        pageId?: string; manualInstagramAccountId?: string; attemptId?: string;
+      };
+      if (typeof pageId !== "string" || !pageId) return res.status(400).json({ error: "pageId is required" });
 
-      const pending = (req.session as any).metaOAuthPending as
-        | {
-            channel: string;
-            pages: any[];
-            userId: string;
-            expiresAt: number;
-            userAccessToken: string;
-            correlationId?: string;
-          }
-        | undefined;
-      if (!pending) return res.status(404).json({ error: "No OAuth session — please reconnect" });
-      if (pending.userId !== req.user.id) return res.status(403).json({ error: "Session mismatch" });
-      if (Date.now() > pending.expiresAt) {
-        delete (req.session as any).metaOAuthPending;
-        return res.status(410).json({ error: "Session expired — please reconnect" });
-      }
+      const pending: MetaOAuthPending | undefined = req.session.metaOAuthPending;
+      const status = metaOAuthSelectionStatus(pending, attemptId, req.user.id);
+      if (status || !pending) return res.status(status ?? 404).json({ error: "Restart authorization" });
 
       const { connectPage } = await import("./metaOAuth");
       const {
@@ -5383,13 +5301,17 @@ export async function registerRoutes(
         graphErrorForDiag,
       } = await import("./metaFacebookReconnectDiag");
       const correlationId = pending.correlationId || newFacebookReconnectCorrelationId();
-      const channel = pending.channel as "facebook" | "instagram";
-      const page = pending.pages.find((p: any) => p.id === pageId);
-      if (!page) return res.status(404).json({ error: "Page not found in OAuth session" });
+      const channel = pending.channel;
+      const selected = findMetaOAuthPage(pending, pageId);
+      if (!selected) return res.status(404).json({ error: "Page not found in OAuth session" });
+      const page = { ...selected, accessToken: decryptCredential(selected.accessToken) };
+      if (channel === "facebook" && await storage.facebookPageConnectedElsewhere(req.user.id, page.id)) {
+        return res.status(409).json({ code: "FACEBOOK_WORKSPACE_CONFLICT" });
+      }
 
       // Allow caller to supply Instagram Account ID manually (when auto-detection
       // is not possible due to missing pages_read_engagement permission).
-      if (channel === "instagram" && manualInstagramAccountId && !page.instagramAccountId) {
+      if (channel === "instagram" && typeof manualInstagramAccountId === "string" && !page.instagramAccountId) {
         page.instagramAccountId = manualInstagramAccountId.trim();
       }
 
@@ -5454,6 +5376,11 @@ export async function registerRoutes(
         });
       }
 
+      if (!await reloadMetaSession(req) ||
+          metaOAuthSelectionStatus(req.session.metaOAuthPending, attemptId, req.user.id)) {
+        return res.status(409).json({ error: "Authorization changed. Restart the connection." });
+      }
+
       // Persist: generate stable webhook verify token
       const cryptoMod = await import("crypto");
       const verifyTokenRaw = cryptoMod
@@ -5478,13 +5405,8 @@ export async function registerRoutes(
         if (result.instagramUsername) channelConfig.instagramUsername = result.instagramUsername;
       }
 
-      // Upsert channelSettings — isConnected true only now (all steps passed)
-      const channelSavePayload = {
-        isConnected: true,
-        isEnabled: true,
-        config: { ...channelConfig, accessToken: "[REDACTED]" },
-      };
-      console.log(`[MetaOAuth] Step 5a: DB upsertChannelSetting userId=${req.user.id} channel=${channel}`, JSON.stringify(channelSavePayload));
+      // Only record identifiers and status. The configuration contains credentials.
+      console.log("[MetaOAuth] Saving channel connection", { userId: req.user.id, channel, pageId: page.id });
       if (channel === "instagram") {
         const { saveExclusiveInstagramConnection, InstagramWorkspaceConflictError } =
           await import("./instagramWorkspaceOwnership");
@@ -5505,11 +5427,11 @@ export async function registerRoutes(
           throw error;
         }
       } else {
-        await storage.upsertChannelSetting(req.user.id, channel, {
-          isConnected: true,
-          isEnabled: true,
-          config: channelConfig,
+        const saved = await storage.saveFacebookOAuthConnection(req.user.id, channelConfig, {
+          name: `Facebook — ${result.pageName}`,
+          config: encryptIntegrationConfig({ ...channelConfig }),
         });
+        if (!saved) return res.status(409).json({ code: "FACEBOOK_WORKSPACE_CONFLICT" });
       }
       console.log(`[MetaOAuth] Step 5a: upsertChannelSetting OK`);
 
@@ -5551,7 +5473,7 @@ export async function registerRoutes(
             code: null,
             error_subcode: null,
             type: "probe_exception",
-            message: String(e?.message || e).slice(0, 160),
+            message: null,
             fbtrace_id: null,
           };
         }
@@ -5576,55 +5498,58 @@ export async function registerRoutes(
       }
       // #endregion
 
-      // Upsert integration record for credential storage (encrypted)
-      const integrationConfig: Record<string, string> = {
-        accessToken: page.accessToken,
-        pageId: page.id,
-        pageName: result.pageName || page.name,
-        webhookVerifyToken: verifyTokenRaw,
-      };
-      if (process.env.META_APP_ID?.trim()) {
-        integrationConfig.metaAppId = process.env.META_APP_ID.trim();
-      }
-      if (channel === "instagram" && result.instagramAccountId) {
-        integrationConfig.instagramId = result.instagramAccountId;
-        if (result.instagramUsername) integrationConfig.instagramUsername = result.instagramUsername;
-      }
+      if (channel === "instagram") {
+        // Upsert integration record for credential storage (encrypted)
+        const integrationConfig: Record<string, string> = {
+          accessToken: page.accessToken,
+          pageId: page.id,
+          pageName: result.pageName || page.name,
+          webhookVerifyToken: verifyTokenRaw,
+        };
+        if (process.env.META_APP_ID?.trim()) {
+          integrationConfig.metaAppId = process.env.META_APP_ID.trim();
+        }
+        if (result.instagramAccountId) {
+          integrationConfig.instagramId = result.instagramAccountId;
+          if (result.instagramUsername) integrationConfig.instagramUsername = result.instagramUsername;
+        }
 
-      const existingIntegrations = await storage.getIntegrationsByType(
-        channel === "facebook" ? "meta_facebook" : "meta_instagram"
-      );
-      const existing = existingIntegrations.find((i: any) => i.userId === req.user!.id);
-      const integrationType = channel === "facebook" ? "meta_facebook" : "meta_instagram";
-      const encryptedConfig = encryptIntegrationConfig(integrationConfig);
+        const existingIntegrations = await storage.getIntegrationsByType(
+          "meta_instagram"
+        );
+        const existing = existingIntegrations.find((i: any) => i.userId === req.user!.id);
+        const integrationType = "meta_instagram";
+        const encryptedConfig = encryptIntegrationConfig(integrationConfig);
 
-      if (existing) {
-        console.log(`[MetaOAuth] Step 5b: DB updateIntegration existing id=${existing.id} type=${integrationType}`);
-        await storage.updateIntegration(existing.id, { config: encryptedConfig, isActive: true });
-        console.log(`[MetaOAuth] Step 5b: updateIntegration OK`);
-      } else {
-        const integrationName = channel === "facebook"
-          ? `Facebook — ${result.pageName}`
-          : `Instagram — ${result.instagramUsername || result.pageName}`;
-        console.log(`[MetaOAuth] Step 5b: DB createIntegration type=${integrationType} name="${integrationName}"`);
-        await storage.createIntegration({
-          userId: req.user.id,
-          type: integrationType,
-          name: integrationName,
-          config: encryptedConfig,
-          isActive: true,
-        });
-        console.log(`[MetaOAuth] Step 5b: createIntegration OK`);
+        if (existing) {
+          console.log(`[MetaOAuth] Step 5b: DB updateIntegration existing id=${existing.id} type=${integrationType}`);
+          await storage.updateIntegration(existing.id, { config: encryptedConfig, isActive: true });
+          console.log(`[MetaOAuth] Step 5b: updateIntegration OK`);
+        } else {
+          const integrationName = `Instagram — ${result.instagramUsername || result.pageName}`;
+          console.log(`[MetaOAuth] Step 5b: DB createIntegration type=${integrationType} name="${integrationName}"`);
+          await storage.createIntegration({
+            userId: req.user.id,
+            type: integrationType,
+            name: integrationName,
+            config: encryptedConfig,
+            isActive: true,
+          });
+          console.log(`[MetaOAuth] Step 5b: createIntegration OK`);
+        }
+
       }
-
-      delete (req.session as any).metaOAuthPending;
+      if (await reloadMetaSession(req) &&
+          !metaOAuthSelectionStatus(req.session.metaOAuthPending, attemptId, req.user.id)) {
+        delete req.session.metaOAuthPending;
+      }
       console.log(`[MetaOAuth] connect-page COMPLETE user=${req.user.id} channel=${channel} page=${result.pageName}(${result.pageId}) webhookSubscribed=${result.steps.webhookSubscribed} warnings=${result.warnings.join(" | ") || "none"}`);
       // Keep API response shape stable — subscriptionDiag is server-log only.
       const { subscriptionDiag: _subscriptionDiag, ...publicResult } = result;
       res.json(publicResult);
     } catch (err: any) {
-      console.error("[Meta OAuth] connect-page error:", err);
-      res.status(500).json({ error: err.message || "Failed to connect page" });
+      console.error("[Meta OAuth] Connect Page failed");
+      res.status(500).json({ error: "Failed to connect page" });
     }
   });
 
@@ -5683,6 +5608,15 @@ export async function registerRoutes(
     }
   });
 
+  function metaSubscriptionRows(body: { data?: unknown }) {
+    if (!Array.isArray(body?.data)) return [];
+    return body.data.map(row => ({
+      id: row?.id ?? row?.app_id,
+      name: row?.name,
+      subscribed_fields: Array.isArray(row?.subscribed_fields) ? row.subscribed_fields : [],
+    }));
+  }
+
   // Debug endpoint: check live page subscription status directly from Meta's API.
   // Returns what Meta currently knows about our app's subscription to this page.
   app.get("/api/integrations/meta-debug-subscription", async (req, res) => {
@@ -5705,7 +5639,7 @@ export async function registerRoutes(
       console.log(`[Meta Debug] GET ${GRAPH}/${pageId}/subscribed_apps`);
       const subResp = await fetch(subCheckUrl);
       const subData = (await subResp.json()) as any;
-      console.log(`[Meta Debug] subscribed_apps GET response:`, JSON.stringify(subData));
+      console.log("[Meta Debug] Subscription lookup finished", { status: subResp.status });
 
       // 2. Verify the page token is still valid via debug_token
       const appToken = `${process.env.META_APP_ID}|${process.env.META_APP_SECRET}`;
@@ -5713,7 +5647,7 @@ export async function registerRoutes(
       console.log(`[Meta Debug] GET ${GRAPH}/debug_token for pageId=${pageId}`);
       const debugResp = await fetch(debugUrl);
       const debugData = (await debugResp.json()) as any;
-      console.log(`[Meta Debug] debug_token response:`, JSON.stringify({ is_valid: debugData?.data?.is_valid, type: debugData?.data?.type, scopes: debugData?.data?.scopes, error: debugData?.data?.error }));
+      const { sanitizeMetaError } = await import("./metaFacebookReconnectDiag");
 
       res.json({
         pageId,
@@ -5721,13 +5655,13 @@ export async function registerRoutes(
         tokenValid: debugData?.data?.is_valid ?? false,
         tokenType: debugData?.data?.type,
         grantedScopes: debugData?.data?.scopes ?? [],
-        tokenError: debugData?.data?.error ?? null,
-        subscriptions: subData?.data ?? [],
-        subscriptionError: subData?.error ?? null,
+        tokenError: debugResp.ok ? null : sanitizeMetaError(debugResp.status, debugData),
+        subscriptions: metaSubscriptionRows(subData),
+        subscriptionError: subResp.ok ? null : sanitizeMetaError(subResp.status, subData),
       });
     } catch (err: any) {
-      console.error("[Meta Debug] subscription check error:", err);
-      res.status(500).json({ error: err.message });
+      console.error("[Meta Debug] Subscription lookup failed");
+      res.status(500).json({ error: "Subscription lookup failed" });
     }
   });
 
@@ -5831,7 +5765,7 @@ export async function registerRoutes(
         tokenValid = debugData?.data?.is_valid === true;
         tokenScopes = debugData?.data?.scopes ?? [];
         tokenExpiry = debugData?.data?.expires_at ?? null;
-        tokenError = debugData?.data?.error?.message ?? null;
+        tokenError = debugResp.ok && !debugData?.data?.error ? null : "Meta could not verify the Page token.";
         console.log("[Meta Resubscribe] Meta debug_token", {
           httpOk: debugResp.ok,
           tokenValid,
@@ -5854,7 +5788,7 @@ export async function registerRoutes(
         pageId,
         subscriptionRows: existingSubs.length,
         mergedFieldsSample: existingFields.slice(0, 12),
-        graphError: checkData?.error?.message ?? null,
+        graphErrorCode: checkData?.error?.code ?? null,
       });
 
       // 3. POST subscribed_apps — broaden fields for Instagram to include IG-specific delivery where supported.
@@ -5885,7 +5819,7 @@ export async function registerRoutes(
           body: `subscribed_fields=${encodeURIComponent(subFields)}&access_token=${encodeURIComponent(accessToken)}`,
         });
         subData = (await subResp.json().catch(() => ({}))) as any;
-        subError = subData?.error?.message ?? null;
+        subError = subResp.ok && !subData?.error ? null : "Meta rejected the webhook subscription.";
         resubscribed =
           subResp.ok && subData?.success === true && subData?.error == null;
 
@@ -5936,9 +5870,8 @@ export async function registerRoutes(
           : `Re-subscribe failed: ${subError || "Unknown error"}. Verify Meta App webhook URL matches ${webhookCallbackHint} and check logs.`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error("[Meta Resubscribe] unexpected error", { message: msg });
-      res.status(500).json({ error: msg });
+      console.error("[Meta Resubscribe] Unexpected error");
+      res.status(500).json({ error: "Could not refresh the Meta webhook subscription" });
     }
   });
 
@@ -6031,18 +5964,18 @@ export async function registerRoutes(
       responsePayload.subscribedApps = {
         httpOk: subResp.ok,
         status: subResp.status,
-        body: subData,
+        body: { data: metaSubscriptionRows(subData) },
         appIds: subscribedAppIds,
         configuredMetaAppId: configuredMetaAppId || null,
         hasConfiguredMetaAppId: !!configuredMetaAppId && subscribedAppIds.includes(configuredMetaAppId),
       };
       if (!subResp.ok) {
-        responsePayload.subscribedAppsError = subData?.error ?? subData ?? `HTTP ${subResp.status}`;
+        responsePayload.subscribedAppsError = `Meta subscription lookup failed (HTTP ${subResp.status})`;
         console.warn("[Meta Debug] subscribed_apps GET failed", {
           channel,
           pageId,
           status: subResp.status,
-          error: subData?.error?.message ?? null,
+          errorCode: subData?.error?.code ?? null,
         });
       }
 
@@ -6064,7 +5997,7 @@ export async function registerRoutes(
           linkedResolvedId: linkedIgId ?? null,
           storedInstagramAccountId: instagramAccountId ?? null,
           matchesStored: !!linkedIgId && !!instagramAccountId && linkedIgId === instagramAccountId,
-          error: linkData?.error ?? null,
+          error: linkResp.ok ? null : "Meta could not verify the Instagram Page link",
         };
       }
 
@@ -6089,7 +6022,7 @@ export async function registerRoutes(
           data_access_expires_at: td?.data_access_expires_at ?? null,
           scopes: Array.isArray(td?.scopes) ? td.scopes : [],
           granular_scopes: Array.isArray(td?.granular_scopes) ? td.granular_scopes : [],
-          error: td?.error ?? dbg?.error ?? null,
+          error: dbgResp.ok && !td?.error ? null : "Meta could not verify the Page token",
         };
       } else {
         responsePayload.pageTokenDebug = {
@@ -6116,8 +6049,8 @@ export async function registerRoutes(
 
       return res.json(responsePayload);
     } catch (err: any) {
-      console.error("[Meta Debug] /api/debug/meta/subscribed-apps error:", err);
-      return res.status(500).json({ error: err?.message || "Internal error" });
+      console.error("[Meta Debug] subscribed-apps failed");
+      return res.status(500).json({ error: "Meta diagnostic failed" });
     }
   });
 
@@ -6164,7 +6097,6 @@ export async function registerRoutes(
       const delUrl = `${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps?access_token=${encodeURIComponent(accessToken)}`;
       const delResp = await fetch(delUrl, { method: "DELETE" });
       const delData = (await delResp.json().catch(() => ({}))) as any;
-      console.log("[Meta Debug] DELETE subscribed_apps response (full)", JSON.stringify(delData));
 
       // 2) POST /{page-id}/subscribed_apps (re-subscribe)
       const postUrl = `${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps`;
@@ -6174,7 +6106,6 @@ export async function registerRoutes(
         body: `subscribed_fields=${encodeURIComponent(subscribedFields)}&access_token=${encodeURIComponent(accessToken)}`,
       });
       const postData = (await postResp.json().catch(() => ({}))) as any;
-      console.log("[Meta Debug] POST subscribed_apps response (full)", JSON.stringify(postData));
 
       // 3) GET /{page-id}/subscribed_apps (verify)
       const getUrl = `${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps?access_token=${encodeURIComponent(accessToken)}`;
@@ -6196,15 +6127,15 @@ export async function registerRoutes(
         userId: req.user.id,
         pageId,
         subscribed_fields: subscribedFields,
-        delete: { httpOk: delResp.ok, status: delResp.status, body: delData },
-        post: { httpOk: postResp.ok, status: postResp.status, body: postData },
-        get: { httpOk: getResp.ok, status: getResp.status, body: getData },
+        delete: { httpOk: delResp.ok, status: delResp.status, body: { success: delData?.success === true } },
+        post: { httpOk: postResp.ok, status: postResp.status, body: { success: postData?.success === true } },
+        get: { httpOk: getResp.ok, status: getResp.status, body: { data: metaSubscriptionRows(getData) } },
         note:
           "No secrets are returned. If IG DMs still do not hit /api/webhook/meta after this, the blocker is almost certainly Meta App mode/review/product configuration rather than page subscription.",
       });
     } catch (err: any) {
-      console.error("[Meta Debug] /api/debug/meta/force-resubscribe-ig error:", err);
-      return res.status(500).json({ error: err?.message || "Internal error" });
+      console.error("[Meta Debug] force-resubscribe-ig failed");
+      return res.status(500).json({ error: "Meta diagnostic failed" });
     }
   });
 
@@ -6247,14 +6178,14 @@ export async function registerRoutes(
         pageId: pageId ?? null,
         httpOk: resp.ok,
         status: resp.status,
-        body,
+        body: resp.ok ? { data: body.data ?? [] } : { error: "Meta could not load Instagram conversations" },
       };
 
-      console.log("[Meta Debug] IG conversations response", JSON.stringify(responsePayload));
+      console.log("[Meta Debug] Instagram conversations lookup finished", { status: resp.status });
       return res.json(responsePayload);
     } catch (err: any) {
-      console.error("[Meta Debug] /api/debug/meta/ig-conversations error:", err);
-      return res.status(500).json({ error: err?.message || "Internal error" });
+      console.error("[Meta Debug] ig-conversations failed");
+      return res.status(500).json({ error: "Meta diagnostic failed" });
     }
   });
 
@@ -6435,11 +6366,17 @@ export async function registerRoutes(
             const pageGraphError = !pageRes.ok
               ? graphErrorForDiag(pageRes.status, pageErrBody, pageRes.errorText ?? null)
               : null;
+            // Keep Meta's text private for health classification. Only log the safe identifiers.
+            const pageErrorMessage = (pageErrBody as { error?: { message?: unknown } } | null)?.error?.message;
+            const pageHealthError = pageGraphError && {
+              ...pageGraphError,
+              message: typeof pageErrorMessage === "string" ? pageErrorMessage : null,
+            };
 
             const pageJson = pageRes.ok && pageRes.json && typeof pageRes.json === "object" ? (pageRes.json as any) : null;
             const pageTransient = !pageRes.ok && (pageRes.outcome === "timeout" || pageRes.outcome === "network");
             const optionalMetadataReadDenied =
-              s.channel === "facebook" && isOptionalFacebookPageMetadataProbeError(pageGraphError);
+              s.channel === "facebook" && isOptionalFacebookPageMetadataProbeError(pageHealthError);
             if (pageJson && (pageJson.id || pageJson.name)) {
               entry.checks.pageAccessible = true;
             } else if (pageTransient) {
@@ -6454,15 +6391,7 @@ export async function registerRoutes(
             } else {
               entry.checks.pageAccessible = false;
               const kind = classifyFacebookPageGraphError(
-                pageGraphError
-                  ? {
-                      httpStatus: pageGraphError.httpStatus,
-                      code: pageGraphError.code,
-                      error_subcode: pageGraphError.error_subcode,
-                      type: pageGraphError.type,
-                      message: pageGraphError.message,
-                    }
-                  : { httpStatus: pageRes.status },
+                pageHealthError ?? { httpStatus: pageRes.status },
                 pageRes.outcome,
               );
               const mapped = facebookPageHealthUserMessage(kind);
@@ -6498,7 +6427,7 @@ export async function registerRoutes(
             const messengerVerifiedViaSubscription =
               s.channel === "facebook" &&
               messengerPageVerifiedWithoutMetadataRead({
-                metadataProbeError: pageGraphError,
+                metadataProbeError: pageHealthError,
                 tokenValid: entry.checks.tokenValid,
                 missingScopes: entry.checks.missingScopes,
                 subscriptionOk: entry.checks.subscriptionOk,
@@ -7155,7 +7084,7 @@ export async function registerRoutes(
       );
       const meData = (await meResp.json()) as any;
       if (!meResp.ok || !meData.id) {
-        result.error = meData?.error?.message || "Invalid access token — please check and try again.";
+        result.error = "Meta could not verify the access token. Check the token and try again.";
         return res.json(result);
       }
       result.tokenValid = true;
@@ -7187,8 +7116,7 @@ export async function registerRoutes(
         result.pageAccessible = true;
         result.pageName = pageData.name || pageId;
       } else {
-        result.error = pageData?.error?.message ||
-          `Could not access ${channel === "instagram" ? "Instagram account" : "Facebook Page"} with ID "${pageId}". Verify the ID is correct and the token has page access.`;
+        result.error = `Could not access ${channel === "instagram" ? "Instagram account" : "Facebook Page"} with ID "${pageId}". Verify the ID is correct and the token has page access.`;
         return res.json(result);
       }
 
@@ -7211,7 +7139,6 @@ export async function registerRoutes(
       } else {
         // Non-fatal — warn but let user proceed; they can subscribe manually
         result.pageSubscriptionError =
-          subData?.error?.message ||
           "Could not auto-subscribe page to webhook events. You can subscribe manually in Meta Developer Portal.";
       }
 
@@ -7223,7 +7150,7 @@ export async function registerRoutes(
 
       return res.json(result);
     } catch (error) {
-      console.error("Error validating Meta integration:", error);
+      console.error("Error validating Meta integration");
       res.status(500).json({ error: "Server error while validating. Please try again." });
     }
   });

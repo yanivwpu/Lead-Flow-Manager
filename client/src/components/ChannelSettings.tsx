@@ -253,6 +253,7 @@ export function ChannelSettings() {
   const [connectFbIgConfig, setConnectFbIgConfig] = useState<{
     channel: 'facebook' | 'instagram';
     initialStage?: 'idle' | 'page_select';
+    attemptId?: string;
   } | null>(null);
   const [manageFbIgChannel, setManageFbIgChannel] = useState<'facebook' | 'instagram' | null>(null);
   const [showManageToken, setShowManageToken] = useState(false);
@@ -305,7 +306,7 @@ export function ChannelSettings() {
 
     if (oauthStatus === "ready" && (oauthChannel === "facebook" || oauthChannel === "instagram")) {
       // Open the wizard in page_select stage — pages are stored in server session
-      setConnectFbIgConfig({ channel: oauthChannel, initialStage: "page_select" });
+      setConnectFbIgConfig({ channel: oauthChannel, initialStage: "page_select", attemptId: params.get("attempt") ?? undefined });
     } else if (oauthStatus === "denied") {
       toast({
         title: t("integrationSettings.permissionDenied"),
@@ -1308,6 +1309,7 @@ export function ChannelSettings() {
           onOpenChange={(v) => { if (!v) setConnectFbIgConfig(null); }}
           channel={connectFbIgConfig.channel}
           initialStage={connectFbIgConfig.initialStage}
+          attemptId={connectFbIgConfig.attemptId}
           existingInstagramAccountId={
             connectFbIgConfig.channel === "instagram"
               ? (metaWebhookConfig?.instagram?.pageId ?? undefined)

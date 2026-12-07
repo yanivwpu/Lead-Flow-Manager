@@ -207,11 +207,12 @@ export async function exchangeWhatsappEmbeddedSignupAuthorizationCode(params: {
 }
 
 // ── Facebook Messenger / Pages flow ──────────────────────────────────────────
-// Only the three permissions needed for Messenger webhooks + messaging.
+// Messenger permissions and discovery of Business Portfolio Pages.
 const FACEBOOK_SCOPES = [
   "pages_show_list",
   "pages_manage_metadata",
   "pages_messaging",
+  "business_management",
 ].join(",");
 
 // ── Instagram DMs flow ────────────────────────────────────────────────────────
@@ -275,7 +276,7 @@ export type ConnectPageDiagContext = {
   userId?: string;
 };
 
-export function buildMetaOAuthUrl(state: string, redirectUri: string, channel: "facebook" | "instagram" = "facebook"): string {
+export function buildMetaOAuthUrl(state: string, redirectUri: string, channel: "facebook" | "instagram" = "facebook", rerequest = false): string {
   const appId = process.env.META_APP_ID;
   if (!appId) throw new Error("META_APP_ID is not configured on this server");
 
@@ -288,7 +289,8 @@ export function buildMetaOAuthUrl(state: string, redirectUri: string, channel: "
     `&redirect_uri=${encodeURIComponent(redirectUri)}` +
     `&scope=${encodeURIComponent(scopes)}` +
     `&state=${encodeURIComponent(state)}` +
-    `&response_type=code`
+    `&response_type=code` +
+    (channel === "facebook" && rerequest ? "&auth_type=rerequest" : "")
   );
 }
 
@@ -343,10 +345,10 @@ export async function fetchUserPages(userToken: string): Promise<MetaPage[]> {
       type: debugData?.data?.type,
       scopes: debugData?.data?.scopes,
       is_valid: debugData?.data?.is_valid,
-      error: debugData?.data?.error,
+      errorCode: debugData?.data?.error?.code,
     }));
-  } catch (e) {
-    console.warn('[Meta OAuth] Token debug failed (non-fatal):', e);
+  } catch {
+    console.warn('[Meta OAuth] Token debug failed (non-fatal):');
   }
 
   // --- Try /me/accounts first (works for pages directly administered by the personal FB account) ---
@@ -360,7 +362,7 @@ export async function fetchUserPages(userToken: string): Promise<MetaPage[]> {
   console.log('[Meta OAuth] /me/accounts raw response:', JSON.stringify({
     status: resp.status,
     data_length: Array.isArray(data?.data) ? data.data.length : 'not-array',
-    error: data?.error,
+    errorCode: data?.error?.code,
   }));
   if (resp.ok && Array.isArray(data.data) && data.data.length > 0) {
     return data.data.map((p: any) => ({
@@ -382,7 +384,7 @@ export async function fetchUserPages(userToken: string): Promise<MetaPage[]> {
     console.log('[Meta OAuth] /me/businesses response:', JSON.stringify({
       status: bizResp.status,
       biz_count: Array.isArray(bizData?.data) ? bizData.data.length : 'not-array',
-      error: bizData?.error,
+      errorCode: bizData?.error?.code,
     }));
 
     if (bizResp.ok && Array.isArray(bizData?.data) && bizData.data.length > 0) {
@@ -396,7 +398,7 @@ export async function fetchUserPages(userToken: string): Promise<MetaPage[]> {
           console.log(`[Meta OAuth] Business ${biz.id} owned_pages:`, JSON.stringify({
             status: pagesResp.status,
             count: Array.isArray(pagesData?.data) ? pagesData.data.length : 'not-array',
-            error: pagesData?.error,
+            errorCode: pagesData?.error?.code,
           }));
           if (pagesResp.ok && Array.isArray(pagesData?.data)) {
             for (const p of pagesData.data) {
@@ -411,8 +413,8 @@ export async function fetchUserPages(userToken: string): Promise<MetaPage[]> {
               }
             }
           }
-        } catch (e) {
-          console.warn(`[Meta OAuth] Failed to fetch pages for business ${biz.id}:`, e);
+        } catch {
+          console.warn(`[Meta OAuth] Failed to fetch pages for business ${biz.id}:`);
         }
       }
       if (allPages.length > 0) {
@@ -420,12 +422,12 @@ export async function fetchUserPages(userToken: string): Promise<MetaPage[]> {
         return allPages;
       }
     }
-  } catch (e) {
-    console.warn('[Meta OAuth] Business Portfolio fallback failed:', e);
+  } catch {
+    console.warn('[Meta OAuth] Business Portfolio fallback failed:');
   }
 
   if (!resp.ok || !Array.isArray(data.data)) {
-    throw new Error(data.error?.message || "Failed to fetch your Facebook Pages");
+    throw new Error("Failed to fetch your Facebook Pages");
   }
   return [];
 }
@@ -458,15 +460,15 @@ export async function enrichWithInstagramData(pages: MetaPage[], userAccessToken
           `[Meta OAuth] enrichWithInstagramData — page "${page.name}" (${page.id}): ` +
           `business_ig=${data.instagram_business_account?.id ?? 'none'} ` +
           `creator_ig=${data.connected_instagram_account?.id ?? 'none'} ` +
-          `ok=${resp.ok} err=${JSON.stringify(data.error ?? null)}`
+          `ok=${resp.ok} err=${String(data.error?.code ?? "none")}`
         );
         if (resp.ok && igId) {
           const profile = await fetchIgProfile(igId, page.accessToken);
           console.log(`[Meta OAuth] enrichWithInstagramData — IG profile for ${igId}: username=${profile.username ?? 'unknown'}`);
           return { ...page, instagramAccountId: igId, instagramUsername: profile.username };
         }
-      } catch (e) {
-        console.warn(`[Meta OAuth] enrichWithInstagramData — failed for page "${page.name}":`, e);
+      } catch {
+        console.warn(`[Meta OAuth] enrichWithInstagramData — failed for page "${page.name}":`);
       }
       return page;
     })
@@ -485,7 +487,7 @@ export async function enrichWithInstagramData(pages: MetaPage[], userAccessToken
       console.log('[Meta OAuth] enrichWithInstagramData — user /me/accounts with IG fields:', JSON.stringify({
         status: r.status,
         count: Array.isArray(d?.data) ? d.data.length : 'not-array',
-        error: d?.error,
+        errorCode: d?.error?.code,
       }));
       if (r.ok && Array.isArray(d?.data)) {
         for (let i = 0; i < enriched.length; i++) {
@@ -503,8 +505,8 @@ export async function enrichWithInstagramData(pages: MetaPage[], userAccessToken
           }
         }
       }
-    } catch (e) {
-      console.warn('[Meta OAuth] enrichWithInstagramData — user-level IG fallback failed:', e);
+    } catch {
+      console.warn('[Meta OAuth] enrichWithInstagramData — user-level IG fallback failed:');
     }
   }
 
@@ -523,7 +525,7 @@ export async function enrichWithInstagramData(pages: MetaPage[], userAccessToken
       console.log('[Meta OAuth] enrichWithInstagramData — /me/businesses:', JSON.stringify({
         status: bizResp.status,
         count: Array.isArray(bizData?.data) ? bizData.data.length : 'not-array',
-        error: bizData?.error,
+        errorCode: bizData?.error?.code,
       }));
 
       if (bizResp.ok && Array.isArray(bizData?.data)) {
@@ -540,7 +542,7 @@ export async function enrichWithInstagramData(pages: MetaPage[], userAccessToken
               console.log(`[Meta OAuth] enrichWithInstagramData — Business ${biz.id} ${edge}:`, JSON.stringify({
                 status: igResp.status,
                 count: Array.isArray(igData?.data) ? igData.data.length : 'not-array',
-                error: igData?.error,
+                errorCode: igData?.error?.code,
               }));
               if (igResp.ok && Array.isArray(igData?.data)) {
                 for (const ig of igData.data) {
@@ -549,44 +551,37 @@ export async function enrichWithInstagramData(pages: MetaPage[], userAccessToken
                   }
                 }
               }
-            } catch (e) {
-              console.warn(`[Meta OAuth] enrichWithInstagramData — failed to fetch ${edge} for business ${biz.id}:`, e);
+            } catch {
+              console.warn(`[Meta OAuth] enrichWithInstagramData — failed to fetch ${edge} for business ${biz.id}:`);
             }
           }
         }
 
         console.log('[Meta OAuth] enrichWithInstagramData — total BizManager IG accounts found:', allBizIgAccounts.length);
 
-        if (allBizIgAccounts.length === 1 && enriched.length === 1) {
-          // Unambiguous: one page, one IG account → auto-assign
-          const ig = allBizIgAccounts[0];
-          console.log(`[Meta OAuth] enrichWithInstagramData — unambiguous BizManager match: igId=${ig.id} username=${ig.username ?? 'unknown'}`);
-          enriched[0] = { ...enriched[0], instagramAccountId: ig.id, instagramUsername: ig.username };
-        } else if (allBizIgAccounts.length >= 1 && enriched.length >= 1) {
-          // Multiple accounts/pages: try to narrow down by querying each IG account's connected pages
-          for (let i = 0; i < enriched.length; i++) {
-            if (enriched[i].instagramAccountId) continue;
-            for (const ig of allBizIgAccounts) {
-              try {
-                const connResp = await fetch(
-                  `${GRAPH()}/${ig.id}?fields=connected_page&access_token=${encodeURIComponent(enriched[i].accessToken)}`
-                );
-                const connData = (await connResp.json()) as any;
-                const connectedPageId = connData?.connected_page?.id;
-                if (connectedPageId === enriched[i].id) {
-                  console.log(`[Meta OAuth] enrichWithInstagramData — BizManager connected_page match: page=${enriched[i].id} igId=${ig.id}`);
-                  enriched[i] = { ...enriched[i], instagramAccountId: ig.id, instagramUsername: ig.username };
-                  break;
-                }
-              } catch {
-                // ignore — try next
+        // Require Meta to identify the linked Page even when there is only one candidate.
+        for (let i = 0; i < enriched.length; i++) {
+          if (enriched[i].instagramAccountId) continue;
+          for (const ig of allBizIgAccounts) {
+            try {
+              const connResp = await fetch(
+                `${GRAPH()}/${ig.id}?fields=connected_page&access_token=${encodeURIComponent(enriched[i].accessToken)}`
+              );
+              const connData = (await connResp.json()) as any;
+              const connectedPageId = connData?.connected_page?.id;
+              if (connResp.ok && connectedPageId === enriched[i].id) {
+                console.log(`[Meta OAuth] enrichWithInstagramData — BizManager connected_page match: page=${enriched[i].id} igId=${ig.id}`);
+                enriched[i] = { ...enriched[i], instagramAccountId: ig.id, instagramUsername: ig.username };
+                break;
               }
+            } catch {
+              // ignore — try next
             }
           }
         }
       }
-    } catch (e) {
-      console.warn('[Meta OAuth] enrichWithInstagramData — Business Manager IG fallback failed:', e);
+    } catch {
+      console.warn('[Meta OAuth] enrichWithInstagramData — Business Manager IG fallback failed:');
     }
   }
 
@@ -632,7 +627,7 @@ export async function connectPage(
       app_id: td.app_id,
       scopes: td.scopes,
       granular_scopes: td.granular_scopes,
-      error: td.error ?? debugData?.error,
+      errorCode: td.error?.code ?? debugData?.error?.code,
     }));
     if (td?.type && td.type !== "PAGE") {
       console.warn(
@@ -641,9 +636,10 @@ export async function connectPage(
       );
     }
 
-    if (!debugResp.ok || !td.is_valid) {
-      const errMsg = td.error?.message ?? debugData?.error?.message ?? "Page access token is invalid or expired";
-      result.error = errMsg;
+    if (!debugResp.ok || !td.is_valid ||
+        (channel === "facebook" && (td.type !== "PAGE" || td.app_id !== process.env.META_APP_ID ||
+          (td.profile_id != null && String(td.profile_id) !== page.id)))) {
+      result.error = "Page access token could not be verified. Reconnect and select the Page again.";
       result.failedAt = "token";
       return result;
     }
@@ -656,11 +652,16 @@ export async function connectPage(
     const missing = required.filter((s) => !grantedScopes.includes(s));
     console.log(`[MetaOAuth] Step 2: granted=${grantedScopes.join(",") || "(none)"} required=${required.join(",")} missing=${missing.join(",") || "none"}`);
     if (missing.length > 0) {
+      if (channel === "facebook") {
+        result.error = "The selected Page lacks required Messenger permissions. Reauthorize with Facebook.";
+        result.failedAt = "permissions";
+        return result;
+      }
       result.warnings.push(`Missing permissions: ${missing.join(", ")} — some features may not work`);
     }
     result.steps.permissionsOk = true;
-  } catch (e: any) {
-    result.error = e.message || "Token verification failed";
+  } catch {
+    result.error = "Page access token could not be verified. Reconnect and select the Page again.";
     result.failedAt = "token";
     return result;
   }
@@ -739,7 +740,7 @@ export async function connectPage(
       if (subscribedFields === trySubscribedFields[trySubscribedFields.length - 1]) {
         result.warnings.push(
           `Webhook subscription failed [${subData?.error?.code ?? subResp.status}]: ` +
-            (subData?.error?.message ?? "unknown — messages may not arrive until resolved")
+            "messages may not arrive until resolved"
         );
       }
     }
@@ -755,8 +756,8 @@ export async function connectPage(
         attemptsCount: result.subscriptionDiag!.attempts.length,
       });
     }
-  } catch (e: any) {
-    result.warnings.push("Webhook subscription failed: " + (e.message || "unknown error"));
+  } catch {
+    result.warnings.push("Webhook subscription failed — retry the connection.");
     logFacebookReconnectDiag("subscribed_apps_exception", {
       correlationId,
       userId: diag?.userId || userId,
@@ -765,8 +766,13 @@ export async function connectPage(
       pageName: page.name,
       subscribedAppsAttempted: true,
       subscribedAppsSucceeded: false,
-      error: String(e?.message || e).slice(0, 160),
     });
+  }
+
+  if (channel === "facebook" && !result.steps.webhookSubscribed) {
+    result.error = "Meta could not subscribe this Page to Messenger. Reauthorize and try again.";
+    result.failedAt = "webhook";
+    return result;
   }
 
   // Step 4: Instagram detection — only for instagram channel, all via the page token.
@@ -790,7 +796,6 @@ export async function connectPage(
         business_ig: igPageData?.instagram_business_account?.id,
         creator_ig: igPageData?.connected_instagram_account?.id,
         error_code: igPageData?.error?.code,
-        error: igPageData?.error?.message,
       }));
       if (igPageResp.ok && detectedIgId) {
         instagramAccountId = detectedIgId;
