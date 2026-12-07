@@ -141,3 +141,16 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(Number(process.env.PORT || 8080), "0.0.0.0");
+
+// Use an inert query value to check whether the QA ingress includes query
+// strings in request logs before anyone sends an actual OAuth callback.
+if (process.env.RAILWAY_ENVIRONMENT_NAME === "qa") {
+  const probe = setTimeout(() => {
+    const url = new URL("/health", origin);
+    url.searchParams.set("code", "pr480_inert_query_probe");
+    void fetch(url, { redirect: "error", signal: AbortSignal.timeout(8000) })
+      .then(response => console.info("QA ingress probe", { status: response.status }))
+      .catch(() => console.info("QA ingress probe unavailable"));
+  }, 12_000);
+  probe.unref();
+}
