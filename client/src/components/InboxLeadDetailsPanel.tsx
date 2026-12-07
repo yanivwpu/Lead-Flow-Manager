@@ -2914,7 +2914,7 @@ export function InboxLeadDetailsPanel({
 
       {/* ══ Body ════════════════════════════════════════════════════════════ */}
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain [scrollbar-gutter:stable]">
-        <div className="px-3 py-3 space-y-3">
+        <div className="px-3 py-2 space-y-2">
 
           {/* ── CONTACT INFO ─────────────────────────────────────────── */}
           <div>
@@ -3567,8 +3567,9 @@ export function InboxLeadDetailsPanel({
           </Dialog>
 
           {/* ── TEAM NOTES ───────────────────────────────────────────── */}
-          <div className="mt-6 pt-4 border-t border-[#eee]">
-            <div className="flex items-center justify-between mb-2">
+          <div className="mt-4 pt-3 border-t border-[#eee]">
+            {/* Reserve room for the artwork while the 44px target extends into the surrounding spacing. */}
+            <div className="relative flex min-h-8 items-center pe-11 mb-2">
               <div className="flex items-center gap-1.5">
                 <p className="text-xs uppercase tracking-wide text-gray-500">{inboxText("inboxUi.teamNotes")}</p>
                 {(() => {
@@ -3590,7 +3591,7 @@ export function InboxLeadDetailsPanel({
                   localStorage.setItem(`notes_viewed_${contact.id}`, new Date().toISOString());
                 }}
                 type="button"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-opacity"
+                className="absolute end-0 top-1/2 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-opacity"
                 aria-label={inboxText("inboxUi.addTeamNote")}
                 title={inboxText("inboxUi.addTeamNote")}
                 data-testid="button-add-note"

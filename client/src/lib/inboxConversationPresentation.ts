@@ -59,7 +59,7 @@ export function getConversationThreadChrome(
     return {
       layout: "email-document",
       scrollerClassName:
-        "flex-1 min-h-0 overflow-y-auto relative bg-slate-50 [overflow-anchor:none]",
+        "flex-1 min-h-0 overflow-y-auto overscroll-y-contain relative bg-slate-50 [overflow-anchor:none]",
       scrollerStyle: undefined,
       overlayClassName: null,
       innerClassName:
@@ -71,7 +71,7 @@ export function getConversationThreadChrome(
 
   return {
     layout: "chat-bubbles",
-    scrollerClassName: "flex-1 overflow-y-auto relative",
+    scrollerClassName: "flex-1 min-h-0 overflow-y-auto overscroll-y-contain relative",
     scrollerStyle: {
       backgroundImage: WA_WALLPAPER,
       backgroundRepeat: "repeat",
