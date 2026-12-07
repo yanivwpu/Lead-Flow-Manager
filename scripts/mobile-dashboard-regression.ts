@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { chromium, webkit, devices, type CDPSession, type Locator, type Page, type WebSocketRoute } from "playwright";
 
 const origin = new URL(process.env.MOBILE_AUDIT_URL ?? "http://127.0.0.1:4173").origin;
@@ -24,10 +26,11 @@ async function fixture(
   page: Page,
   language: string,
   requests: string[],
-  { signedIn = true, allowReply = false, diagnosticsAdmin = false, onSocket }: {
+  { signedIn = true, allowReply = false, diagnosticsAdmin = false, layout = false, onSocket }: {
     signedIn?: boolean;
     allowReply?: boolean;
     diagnosticsAdmin?: boolean;
+    layout?: boolean;
     onSocket?: (socket: WebSocketRoute) => void;
   } = {},
 ) {
@@ -78,7 +81,14 @@ async function fixture(
     const responses: Record<string, unknown> = {
       "/api/auth/me": { id: userId, name: "Mobile Fixture", email: "fixture@example.test", language, emailVerifiedAt: timestamp,
         ...(diagnosticsAdmin ? { canUseMobileDiagnostics: true } : {}) },
-      "/api/subscription": { subscription: { plan: "pro", status: "active", isPaidSubscriber: true }, limits: { conversationsLimit: 1000, conversationsUsed: 1, canSendMessages: false, workflowsEnabled: true, integrationsEnabled: true } },
+      "/api/subscription": { subscription: { plan: "pro", status: "active", isPaidSubscriber: true }, limits: { ...(layout ? { plan: "pro", effectiveHasAIBrain: true } : {}), conversationsLimit: 1000, conversationsUsed: 1, canSendMessages: false, workflowsEnabled: true, integrationsEnabled: true } },
+      ...(layout ? {
+        "/api/ai/settings": { aiMode: "full_auto" },
+        "/api/ai/usage": {
+          plan: "pro", hasAIBrain: true, canUseAuto: true, canUseSuggest: true,
+          canUseCopilotIntelligence: true, creditsUsed: 0, monthlyLimit: 1000, creditsRemaining: 1000, creditPercent: 0,
+        },
+      } : {}),
       "/api/activation-status": { hasAnyMessagingChannel: true },
       "/api/inbox/channel-status": { workspaceId: userId, hasAnyMessagingChannel: true },
       "/api/inbox/activity": { count: 0 },
@@ -876,6 +886,117 @@ async function runInboxPagesRegression() {
   console.log("Lightweight Inbox loads compact pages, restores scroll, catches up after reconnect, and falls back on desktop and mobile in en/es/he");
 }
 
+async function captureInboxLayout(directory: string) {
+  await mkdir(directory, { recursive: true });
+  for (const [width, height, language] of [
+    [1280, 720, "en"], [1440, 810, "es"], [390, 844, "he"],
+  ] as const) {
+    const mobile = width < 600;
+    const page = await browser.newPage({
+      viewport: { width, height }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block",
+    });
+    try {
+      await fixture(page, language, [], { layout: true });
+      await page.goto(origin + "/app/inbox/fixture-contact-0");
+      const copilot = page.getByTestId("button-copilot-collapse");
+      if (!mobile) await copilot.waitFor();
+      for (const mode of ["auto", "manual", "suggest"]) {
+        await page.getByTestId(`composer-ai-mode-${mode}`).click();
+        const composer = await page.getByTestId("inbox-chat-composer").boundingBox();
+        assert.ok(composer && composer.y >= 0 && composer.y + composer.height <= height);
+        for (const expanded of [true, false]) {
+          if (mobile && expanded) await page.getByTestId("button-mobile-crm-details").click();
+          if (!mobile || expanded) {
+            if ((await copilot.getAttribute("aria-expanded")) !== String(expanded)) await copilot.click();
+            assert.equal(await copilot.getAttribute("aria-expanded"), String(expanded));
+          }
+          if (mobile && !expanded) await page.getByTestId("inbox-lead-details-panel").waitFor({ state: "hidden" });
+          const file = `${width}x${height}-${language}-${mode}-${expanded ? "open" : "closed"}.png`;
+          await page.screenshot({ path: join(directory, file), animations: "disabled" });
+          if (mobile && expanded) await page.keyboard.press("Escape");
+        }
+      }
+      const notes = page.getByTestId("button-add-note");
+      if (mobile) await page.getByTestId("button-mobile-crm-details").click();
+      await notes.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(directory, `${width}x${height}-${language}-team-notes.png`), animations: "disabled" });
+      await notes.click();
+      await page.getByTestId("textarea-new-note").waitFor();
+    } finally {
+      await page.close();
+    }
+  }
+}
+
+async function verifyFilteredInboxRefreshDuringPagination() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: "block" });
+  let releaseAppend!: () => void;
+  const appendPending = new Promise<void>(resolve => { releaseAppend = resolve; });
+  try {
+    const page = await context.newPage();
+    const sockets: WebSocketRoute[] = [];
+    await fixture(page, "en", [], { onSocket: socket => sockets.push(socket) });
+    const pageRequests: string[] = [];
+    const revalidatedPages: string[] = [];
+    await page.route(/\/api\/inbox\/rows(?:\?|$)/, async route => {
+      const cursor = new URL(route.request().url()).searchParams.get("after");
+      pageRequests.push(cursor ?? "first");
+      if (cursor && pageRequests.length === 2) await appendPending;
+      const start = Number(cursor ?? 0);
+      const validator = `"fixture-inbox-${start}"`;
+      if (route.request().headers()["if-none-match"] === validator) {
+        revalidatedPages.push(cursor ?? "first");
+        return route.fulfill({ status: 304 });
+      }
+      return route.fulfill({ headers: { ETag: validator }, json: {
+        rows: rows.slice(start, start + 30).map((item, index) => ({
+          id: item.conversation.id,
+          conversationId: item.conversation.id,
+          contactId: item.contact.id,
+          contactName: item.contact.name,
+          status: "open",
+          channel: index % 2 === 0 ? "whatsapp" : "telegram",
+          unreadCount: index === 0 ? 1 : 0,
+          lastMessage: item.lastMessage,
+          lastMessageAt: item.lastMessageAt,
+          crmListed: true,
+        })),
+        nextCursor: start === 0 ? "30" : null,
+      } });
+    });
+    await page.goto(origin + "/app/inbox");
+    await page.getByTestId("inbox-item-fixture-thread-0").waitFor();
+    await page.getByTestId("button-channel-filter").click();
+    await page.getByRole("checkbox", { name: "Telegram" }).uncheck();
+    await page.keyboard.press("Escape");
+    const list = page.getByTestId("inbox-conversation-list");
+    await list.evaluate(element => { element.scrollTop = 180; });
+    const position = await list.evaluate(element => element.scrollTop);
+    assert.ok(position > 0);
+    assert.equal(await page.getByTestId("inbox-load-more").count(), 0);
+    assert.deepEqual(pageRequests, ["first", "30"]);
+    const refreshFinished = page.waitForResponse(response =>
+      new URL(response.url()).searchParams.get("after") === "30" && pageRequests.length >= 4);
+    for (const socket of sockets) socket.send(JSON.stringify({ type: "inbox_resync" }));
+    // Leave the append in flight while the resync event is delivered.
+    await page.waitForTimeout(250);
+    assert.deepEqual(pageRequests, ["first", "30"]);
+    releaseAppend();
+    await refreshFinished;
+    await page.getByTestId("inbox-item-fixture-thread-58").waitFor();
+    assert.equal(await page.getByTestId("inbox-item-fixture-thread-59").count(), 0);
+    assert.equal(await list.locator('[data-testid^="inbox-item-"]').count(), 30);
+    assert.equal(await page.getByTestId("inbox-load-more").count(), 0);
+    assert.equal(await list.evaluate(element => element.scrollTop), position);
+    assert.deepEqual(pageRequests, ["first", "30", "first", "30"]);
+    assert.deepEqual(revalidatedPages, ["first", "30"]);
+  } finally {
+    releaseAppend();
+    await context.close();
+  }
+  console.log("Filtered discovery retains its page through a WebSocket resync and keeps the list anchored.");
+}
+
 async function runInboxSingleTap() {
   for (const lightweight of [false, true]) {
     const context = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
@@ -938,10 +1059,14 @@ async function runInboxSingleTap() {
 
 try {
   const desktopOnly = process.env.MOBILE_AUDIT_DESKTOP_ONLY === "1";
-  if (process.env.MOBILE_AUDIT_SINGLE_TAP === "1") {
+  const inboxScreenshots = process.env.MOBILE_AUDIT_INBOX_SCREENSHOTS;
+  if (inboxScreenshots) {
+    await captureInboxLayout(inboxScreenshots);
+  } else if (process.env.MOBILE_AUDIT_SINGLE_TAP === "1") {
     await runInboxSingleTap();
   } else if (process.env.MOBILE_AUDIT_INBOX_PAGES === "1") {
     await runInboxPagesRegression();
+    await verifyFilteredInboxRefreshDuringPagination();
   } else if (process.env.MOBILE_AUDIT_DIAGNOSTICS_ONLY === "1") {
     await runDiagnosticsRegression();
   } else if (dashboardBenchmark) {

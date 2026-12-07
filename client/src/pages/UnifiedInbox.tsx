@@ -585,13 +585,17 @@ export function UnifiedInbox() {
   const getRecentPageState = useCallback(() => queryClient.getQueryData<{
     pages: CachedInboxConversationPage[]; cursor: string | null; legacy: boolean;
   }>(pageStateKey), [pageStateKey, queryClient]);
-  const pageRequest = useRef<AbortController | null>(null);
+  const pageRequest = useRef<{
+    controller: AbortController;
+    scope: string;
+    settled: Promise<void>;
+  } | null>(null);
   const [loadingInboxPage, setLoadingInboxPage] = useState(false);
   const [inboxPageError, setInboxPageError] = useState(false);
   useEffect(() => {
     setLoadingInboxPage(false);
     setInboxPageError(false);
-    return () => { pageRequest.current?.abort(); pageRequest.current = null; };
+    return () => { pageRequest.current?.controller.abort(); pageRequest.current = null; };
   }, [recentScope, sessionAligned]);
   const { toast } = useToast();
   const { ackIfVisible } = useAckInboxActivityWhenVisible();
@@ -1105,6 +1109,12 @@ export function UnifiedInbox() {
     refetchIntervalInBackground: true,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
+      const pendingPage = pageRequest.current;
+      if (pendingPage?.scope === recentScope) {
+        // Read the page chain after the append commits so refresh can retain its depth.
+        await pendingPage.settled;
+        signal.throwIfAborted();
+      }
       const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
       recordInboxTiming("inbox_recent_client_start", 0, {
         aborted: signal.aborted,
@@ -1173,37 +1183,45 @@ export function UnifiedInbox() {
 
   const loadNextInboxPage = useCallback(async () => {
     const state = getRecentPageState();
-    const existing = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
-    if (!state?.cursor || !existing || pageRequest.current || !sessionAligned ||
+    if (!state?.cursor || !queryClient.getQueryData(inboxRecentKey) || pageRequest.current || !sessionAligned ||
         queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return;
     const controller = new AbortController();
-    pageRequest.current = controller;
+    let useLegacy = false;
     setLoadingInboxPage(true);
     setInboxPageError(false);
+    const settled = (async () => {
+      try {
+        const page = await readInboxPage({
+          mine, after: state.cursor, diagnostics: isMobileDiagnosticsActive(),
+        }, controller.signal);
+        if (controller.signal.aborted || getRecentPageState() !== state) return;
+        if (page.nextCursor && state.pages.some(previous => previous.nextCursor === page.nextCursor)) {
+          throw new InboxPageUnavailable();
+        }
+        queryClient.setQueryData(pageStateKey, { pages: [...state.pages, page], cursor: page.nextCursor, legacy: false });
+        // Keep targeted WebSocket refreshes and local unread changes made during the request.
+        queryClient.setQueryData<InboxItem[]>(inboxRecentKey, current => current && distinctInboxRows([
+          ...current, ...page.rows.map(inboxItemFromListRow),
+        ]));
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof InboxPageUnavailable) {
+          queryClient.setQueryData(pageStateKey, { pages: [], cursor: null, legacy: true });
+          useLegacy = true;
+        } else setInboxPageError(true);
+      }
+    })();
+    pageRequest.current = { controller, scope: recentScope, settled };
     try {
-      const page = await readInboxPage({
-        mine: filterTab === "mine", after: state.cursor, diagnostics: isMobileDiagnosticsActive(),
-      }, controller.signal);
-      if (controller.signal.aborted || getRecentPageState() !== state ||
-          queryClient.getQueryData(inboxRecentKey) !== existing ||
-          queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return;
-      queryClient.setQueryData(pageStateKey, { pages: [...state.pages, page], cursor: page.nextCursor, legacy: false });
-      queryClient.setQueryData<InboxItem[]>(inboxRecentKey, distinctInboxRows([
-        ...existing, ...page.rows.map(inboxItemFromListRow),
-      ]));
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      if (error instanceof InboxPageUnavailable) {
-        queryClient.setQueryData(pageStateKey, { pages: [], cursor: null, legacy: true });
-        await refetchInbox();
-      } else setInboxPageError(true);
+      await settled;
     } finally {
-      if (pageRequest.current === controller) {
+      if (pageRequest.current?.controller === controller) {
         pageRequest.current = null;
         setLoadingInboxPage(false);
+        if (useLegacy) void refetchInbox({ cancelRefetch: false });
       }
     }
-  }, [filterTab, getRecentPageState, inboxRecentKey, pageStateKey, queryClient, refetchInbox, sessionAligned]);
+  }, [getRecentPageState, inboxRecentKey, mine, pageStateKey, queryClient, recentScope, refetchInbox, sessionAligned]);
 
   refreshKnownContact.current = async (contactId, conversationId, signal) => {
     const state = getRecentPageState();
@@ -3670,7 +3688,7 @@ export function UnifiedInbox() {
       {/* ── LEFT COLUMN: Conversation List ── */}
       {!(isMobile && selectedContactId) && <div className="w-full md:w-72 md:min-w-[18rem] lg:w-80 lg:min-w-[20rem] border-e flex flex-col flex-shrink-0 bg-white dark:bg-gray-900">
         {/* Header */}
-        <div className="p-3 border-b border-gray-200">
+        <div className="px-3 py-3 md:py-2 border-b border-gray-200">
           <div className="flex items-center gap-2 mb-2">
             <h2 className="text-base font-semibold flex-1">{inboxText("inboxUi.inbox")}</h2>
             {/* Channel Filter */}
@@ -4177,7 +4195,10 @@ export function UnifiedInbox() {
               );
             })
           )}
-          {hasNextInboxPage && (
+          {discoveringFilteredInbox && hasNextInboxPage && !inboxPageError && filteredInbox.length === 0 && (
+            <span role="status" className="sr-only">{inboxText("common.loading")}</span>
+          )}
+          {hasNextInboxPage && (!discoveringFilteredInbox || inboxPageError) && (
             <div className="p-3 text-center">
               <Button variant="outline" size="sm" disabled={loadingInboxPage || inboxIsFetching}
                 data-testid="inbox-load-more" onClick={() => void loadNextInboxPage()}>
@@ -4196,7 +4217,7 @@ export function UnifiedInbox() {
         {selectedContactId && contact ? (
           <>
             {/* Conversation Header */}
-            <div className="p-3 border-b border-gray-200 flex flex-wrap items-center gap-2 flex-shrink-0 bg-white">
+            <div className="px-3 py-3 md:py-2 border-b border-gray-200 flex flex-wrap items-center gap-2 flex-shrink-0 bg-white">
               <button onClick={() => setLocation('/app/inbox')} className="md:hidden size-11 shrink-0 inline-flex items-center justify-center text-gray-500" aria-label={inboxText("inboxUi.inbox")} data-testid="button-back-inbox">
                 <ChevronDown className="w-5 h-5 rotate-90 rtl:-rotate-90" />
               </button>
@@ -5231,7 +5252,7 @@ export function UnifiedInbox() {
       {showDetailsColumn && (
         <aside
           className={cn(
-            "hidden h-full min-h-0 w-[272px] shrink-0 flex-col border-s border-gray-100 bg-white min-[1200px]:w-[400px]",
+            "hidden h-full min-h-0 w-[272px] shrink-0 flex-col border-s border-gray-100 bg-white min-[1200px]:w-[clamp(272px,calc(53.333vw-368px),400px)]",
             selectedContactId && "lg:flex",
           )}
           data-testid="inbox-copilot-column"

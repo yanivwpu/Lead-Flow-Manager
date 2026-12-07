@@ -137,4 +137,25 @@ jobs:
           trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:4173/app/inbox >/dev/null
           npx --no-install tsx scripts/mobile-dashboard-regression.ts
+          MOBILE_AUDIT_DESKTOP_ONLY=0 MOBILE_AUDIT_INBOX_PAGES=1 npx --no-install tsx scripts/mobile-dashboard-regression.ts
+          MOBILE_AUDIT_INBOX_SCREENSHOTS="$RUNNER_TEMP/inbox-screenshots/after" npx --no-install tsx scripts/mobile-dashboard-regression.ts
+      - name: Capture the same Inbox states on the PR base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          baseline="$RUNNER_TEMP/inbox-before"
+          git worktree add --detach "$baseline" "$BASE_SHA"
+          ln -s "$PWD/node_modules" "$baseline/node_modules"
+          (cd "$baseline" && npm run build)
+          (cd "$baseline" && exec npx --no-install vite preview --host 127.0.0.1 --port 4174 --strictPort) &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:4174/app/inbox >/dev/null
+          export MOBILE_AUDIT_CHROMIUM="$(command -v google-chrome)"
+          MOBILE_AUDIT_URL=http://127.0.0.1:4174 MOBILE_AUDIT_INBOX_SCREENSHOTS="$RUNNER_TEMP/inbox-screenshots/before" npx --no-install tsx scripts/mobile-dashboard-regression.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-inbox-layout-comparison
+          path: ${{ runner.temp }}/inbox-screenshots
       - run: git diff --check
