@@ -1183,7 +1183,8 @@ export function UnifiedInbox() {
 
   const loadNextInboxPage = useCallback(async () => {
     const state = getRecentPageState();
-    if (!state?.cursor || !queryClient.getQueryData(inboxRecentKey) || pageRequest.current || !sessionAligned ||
+    const cursor = state?.cursor;
+    if (!cursor || !queryClient.getQueryData(inboxRecentKey) || pageRequest.current || !sessionAligned ||
         queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return;
     const controller = new AbortController();
     let useLegacy = false;
@@ -1192,7 +1193,7 @@ export function UnifiedInbox() {
     const settled = (async () => {
       try {
         const page = await readInboxPage({
-          mine, after: state.cursor, diagnostics: isMobileDiagnosticsActive(),
+          mine, after: cursor, diagnostics: isMobileDiagnosticsActive(),
         }, controller.signal);
         if (controller.signal.aborted || getRecentPageState() !== state) return;
         if (page.nextCursor && state.pages.some(previous => previous.nextCursor === page.nextCursor)) {
