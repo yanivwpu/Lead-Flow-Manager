@@ -886,10 +886,161 @@ async function runInboxPagesRegression() {
   console.log("Lightweight Inbox loads compact pages, restores scroll, catches up after reconnect, and falls back on desktop and mobile in en/es/he");
 }
 
+async function verifyInboxClipboard() {
+  for (const language of ["en", "es", "he"]) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, serviceWorkers: "block" });
+    try {
+      await fixture(page, language, [], { layout: true, allowReply: true });
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      let uploads = 0;
+      let failUpload = false;
+      let sends = 0;
+      let delayedUpload: Promise<void> | undefined;
+      const mediaUrl = "/fixtures/pasted-image.png";
+      const aiBodies: string[] = [];
+      await page.route("**/api/ai/**", async route => {
+        if (route.request().method() === "POST") aiBodies.push(route.request().postData() ?? "");
+        await route.fallback();
+      });
+      await page.route("**/api/media/upload", async route => {
+        uploads++;
+        assert.match(route.request().postData() ?? "", /name="file"/);
+        await delayedUpload;
+        await route.fulfill({
+          status: failUpload ? 400 : 200,
+          json: failUpload ? { error: "Fixture upload failure" } :
+            { mediaUrl, mediaType: "image", mediaFilename: "clipboard.png", mimeType: "image/png" },
+        }).catch(error => {
+          if (!delayedUpload) throw error;
+        });
+      });
+      await page.route("**/api/contacts/*/send", async route => {
+        sends++;
+        assert.match(route.request().url(), /fixture-contact-0\/send$/);
+        const body = route.request().postDataJSON();
+        assert.equal(body.channel, "whatsapp");
+        assert.equal(body.mediaUrl, mediaUrl);
+        assert.equal(body.mediaType, "image");
+        assert.equal(body.content, "Caption");
+        await route.fulfill({ json: { success: true } });
+      });
+
+      await page.goto(origin + "/app/inbox/fixture-contact-0");
+      const composer = page.getByTestId("input-message");
+      const thumbnail = page.getByTestId("inbox-attachment-preview").locator("img");
+      const hint = page.getByTestId("inbox-attachment-hint");
+      await page.getByTestId("composer-ai-mode-manual").click();
+      await composer.waitFor();
+      assert.equal(await page.locator("main").evaluate(el => getComputedStyle(el).direction), language === "he" ? "rtl" : "ltr");
+
+      await composer.focus();
+      const pasteShortcut = () => page.keyboard.press("ControlOrMeta+v");
+      const text = "Plain text https://example.test";
+      await page.evaluate(value => navigator.clipboard.writeText(value), text);
+      await pasteShortcut();
+      await page.waitForFunction(value => (document.querySelector('[data-testid="input-message"]') as HTMLTextAreaElement)?.value === value, text);
+      assert.equal(uploads, 0);
+
+      const pasteImage = (type: string, size: number) => composer.evaluate((element, file) => {
+        const data = new DataTransfer();
+        data.items.add(new File([new Uint8Array(file.size)], "copied-image", { type: file.type }));
+        element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      }, { type, size });
+
+      await pasteImage("image/gif", 32);
+      const unsupported = { en: /unsupported/, es: /no es compatible/, he: /אינו נתמך/ }[language];
+      await hint.filter({ hasText: unsupported }).waitFor();
+      await pasteImage("image/png", 5 * 1024 * 1024 + 1);
+      await hint.getByText(/5/).waitFor();
+      assert.equal(uploads, 0);
+
+      failUpload = true;
+      await pasteImage("image/png", 32);
+      await hint.waitFor();
+      assert.equal(uploads, 1);
+      assert.equal(await thumbnail.count(), 0);
+      failUpload = false;
+
+      await page.evaluate(async () => {
+        const canvas = document.createElement("canvas");
+        const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!), "image/png"));
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      });
+      await pasteShortcut();
+      await thumbnail.waitFor();
+      await page.waitForFunction(() => {
+        const image = document.querySelector<HTMLImageElement>('[data-testid="inbox-attachment-preview"] img');
+        return image?.complete && image.naturalWidth > 0;
+      });
+      await pasteShortcut();
+      await hint.waitFor();
+      assert.equal(uploads, 2);
+      assert.equal(sends, 0);
+      assert.equal(await composer.inputValue(), text);
+
+      await page.getByTestId("button-remove-attachment").click();
+      await thumbnail.waitFor({ state: "detached" });
+      const filePicker = page.locator('input[type="file"][accept*="image"]');
+      await filePicker.setInputFiles({ name: "picked.png", mimeType: "image/png", buffer: Buffer.from("fixture") });
+      await thumbnail.waitFor();
+      await page.getByTestId("inbox-item-fixture-thread-1").click();
+      await thumbnail.waitFor({ state: "detached" });
+      await page.getByTestId("inbox-item-fixture-thread-0").click();
+      await page.getByTestId("composer-ai-mode-manual").click();
+      await composer.waitFor();
+
+      let releaseUpload!: () => void;
+      delayedUpload = new Promise<void>(resolve => { releaseUpload = resolve; });
+      try {
+        await pasteImage("image/png", 32);
+        await page.getByTestId("inbox-attachment-preview").waitFor();
+        await page.getByTestId("inbox-item-fixture-thread-1").click();
+        await page.getByTestId("inbox-attachment-preview").waitFor({ state: "detached" });
+      } finally {
+        releaseUpload();
+      }
+      await page.getByTestId("inbox-item-fixture-thread-0").click();
+      await page.getByTestId("composer-ai-mode-manual").click();
+      await composer.fill("Caption");
+      await pasteImage("image/png", 32);
+      await thumbnail.waitFor();
+      await page.getByTestId("button-send-message").evaluate(button => {
+        (button as HTMLButtonElement).click();
+        (button as HTMLButtonElement).click();
+      });
+      await thumbnail.waitFor({ state: "detached" });
+      assert.equal(sends, 1);
+
+      await page.getByTestId("composer-ai-mode-suggest").click();
+      await page.waitForFunction(() => {
+        const input = document.querySelector<HTMLTextAreaElement>('[data-testid="input-message"]');
+        return input && !input.readOnly;
+      });
+      await pasteImage("image/png", 32);
+      await thumbnail.waitFor();
+      assert.equal(await page.getByTestId("composer-ai-mode-suggest").getAttribute("aria-pressed"), "true");
+      await page.getByTestId("button-remove-attachment").click();
+
+      await page.getByTestId("composer-ai-mode-auto").click();
+      await page.getByTestId("auto-mode-passive-input").click();
+      await pasteImage("image/png", 32);
+      await thumbnail.waitFor();
+      assert.equal(await page.getByTestId("composer-ai-mode-manual").getAttribute("aria-pressed"), "true");
+      await page.getByTestId("button-remove-attachment").click();
+
+      assert.equal(sends, 1);
+      assert.ok(aiBodies.every(body => !/pasted-image|copied-image|clipboard\.png|data:image\//.test(body)));
+      console.log(`Passed ${language} clipboard and simulated media delivery`);
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 async function captureInboxLayout(directory: string) {
   await mkdir(directory, { recursive: true });
   for (const [width, height, language] of [
-    [1280, 720, "en"], [1440, 810, "es"], [390, 844, "he"],
+    [1024, 720, "en"], [1280, 720, "en"], [1440, 810, "es"], [1920, 1080, "he"], [390, 844, "he"],
   ] as const) {
     const mobile = width < 600;
     const page = await browser.newPage({
@@ -911,8 +1062,19 @@ async function captureInboxLayout(directory: string) {
             assert.equal(await copilot.getAttribute("aria-expanded"), String(expanded));
           }
           if (mobile && !expanded) await page.getByTestId("inbox-lead-details-panel").waitFor({ state: "hidden" });
-          const file = `${width}x${height}-${language}-${mode}-${expanded ? "open" : "closed"}.png`;
-          await page.screenshot({ path: join(directory, file), animations: "disabled" });
+          const file = `${width}x${height}-${language}-${mode}-${expanded ? "open" : "closed"}`;
+          if (!mobile && mode === "manual" && expanded) {
+            const list = await page.getByTestId("inbox-conversation-list").boundingBox();
+            assert.ok(list);
+            console.log(`${width}×${height} expanded navigation contact list: ${Math.round(list.width)}px`);
+          }
+          await page.screenshot({ path: join(directory, `${file}.png`), animations: "disabled" });
+          if (!mobile) {
+            const toggle = page.getByTestId("button-toggle-sidebar");
+            await toggle.click();
+            await page.screenshot({ path: join(directory, `${file}-nav-collapsed.png`), animations: "disabled" });
+            await toggle.click();
+          }
           if (mobile && expanded) await page.keyboard.press("Escape");
         }
       }
@@ -1180,7 +1342,9 @@ try {
   const desktopOnly = process.env.MOBILE_AUDIT_DESKTOP_ONLY === "1";
   const inboxScreenshots = process.env.MOBILE_AUDIT_INBOX_SCREENSHOTS;
   const zoomScreenshots = process.env.MOBILE_AUDIT_INBOX_ZOOM;
-  if (zoomScreenshots) {
+  if (process.env.MOBILE_AUDIT_INBOX_CLIPBOARD === "1") {
+    await verifyInboxClipboard();
+  } else if (zoomScreenshots) {
     await verifyInboxBrowserZoom(zoomScreenshots);
   } else if (inboxScreenshots) {
     await captureInboxLayout(inboxScreenshots);

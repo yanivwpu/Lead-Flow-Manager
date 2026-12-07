@@ -140,6 +140,29 @@ jobs:
           MOBILE_AUDIT_DESKTOP_ONLY=0 MOBILE_AUDIT_INBOX_PAGES=1 npx --no-install tsx scripts/mobile-dashboard-regression.ts
           MOBILE_AUDIT_INBOX_SCREENSHOTS="$RUNNER_TEMP/inbox-screenshots/after" npx --no-install tsx scripts/mobile-dashboard-regression.ts
           MOBILE_AUDIT_INBOX_ZOOM="$RUNNER_TEMP/inbox-zoom/after" npx --no-install tsx scripts/mobile-dashboard-regression.ts
+      - name: Inbox clipboard and simulated media delivery
+        run: |
+          export MOBILE_AUDIT_CHROMIUM="$(command -v google-chrome)"
+          npx --no-install vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:4173/app/inbox >/dev/null
+          MOBILE_AUDIT_INBOX_CLIPBOARD=1 npx --no-install tsx scripts/mobile-dashboard-regression.ts
+      - name: Capture matching Inbox screenshots on the PR base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          baseline="$RUNNER_TEMP/inbox-pr-base"
+          git worktree add --detach "$baseline" "$BASE_SHA"
+          ln -s "$PWD/node_modules" "$baseline/node_modules"
+          (cd "$baseline" && npm run build)
+          (cd "$baseline" && exec npx --no-install vite preview --host 127.0.0.1 --port 4174 --strictPort) &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:4174/app/inbox >/dev/null
+          export MOBILE_AUDIT_CHROMIUM="$(command -v google-chrome)"
+          MOBILE_AUDIT_URL=http://127.0.0.1:4174 MOBILE_AUDIT_INBOX_SCREENSHOTS="$RUNNER_TEMP/inbox-screenshots/before" npx --no-install tsx scripts/mobile-dashboard-regression.ts
+          MOBILE_AUDIT_URL=http://127.0.0.1:4174 MOBILE_AUDIT_ZOOM_BEFORE=1 MOBILE_AUDIT_INBOX_ZOOM="$RUNNER_TEMP/inbox-zoom/before" npx --no-install tsx scripts/mobile-dashboard-regression.ts
       - name: Capture the Inbox before the zoom correction
         env:
           BASE_SHA: b944c2d04f69e066bcbb2ce96dac55797d874173
@@ -153,8 +176,8 @@ jobs:
           trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:4174/app/inbox >/dev/null
           export MOBILE_AUDIT_CHROMIUM="$(command -v google-chrome)"
-          MOBILE_AUDIT_URL=http://127.0.0.1:4174 MOBILE_AUDIT_INBOX_SCREENSHOTS="$RUNNER_TEMP/inbox-screenshots/before" npx --no-install tsx scripts/mobile-dashboard-regression.ts
-          MOBILE_AUDIT_URL=http://127.0.0.1:4174 MOBILE_AUDIT_ZOOM_BEFORE=1 MOBILE_AUDIT_INBOX_ZOOM="$RUNNER_TEMP/inbox-zoom/before" npx --no-install tsx scripts/mobile-dashboard-regression.ts
+          MOBILE_AUDIT_URL=http://127.0.0.1:4174 MOBILE_AUDIT_INBOX_SCREENSHOTS="$RUNNER_TEMP/inbox-screenshots/before-zoom-fix" npx --no-install tsx scripts/mobile-dashboard-regression.ts
+          MOBILE_AUDIT_URL=http://127.0.0.1:4174 MOBILE_AUDIT_ZOOM_BEFORE=1 MOBILE_AUDIT_INBOX_ZOOM="$RUNNER_TEMP/inbox-zoom/before-zoom-fix" npx --no-install tsx scripts/mobile-dashboard-regression.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
