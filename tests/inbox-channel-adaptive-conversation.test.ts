@@ -125,13 +125,13 @@ describe("overflow / responsive contracts", () => {
     const inbox = read("client/src/pages/UnifiedInbox.tsx");
     assert.match(emailMsg, /overflow-x-auto/);
     assert.match(emailMsg, /max-w-full/);
-    assert.match(inbox, /flex-1 flex flex-col min-w-0 overflow-hidden/);
+    assert.match(inbox, /flex-1 flex flex-col min-h-0 min-w-0 overflow-clip/);
     const chrome = getConversationThreadChrome("email");
     assert.match(chrome.innerClassName, /min-w-0/);
     assert.match(chrome.innerClassName, /w-full|max-w-full/);
     assert.match(chrome.scrollerClassName, /min-h-0/);
     assert.match(chrome.scrollerClassName, /overflow-anchor:none/);
     const chatChrome = getConversationThreadChrome("whatsapp");
-    assert.doesNotMatch(chatChrome.scrollerClassName, /min-h-0/);
+    assert.match(chatChrome.scrollerClassName, /min-h-0/);
   });
 });

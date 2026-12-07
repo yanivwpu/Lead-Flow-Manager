@@ -139,9 +139,10 @@ jobs:
           npx --no-install tsx scripts/mobile-dashboard-regression.ts
           MOBILE_AUDIT_DESKTOP_ONLY=0 MOBILE_AUDIT_INBOX_PAGES=1 npx --no-install tsx scripts/mobile-dashboard-regression.ts
           MOBILE_AUDIT_INBOX_SCREENSHOTS="$RUNNER_TEMP/inbox-screenshots/after" npx --no-install tsx scripts/mobile-dashboard-regression.ts
-      - name: Capture the same Inbox states on the PR base
+          MOBILE_AUDIT_INBOX_ZOOM="$RUNNER_TEMP/inbox-zoom/after" npx --no-install tsx scripts/mobile-dashboard-regression.ts
+      - name: Capture the Inbox before the zoom correction
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: b944c2d04f69e066bcbb2ce96dac55797d874173
         run: |
           baseline="$RUNNER_TEMP/inbox-before"
           git worktree add --detach "$baseline" "$BASE_SHA"
@@ -153,9 +154,15 @@ jobs:
           curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:4174/app/inbox >/dev/null
           export MOBILE_AUDIT_CHROMIUM="$(command -v google-chrome)"
           MOBILE_AUDIT_URL=http://127.0.0.1:4174 MOBILE_AUDIT_INBOX_SCREENSHOTS="$RUNNER_TEMP/inbox-screenshots/before" npx --no-install tsx scripts/mobile-dashboard-regression.ts
+          MOBILE_AUDIT_URL=http://127.0.0.1:4174 MOBILE_AUDIT_ZOOM_BEFORE=1 MOBILE_AUDIT_INBOX_ZOOM="$RUNNER_TEMP/inbox-zoom/before" npx --no-install tsx scripts/mobile-dashboard-regression.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: unified-inbox-layout-comparison
           path: ${{ runner.temp }}/inbox-screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-inbox-browser-zoom
+          path: ${{ runner.temp }}/inbox-zoom
       - run: git diff --check

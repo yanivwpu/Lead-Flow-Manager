@@ -946,7 +946,6 @@ export function UnifiedInbox() {
   const [showDetailsSheet, setShowDetailsSheet] = useState(false);
   const [editContactForm, setEditContactForm] = useState({ name: "", phone: "", email: "" });
   const [saveToContactsForm, setSaveToContactsForm] = useState({ name: "", email: "" });
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<AIComposerHandle>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesInnerRef = useRef<HTMLDivElement>(null);
@@ -968,10 +967,6 @@ export function UnifiedInbox() {
     const run = () => {
       if (inboxScrollModeRef.current === "email-document-top") return;
       const c = messagesContainerRef.current;
-      const end = messagesEndRef.current;
-      if (end) {
-        end.scrollIntoView({ block: "end", behavior: "instant" });
-      }
       if (c) {
         c.scrollTop = Math.max(0, c.scrollHeight - c.clientHeight);
       }
@@ -2272,38 +2267,44 @@ export function UnifiedInbox() {
   // Track pin state and hide banner when user scrolls near bottom (chat only).
   useEffect(() => {
     const container = messagesContainerRef.current;
-    if (!container) return;
+    const inner = messagesInnerRef.current;
+    if (!container || !inner) return;
+
+    let width = container.clientWidth;
+    let height = container.clientHeight;
+    let contentHeight = container.scrollHeight;
     const onScroll = () => {
       if (!inboxShouldTrackNearBottomPin(inboxScrollModeRef.current)) {
         shouldPinRef.current = false;
         return;
       }
-      const dist = container.scrollHeight - container.scrollTop - container.clientHeight;
-      const nearBottom = dist < 150;
+      // Browser zoom can emit a scroll event from reflow before ResizeObserver runs.
+      // Keep the user's prior scroll intent until the new geometry is reconciled.
+      if (width !== container.clientWidth || height !== container.clientHeight ||
+          contentHeight !== container.scrollHeight) return;
+      const nearBottom = contentHeight - container.scrollTop - height < 150;
       shouldPinRef.current = nearBottom;
       if (nearBottom) setShowNewMsgBanner(false);
     };
-    container.addEventListener("scroll", onScroll, { passive: true });
-    return () => container.removeEventListener("scroll", onScroll);
-  }, [selectedContactId, selectedConversationId, activeChannel]);
-
-  // ResizeObserver: chat re-pins when content grows; Email never follows to bottom.
-  useEffect(() => {
-    const inner = messagesInnerRef.current;
-    if (!inner) return;
     const ro = new ResizeObserver(() => {
-      if (
-        inboxShouldFollowResizeToBottom(inboxScrollModeRef.current, {
-          shouldPin: shouldPinRef.current,
-          justSent: justSentRef.current,
-        })
-      ) {
-        scrollToBottom();
+      width = container.clientWidth;
+      height = container.clientHeight;
+      contentHeight = container.scrollHeight;
+      if (inboxShouldFollowResizeToBottom(inboxScrollModeRef.current, {
+        shouldPin: shouldPinRef.current,
+        justSent: justSentRef.current,
+      })) {
+        container.scrollTop = Math.max(0, contentHeight - height);
       }
     });
+    container.addEventListener("scroll", onScroll, { passive: true });
     ro.observe(inner);
-    return () => ro.disconnect();
-  }, [selectedContactId, selectedConversationId, activeChannel, scrollToBottom]);
+    ro.observe(container);
+    return () => {
+      container.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+    };
+  }, [selectedContactId, selectedConversationId, activeChannel]);
 
   // Mark only the viewed conversation/thread as read. Sibling channels stay unread.
   // Row badge uses that conversation's unreadCount (not contact aggregate).
@@ -3684,10 +3685,10 @@ export function UnifiedInbox() {
   }, [diagnosticsActionable, selectedContactId]);
 
   return (
-    <div className="flex h-full bg-white overflow-hidden w-full max-w-full" data-testid="unified-inbox">
+    <div className="flex flex-1 min-h-0 w-full max-w-full overflow-clip bg-white" data-testid="unified-inbox">
 
       {/* ── LEFT COLUMN: Conversation List ── */}
-      {!(isMobile && selectedContactId) && <div className="w-full md:w-72 md:min-w-[18rem] lg:w-80 lg:min-w-[20rem] border-e flex flex-col flex-shrink-0 bg-white dark:bg-gray-900">
+      {!(isMobile && selectedContactId) && <div className="w-full md:w-60 lg:w-64 min-[1200px]:w-80 min-h-0 border-e flex flex-col shrink-0 bg-white dark:bg-gray-900">
         {/* Header */}
         <div className="px-3 py-3 md:py-2 border-b border-gray-200">
           <div className="flex items-center gap-2 mb-2">
@@ -3931,7 +3932,7 @@ export function UnifiedInbox() {
         <div
           ref={restoreConversationListScroll}
           onScroll={(event) => { conversationListScrollTop.current = event.currentTarget.scrollTop; }}
-          className="flex-1 overflow-y-auto"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain"
           data-testid="inbox-conversation-list"
         >
           {showListError ? (
@@ -4212,7 +4213,7 @@ export function UnifiedInbox() {
 
       {/* ── CENTER COLUMN: Conversation View ── */}
       <div className={cn(
-        "flex-1 flex flex-col min-w-0 overflow-hidden border-e",
+        "flex-1 flex flex-col min-h-0 min-w-0 overflow-clip border-e",
         selectedContactId ? "flex" : "hidden md:flex"
       )}>
         {selectedContactId && contact ? (
@@ -4432,7 +4433,8 @@ export function UnifiedInbox() {
                   <button
                     data-testid="banner-new-messages"
                     onClick={() => {
-                      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+                      const container = messagesContainerRef.current;
+                      container?.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
                       setShowNewMsgBanner(false);
                     }}
                     className="absolute bottom-3 end-3 z-20 flex items-center gap-1.5 bg-white text-gray-700 text-xs font-medium px-3 py-1.5 rounded-full shadow-md border border-gray-200 hover:bg-gray-50 transition-all"
@@ -5044,7 +5046,7 @@ export function UnifiedInbox() {
                     );
                   })
                 )}
-                                <div ref={messagesEndRef} className="h-2 w-full shrink-0" aria-hidden />
+                                <div className="h-2 w-full shrink-0" aria-hidden />
             </UnifiedConversationMessagesPane>
 
             {filePickerHint && (
@@ -5253,7 +5255,7 @@ export function UnifiedInbox() {
       {showDetailsColumn && (
         <aside
           className={cn(
-            "hidden h-full min-h-0 w-[272px] shrink-0 flex-col border-s border-gray-100 bg-white min-[1200px]:w-[clamp(272px,calc(53.333vw-368px),400px)]",
+            "hidden min-h-0 w-[clamp(248px,calc(18.75vw+56px),272px)] shrink-0 flex-col border-s border-gray-100 bg-white min-[1200px]:w-[clamp(272px,calc(53.333vw-368px),400px)]",
             selectedContactId && "lg:flex",
           )}
           data-testid="inbox-copilot-column"

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, webkit, devices, type CDPSession, type Locator, type Page, type WebSocketRoute } from "playwright";
 
@@ -928,6 +928,125 @@ async function captureInboxLayout(directory: string) {
   }
 }
 
+async function verifyInboxBrowserZoom(directory: string) {
+  await mkdir(directory, { recursive: true });
+  const comparisonOnly = process.env.MOBILE_AUDIT_ZOOM_BEFORE === "1";
+  for (const { width, height } of [{ width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
+    const context = await chromium.launchPersistentContext("", {
+      executablePath: process.env.MOBILE_AUDIT_CHROMIUM,
+      viewport: null,
+      args: [`--window-size=${width},${height}`],
+    });
+    try {
+      const page = context.pages()[0];
+      const settings = await context.newPage();
+      await settings.goto("chrome://settings/appearance");
+      await page.bringToFront();
+      const zoomTo = async (zoom: number) => {
+        await settings.evaluate(factor => {
+          const settingsApi = (globalThis as unknown as {
+            chrome: { settingsPrivate: { setDefaultZoom: (value: number) => void } };
+          }).chrome.settingsPrivate;
+          settingsApi.setDefaultZoom(factor);
+        }, zoom);
+        await page.waitForFunction(factor => Math.abs(devicePixelRatio - factor) < 0.02, zoom);
+      };
+      await fixture(page, "en", [], { layout: true, allowReply: true });
+      await page.route(/\/api\/conversations\/[^/]+\/messages(?:\?|$)/, route => route.fulfill({ json:
+        Array.from({ length: 70 }, (_, index) => ({
+          id: `zoom-message-${index}`, direction: "outbound",
+          content: `Zoom fixture message ${index + 1}`, contentType: "text",
+          status: "sent", createdAt: new Date(Date.UTC(2026, 0, 2, 12, index)).toISOString(),
+        })),
+      }));
+      await page.goto(origin + "/app/inbox/fixture-contact-0");
+      const latest = page.getByText("Zoom fixture message 70", { exact: true });
+      await latest.waitFor();
+      const history = page.getByTestId("inbox-conversation-messages");
+      const inbox = page.getByTestId("unified-inbox");
+      const composer = page.getByTestId("inbox-chat-composer");
+      const list = page.getByTestId("inbox-conversation-list");
+      await page.getByTestId("composer-ai-mode-auto").click();
+      const cdp = await context.newCDPSession(page);
+      const capture = async (name: string) => {
+        const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
+        await writeFile(join(directory, `${width}x${height}-${name}.png`), Buffer.from(data, "base64"));
+      };
+      for (const percent of [100, 110, 125, 150, 80, 90]) {
+        await zoomTo(percent / 100);
+        if (!comparisonOnly) {
+          await page.waitForFunction(() => {
+            const history = document.querySelector('[data-testid="inbox-conversation-messages"]');
+            return history && history.scrollHeight - history.scrollTop - history.clientHeight < 2;
+          });
+        }
+        // Let responsive controls and the browser's next paint settle before capturing.
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await capture(`${percent}pct`);
+        if (comparisonOnly) continue;
+        const [frame, input, pane, tail, listBox] = await Promise.all([
+          inbox.boundingBox(), composer.boundingBox(), history.boundingBox(), latest.boundingBox(), list.boundingBox(),
+        ]);
+        const viewportHeight = await page.evaluate(() => innerHeight);
+        assert.ok(frame && input && pane && tail && listBox, `${width} at ${percent}%`);
+        assert.ok(Math.abs(frame.y + frame.height - viewportHeight) <= 2);
+        assert.ok(Math.abs(input.y + input.height - frame.y - frame.height) <= 2);
+        assert.ok(pane.height > 0 && pane.y + pane.height <= input.y + 1);
+        assert.ok(tail.y >= pane.y && tail.y + tail.height <= input.y + 1);
+        assert.ok(Math.abs(listBox.y + listBox.height - frame.y - frame.height) <= 2);
+        const historyTop = await history.evaluate(element => element.scrollTop);
+        await list.evaluate(element => { element.scrollTop = 120; });
+        assert.equal(await list.evaluate(element => element.scrollTop), 120);
+        await list.evaluate(element => { element.scrollTop = 0; });
+        const details = page.getByTestId("inbox-copilot-column");
+        if (await details.isVisible()) {
+          const notes = details.getByTestId("button-add-note");
+          await notes.scrollIntoViewIfNeeded();
+          await notes.locator('xpath=ancestor::div[contains(@class,"overflow-y-auto")][1]')
+            .evaluate(element => { element.scrollTop = 0; });
+          assert.equal(await history.evaluate(element => element.scrollTop), historyTop);
+        } else {
+          await page.getByTestId("button-mobile-crm-details").click();
+          await page.getByTestId("mobile-crm-sheet").getByTestId("button-add-note").scrollIntoViewIfNeeded();
+          await page.keyboard.press("Escape");
+          await page.getByTestId("mobile-crm-sheet").waitFor({ state: "hidden" });
+        }
+      }
+      await zoomTo(1);
+      if (!comparisonOnly) {
+        for (const mode of ["manual", "suggest", "auto"]) {
+          await page.getByTestId(`composer-ai-mode-${mode}`).click();
+          assert.equal(await page.getByTestId(`composer-ai-mode-${mode}`).getAttribute("aria-pressed"), "true");
+        }
+      }
+      await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.5 });
+      await page.waitForFunction(() => visualViewport?.scale === 1.5);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await capture("pinch-150pct");
+      if (!comparisonOnly) {
+        assert.ok(await inbox.evaluate(element => Math.abs(element.getBoundingClientRect().bottom - innerHeight) <= 2));
+        await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+        await history.evaluate(async element => {
+          if (!element.scrollTop) return;
+          await new Promise<void>(resolve => {
+            element.addEventListener("scroll", () => resolve(), { once: true });
+            element.scrollTop = 0;
+          });
+        });
+        const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: viewport.width, height: viewport.height - 120, deviceScaleFactor: 1, mobile: false,
+        });
+        await page.waitForFunction(before => innerHeight < before - 80, viewport.height);
+        assert.ok(await inbox.evaluate(element => Math.abs(element.getBoundingClientRect().bottom - innerHeight) <= 2));
+        assert.equal(await history.evaluate(element => element.scrollTop), 0);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+}
+
 async function verifyFilteredInboxRefreshDuringPagination() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: "block" });
   let releaseAppend!: () => void;
@@ -1060,7 +1179,10 @@ async function runInboxSingleTap() {
 try {
   const desktopOnly = process.env.MOBILE_AUDIT_DESKTOP_ONLY === "1";
   const inboxScreenshots = process.env.MOBILE_AUDIT_INBOX_SCREENSHOTS;
-  if (inboxScreenshots) {
+  const zoomScreenshots = process.env.MOBILE_AUDIT_INBOX_ZOOM;
+  if (zoomScreenshots) {
+    await verifyInboxBrowserZoom(zoomScreenshots);
+  } else if (inboxScreenshots) {
     await captureInboxLayout(inboxScreenshots);
   } else if (process.env.MOBILE_AUDIT_SINGLE_TAP === "1") {
     await runInboxSingleTap();

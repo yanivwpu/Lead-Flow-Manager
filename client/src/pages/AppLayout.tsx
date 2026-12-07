@@ -192,13 +192,12 @@ function AppContent() {
 
   return (
     <div
-      className="fixed top-0 left-0 right-0 flex bg-gray-50 overflow-hidden"
-      style={{ height: "var(--app-height, 100dvh)" }}
+      className="fixed inset-x-0 top-0 flex h-dvh overflow-hidden bg-gray-50 [@media(pointer:coarse)]:h-[var(--app-height,100dvh)]"
       dir={isRTL ? "rtl" : "ltr"}
     >
       <TrialModalOpenProvider openTrialModal={() => setTrialModalOpen(true)}>
         <AppNavigation isMobile={isMobile} />
-        <main className="flex-1 flex flex-col min-w-0 bg-white md:mx-3 md:rounded-2xl md:shadow-sm border-gray-200 md:border overflow-hidden relative pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+        <main className="flex-1 flex flex-col min-h-0 min-w-0 bg-white md:mx-3 md:rounded-2xl md:shadow-sm border-gray-200 md:border overflow-hidden relative pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0">
           {location.startsWith("/app/inbox") && <InboxWorkspaceSelector />}
           {subscription?.subscription?.isShopify && <div className="shrink-0 px-3 pt-3"><ShopifySupportContact /></div>}
           {showTrialEndingSoon && (
@@ -239,7 +238,10 @@ function AppContent() {
             planName={subscription.limits.planName}
           />
         )}
-        <div className="flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable]">
+        <div className={cn(
+          "flex-1 min-h-0",
+          isInboxRoute ? "flex flex-col overflow-clip" : "overflow-auto [scrollbar-gutter:stable]",
+        )}>
           <Suspense fallback={<PageLoader />}>
             <AuthenticatedAppErrorBoundary>
             <ReportRouteCommit location={location} />
