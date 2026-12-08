@@ -4687,9 +4687,9 @@ export function UnifiedInbox() {
                               );
                             }
                             if (msg.errorCode === WHATSAPP_REVOKED) {
-                              return <p dir="auto" className="text-sm italic">{inboxText(
-                                isOut ? "inboxUi.deletedOutboundMessage" : "inboxUi.deletedMessage"
-                              )}</p>;
+                              return <p dir="auto" className="text-sm italic">{isOut
+                                ? inboxText("inboxUi.deletedOutboundMessage")
+                                : inboxText("inboxUi.deletedMessage")}</p>;
                             }
                             const hasMedia = !!(msg.mediaUrl || msg.mediaFilename || msg.platformMediaId);
                             const isOptimistic = msg.id.startsWith('optimistic-');
