@@ -153,10 +153,17 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
   const source = inquiry.normalize("NFKC").toLowerCase();
   const quoted = (value?: string) => value && source.includes(value.normalize("NFKC").toLowerCase()) &&
     !fairHousingConcern(value) ? value : undefined;
-  const transaction = quoted(updates.transaction);
+  const supportsTransaction = ["buyer", "rental", "housing_search"].includes(context.kind);
+  // The continuation classifier has accepted the topic. Read a positive,
+  // first-person commitment even if it omitted the transaction field.
+  const commitments = supportsTransaction ? [...source.matchAll(
+    /(?:^|[.!?] +)(?:(?:i|we)(?:['’]m|['’]re| am| are| have)? +)(?:ready|planning|looking|hoping|want|intend|decided) to (buy|purchase|rent|lease)\b/gu,
+  )].map(match => /^(?:buy|purchase)$/u.test(match[1]) ? "buy" : "rent") : [];
+  const explicitTransaction = new Set(commitments);
+  const transaction = quoted(updates.transaction) ?? (explicitTransaction.size === 1 ? commitments[0] : undefined);
   const purchase = transaction && /^(?:buy(?:ing)?|purchase|comprar|compra|לקנות|לרכוש)$/iu.test(transaction);
   const rent = transaction && /^(?:rent(?:ing)?|lease|alquilar|rentar|alquiler|לשכור|שכירות)$/iu.test(transaction);
-  if (updates.transaction && (!purchase && !rent || !["buyer", "rental", "housing_search"].includes(context.kind))) return;
+  if (updates.transaction && (!purchase && !rent || !supportsTransaction)) return;
   const kind = purchase ? "buyer" : rent ? "rental" : context.kind;
   const place = quoted(updates.geography);
   const geography = place && criteriaIn("Location: " + place, null, context.locale).geography;
