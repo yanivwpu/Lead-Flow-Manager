@@ -5803,6 +5803,8 @@
     "chooseYear": "Elegir año"
   },
   "inboxUi": {
+    "deletedOutboundMessage": "Eliminaste este mensaje.",
+    "deletedMessage": "Este mensaje fue eliminado.",
     "currentPropertyShowingRequested": "Solicitó una visita a una propiedad",
     "propertyShowingRequested": "Visita a la propiedad solicitada",
     "propertyOutreachAttached": "Propiedad adjunta. Edita tu nota antes de enviar.",

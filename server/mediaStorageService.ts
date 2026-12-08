@@ -139,7 +139,7 @@ function r2S3Config() {
   };
 }
 
-async function putR2Object(key: string, body: Buffer, contentType: string): Promise<string> {
+async function putR2Object(key: string, body: Buffer, contentType: string, cacheControl?: string): Promise<string> {
   const keyKind = key.startsWith("uploads/")
     ? "uploads"
     : key.includes("/widget-logo/")
@@ -155,6 +155,7 @@ async function putR2Object(key: string, body: Buffer, contentType: string): Prom
         Key: key,
         Body: body,
         ContentType: contentType,
+        CacheControl: cacheControl,
       })
     );
     const base = process.env.CLOUDFLARE_R2_PUBLIC_URL!.replace(/\/$/, "");
@@ -387,6 +388,7 @@ export async function uploadOutboundUserMedia(params: {
   contentType: string;
   originChannel?: string;
   objectBasename?: string;
+  cacheControl?: string;
 }): Promise<{ mediaUrl: string; mediaStorageKey: string }> {
   const { userId, buffer, contentType, originChannel = "composer-upload" } = params;
   const baseMime = contentType.split(";")[0]?.trim()?.toLowerCase() || "";
@@ -413,7 +415,7 @@ export async function uploadOutboundUserMedia(params: {
   fetch('http://127.0.0.1:7388/ingest/30f90c73-9e82-48da-9aa8-296c7e653663',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'5b3c3c'},body:JSON.stringify({sessionId:'5b3c3c',hypothesisId:'A',location:'mediaStorageService.ts:uploadOutboundUserMedia',message:'outbound media key',data:{keyKind,originChannel:normalizeChannelSegment(originChannel),hasObjectBasename:Boolean(params.objectBasename),r2Enabled:r2Configured()},timestamp:Date.now(),runId:'fix'})}).catch(()=>{});
   // #endregion
   if (r2Configured()) {
-    await putR2Object(storageKey, buffer, contentType);
+    await putR2Object(storageKey, buffer, contentType, params.cacheControl);
     const base = process.env.CLOUDFLARE_R2_PUBLIC_URL!.replace(/\/$/, "");
     return { mediaUrl: `${base}/${storageKey}`, mediaStorageKey: storageKey };
   }

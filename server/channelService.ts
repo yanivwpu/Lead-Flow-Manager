@@ -1,3 +1,5 @@
+import { applyWhatsAppMessageMutation } from "./whatsappMessageMutation";
+import { logWhatsAppRevocation } from "./whatsappRevocationDiagnostics";
 import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
 import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { coordinatedSend, insideCoordinatedSend, isCoordinatedPropertyApproval, beforeInboxProviderDispatch, InboxCoordinationError } from "./inboxSendCoordination";
@@ -848,6 +850,7 @@ class ChannelService {
       await this.logActivity(userId, contactId, conversation.id, 'message', {
         direction: 'outbound',
         channel: targetChannel,
+        messageId: message.id,
         preview: content.substring(0, 100),
       });
 
@@ -2454,49 +2457,54 @@ class ChannelService {
       return { outcome: "skipped", reason: echo.skipReason || "unsupported_echo_type" };
     }
 
+    if (echo.action === "edit" || echo.action === "revoke") {
+      const originalId = echo.originalMessageId;
+      const revoke = echo.action === "revoke";
+      if (!originalId) return { outcome: "skipped", reason: "missing_original_message_id" };
+      if (revoke) logWhatsAppRevocation("revoke_received", userId, originalId);
+      const result = await applyWhatsAppMessageMutation({
+        userId,
+        originalId,
+        revoke,
+        edit: {
+          content: echo.content,
+          contentType: echo.contentType,
+          ...(echo.mediaId ? { platformMediaId: echo.mediaId } : {}),
+          ...(echo.mediaFilename ? { mediaFilename: echo.mediaFilename } : {}),
+        },
+        preview: (echo.content || mediaPreviewLabel(echo.contentType)).slice(0, 100),
+      });
+      if (result.outcome === "not_found") {
+        if (revoke) logWhatsAppRevocation("original_not_found", userId, originalId);
+        return { outcome: "skipped", reason: `${echo.action}_original_not_found` };
+      }
+      const { original } = result;
+      if (result.outcome === "duplicate") {
+        logWhatsAppRevocation("duplicate_event", userId, originalId);
+        return { outcome: "deduped", reason: "already_revoked" };
+      }
+      if (revoke) logWhatsAppRevocation("revocation_applied", userId, originalId);
+      notifyUser(userId, {
+        type: "message_content_changed",
+        messageId: original.id,
+        conversationId: original.conversationId,
+        contactId: original.contactId,
+        revoked: revoke,
+        aiEpoch: result.aiEpoch,
+      });
+      return {
+        outcome: revoke ? "revoked" : "edited",
+        messageId: original.id,
+        conversationId: original.conversationId,
+        contactId: original.contactId,
+      };
+    }
+
     const customerPhone = String(echo.to || "").replace(/\D/g, "");
     if (!customerPhone) {
       return { outcome: "skipped", reason: "missing_customer_phone" };
     }
-
     const occurredAt = smbEchoTimestampToDate(echo.timestamp);
-
-    if (echo.action === "edit" || echo.action === "revoke") {
-      const originalId = echo.originalMessageId || echo.id;
-      const existing = originalId
-        ? await storage.getMessageByUserExternalId(userId, originalId)
-        : undefined;
-      if (!existing) {
-        return { outcome: "skipped", reason: `${echo.action}_original_not_found` };
-      }
-      if (existing.userId !== userId) {
-        return { outcome: "skipped", reason: "tenant_mismatch" };
-      }
-      const updates =
-        echo.action === "revoke"
-          ? {
-              content: "[Message deleted]",
-              errorCode: "revoked",
-            }
-          : {
-              content: echo.content,
-              contentType: echo.contentType,
-              ...(echo.mediaId ? { platformMediaId: echo.mediaId } : {}),
-              ...(echo.mediaFilename ? { mediaFilename: echo.mediaFilename } : {}),
-            };
-      await storage.updateMessage(existing.id, updates);
-      await storage.updateConversation(existing.conversationId, {
-        lastMessageAt: occurredAt,
-        lastMessagePreview: (echo.content || mediaPreviewLabel(echo.contentType)).substring(0, 100),
-        lastMessageDirection: "outbound",
-      });
-      return {
-        outcome: echo.action === "revoke" ? "revoked" : "edited",
-        messageId: existing.id,
-        conversationId: existing.conversationId,
-        contactId: existing.contactId,
-      };
-    }
 
     if (echo.id) {
       const existing = await storage.getMessageByUserExternalId(userId, echo.id);
@@ -2618,6 +2626,7 @@ class ChannelService {
       direction: "outbound",
       channel: "whatsapp",
       source: "smb_message_echoes",
+      messageId: message.id,
       preview: preview.substring(0, 100),
     });
 

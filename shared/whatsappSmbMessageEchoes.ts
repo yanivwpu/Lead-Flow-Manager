@@ -287,6 +287,7 @@ export function parseSmbMessageEchoesWebhook(body: unknown): ParsedSmbMessageEch
   let displayPhoneNumber: string | null = null;
   let wabaId: string | null = null;
   let sawEchoField = false;
+  let ambiguousPhone = false;
 
   for (const ent of entries) {
     const entry = asRecord(ent);
@@ -305,6 +306,7 @@ export function parseSmbMessageEchoesWebhook(body: unknown): ParsedSmbMessageEch
       sawEchoField = true;
       const meta = asRecord(value.metadata);
       const pid = asString(meta?.phone_number_id);
+      if (!pid || (phoneNumberId && pid !== phoneNumberId)) ambiguousPhone = true;
       if (pid && !phoneNumberId) phoneNumberId = pid;
       const display = asString(meta?.display_phone_number);
       if (display && !displayPhoneNumber) displayPhoneNumber = display;
@@ -318,7 +320,7 @@ export function parseSmbMessageEchoesWebhook(body: unknown): ParsedSmbMessageEch
 
   if (!sawEchoField) return null;
   return {
-    phoneNumberId,
+    phoneNumberId: ambiguousPhone ? "" : phoneNumberId,
     displayPhoneNumber,
     wabaId,
     echoCount: echoes.length,

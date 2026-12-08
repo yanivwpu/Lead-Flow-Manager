@@ -5777,6 +5777,8 @@
     "chooseYear": "Choose year"
   },
   "inboxUi": {
+    "deletedOutboundMessage": "You deleted this message.",
+    "deletedMessage": "This message was deleted.",
     "currentPropertyShowingRequested": "Requested a property showing",
     "propertyShowingRequested": "Property showing requested",
     "propertyOutreachAttached": "Property attached. Edit your note before sending.",

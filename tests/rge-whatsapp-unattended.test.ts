@@ -768,7 +768,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     INSERT INTO users VALUES ('owner', NULL);
     CREATE TABLE ai_settings (user_id text, ai_mode text, rge_whatsapp_auto_enabled boolean);
     INSERT INTO ai_settings VALUES ('owner', 'full_auto', true);
-    CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text,
+    CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text, error_code text,
       contact_id text, direction text, status text, conversation_id text, content text, generation_meta jsonb, delivered_at timestamp, read_at timestamp);
     CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean, buyer_preference_profile jsonb,
       lead_score integer, tag text NOT NULL DEFAULT 'New', pipeline_stage text NOT NULL DEFAULT 'Lead',

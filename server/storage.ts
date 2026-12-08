@@ -1,3 +1,4 @@
+import { WHATSAPP_REVOKED, revokedWhatsAppContent } from "@shared/whatsappRevocation";
 import { INBOX_ROW_PAGE_SIZE, type parseInboxRowCursor } from "@shared/inboxConversationRows";
 import { inboxRowKey } from "@shared/inboxRowModel";
 import { inboxRecentRowKeysSql } from "./inboxRowKeys";
@@ -3053,7 +3054,9 @@ export class DbStorage implements IStorage {
         .orderBy(desc(messages.createdAt))
         .limit(safeLimit)
         .offset(safeOffset);
-      const out = rows.reverse();
+      const out = rows.reverse().map(row => row.errorCode === WHATSAPP_REVOKED
+        ? { ...row, ...revokedWhatsAppContent }
+        : row);
       if (process.env.NODE_ENV !== "production") {
         console.log("[storage.getMessages] ok", {
           conversationId,
@@ -3112,7 +3115,7 @@ export class DbStorage implements IStorage {
   async updateMessage(id: string, updates: Partial<Message>): Promise<Message | undefined> {
     const result = await db.update(messages)
       .set(updates)
-      .where(eq(messages.id, id))
+      .where(and(eq(messages.id, id), sql`${messages.errorCode} IS DISTINCT FROM ${WHATSAPP_REVOKED}`))
       .returning();
     return result[0];
   }

@@ -1,10 +1,11 @@
+import { WHATSAPP_DELETED_PREVIEW, WHATSAPP_REVOKED, revokedWhatsAppContent } from "@shared/whatsappRevocation";
 import { hasVerifiedShowingQualification } from "@shared/leadQualification";
 import { cancelConversationPointer, finishConversationPointer, startConversationPointer, recordConversationHandler, recordConversationStage, isMobileDiagnosticsActive, recordMobileActionable, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { differenceInCalendarDays } from "date-fns";
 import { crmTagLabel } from "@/lib/crmPresentation";
 import { InboxReplyConflict } from "@/components/InboxReplyConflict";
 import { agentInquiryLabel, isAgentInquiryThread } from "@shared/agent/agentPageInquiry";
-import { useInboxDraftClaim, useInboxReplySnapshot, replySnapshotKey } from "@/lib/useInboxCollaboration";
+import { useInboxDraftClaim, useInboxReplySnapshot, replySnapshotKey, type ReplySnapshot } from "@/lib/useInboxCollaboration";
 import { AssigneeAvatar } from "@/components/InboxAssignmentControl";
 import { InboxReplyAttribution, InboxReplyAvatar } from "@/components/InboxReplyAttribution";
 import { belongsInInboxTab, inboxEmptyKind, recordedHumanSenderId, type ReplySender } from "@shared/inboxTeam";
@@ -191,6 +192,9 @@ import {
   saveComposerDraft,
   shouldApplyComposerDraft,
   type ComposerDraftMeta,
+  invalidateAiComposerDraft,
+  isGeneratedComposerDraft,
+  type ComposerDraftSource,
 } from "@/lib/composerDraftScope";
 import { useAckInboxActivityWhenVisible } from "@/lib/useInboxNewActivityBadge";
 import { scheduleInventoryMatchesRefetch } from "@/lib/inventoryMatchesQuery";
@@ -731,6 +735,36 @@ export function UnifiedInbox() {
                 queryKey: ["/api/contacts", msg.contactId, "timeline"],
               });
             }
+          } else if (msg.type === "message_content_changed" && typeof msg.conversationId === "string") {
+            const messagesKey = ["/api/conversations", msg.conversationId, "messages"];
+            if (msg.revoked === true && typeof msg.messageId === "string") {
+              if (typeof msg.aiEpoch === "number") {
+                const aiEpoch = msg.aiEpoch;
+                queryClient.setQueryData<ReplySnapshot>(replySnapshotKey(msg.conversationId), current =>
+                  current && aiEpoch > current.aiEpoch ? { ...current, aiEpoch } : current);
+              }
+              void queryClient.cancelQueries({ queryKey: messagesKey });
+              queryClient.setQueryData<Message[]>(messagesKey, rows => rows?.map(row =>
+                row.id === msg.messageId ? {
+                  ...row,
+                  ...revokedWhatsAppContent,
+                  content: "",
+                  mediaUrl: undefined,
+                  mediaType: undefined,
+                  mediaFilename: undefined,
+                  platformMediaId: undefined,
+                  templateVariables: undefined,
+                } : row,
+              ));
+            }
+            void queryClient.invalidateQueries({ queryKey: ["/api/conversations", msg.conversationId] });
+            if (typeof msg.contactId === "string") {
+              queueRowRefresh(msg.contactId, msg.conversationId);
+              void queryClient.invalidateQueries({ queryKey: ["/api/contacts", msg.contactId] });
+              void queryClient.invalidateQueries({ queryKey: [`/api/contacts/${msg.contactId}/timeline?limit=60`] });
+            } else {
+              listRefresh.schedule();
+            }
           } else if (msg.type === "new_message") {
             if (typeof msg.contactId === "string" && typeof msg.conversationId === "string") {
               queueRowRefresh(msg.contactId, msg.conversationId);
@@ -889,16 +923,6 @@ export function UnifiedInbox() {
   const [selectedChannels, setSelectedChannels] = useState<Set<Channel>>(new Set(allChannels));
   const [messageInput, setMessageInput] = useState("");
 
-  useEffect(() => {
-    const onSuggestion = (event: Event) => {
-      const text = (event as CustomEvent<{ text?: string }>).detail?.text;
-      if (typeof text === "string" && text.trim()) {
-        setMessageInput(text);
-      }
-    };
-    window.addEventListener("inbox-use-ai-suggestion", onSuggestion);
-    return () => window.removeEventListener("inbox-use-ai-suggestion", onSuggestion);
-  }, []);
   const [emailSubject, setEmailSubject] = useState("");
   /** PI / manual: compose a brand-new email thread (not reply to an existing Gmail thread). */
   const [forceNewEmailCompose, setForceNewEmailCompose] = useState(() => {
@@ -1043,25 +1067,6 @@ export function UnifiedInbox() {
   const propertyOutreach = usePropertyOutreach(selectedContactId, selectedConversationId,
     () => toast({ title: inboxText("inboxUi.propertyApprovalFailed"), variant: "destructive" }));
   const { attach: attachPropertyOutreach, cancel: cancelPropertyOutreach } = propertyOutreach;
-
-  const insertComposerDraftFromCopilot = useCallback(
-    (draft: CopilotComposerInsert): boolean => {
-      if (!selectedContactId || !composerRef.current) return false;
-      if (typeof draft !== "string" && draft.approvedProperty) {
-        const inserted = attachPropertyOutreach(draft);
-        if (inserted) setShowDetailsSheet(false);
-        return inserted;
-      }
-      const normalized = normalizeCopilotComposerInsert(draft);
-      const inserted = composerRef.current.insertExternalDraft(normalized.text, {
-        preserveAiMode: normalized.preserveAiMode,
-        primaryPhotoUrl: normalized.primaryPhotoUrl,
-      });
-      if (inserted) cancelPropertyOutreach();
-      return inserted;
-    },
-    [selectedContactId, attachPropertyOutreach, cancelPropertyOutreach],
-  );
 
   const attachComposerPendingMedia = useCallback(
     (media: { url: string; mediaType: "image" | "video"; filename?: string } | null) => {
@@ -1651,6 +1656,29 @@ export function UnifiedInbox() {
     effectiveChannel,
   ]);
 
+  const replySnapshot = useInboxReplySnapshot(activeConversationId);
+  const whatsappDraft = (primaryConversation?.channel ?? effectiveChannel) === "whatsapp";
+  const draftContext = useMemo(() => ({
+    scope: composerScopeKey,
+    conversationId: activeConversationId,
+    aiEpoch: whatsappDraft ? replySnapshot?.aiEpoch : undefined,
+    whatsapp: whatsappDraft,
+  }), [composerScopeKey, activeConversationId, whatsappDraft, replySnapshot?.aiEpoch]);
+  const currentDraftContext = useRef(draftContext);
+  const draftSource = useRef<ComposerDraftSource>("manual");
+  useLayoutEffect(() => {
+    const previous = currentDraftContext.current;
+    currentDraftContext.current = draftContext;
+    if (previous.scope === draftContext.scope && previous.whatsapp &&
+        previous.conversationId === draftContext.conversationId &&
+        previous.aiEpoch !== draftContext.aiEpoch && isGeneratedComposerDraft(draftSource.current)) {
+      if (draftContext.scope) invalidateAiComposerDraft(draftContext.scope);
+      draftSource.current = "manual";
+      setMessageInput("");
+      setPendingFile(file => file?.attachmentSource === "listing_recommendation" ? null : file);
+    }
+  }, [draftContext]);
+
   const handleComposerChange = useCallback(
     (val: string, meta?: ComposerDraftMeta) => {
       if (
@@ -1664,6 +1692,14 @@ export function UnifiedInbox() {
       ) {
         return;
       }
+      const source = draftContext.whatsapp && val.trim() && (!meta?.source || meta.source === "manual") &&
+        isGeneratedComposerDraft(draftSource.current) ? draftSource.current : meta?.source ?? "manual";
+      if (draftContext.whatsapp && isGeneratedComposerDraft(source)) {
+        if (currentDraftContext.current !== draftContext || !draftContext.conversationId ||
+            draftContext.aiEpoch === undefined ||
+            queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(draftContext.conversationId))?.aiEpoch !== draftContext.aiEpoch) return;
+      }
+      draftSource.current = val.trim() ? source : "manual";
       setMessageInput(val);
       if (composerScopeKey) {
         if (val.trim()) {
@@ -1673,15 +1709,47 @@ export function UnifiedInbox() {
         }
       }
     },
-    [selectedContactId, primaryConversation?.id, composerScopeKey],
+    [selectedContactId, primaryConversation?.id, composerScopeKey, draftContext],
+  );
+
+  const insertComposerDraftFromCopilot = useCallback(
+    (draft: CopilotComposerInsert): boolean => {
+      if (!selectedContactId || !composerRef.current) return false;
+      if (typeof draft !== "string" && draft.approvedProperty) {
+        const inserted = attachPropertyOutreach(draft);
+        if (inserted) setShowDetailsSheet(false);
+        return inserted;
+      }
+      if (draftContext.whatsapp && (currentDraftContext.current !== draftContext ||
+          !draftContext.conversationId || draftContext.aiEpoch === undefined ||
+          queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(draftContext.conversationId))?.aiEpoch !== draftContext.aiEpoch)) return false;
+      const normalized = normalizeCopilotComposerInsert(draft);
+      const inserted = composerRef.current.insertExternalDraft(normalized.text, {
+        preserveAiMode: normalized.preserveAiMode,
+        primaryPhotoUrl: normalized.primaryPhotoUrl,
+      });
+      if (inserted) cancelPropertyOutreach();
+      return inserted;
+    },
+    [selectedContactId, attachPropertyOutreach, cancelPropertyOutreach, draftContext],
   );
 
   useEffect(() => {
+    const onSuggestion = (event: Event) => {
+      const text = (event as CustomEvent<{ text?: string }>).detail?.text;
+      if (text?.trim() && !whatsappDraft) handleComposerChange(text, { source: "copilot" });
+    };
+    window.addEventListener("inbox-use-ai-suggestion", onSuggestion);
+    return () => window.removeEventListener("inbox-use-ai-suggestion", onSuggestion);
+  }, [handleComposerChange, whatsappDraft]);
+
+  useLayoutEffect(() => {
     const prevScope = prevComposerScopeRef.current;
     if (prevScope && prevScope !== composerScopeKey) {
-      saveComposerDraft(prevScope, messageInputRef.current, "manual");
+      saveComposerDraft(prevScope, messageInputRef.current, draftSource.current);
     }
     prevComposerScopeRef.current = composerScopeKey;
+    draftSource.current = "manual";
 
     if (!composerScopeKey || !selectedContactId) {
       setMessageInput("");
@@ -1714,9 +1782,9 @@ export function UnifiedInbox() {
       return;
     }
 
-    const loaded = loadComposerDraft(composerScopeKey);
+    const loaded = loadComposerDraft(composerScopeKey, !whatsappDraft);
     setMessageInput(loaded);
-  }, [composerScopeKey, selectedContactId, primaryConversation?.id]);
+  }, [composerScopeKey, selectedContactId, primaryConversation?.id, whatsappDraft]);
 
   /** Immediate UI selection for outbound sends while PATCH /channel refetches; cleared when server state matches. */
   const [sendChannelUi, setSendChannelUi] = useState<Channel | null>(null);
@@ -1828,7 +1896,11 @@ export function UnifiedInbox() {
       if(!res.ok)throw new Error("Could not load conversation");
       const revision=res.headers.get("X-Inbox-Reply-Revision");
       const payload: Message[] | { messages: Message[]; senderProfiles: ReplySender[] } = await res.json();
-      if(revision)queryClient.setQueryData(replySnapshotKey(id),{revision,aiEpoch:Number(res.headers.get("X-Inbox-Ai-Epoch")||0)});
+      if (revision && !signal.aborted) {
+        const aiEpoch = Number(res.headers.get("X-Inbox-Ai-Epoch") || 0);
+        queryClient.setQueryData<ReplySnapshot>(replySnapshotKey(id), current =>
+          current && current.aiEpoch > aiEpoch ? current : { revision, aiEpoch });
+      }
       if (Array.isArray(payload)) return payload;
       const profiles = new Map(payload.senderProfiles.map(profile => [profile.id, profile]));
       return payload.messages.map(message => {
@@ -1853,7 +1925,6 @@ export function UnifiedInbox() {
   }, [forceNewEmailCompose, messagesEnabled, activeConversationId, messagesQueryData]);
 
   const collaborationScope=activeChannel==="email"?`${composerScopeKey}:email:${forceNewEmailCompose?"new":selectedConversationId||"primary"}`:composerScopeKey;
-  const replySnapshot = useInboxReplySnapshot(activeConversationId);
   const replyStateReady = forceNewEmailCompose || !activeConversationId || Boolean(replySnapshot);
   const collaboration=useInboxDraftClaim({actorId:user?.id,scope:collaborationScope,text:messageInput,conversationId:forceNewEmailCompose?null:activeConversationId,snapshot:forceNewEmailCompose?undefined:replySnapshot});
   useEffect(()=>{
@@ -2127,7 +2198,8 @@ export function UnifiedInbox() {
 
   const serverHeldDraft = useMemo(() => {
     const convId = primaryConversation?.id;
-    if (!convId || !tailInboundMessageId) return null;
+    // Held suggestion activities are generated by the webchat worker.
+    if (!convId || !tailInboundMessageId || whatsappDraft) return null;
     const match = [...handoffTimeline].reverse().find((event) => {
       if (event.eventType !== "ai_suggestion") return false;
       const data = event.eventData || {};
@@ -2148,7 +2220,7 @@ export function UnifiedInbox() {
       text: String(data.suggestion),
       reason: typeof data.holdReason === "string" ? data.holdReason : undefined,
     };
-  }, [handoffTimeline, primaryConversation?.id, tailInboundMessageId]);
+  }, [handoffTimeline, primaryConversation?.id, tailInboundMessageId, whatsappDraft]);
 
   // When a new inbound arrives, refetch timeline immediately so Copilot flips to Snoozed right away.
   useEffect(() => {
@@ -2408,6 +2480,7 @@ export function UnifiedInbox() {
       emailSubject?: string;
       attachmentScope?: symbol;
       attachmentChannel?: Channel;
+      draftAiEpoch?: number;
     }) => {
       const channel = data.attachmentChannel ?? clampOutboundChannel(
         displayedOutboundChannelRef.current,
@@ -2431,6 +2504,7 @@ export function UnifiedInbox() {
         mediaFilename: data.mediaFilename,
         channel,
         source: data.source,
+        draftAiEpoch: data.draftAiEpoch,
       };
       if (data.idempotencyKey) body.idempotencyKey = data.idempotencyKey;
       if (channel === "email") {
@@ -2571,12 +2645,28 @@ export function UnifiedInbox() {
           (data.attachmentScope && data.attachmentScope !== attachmentScopeRef.current)) return;
       if (data.mediaUrl) setPendingFile(file => file?.mediaUrl === data.mediaUrl ? null : file);
       if (messageInputRef.current === data.content) {
+        draftSource.current = "manual";
         setMessageInput("");
         if (composerScopeKey) clearComposerDraft(composerScopeKey, "manual");
       }
     },
     onError: (error: Error, data, context) => {
       const code=(error as any).sendPayload?.code;
+      const sendConversationId = data.coordination?.conversationId ?? context?.conversationId;
+      const mayRestoreDraft = data.draftAiEpoch === undefined &&
+        (!sendConversationId || sendConversationId === currentDraftContext.current.conversationId) &&
+        !(data.source === "ai_auto" && draftContext.whatsapp);
+      if (code === "ai_superseded" && data.draftAiEpoch !== undefined && context?.conversationId) {
+        if (currentDraftContext.current.conversationId === context.conversationId &&
+            messageInputRef.current === data.content && isGeneratedComposerDraft(draftSource.current)) {
+          handleComposerChange("", { source: "manual" });
+          setPendingFile(file => file?.attachmentSource === "listing_recommendation" ? null : file);
+        }
+        const key = ["/api/conversations", context.conversationId, "messages"];
+        queryClient.setQueryData<Message[]>(key, rows => rows?.filter(row => !row.id.startsWith("optimistic-")));
+        void queryClient.invalidateQueries({ queryKey: key });
+        return;
+      }
       if(code){
         if(data.coordination?.storageKey===collaboration.storageKey||!data.coordination&&code==="reply_state_unavailable"||data.source==="ai_auto"&&data.coordination?.conversationId===activeConversationId)collaboration.setConflict(code,(error as any).sendPayload?.latestReply);
         if(context?.conversationId&&context.previousMessages!==undefined)queryClient.setQueryData(["/api/conversations",context.conversationId,"messages"],context.previousMessages);
@@ -2599,7 +2689,7 @@ export function UnifiedInbox() {
             queryClient.setQueryData(context.inboxKey, context.previousInbox);
           }
         }
-        if (data.contactId === selectedContactId) {
+        if (mayRestoreDraft && data.contactId === selectedContactId) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "auto_ai" });
         }
         console.info("[AI-AUTO-CLIENT]", {
@@ -2619,7 +2709,7 @@ export function UnifiedInbox() {
         if (context.previousInbox !== undefined) {
           queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
-        if (data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
+        if (mayRestoreDraft && data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
         }
         void queryClient.invalidateQueries({ queryKey: messagesKey });
@@ -2658,7 +2748,7 @@ export function UnifiedInbox() {
         if (context.previousInbox !== undefined) {
           queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
-        if (data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
+        if (mayRestoreDraft && data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
         }
         if (isCurrentAttachment && data.mediaType === "image") {
@@ -2698,7 +2788,7 @@ export function UnifiedInbox() {
         if (context.previousInbox !== undefined) {
           queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
-        if (data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
+        if (mayRestoreDraft && data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
         }
         setTimeout(() => {
@@ -3148,10 +3238,16 @@ export function UnifiedInbox() {
       });
       return;
     }
+    const draftAiEpoch = whatsappDraft && isGeneratedComposerDraft(draftSource.current)
+      ? draftContext.aiEpoch : undefined;
+    if (whatsappDraft && isGeneratedComposerDraft(draftSource.current) &&
+        (draftAiEpoch === undefined || !activeConversationId ||
+          queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(activeConversationId))?.aiEpoch !== draftAiEpoch)) return;
     manualSendLockRef.current = true;
     sendMessageMutation.mutate({
       contactId: selectedContactId,
       content: messageInput,
+      draftAiEpoch,
       emailSubject: isEmailChannel ? emailSubject : undefined,
       ...(pendingFile ? {
         attachmentScope: attachmentScopeRef.current,
@@ -3167,6 +3263,9 @@ export function UnifiedInbox() {
   const handleAutoSend = useCallback((message: string, meta?: { idempotencyKey?: string; sendAttemptId?:string; replyRevision?:string; aiEpoch?:number }) => {
     if (!message.trim() || !selectedContactId) return;
     if(!meta?.sendAttemptId||typeof meta.replyRevision!=="string"||typeof meta.aiEpoch!=="number")return;
+    if (draftContext.whatsapp && (currentDraftContext.current !== draftContext ||
+        !draftContext.conversationId ||
+        queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(draftContext.conversationId))?.aiEpoch !== meta.aiEpoch)) return;
     if (contactReachableChannels.length === 0) {
       toast({
         title: inboxText("inboxUi.cannotSend"),
@@ -3196,7 +3295,7 @@ export function UnifiedInbox() {
           console.warn("[AI-AUTO-SEND]", "failed", err instanceof Error ? err.message : err),
       },
     );
-  }, [selectedContactId, activeConversationId, sendMessageMutation, contactReachableChannels.length, toast]);
+  }, [selectedContactId, activeConversationId, sendMessageMutation, contactReachableChannels.length, toast, draftContext]);
 
   const ACCEPTED_TYPES: Record<string, string> = {
     "image/jpeg": "image", "image/jpg": "image", "image/png": "image", "image/webp": "image",
@@ -3628,7 +3727,7 @@ export function UnifiedInbox() {
   // messages is already selection-isolated (empty when no conversation / contact mismatch).
   const contactContext: ContactContext | undefined = useMemo(() => {
     if (!contact || contact.id !== selectedContactId) return undefined;
-    const msgList = messages.map(m => ({
+    const msgList = messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map(m => ({
       direction: m.direction,
       content: m.content || '',
       fromAddress: m.fromAddress,
@@ -4098,7 +4197,9 @@ export function UnifiedInbox() {
                 (isEmailRow &&
                   (rowFormIdentity?.subjectLine ||
                     (item.conversation as Conversation | null)?.subject)) ||
-                item.lastMessage ||
+                (item.channel === "whatsapp" && item.lastMessage === WHATSAPP_DELETED_PREVIEW
+                  ? inboxText("inboxUi.deletedOutboundMessage")
+                  : item.lastMessage) ||
                 inboxText("inboxUi.noMessagesYet");
               const rowIsForm = Boolean(rowFormIdentity?.isWebsiteForm);
               return (
@@ -4633,6 +4734,7 @@ export function UnifiedInbox() {
                           <div className="min-w-0 max-w-full [overflow-wrap:anywhere] break-words">
                             {(() => {
                             if (
+                              msg.errorCode !== WHATSAPP_REVOKED &&
                               isOut &&
                               msg.status === "failed" &&
                               msg.deliveryFailureKind === "media_validation" &&
@@ -4644,11 +4746,17 @@ export function UnifiedInbox() {
                                 </p>
                               );
                             }
+                            if (msg.errorCode === WHATSAPP_REVOKED) {
+                              return <p dir="auto" className="text-sm italic">{isOut
+                                ? inboxText("inboxUi.deletedOutboundMessage")
+                                : inboxText("inboxUi.deletedMessage")}</p>;
+                            }
                             const hasMedia = !!(msg.mediaUrl || msg.mediaFilename || msg.platformMediaId);
                             const isOptimistic = msg.id.startsWith('optimistic-');
                             const proxyUrl = `/api/media/proxy?messageId=${encodeURIComponent(msg.id)}`;
                             const useDirectMedia = !!(
                               msg.mediaUrl &&
+                              (activeChannel !== "whatsapp" || isOptimistic) &&
                               (isOptimistic ||
                                 msg.mediaUrl.startsWith("blob:") ||
                                 msg.mediaUrl.startsWith("/") ||
@@ -5233,7 +5341,7 @@ export function UnifiedInbox() {
             <AIComposer
               key={
                 hasConversation && primaryConversation?.id
-                  ? `conv-${primaryConversation.id}`
+                  ? `conv-${primaryConversation.id}-${draftContext.aiEpoch ?? ""}`
                   : composerScopeKey ?? `contact-${selectedContactId}`
               }
               ref={composerRef}
@@ -5241,7 +5349,8 @@ export function UnifiedInbox() {
               onChange={handleComposerChange}
               onSend={handleSendMessage}
               onAutoSend={isEmailChannel ? undefined : handleAutoSend}
-              aiEnabled={aiEnabled}
+              aiEnabled={aiEnabled && (!whatsappDraft || draftContext.aiEpoch !== undefined)}
+              aiContextEpoch={draftContext.aiEpoch}
               hasFullAIBrain={hasFullAIBrain}
               capabilities={capabilities}
               businessAiMode={businessAiMode}
@@ -5255,7 +5364,7 @@ export function UnifiedInbox() {
               className={isEmailChannel ? "border-t border-gray-200 data-[composer-layout=email]:bg-white" : undefined}
               messages={
                 hasConversation
-                  ? messages.map((m) => ({
+                  ? messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map((m) => ({
                       role: m.direction === "inbound" ? "user" : "assistant",
                       direction: m.direction,
                       content: m.content || "",
@@ -5337,7 +5446,7 @@ export function UnifiedInbox() {
               contact={(formDisplayContact || contact) as InboxLeadDetailsPanelContact}
               primaryConversation={hasConversation ? (primaryConversation as InboxLeadDetailsPanelConversation) : undefined}
               teamMembers={teamMembers}
-              messages={hasConversation ? messages.map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
+              messages={hasConversation ? messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
               capabilities={capabilities}
               currentUserId={user?.id}
               handoffActive={!!activeHandoff && hasConversation}
@@ -5387,7 +5496,7 @@ export function UnifiedInbox() {
                   contact={(formDisplayContact || contact) as InboxLeadDetailsPanelContact}
                   primaryConversation={hasConversation ? (primaryConversation as InboxLeadDetailsPanelConversation) : undefined}
                   teamMembers={teamMembers}
-                  messages={hasConversation ? messages.map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
+                  messages={hasConversation ? messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
                   capabilities={capabilities}
                   currentUserId={user?.id}
                   panelClassName="flex flex-col w-full bg-white"

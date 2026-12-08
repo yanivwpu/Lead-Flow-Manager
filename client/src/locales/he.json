@@ -5803,6 +5803,8 @@
     "chooseYear": "בחירת שנה"
   },
   "inboxUi": {
+    "deletedOutboundMessage": "מחקת את ההודעה הזו.",
+    "deletedMessage": "ההודעה הזו נמחקה.",
     "currentPropertyShowingRequested": "ביקש לתאם ביקור בנכס",
     "propertyShowingRequested": "התקבלה בקשה לביקור בנכס",
     "propertyOutreachAttached": "הנכס מצורף. אפשר לערוך את ההודעה לפני השליחה.",
