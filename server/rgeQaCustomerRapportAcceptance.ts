@@ -48,6 +48,8 @@ export async function runRgeQaCustomerRapportAcceptance() {
       }, tx);
 
       check = "question_and_short_reply";
+      for (let index = 0; index < 14; index++) await record(whatsapp, "Earlier customer turn");
+      await record(whatsapp, customerNameQuestions.en, "outbound", "failed");
       const first = await record(whatsapp, "Do you have two-bedroom apartments?");
       const initial = await evaluate(whatsapp, first);
       assert.equal(initial.name, null);

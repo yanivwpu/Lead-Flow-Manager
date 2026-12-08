@@ -63,7 +63,7 @@ export async function loadCustomerRapport(input: {
           AND ${conversations.userId} = ${userId} AND ${conversations.contactId} = ${contact.id}
           AND ${conversations.aiControl} = ${JSON.stringify(control)}::jsonb)`,
         sql`NOT EXISTS (SELECT 1 FROM ${messages} WHERE ${scoped} AND ${messages.conversationId} = ${conversationId}
-          AND (${messages.createdAt}, ${messages.id}) > (${inbound.createdAt.toISOString()}::timestamp, ${inbound.id}))`,
+          AND (${messages.createdAt}, ${messages.id}) > ((SELECT evidence.created_at FROM messages AS evidence WHERE evidence.id = ${inbound.id}), ${inbound.id}))`,
       )).returning({ memory: contacts.customerNameMemory });
       if (!updated) {
         const [current] = await database.select({ memory: contacts.customerNameMemory }).from(contacts)
@@ -73,8 +73,7 @@ export async function loadCustomerRapport(input: {
       name = preferredCustomerName(updated.memory);
     }
     const rapport = { ...rapportForName(name, recentReplies), nameOnly: !!candidate?.nameOnly && candidate.name === name };
-    const inboundCount = rows.filter(row => row.direction === "inbound").length;
-    if (memory?.recordedAt || name || rows.length === 12 || inboundCount > 4) return rapport;
+    if (memory?.recordedAt || name) return rapport;
     const [asked] = await database.select({ id: messages.id }).from(messages).where(and(
       scoped, eq(messages.direction, "outbound"), inArray(messages.status, acceptedStatuses),
       sql`(${sql.join(Object.values(customerNameQuestions).map(question => sql`strpos(${messages.content}, ${question}) > 0`), sql` OR `)})`,

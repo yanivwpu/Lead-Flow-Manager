@@ -1,3 +1,4 @@
+import { containsCustomerNameQuestion } from "../shared/customerRapport";
 import { projectPropertyTimeline } from "../server/rgePropertyTimeline";
 import { propertyContinuationAnchor, propertyOutreachDraft, propertyProfileFingerprint, verifiedPropertyFirstName } from "../server/rgePropertyRecommendations";
 import { resumeAiControl } from "../shared/webchatAiPolicy";
@@ -581,7 +582,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   await attempt(returningFortLauderdaleBuyer, "provider_unavailable");
   payload.sender = "15550108408";
   await attempt(returningFortLauderdaleBuyer);
-  assert.equal((draftingEvidence.verifiedCriteria as { transaction: string }).transaction, "housing_search");
+  assert.equal((draftingEvidence.verifiedCriteria as { transaction: string }).transaction, "buyer");
   assert.match(lastSentText, /^Happy to help you keep looking in Fort Lauderdale\.\n\nCan I get your name/);
   await attempt(returningFortLauderdaleBuyer, "already_replied");
   assert.equal(sendCount, 16);
@@ -662,6 +663,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   let replaying = false;
   let returningCustomerReplay = false;
   let memoryReplay = false;
+  const returningWorkflowTurns = new Set<string>();
   const livePropertyTurns = new Set<string>();
   const liveJourneyTurns = new Set<string>();
   const validatedJourneyTurns = new Set<string>();
@@ -699,6 +701,18 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (process.env.RGE_LIVE_RETURNING_WORKFLOW === "1" && returningWorkflowTurns.has(context.inquiry)) {
+      return configuredComplete(_capability, messages, options);
+    }
+    if (returningWorkflowTurns.has(context.inquiry)) {
+      if (_capability === "extraction") return "{}";
+      if (messages[0].content.startsWith("Classify")) return '{"intent":"housing_search","confidence":0.98}';
+      if (messages[0].content.startsWith("Interpret")) {
+        return '{"decision":"continue","availabilityRequest":true,"updates":{"transaction":"buy"}}';
+      }
+      if (messages[0].content.startsWith("Review")) return groundedReview;
+      return modelDraft("I can help narrow down your search in {{geography}}.");
+    }
     if (forcedContinuations.has(context.inquiry) && messages[0].content.startsWith("Interpret")) {
       forcedContinuations.set(context.inquiry, forcedContinuations.get(context.inquiry)! + 1);
       return '{"decision":"continue"}'; // Valid JSON with no required property intent.
@@ -757,7 +771,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       assert.equal(context.draft, townhouseReply);
       return groundedReview;
     }
-    assert.match(messages[0].content, /If the customer asks about current inventory/);
+    assert.match(messages[0].content, /Help narrow the property search/);
     return selectReview
       ? '{"decision":"hold"}'
       : { content: modelDraft(townhouseDraft) };
@@ -917,7 +931,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     if (workspace === "owner" && event.type === "reply_state_changed") events.push(event);
   });
   t.after(unsubscribe);
-  const integrated = { ...dependencies, coordinate: coordinatedSend, readReplyState: replyState,
+  const integrated: typeof dependencies = { ...dependencies, coordinate: coordinatedSend, readReplyState: replyState,
     guardSend: withAutomationSendGuard, send: service.sendMessage.bind(service) };
   await processRgeWhatsAppReply({ ...job, id: queued.id, payload: queued.payload }, integrated);
   assert.equal(outcome, "completed");
@@ -1918,6 +1932,54 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     assert.equal(outcome, "public_flyer_unavailable");
   }
   assert.equal((await pg.query("SELECT lead_score FROM contacts WHERE id = 'contact'")).rows[0].lead_score, null);
+
+  const renewed = "Hello I’m still interested in finding a home in Fort Lauderdale.";
+  const request = "Could you find some options that fit? I’m planning to buy this spring.";
+  returningWorkflowTurns.add(renewed);
+  returningWorkflowTurns.add(request);
+  await pg.query("UPDATE inventory_listings SET status = CASE WHEN id = $1 THEN 'active' ELSE 'inactive' END", [victoria.id]);
+  for (const autoSend of [false, true]) {
+    await resetJourney();
+    settings = { ...settings, rgePropertyAutoSend: autoSend };
+    await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify({
+      schemaVersion: 1, agentConfirmedAt: new Date().toISOString(), targetAreas: initialUs!.targetAreas, country: initialUs!.country,
+      priceMax: field(850000, "USD 850,000"), budgetCurrency: initialUs!.budgetCurrency, bedsMin: initialUs!.bedsMin,
+    })]);
+    const historyTime = Date.now() - 2 * 86_400_000;
+    rows = Array.from({ length: 40 }, (_, index) => ({
+      ...inbound, id: `returning-history-${index}`, content: "Hello", createdAt: new Date(historyTime + index),
+    }));
+    let promptOffered = false;
+    integrated.loadRapport = async () => ({ name: null, canAsk: !promptOffered, recentlyAddressed: false });
+    await ingest(renewed);
+    const opening = rows.at(-1) as Message;
+    promptOffered = !!opening.content?.includes("Can I get your name");
+    assert.doesNotMatch(opening.content ?? "", /realtor/i);
+    await ingest(request);
+    const reply = rows.at(-1) as Message;
+    const retained = await readProfile();
+    assert.equal(retained?.transactionIntent?.value, "buy");
+    assert.equal(retained?.priceMax?.value, 850000);
+    assert.deepEqual(retained?.targetAreas?.value, ["Fort Lauderdale"]);
+    if (!autoSend) {
+      assert.equal(containsCustomerNameQuestion(opening.content) || containsCustomerNameQuestion(reply.content), true);
+    }
+    if (autoSend) {
+      assert.equal((reply.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
+      assert.match(reply.content ?? "", /\/share\/listings\//);
+      assert.deepEqual((reply.generationMeta as { listingIds: string[] }).listingIds, [victoria.id]);
+      await confirmProperty(reply);
+    } else {
+      const review = await getPropertyReview("owner", "contact");
+      assert.deepEqual(review?.recommendations.map(match => match.listingId), [victoria.id]);
+      assert.doesNotMatch(reply.content ?? "", /https?:/);
+      assert.match(reply.content ?? "", /found some potential matches/i);
+    }
+    console.info("Returning buyer acceptance", JSON.stringify({ autoSend, opening: opening.content, reply: reply.content,
+      review: autoSend ? "delivered; five-minute follow-up scheduled" : "pending approval",
+      model: process.env.RGE_LIVE_RETURNING_WORKFLOW === "1" ? "configured" : "fixture" }));
+  }
+
 
 
 });

@@ -174,7 +174,7 @@ const continuationResponse = z.discriminatedUnion("decision", [
     handoffEvidence: optionalHandoffEvidence,
     preferredContactTime: optionalHandoffEvidence,
     updates: z.object({
-      geography: evidenceSpan.optional(), budget: evidenceSpan.optional(), timing: evidenceSpan.optional(),
+      transaction: evidenceSpan.optional(), geography: evidenceSpan.optional(), budget: evidenceSpan.optional(), timing: evidenceSpan.optional(),
       size: evidenceSpan.optional(), propertyType: evidenceSpan.optional(), budgetCondition: evidenceSpan.optional(),
       pool: z.object({ evidence: evidenceSpan, preference: z.enum(["required", "excluded"]) }).strict().optional(),
     }).strict().default({}),
@@ -197,10 +197,10 @@ async function interpretHousingContinuation(inquiry: string, anchor: NonNullable
         "Messages marked unanswered came after the last delivered AI reply and have not been verified as housing-related. Use them to detect topic changes, not as verified criteria. Judge the latest inquiry itself. It can return to an established real estate topic or repeat an unanswered request. A bare acknowledgment or ambiguous fragment must not inherit a question across unanswered messages. If the recent intervening conversation is unrelated, require a clear reference to the established real estate matter.",
       ] : []),
       ...(!propertyBatch ? [
-        "Resolve implicit references using the immediately preceding housing exchange. A customer asking whether anything is available right after discussing this search is asking about housing inventory. Mark availabilityRequest true and continue even when no criteria changed or the same question was asked before. Do not require a new transaction keyword.",
+        "Resolve implicit references using the immediately preceding housing exchange. A customer asking whether anything is available right after discussing this search is asking about housing inventory. Set availabilityRequest true when the customer asks for listings, suitable options, or help finding a property, even if no criteria changed. Use the actual preceding property search to resolve what they want help finding. Do not require a new transaction keyword.",
       ] : []),
       "A short affirmative reply to a single yes/no housing question is a valid confirmation. For example, for a delivered question confirming a known selling timeframe followed by a simple yes, continue with answersQuestion true, availabilityRequest false, and empty updates. An affirmation to an open-ended question does not supply an answer.",
-      "For a verified continuation return JSON with decision continue, answersQuestion (boolean), availabilityRequest (boolean), and updates (object). Include every changed or newly supplied objective detail. Allowed keys are geography, budget, budgetCondition, timing, size, propertyType and pool. Every value must be an exact substring of the latest customer message. For pool use an object with evidence (exact substring) and preference (required or excluded). If the budget only applies under a condition, include the exact conditional phrase as budgetCondition and do not turn that condition into an unconditional property requirement. Never infer a fact from a bare confirmation. Omit absent keys. Do not write a reply.",
+      "For a verified continuation return JSON with decision continue, answersQuestion (boolean), availabilityRequest (boolean), and updates (object). Include every changed or newly supplied objective detail. Allowed keys are transaction, geography, budget, budgetCondition, timing, size, propertyType and pool. Every value must be an exact substring of the latest customer message. For transaction copy only the literal buy or rent verb when the customer explicitly states their own intended transaction. Omit it for hypotheticals, negations or other people’s intentions. For pool use an object with evidence (exact substring) and preference (required or excluded). If the budget only applies under a condition, include the exact conditional phrase as budgetCondition and do not turn that condition into an unconditional property requirement. Never infer a fact from a bare confirmation. Omit absent keys. Do not write a reply.",
       "Copy evidence verbatim from the latest message in its original language. Do not translate it, add thousands separators, expand abbreviations, or copy old criteria from the conversation.",
       ...(retry ? ["The previous interpretation could not be validated. Return valid JSON and only verbatim spans for updates you can point to in the latest message."] : []),
     ].join("\n") },
@@ -515,9 +515,9 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         const { transactionIntent, targetAreas } = readBuyerPreferenceProfile(state.contact);
         const { context } = resolveHousingConversation(state.rows, state.control.generationEpoch, contextualKind);
         const area = context?.criteria.geography?.toLowerCase();
-        // Reuse a confirmed transaction when the customer explicitly resumes the same search.
+        // The current turn supplies the area. Reuse only a confirmed transaction.
         if (transactionIntent && transactionIntent.source !== "inferred" && area &&
-            targetAreas && targetAreas.source !== "inferred" &&
+            targetAreas &&
             targetAreas.value.some(savedArea => savedArea.toLowerCase() === area)) {
           contextualKind = transactionIntent.value === "buy" ? "buyer" : "rental";
         }
@@ -830,9 +830,13 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (result.draft === undefined) return hold(result.reason);
     const unansweredQuestion = continuation || (followUp && context.ask !== followUp.field) ? context.ask : null;
     nextContext = { ...context, ask: result.question ?? unansweredQuestion };
-    draft = addCustomerNameQuestion(result.draft, rapport, classification.locale);
+    draft = result.draft;
     recovery = result.recovery;
     confidence = result.confidence;
+  }
+  if (!safeRedirect && !realtorHandoff && !requestId && !propertyResponse && !poolQuestion &&
+      continuation?.journey !== "closing") {
+    draft = addCustomerNameQuestion(draft, rapport, classification.locale);
   }
   if (!safeRedirect) {
     const knowledge = await storage.getAiBusinessKnowledge(job.userId);

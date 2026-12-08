@@ -142,6 +142,7 @@ export function housingContinuationAnchor(rows: Message[], epoch: number,
 }
 
 export type HousingContinuationUpdate = {
+  transaction?: string;
   geography?: string; budget?: string; size?: string; timing?: string;
   propertyType?: string; pool?: { evidence: string; preference: "required" | "excluded" };
   budgetCondition?: string;
@@ -152,6 +153,11 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
   const source = inquiry.normalize("NFKC").toLowerCase();
   const quoted = (value?: string) => value && source.includes(value.normalize("NFKC").toLowerCase()) &&
     !fairHousingConcern(value) ? value : undefined;
+  const transaction = quoted(updates.transaction);
+  const purchase = transaction && /^(?:buy(?:ing)?|purchase|comprar|compra|לקנות|לרכוש)$/iu.test(transaction);
+  const rent = transaction && /^(?:rent(?:ing)?|lease|alquilar|rentar|alquiler|לשכור|שכירות)$/iu.test(transaction);
+  if (updates.transaction && (!purchase && !rent || !["buyer", "rental", "housing_search"].includes(context.kind))) return;
+  const kind = purchase ? "buyer" : rent ? "rental" : context.kind;
   const place = quoted(updates.geography);
   const geography = place && criteriaIn("Location: " + place, null, context.locale).geography;
   const amount = quoted(updates.budget);
@@ -183,8 +189,11 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
     ...(budget && condition ? { conditionalBudget: budget, budgetCondition: condition } :
       budget && !updates.budgetCondition && !budgetIsConditional(inquiry) ? { budget } : {}),
   };
-  if (Object.keys(updates).length && !Object.keys(captured).length) return;
-  return { ...context, criteria: mergeHousingCriteria(context.criteria, captured), ask: answersQuestion ? null : context.ask };
+  if (Object.keys(updates).length && !transaction && !Object.keys(captured).length) return;
+  const previous = kind === context.kind || context.kind === "housing_search" && !context.criteria.budget
+    ? context.criteria : { geography: context.criteria.geography };
+  return { ...context, kind, criteria: mergeHousingCriteria(previous, captured),
+    ask: answersQuestion || kind !== context.kind ? null : context.ask };
 }
 
 function inboundCriteria(raw: string, locale: Locale): Criteria {
@@ -453,13 +462,13 @@ export function housingFallback(context: HousingContext, followUp: CriteriaFollo
     return { draft, question: null };
   }
   const inventory = (context.kind === "buyer" || context.kind === "rental") && (availabilityRequest || availabilityQuestion.test(inquiry.trim()));
-  if (inventory) {
+  if (inventory && !question) {
     const alternative = {
-      en: "Your Realtor can confirm which properties match your search.",
-      es: "Tu agente puede confirmar qué propiedades coinciden con tu búsqueda.",
-      he: "המתווך יכול לאשר אילו נכסים מתאימים לחיפוש שלך.",
+      en: "I don’t have a verified shortlist to share yet.",
+      es: "Todavía no tengo una selección verificada para compartir.",
+      he: "עדיין אין לי רשימת נכסים מאומתת לשיתוף.",
     }[context.locale];
-    return { draft: previousReply === language.availability ? alternative : language.availability, question: null };
+    return { draft: alternative, question: null };
   }
   const { conditionalBudget, budgetCondition, timing } = context.criteria;
   if (conditionalBudget && budgetCondition) {
