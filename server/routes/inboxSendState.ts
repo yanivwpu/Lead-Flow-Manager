@@ -68,6 +68,23 @@ export function registerInboxSendStateRoutes(app: Express) {
       }
     });
 
+    // Temporary read-only incident diagnostic. Uses the same owner and QA fences.
+    app.get("/api/qa/rge-eligibility-diagnostic/:messageId", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      if (!canReadQaDiagnostics(req)) return res.sendStatus(404);
+      const messageId = req.params.messageId;
+      if (messageId !== "2d17b4b8-65b3-41e5-8fce-b20aa6b97075") {
+        return res.sendStatus(404);
+      }
+      try {
+        const { readRgeQaEligibility } = await import("./rgeQaEligibilityDiagnostic");
+        const report = await readRgeQaEligibility(qaOwner, messageId);
+        return report ? res.json(report) : res.sendStatus(404);
+      } catch {
+        return res.status(500).json({ error: "QA eligibility diagnostic unavailable" });
+      }
+    });
+
     app.get("/api/qa/rge-inbound-diagnostic", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       if (!canReadQaDiagnostics(req)) {

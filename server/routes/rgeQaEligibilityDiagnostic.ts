@@ -1,0 +1,79 @@
+import { and, desc, eq, lte } from "drizzle-orm";
+import { messages } from "@shared/schema";
+import { customerAuthoredText } from "@shared/buyerPreferenceEvidence";
+import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, renewedHousingSearchArea } from "@shared/rgeWhatsAppReplyPolicy";
+import { readConversationAiControl } from "@shared/webchatAiPolicy";
+import { db } from "../../drizzle/db";
+import { readBuyerPreferenceProfile } from "../buyerPreferenceService";
+import { resolvePublicFlyerShowing } from "../inventory/publicFlyerShowing";
+import { propertyContinuationAnchor } from "../rgePropertyRecommendations";
+import { flyerShowingReference } from "../rgePropertyReaction";
+import { contextualHousingEvidence, HOUSING_CONTINUATION_HISTORY_LIMIT, housingContinuationAnchor, resolveHousingConversation } from "../rgeWhatsAppConversation";
+import { storage } from "../storage";
+
+export async function readRgeQaEligibility(workspace: string, messageId: string) {
+  const inbound = await storage.getMessage(messageId);
+  if (inbound?.userId !== workspace || inbound.direction !== "inbound" ||
+      inbound.contentType !== "text" || !inbound.createdAt) return;
+  const [conversation, contact] = await Promise.all([
+    storage.getConversation(inbound.conversationId), storage.getContact(inbound.contactId),
+  ]);
+  if (conversation?.userId !== workspace || conversation.contactId !== inbound.contactId ||
+      conversation.channel !== "whatsapp" || contact?.userId !== workspace) return;
+
+  // Same timestamp ordering as getMessages, restricted to the historical turn.
+  const rows = (await db.select().from(messages).where(and(
+    eq(messages.userId, workspace), eq(messages.contactId, contact.id),
+    eq(messages.conversationId, conversation.id), lte(messages.createdAt, inbound.createdAt),
+  )).orderBy(desc(messages.createdAt)).limit(HOUSING_CONTINUATION_HISTORY_LIMIT)).reverse();
+  const epoch = readConversationAiControl(conversation.aiControl).generationEpoch;
+  const raw = inbound.content ?? "";
+  const authored = customerAuthoredText(raw);
+  const targetIsLast = rows.at(-1)?.id === inbound.id;
+  const resolved = targetIsLast ? resolveHousingConversation(rows, epoch) : undefined;
+  const kind = resolved?.classification.kind;
+  let anchorRejection: { reason: string; messageId?: string } | undefined;
+  const anchor = targetIsLast ? housingContinuationAnchor(rows, epoch, (reason, row) => {
+    anchorRejection = { reason, messageId: row?.id };
+  }) : undefined;
+  const flyer = flyerShowingReference(authored);
+  const property = kind === "unverified_intent" && canInterpretHousingContinuation(authored)
+    ? await propertyContinuationAnchor(rows, inbound, flyer) : undefined;
+  const profile = readBuyerPreferenceProfile(contact);
+  const transaction = profile.transactionIntent;
+  const areas = profile.targetAreas;
+  const confirmedIntent = transaction?.source !== "inferred" && transaction?.value;
+  const hasPropertyAnchor = Boolean(property && (property.kind || confirmedIntent));
+  const publicShowing = Boolean(flyer && !property && kind && kind !== "human_review" &&
+    !fairHousingConcern(authored) && await resolvePublicFlyerShowing(workspace, flyer));
+  const evidence = contextualHousingEvidence(raw);
+  const decision = !targetIsLast ? "target_not_last_in_history" :
+    flyer && !property && !publicShowing && !fairHousingConcern(authored) ? "public_flyer_unavailable" :
+    kind !== "unverified_intent" ? kind : publicShowing ? "public_showing" :
+    hasPropertyAnchor || anchor ? "continuation_classifier_eligible" :
+    evidence ? "contextual_classifier_eligible" : "no_eligible_anchor";
+
+  return {
+    revision: process.env.RAILWAY_GIT_COMMIT_SHA,
+    inbound: { id: inbound.id, at: inbound.createdAt, raw: raw.slice(0, 2000),
+      authored: authored.slice(0, 2000), truncated: raw.length > 2000,
+      // Offsets make invisible whitespace and punctuation differences visible.
+      specialCharacters: [...raw.slice(0, 2000)].flatMap((char, index) =>
+        /[^a-zA-Z0-9 .,!?'\-]/u.test(char) ? [{ index, codePoint: char.codePointAt(0)?.toString(16) }] : []),
+    },
+    history: rows.map(row => ({ id: row.id, at: row.createdAt, direction: row.direction,
+      status: row.status, contentType: row.contentType, generatedBy: row.generatedBy,
+      inboundIntent: row.direction === "inbound" ? classifyRgeWhatsAppTurn(row.content ?? "").kind : undefined,
+    })),
+    currentEpoch: epoch,
+    currentBuyerPreferences: {
+      transaction: transaction && { value: transaction.value, source: transaction.source, at: transaction.updatedAt },
+      areas: areas && { value: areas.value.slice(0, 3), source: areas.source, at: areas.updatedAt },
+    },
+    replay: { decision, classification: kind, candidate: isContextualHousingCandidate(raw),
+      renewedSearchArea: renewedHousingSearchArea(raw), contextualEvidence: evidence,
+      priorIntent: anchor?.context.kind ?? resolved?.verifiedContext?.kind,
+      anchorId: anchor?.reply.id, anchorRejection, propertyAnchorId: hasPropertyAnchor ? property?.reply.id : undefined,
+    },
+  };
+}

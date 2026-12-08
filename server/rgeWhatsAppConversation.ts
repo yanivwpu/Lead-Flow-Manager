@@ -99,15 +99,18 @@ function priorContext(message: Message | undefined, inbound: Message, epoch: num
 export const HOUSING_CONTINUATION_HISTORY_LIMIT = 40;
 const INTERVENING_CUSTOMER_HISTORY_LIMIT = 6;
 
-export function housingContinuationAnchor(rows: Message[], epoch: number) {
+export function housingContinuationAnchor(rows: Message[], epoch: number,
+  onRejection?: (reason: string, row?: Message) => void) {
+  const reject = (reason: string, row?: Message) => { onRejection?.(reason, row); };
   const inbound = rows.at(-1);
-  if (!inbound?.createdAt || !canInterpretHousingContinuation(inbound.content ?? "")) return;
+  if (!inbound?.createdAt || !canInterpretHousingContinuation(inbound.content ?? "")) return reject("inbound_ineligible", inbound);
 
   const unanswered: Array<{ id: string; content: string }> = [];
   for (let index = rows.length - 2; index >= Math.max(0, rows.length - HOUSING_CONTINUATION_HISTORY_LIMIT); index--) {
     const row = rows[index];
     if (row.userId !== inbound.userId || row.contactId !== inbound.contactId || row.conversationId !== inbound.conversationId ||
-        !row.createdAt || row.createdAt > inbound.createdAt || inbound.createdAt.getTime() - row.createdAt.getTime() > 86_400_000) return;
+        !row.createdAt || row.createdAt > inbound.createdAt) return reject("scope_or_order", row);
+    if (inbound.createdAt.getTime() - row.createdAt.getTime() > 86_400_000) return reject("outside_anchor_window", row);
 
     if (row.direction === "outbound") {
       const meta = row.generationMeta as { source?: string } | null;
@@ -116,7 +119,14 @@ export function housingContinuationAnchor(rows: Message[], epoch: number) {
       // Stop at the latest other outbound. In particular, never cross a human
       // reply or inherit state from before an AI pause/resume.
       const context = priorContext(row, inbound, epoch);
-      if (!context || !row.content) return;
+      if (!context || !row.content) {
+        const housing = (row.generationMeta as { housingContext?: HousingContext } | null)?.housingContext;
+        return reject(row.generatedBy !== "ai_brain" ? "non_ai_outbound" :
+          !["sent", "delivered", "read"].includes(row.status) ? "outbound_not_delivered" :
+          meta?.source !== RGE_WHATSAPP_REPLY_JOB ? "different_ai_source" :
+          !housing ? "missing_housing_context" : housing.epoch !== epoch ? "different_generation_epoch" :
+          !row.content ? "empty_outbound" : "invalid_housing_context", row);
+      }
       const history = verifiedHousingHistory([...rows.slice(0, index + 1), inbound], context);
       return {
         reply: row, context, history, unanswered: unanswered.slice(0, INTERVENING_CUSTOMER_HISTORY_LIMIT).reverse(),
@@ -125,9 +135,10 @@ export function housingContinuationAnchor(rows: Message[], epoch: number) {
     }
 
     if (row.direction !== "inbound" || row.contentType !== "text" || (row.generatedBy && row.generatedBy !== "human") ||
-        !canInterpretHousingContinuation(row.content ?? "") || fairHousingConcern(row.content ?? "")) return;
+        !canInterpretHousingContinuation(row.content ?? "") || fairHousingConcern(row.content ?? "")) return reject("intervening_inbound_ineligible", row);
     unanswered.push({ id: row.id, content: customerAuthoredText(row.content).slice(0, 600) });
   }
+  return reject("history_exhausted");
 }
 
 export type HousingContinuationUpdate = {
