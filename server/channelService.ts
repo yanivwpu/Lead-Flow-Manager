@@ -2490,6 +2490,7 @@ class ChannelService {
         conversationId: original.conversationId,
         contactId: original.contactId,
         revoked: revoke,
+        aiEpoch: result.aiEpoch,
       });
       return {
         outcome: revoke ? "revoked" : "edited",

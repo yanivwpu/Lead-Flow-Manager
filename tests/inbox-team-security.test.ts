@@ -236,7 +236,7 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
             assert.equal((await ingest("revoke", `wamid.${id}`)).results[0]?.outcome, "revoked");
           }
           await until(() => connection.messages.some(event => event.type === "message_content_changed" &&
-            event.messageId === id && event.revoked));
+            event.messageId === id && event.revoked && Number.isInteger(event.aiEpoch)));
           const row = await storage.getMessage(id);
           assert.equal(row?.errorCode, "revoked");
           assert.equal(row?.content, null);
@@ -247,23 +247,12 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
           assert.equal((await ingest("revoke", `wamid.${id}`)).results[0]?.outcome, "deduped");
         }
         const image = "fixture-revoked-image";
-        const { purgeWhatsAppUploadKeys, WHATSAPP_MEDIA_PURGE_JOB } = await import("../server/whatsappRevokedMedia");
-        const [job] = await f.database.select().from(schema.automationTimerJobs)
-          .where(eq(schema.automationTimerJobs.id, `${WHATSAPP_MEDIA_PURGE_JOB}:${image}`));
-        assert.ok(job);
-        assert.equal(job.userId, "owner-a");
-        const { keys } = job.payload as { keys: string[] };
-        let deletes = 0;
-        await purgeWhatsAppUploadKeys("owner-a", keys, async () => { deletes++; return true; });
-        assert.equal(deletes, 0);
-        const unsharedKeys = keys.map(key => key.replace("a0000000", "b0000000"));
-        await purgeWhatsAppUploadKeys("owner-a", unsharedKeys, async ({ userId, mediaStorageKey }) => {
-          assert.equal(userId, "owner-a");
-          assert.match(mediaStorageKey || "", /^media\/owner-a\/web-upload\/b0000000/);
-          deletes++;
-          return true;
-        });
-        assert.equal(deletes, 1);
+        // A send can publish a valid reference after a revoke commits. There is no
+        // delete job that could act on an earlier snapshot of the reference set.
+        await insert("fixture-concurrent-reference", "image", createdAt, "Late fixture reference");
+        assert.equal((await storage.getMessage("fixture-concurrent-reference"))?.mediaUrl, sharedMedia);
+        assert.deepEqual(await f.database.select().from(schema.automationTimerJobs)
+          .where(eq(schema.automationTimerJobs.kind, "whatsapp_revoked_media_purge")), []);
         assert.equal((await ingest("revoke", "wamid.missing-fixture")).results[0]?.reason, "revoke_original_not_found");
         assert.equal((await ingest("edit", `wamid.${image}`)).results[0]?.outcome, "deduped");
         assert.equal(await storage.updateMessage(image, { content: "Late copy", errorCode: "failed" }), undefined);
@@ -278,13 +267,27 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
         assert.equal(updated?.lastMessagePreview, "[Message deleted]");
         assert.equal(updated?.lastMessageAt?.toISOString(), latestAt.toISOString());
         assert.equal((updated?.aiControl as { generationEpoch: number }).generationEpoch, 5);
+        const { coordinatedSend, beforeInboxProviderDispatch } = await import("../server/inboxSendCoordination");
+        let dispatches = 0;
+        const sendReviewedDraft = (draftAiEpoch: number) => coordinatedSend({
+          workspaceId: "owner-a", actorId: "owner-a", contactId: "contact-a",
+          conversationId, channel: "whatsapp", draftAiEpoch, payload: { content: "Fixture draft" },
+        }, async () => {
+          await beforeInboxProviderDispatch();
+          dispatches++;
+          return { success: true };
+        });
+        await assert.rejects(sendReviewedDraft(4), { code: "ai_superseded" });
+        assert.equal(dispatches, 0);
+        assert.equal((await sendReviewedDraft(5)).success, true);
+        assert.equal(dispatches, 1);
       } finally {
         connection.ws.terminate();
         if (previousSecret === undefined) delete process.env.META_APP_SECRET;
         else process.env.META_APP_SECRET = previousSecret;
         if (previousBase === undefined) delete process.env.CLOUDFLARE_R2_PUBLIC_URL;
         else process.env.CLOUDFLARE_R2_PUBLIC_URL = previousBase;
-        await f.database.delete(schema.automationTimerJobs).where(eq(schema.automationTimerJobs.kind, "whatsapp_revoked_media_purge"));
+        await f.database.delete(schema.inboxSendAttempts).where(eq(schema.inboxSendAttempts.conversationId, conversationId));
         await f.database.delete(schema.messages).where(eq(schema.messages.conversationId, conversationId));
         await f.database.delete(schema.conversations).where(eq(schema.conversations.id, conversationId));
         await f.database.update(schema.users).set({ metaConnected: false, metaConnectionType: null, metaPhoneNumberId: null })

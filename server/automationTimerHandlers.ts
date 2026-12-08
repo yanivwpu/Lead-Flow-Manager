@@ -1,4 +1,3 @@
-import { WHATSAPP_MEDIA_PURGE_JOB, processWhatsAppRevokedMediaJob } from "./whatsappRevokedMedia";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { isConversationHandoffActive } from "@shared/handoffActivity";
 import { isInventoryContactEligible } from "./inventory/inventoryContactEligibility";
@@ -130,7 +129,10 @@ async function sendW2Outbound(
 }
 
 export async function processAutomationTimerJob(job: AutomationTimerJob): Promise<void> {
-  if (job.kind === WHATSAPP_MEDIA_PURGE_JOB) return processWhatsAppRevokedMediaJob(job);
+  // Retire any jobs left by a pre-release build without accessing object storage.
+  if (job.kind === "whatsapp_revoked_media_purge") {
+    return storage.markAutomationTimerJobSkipped(job.id, "storage_cleanup_deferred");
+  }
   if (job.kind === "rge_property_follow_up") {
     const { processPropertyFollowUp } = await import("./rgePropertyFollowUp");
     return processPropertyFollowUp(job);

@@ -45,6 +45,7 @@ export function publishInboxEvent(
         "chatId",
         "replyWindowReopened",
         "revoked",
+        "aiEpoch",
       ].includes(key),
     ),
   );

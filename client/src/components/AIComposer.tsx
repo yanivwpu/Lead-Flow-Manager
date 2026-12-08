@@ -85,6 +85,7 @@ export interface AIComposerProps {
     onChange: (note: string) => void;
     onCancel: () => void;
   };
+  aiContextEpoch?: number;
   onChange: (val: string, meta?: ComposerDraftMeta) => void;
   onSend: () => void;
   onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
@@ -174,6 +175,7 @@ export type AIComposerHandle = {
 export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function AIComposer({
   value: regularValue,
   propertyOutreach,
+  aiContextEpoch,
   onChange,
   onSend,
   onPaste,
@@ -481,6 +483,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
         signal: abortControllerRef.current?.signal,
         body: JSON.stringify({
           chatId: conversationId,
+          aiContextEpoch,
           contactId: contactId || undefined,
           conversationHistory: history.slice(-12),
           aiMode: 'auto',
@@ -493,6 +496,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
       if (res.ok) {
         if (generation !== autoReplyGenerationRef.current) return;
         const data = await res.json();
+        if (generation !== autoReplyGenerationRef.current) return;
         captureBuyerMatchingTraceFromApi(contactId, data);
         const responseContactId =
           typeof data.contactId === "string" ? data.contactId : contactId ?? null;
@@ -617,6 +621,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
     channel,
     handoffKeywords,
     onAutoSend,
+    aiContextEpoch,
     applyComposerText,
   ]);
 
@@ -762,6 +767,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
           signal: abortControllerRef.current?.signal,
           body: JSON.stringify({
             chatId: conversationId,
+            aiContextEpoch,
             contactId: contactId || undefined,
             conversationHistory: history.slice(-12),
             channel: channel || undefined,
@@ -771,6 +777,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
         if (generation !== suggestGenerationRef.current) return;
         if (res.ok) {
           const data = await res.json();
+          if (generation !== suggestGenerationRef.current) return;
           captureBuyerMatchingTraceFromApi(contactId, data);
           const responseContactId =
             typeof data.contactId === "string" ? data.contactId : contactId ?? null;
@@ -798,7 +805,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
         if (generation === suggestGenerationRef.current) setIsDrafting(false);
       }
     },
-    [conversationId, aiEnabled, demoMode, contactContext, contactId, applyComposerText],
+    [conversationId, aiEnabled, demoMode, contactContext, contactId, applyComposerText, aiContextEpoch],
   );
 
   useEffect(() => {
@@ -847,6 +854,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
         signal: abortControllerRef.current?.signal,
         body: JSON.stringify({
           chatId: conversationId,
+          aiContextEpoch,
           contactId: contactId || undefined,
           conversationHistory: messages.slice(-12),
           channel: channel || undefined,
@@ -856,6 +864,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
       if (generation !== suggestGenerationRef.current) return;
       if (res.ok) {
         const data = await res.json();
+        if (generation !== suggestGenerationRef.current) return;
         captureBuyerMatchingTraceFromApi(contactId, data);
         const responseContactId =
           typeof data.contactId === "string" ? data.contactId : contactId ?? null;
@@ -882,7 +891,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
     } finally {
       if (generation === suggestGenerationRef.current) setIsDrafting(false);
     }
-  }, [conversationId, aiEnabled, demoMode, aiCooldown, messages, contactContext, contactId, applyComposerText]);
+  }, [conversationId, aiEnabled, demoMode, aiCooldown, messages, contactContext, contactId, applyComposerText, aiContextEpoch]);
 
   const handleModeChange = (mode: AIMode) => {
     setAiMode(mode);

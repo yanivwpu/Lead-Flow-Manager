@@ -1,10 +1,9 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
-import { activityEvents, automationTimerJobs, conversations, messages, type Message } from "@shared/schema";
+import { activityEvents, conversations, messages, type Message } from "@shared/schema";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { revokedWhatsAppContent, WHATSAPP_DELETED_PREVIEW, WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { logWhatsAppRevocation } from "./whatsappRevocationDiagnostics";
-import { WHATSAPP_MEDIA_PURGE_JOB, whatsAppRevokedMediaKeys } from "./whatsappRevokedMedia";
 
 export async function applyWhatsAppMessageMutation(params: {
   userId: string;
@@ -53,14 +52,9 @@ export async function applyWhatsAppMessageMutation(params: {
       .orderBy(sql`${messages.createdAt} DESC NULLS LAST`, desc(messages.id)).limit(1);
 
     if (revoke) {
-      const keys = whatsAppRevokedMediaKeys(original);
-      if (keys.length) {
-        const jobId = `${WHATSAPP_MEDIA_PURGE_JOB}:${original.id}`;
-        await tx.insert(automationTimerJobs).values({
-          id: jobId, dedupKey: jobId, userId, kind: WHATSAPP_MEDIA_PURGE_JOB,
-          runAt: new Date(), payload: { messageId: original.id, keys },
-        }).onConflictDoNothing();
-      } else if (original.mediaUrl || original.mediaThumbnail || original.mediaStorageKey) {
+      // A send can claim an existing upload before its message row is persisted.
+      // Keep the stored object until every reference writer can coordinate with deletion.
+      if (original.mediaUrl || original.mediaThumbnail || original.mediaStorageKey) {
         logWhatsAppRevocation("storage_cleanup_deferred", userId, originalId);
       }
 
@@ -75,15 +69,16 @@ export async function applyWhatsAppMessageMutation(params: {
     }
 
     const latestChanged = latest?.id === original.id;
+    const aiEpoch = revoke ? readConversationAiControl(conversation.aiControl).generationEpoch + 1 : undefined;
     if (latestChanged || revoke) {
       await tx.update(conversations).set({
         ...(latestChanged ? { lastMessagePreview: revoke ? WHATSAPP_DELETED_PREVIEW : preview } : {}),
         ...(revoke ? { aiControl: {
           ...(conversation.aiControl ?? {}),
-          generationEpoch: readConversationAiControl(conversation.aiControl).generationEpoch + 1,
+          generationEpoch: aiEpoch,
         } } : {}),
       }).where(and(eq(conversations.id, conversation.id), eq(conversations.userId, userId)));
     }
-    return { outcome: "applied", original } as const;
+    return { outcome: "applied", original, aiEpoch } as const;
   });
 }

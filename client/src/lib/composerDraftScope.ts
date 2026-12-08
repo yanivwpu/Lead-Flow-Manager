@@ -59,8 +59,12 @@ export function saveComposerDraft(scopeKey: string, text: string, source: Compos
   draftByScope.set(scopeKey, { text, source });
 }
 
-export function loadComposerDraft(scopeKey: string): string {
-  if (!scopeKey) return "";
+export function isGeneratedComposerDraft(source: ComposerDraftSource): boolean {
+  return source === "suggest_reply" || source === "auto_ai" || source === "copilot";
+}
+
+export function loadComposerDraft(scopeKey: string, allowGenerated = true): string {
+  if (!allowGenerated && invalidateAiComposerDraft(scopeKey)) return "";
   return draftByScope.get(scopeKey)?.text ?? "";
 }
 
@@ -71,7 +75,7 @@ export function clearComposerDraft(scopeKey: string, source: ComposerDraftSource
 
 export function invalidateAiComposerDraft(scopeKey: string): boolean {
   const draft = draftByScope.get(scopeKey);
-  if (!draft || !["suggest_reply", "auto_ai", "copilot"].includes(draft.source)) return false;
+  if (!draft || !isGeneratedComposerDraft(draft.source)) return false;
   return draftByScope.delete(scopeKey);
 }
 

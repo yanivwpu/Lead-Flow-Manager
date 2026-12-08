@@ -11639,7 +11639,7 @@ export async function registerRoutes(
       }
       const userId = req.user.id;
 
-      const { chatId, conversationHistory, tone, aiMode: requestedMode, contactContext: requestedContactContext, contactId: bodyContactId, channel: bodyChannel, autoDispatch } =
+      const { chatId, conversationHistory, tone, aiMode: requestedMode, contactContext: requestedContactContext, contactId: bodyContactId, channel: bodyChannel, autoDispatch, aiContextEpoch } =
         req.body;
 
       let resolvedContactId: string | null =
@@ -11664,6 +11664,9 @@ export async function registerRoutes(
         resolvedContactId = convOwned.contactId;
         if (convOwned.channel === "whatsapp") {
           whatsappAiEpoch = readConversationAiControl(convOwned.aiControl).generationEpoch;
+          if (aiContextEpoch !== undefined && aiContextEpoch !== whatsappAiEpoch) {
+            return res.json({ suggestion: "", autoSendAllowed: false, autoSendReason: "reply_context_changed" });
+          }
           const rows = await storage.getMessages(convOwned.id, 100);
           if (rows.some(message => message.errorCode === WHATSAPP_REVOKED)) {
             whatsappHistory = rows.filter(message => message.errorCode !== WHATSAPP_REVOKED &&
