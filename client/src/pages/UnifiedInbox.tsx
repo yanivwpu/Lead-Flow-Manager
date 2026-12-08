@@ -1068,25 +1068,6 @@ export function UnifiedInbox() {
     () => toast({ title: inboxText("inboxUi.propertyApprovalFailed"), variant: "destructive" }));
   const { attach: attachPropertyOutreach, cancel: cancelPropertyOutreach } = propertyOutreach;
 
-  const insertComposerDraftFromCopilot = useCallback(
-    (draft: CopilotComposerInsert): boolean => {
-      if (!selectedContactId || !composerRef.current) return false;
-      if (typeof draft !== "string" && draft.approvedProperty) {
-        const inserted = attachPropertyOutreach(draft);
-        if (inserted) setShowDetailsSheet(false);
-        return inserted;
-      }
-      const normalized = normalizeCopilotComposerInsert(draft);
-      const inserted = composerRef.current.insertExternalDraft(normalized.text, {
-        preserveAiMode: normalized.preserveAiMode,
-        primaryPhotoUrl: normalized.primaryPhotoUrl,
-      });
-      if (inserted) cancelPropertyOutreach();
-      return inserted;
-    },
-    [selectedContactId, attachPropertyOutreach, cancelPropertyOutreach],
-  );
-
   const attachComposerPendingMedia = useCallback(
     (media: { url: string; mediaType: "image" | "video"; filename?: string } | null) => {
       if (!media) {
@@ -1729,6 +1710,28 @@ export function UnifiedInbox() {
       }
     },
     [selectedContactId, primaryConversation?.id, composerScopeKey, draftContext],
+  );
+
+  const insertComposerDraftFromCopilot = useCallback(
+    (draft: CopilotComposerInsert): boolean => {
+      if (!selectedContactId || !composerRef.current) return false;
+      if (typeof draft !== "string" && draft.approvedProperty) {
+        const inserted = attachPropertyOutreach(draft);
+        if (inserted) setShowDetailsSheet(false);
+        return inserted;
+      }
+      if (draftContext.whatsapp && (currentDraftContext.current !== draftContext ||
+          !draftContext.conversationId || draftContext.aiEpoch === undefined ||
+          queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(draftContext.conversationId))?.aiEpoch !== draftContext.aiEpoch)) return false;
+      const normalized = normalizeCopilotComposerInsert(draft);
+      const inserted = composerRef.current.insertExternalDraft(normalized.text, {
+        preserveAiMode: normalized.preserveAiMode,
+        primaryPhotoUrl: normalized.primaryPhotoUrl,
+      });
+      if (inserted) cancelPropertyOutreach();
+      return inserted;
+    },
+    [selectedContactId, attachPropertyOutreach, cancelPropertyOutreach, draftContext],
   );
 
   useEffect(() => {
