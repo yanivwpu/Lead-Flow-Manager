@@ -44,6 +44,7 @@ export function publishInboxEvent(
         "messageId",
         "chatId",
         "replyWindowReopened",
+        "revoked",
       ].includes(key),
     ),
   );

@@ -25,7 +25,7 @@ interface ClientConnection extends Identity {
   queue: Promise<void>;
 }
 const clients = new Map<WebSocket, ClientConnection>();
-const INBOX_EVENTS = new Set(["new_message", "contact_updated", "ai_review_draft", "appointment_booked", "booking_confirmed", "buyer_preferences_updated", "note_changed", "ai_control_changed", "reply_state_changed"]);
+const INBOX_EVENTS = new Set(["new_message", "message_content_changed", "contact_updated", "ai_review_draft", "appointment_booked", "booking_confirmed", "buyer_preferences_updated", "note_changed", "ai_control_changed", "reply_state_changed"]);
 
 export function presenceOriginAllowed(req: IncomingMessage): boolean {
   const origin = req.headers.origin;

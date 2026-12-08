@@ -1,3 +1,4 @@
+import { WHATSAPP_DELETED_PREVIEW, WHATSAPP_REVOKED, revokedWhatsAppContent } from "@shared/whatsappRevocation";
 import { hasVerifiedShowingQualification } from "@shared/leadQualification";
 import { cancelConversationPointer, finishConversationPointer, startConversationPointer, recordConversationHandler, recordConversationStage, isMobileDiagnosticsActive, recordMobileActionable, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { differenceInCalendarDays } from "date-fns";
@@ -191,6 +192,7 @@ import {
   saveComposerDraft,
   shouldApplyComposerDraft,
   type ComposerDraftMeta,
+  invalidateAiComposerDraft,
 } from "@/lib/composerDraftScope";
 import { useAckInboxActivityWhenVisible } from "@/lib/useInboxNewActivityBadge";
 import { scheduleInventoryMatchesRefetch } from "@/lib/inventoryMatchesQuery";
@@ -730,6 +732,31 @@ export function UnifiedInbox() {
               queryClient.invalidateQueries({
                 queryKey: ["/api/contacts", msg.contactId, "timeline"],
               });
+            }
+          } else if (msg.type === "message_content_changed" && typeof msg.conversationId === "string") {
+            const messagesKey = ["/api/conversations", msg.conversationId, "messages"];
+            if (msg.revoked === true && typeof msg.messageId === "string") {
+              void queryClient.cancelQueries({ queryKey: messagesKey });
+              queryClient.setQueryData<Message[]>(messagesKey, rows => rows?.map(row =>
+                row.id === msg.messageId ? {
+                  ...row,
+                  ...revokedWhatsAppContent,
+                  content: "",
+                  mediaUrl: undefined,
+                  mediaType: undefined,
+                  mediaFilename: undefined,
+                  platformMediaId: undefined,
+                  templateVariables: undefined,
+                } : row,
+              ));
+            }
+            void queryClient.invalidateQueries({ queryKey: ["/api/conversations", msg.conversationId] });
+            if (typeof msg.contactId === "string") {
+              queueRowRefresh(msg.contactId, msg.conversationId);
+              void queryClient.invalidateQueries({ queryKey: ["/api/contacts", msg.contactId] });
+              void queryClient.invalidateQueries({ queryKey: [`/api/contacts/${msg.contactId}/timeline?limit=60`] });
+            } else {
+              listRefresh.schedule();
             }
           } else if (msg.type === "new_message") {
             if (typeof msg.contactId === "string" && typeof msg.conversationId === "string") {
@@ -1851,6 +1878,18 @@ export function UnifiedInbox() {
     if (!messagesEnabled || !activeConversationId) return [];
     return messagesQueryData ?? [];
   }, [forceNewEmailCompose, messagesEnabled, activeConversationId, messagesQueryData]);
+
+  const revokedMessageIds = messages.filter(message => message.errorCode === WHATSAPP_REVOKED).map(message => message.id).join(",");
+  const lastPrivacySnapshot = useRef<{ conversationId: string; revokedMessageIds: string } | null>(null);
+  useEffect(() => {
+    if (!activeConversationId || !messagesQueryData) return;
+    const previous = lastPrivacySnapshot.current;
+    lastPrivacySnapshot.current = { conversationId: activeConversationId, revokedMessageIds };
+    if (previous?.conversationId === activeConversationId && previous.revokedMessageIds !== revokedMessageIds &&
+        revokedMessageIds && composerScopeKey && invalidateAiComposerDraft(composerScopeKey)) {
+      setMessageInput("");
+    }
+  }, [activeConversationId, composerScopeKey, messagesQueryData, revokedMessageIds]);
 
   const collaborationScope=activeChannel==="email"?`${composerScopeKey}:email:${forceNewEmailCompose?"new":selectedConversationId||"primary"}`:composerScopeKey;
   const replySnapshot = useInboxReplySnapshot(activeConversationId);
@@ -3628,7 +3667,7 @@ export function UnifiedInbox() {
   // messages is already selection-isolated (empty when no conversation / contact mismatch).
   const contactContext: ContactContext | undefined = useMemo(() => {
     if (!contact || contact.id !== selectedContactId) return undefined;
-    const msgList = messages.map(m => ({
+    const msgList = messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map(m => ({
       direction: m.direction,
       content: m.content || '',
       fromAddress: m.fromAddress,
@@ -4098,7 +4137,9 @@ export function UnifiedInbox() {
                 (isEmailRow &&
                   (rowFormIdentity?.subjectLine ||
                     (item.conversation as Conversation | null)?.subject)) ||
-                item.lastMessage ||
+                (item.channel === "whatsapp" && item.lastMessage === WHATSAPP_DELETED_PREVIEW
+                  ? inboxText("inboxUi.deletedOutboundMessage")
+                  : item.lastMessage) ||
                 inboxText("inboxUi.noMessagesYet");
               const rowIsForm = Boolean(rowFormIdentity?.isWebsiteForm);
               return (
@@ -4633,6 +4674,7 @@ export function UnifiedInbox() {
                           <div className="min-w-0 max-w-full [overflow-wrap:anywhere] break-words">
                             {(() => {
                             if (
+                              msg.errorCode !== WHATSAPP_REVOKED &&
                               isOut &&
                               msg.status === "failed" &&
                               msg.deliveryFailureKind === "media_validation" &&
@@ -4644,11 +4686,17 @@ export function UnifiedInbox() {
                                 </p>
                               );
                             }
+                            if (msg.errorCode === WHATSAPP_REVOKED) {
+                              return <p dir="auto" className="text-sm italic">{inboxText(
+                                isOut ? "inboxUi.deletedOutboundMessage" : "inboxUi.deletedMessage"
+                              )}</p>;
+                            }
                             const hasMedia = !!(msg.mediaUrl || msg.mediaFilename || msg.platformMediaId);
                             const isOptimistic = msg.id.startsWith('optimistic-');
                             const proxyUrl = `/api/media/proxy?messageId=${encodeURIComponent(msg.id)}`;
                             const useDirectMedia = !!(
                               msg.mediaUrl &&
+                              (activeChannel !== "whatsapp" || isOptimistic) &&
                               (isOptimistic ||
                                 msg.mediaUrl.startsWith("blob:") ||
                                 msg.mediaUrl.startsWith("/") ||
@@ -5233,7 +5281,7 @@ export function UnifiedInbox() {
             <AIComposer
               key={
                 hasConversation && primaryConversation?.id
-                  ? `conv-${primaryConversation.id}`
+                  ? `conv-${primaryConversation.id}-${revokedMessageIds}`
                   : composerScopeKey ?? `contact-${selectedContactId}`
               }
               ref={composerRef}
@@ -5255,7 +5303,7 @@ export function UnifiedInbox() {
               className={isEmailChannel ? "border-t border-gray-200 data-[composer-layout=email]:bg-white" : undefined}
               messages={
                 hasConversation
-                  ? messages.map((m) => ({
+                  ? messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map((m) => ({
                       role: m.direction === "inbound" ? "user" : "assistant",
                       direction: m.direction,
                       content: m.content || "",
@@ -5337,7 +5385,7 @@ export function UnifiedInbox() {
               contact={(formDisplayContact || contact) as InboxLeadDetailsPanelContact}
               primaryConversation={hasConversation ? (primaryConversation as InboxLeadDetailsPanelConversation) : undefined}
               teamMembers={teamMembers}
-              messages={hasConversation ? messages.map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
+              messages={hasConversation ? messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
               capabilities={capabilities}
               currentUserId={user?.id}
               handoffActive={!!activeHandoff && hasConversation}
@@ -5387,7 +5435,7 @@ export function UnifiedInbox() {
                   contact={(formDisplayContact || contact) as InboxLeadDetailsPanelContact}
                   primaryConversation={hasConversation ? (primaryConversation as InboxLeadDetailsPanelConversation) : undefined}
                   teamMembers={teamMembers}
-                  messages={hasConversation ? messages.map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
+                  messages={hasConversation ? messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
                   capabilities={capabilities}
                   currentUserId={user?.id}
                   panelClassName="flex flex-col w-full bg-white"

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -36,7 +36,7 @@ async function fixture() {
   const dialect = new PgDialect();
   const quote = (x: string) => '"' + x.replaceAll('"', '""') + '"';
   for (const table of [schema.users, schema.teamMembers, schema.contacts, schema.conversations,
-    schema.messages, schema.activityEvents, schema.channelSettings, schema.chats, schema.contactNotes,
+    schema.messages, schema.activityEvents, schema.workspaceMarketingAssets, schema.catalogMedia, schema.automationTimerJobs, schema.channelSettings, schema.chats, schema.contactNotes,
     schema.prospectIntelligence, schema.prospectOutreachQueueItems, schema.campaignEnrollments,
     schema.appointments, schema.workspacePipelineLayouts, schema.integrations, schema.emailMailboxes, schema.emailMessageDetails, schema.marketingSuppressions, schema.messageTemplates, schema.templateCarouselMediaDefaults, schema.inboxSendAttempts, schema.inboxPresenceSessions]) {
     const config = getTableConfig(table);
@@ -84,7 +84,9 @@ async function fixture() {
     await database.insert(schema.emailMessageDetails).values({messageId:`message-${suffix}`,subject:"Private email",textBody:`Email ${suffix}`,fromAddress:"customer@example.com"});
   }
   const app = express();
-  const parseJson = express.json();
+  const parseJson = express.json({ verify: (req, _res, body) => {
+    if (req.url === "/api/webhook/meta") Object.assign(req, { rawBody: body });
+  } });
   app.use((req, res, next) => req.path === "/api/users/avatar" ? next() : parseJson(req, res, next));
   app.use(cookieParser());
   // Match production middleware ordering; do not bypass CSRF in the fixture.
@@ -168,6 +170,126 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
       }
       assert.equal((await f.request("owner-a", "/api/contacts/contact-a/details")).status, 200);
       assert.equal((await f.request("agent", "/api/contacts/contact-a/details")).status, 200);
+    });
+    await t.test("simulated Coexistence revokes redact four formats, preserve shared media and notify the Inbox", async () => {
+      const { handleSmbMessageEchoesWebhook } = await import("../server/whatsappSmbMessageEchoHandler");
+      const { storage } = f;
+      await f.database.update(schema.users).set({
+        metaConnected: true, metaConnectionType: "coexistence", metaPhoneNumberId: "fixture-coex-a",
+      }).where(eq(schema.users.id, "owner-a"));
+      const createdAt = new Date("2026-12-07T10:00:00Z");
+      const latestAt = new Date("2026-12-07T11:00:00Z");
+      const conversationId = "fixture-revocation";
+      const sharedMedia = "https://fixture.invalid/media/owner-a/web-upload/a0000000-0000-0000-0000-000000000000.jpg";
+      await f.database.insert(schema.conversations).values({
+        id: conversationId, userId: "owner-a", contactId: "contact-a", channel: "whatsapp",
+        lastMessagePreview: "Newer fixture", lastMessageAt: latestAt, lastMessageDirection: "outbound",
+      });
+      const connection = await f.socket("owner-a");
+      const payload = (type: "edit" | "revoke", originalId: string) => ({
+        object: "whatsapp_business_account",
+        entry: [{ changes: [{ field: "smb_message_echoes", value: {
+          metadata: { phone_number_id: "fixture-coex-a" },
+          message_echoes: [{
+            id: `fixture-${type}`, type, from: "15555550100", to: "15555550101",
+            [type]: { original_message_id: originalId,
+              ...(type === "edit" ? { message: { type: "text", text: { body: "Edited fixture" } } } : {}) },
+          }],
+        } }] }],
+      });
+
+      const ingest = (type: "edit" | "revoke", originalId: string) =>
+        handleSmbMessageEchoesWebhook(payload(type, originalId));
+      const previousSecret = process.env.META_APP_SECRET;
+      const previousBase = process.env.CLOUDFLARE_R2_PUBLIC_URL;
+      process.env.CLOUDFLARE_R2_PUBLIC_URL = "https://fixture.invalid";
+
+      try {
+        const insert = (id: string, kind: string, timestamp: Date, content: string) =>
+          f.database.insert(schema.messages).values({
+            id, conversationId, userId: "owner-a", contactId: "contact-a", direction: "outbound",
+            content, status: "sent", contentType: kind, externalMessageId: `wamid.${id}`,
+            createdAt: timestamp, sentAt: timestamp,
+            ...(kind !== "text" ? { mediaUrl: sharedMedia, mediaThumbnail: sharedMedia,
+              mediaFilename: "legacy-file-id", platformMediaId: "fixture-provider-media" } : {}),
+          });
+        await insert("fixture-shared-media", "image", latestAt, "Newer fixture");
+        for (const kind of ["text", "image", "video", "document"]) {
+          const id = `fixture-revoked-${kind}`;
+          await insert(id, kind, createdAt, "Synthetic original");
+          if (kind === "text") {
+            assert.equal((await ingest("edit", `wamid.${id}`)).results[0]?.outcome, "edited");
+            assert.equal((await storage.getMessage(id))?.content, "Edited fixture");
+          }
+          if (kind === "image") {
+            process.env.META_APP_SECRET = "synthetic-coexistence-qa-secret";
+            const body = JSON.stringify(payload("revoke", `wamid.${id}`));
+            const headers = { "Content-Type": "application/json" };
+            await fetch(f.origin + "/api/webhook/meta", { method: "POST", headers, body });
+            assert.equal((await storage.getMessage(id))?.errorCode, null);
+            const signature = createHmac("sha256", process.env.META_APP_SECRET).update(body).digest("hex");
+            const response = await fetch(f.origin + "/api/webhook/meta", {
+              method: "POST", headers: { ...headers, "X-Hub-Signature-256": `sha256=${signature}` }, body,
+            });
+            assert.equal(response.status, 200);
+          } else {
+            assert.equal((await ingest("revoke", `wamid.${id}`)).results[0]?.outcome, "revoked");
+          }
+          await until(() => connection.messages.some(event => event.type === "message_content_changed" &&
+            event.messageId === id && event.revoked));
+          const row = await storage.getMessage(id);
+          assert.equal(row?.errorCode, "revoked");
+          assert.equal(row?.content, null);
+          assert.equal(row?.createdAt?.toISOString(), createdAt.toISOString());
+          for (const field of ["mediaUrl", "mediaThumbnail", "mediaFilename", "platformMediaId"] as const) {
+            assert.equal(row?.[field], null);
+          }
+          assert.equal((await ingest("revoke", `wamid.${id}`)).results[0]?.outcome, "deduped");
+        }
+        const image = "fixture-revoked-image";
+        const { purgeWhatsAppUploadKeys, WHATSAPP_MEDIA_PURGE_JOB } = await import("../server/whatsappRevokedMedia");
+        const [job] = await f.database.select().from(schema.automationTimerJobs)
+          .where(eq(schema.automationTimerJobs.id, `${WHATSAPP_MEDIA_PURGE_JOB}:${image}`));
+        assert.ok(job);
+        assert.equal(job.userId, "owner-a");
+        const { keys } = job.payload as { keys: string[] };
+        let deletes = 0;
+        await purgeWhatsAppUploadKeys("owner-a", keys, async () => { deletes++; return true; });
+        assert.equal(deletes, 0);
+        const unsharedKeys = keys.map(key => key.replace("a0000000", "b0000000"));
+        await purgeWhatsAppUploadKeys("owner-a", unsharedKeys, async ({ userId, mediaStorageKey }) => {
+          assert.equal(userId, "owner-a");
+          assert.match(mediaStorageKey || "", /^media\/owner-a\/web-upload\/b0000000/);
+          deletes++;
+          return true;
+        });
+        assert.equal(deletes, 1);
+        assert.equal((await ingest("revoke", "wamid.missing-fixture")).results[0]?.reason, "revoke_original_not_found");
+        assert.equal((await ingest("edit", `wamid.${image}`)).results[0]?.outcome, "deduped");
+        assert.equal(await storage.updateMessage(image, { content: "Late copy", errorCode: "failed" }), undefined);
+        const media = await f.request("owner-a", `/api/media/proxy?messageId=${image}`);
+        assert.equal(media.status, 410);
+        assert.match(media.headers.get("cache-control") || "", /no-store/);
+        assert.equal((await f.request("owner-b", `/api/media/proxy?messageId=${image}`)).status, 404);
+        assert.equal((await storage.getMessage("fixture-shared-media"))?.mediaUrl, sharedMedia);
+        assert.equal((await storage.getConversation(conversationId))?.lastMessagePreview, "Newer fixture");
+        assert.equal((await ingest("revoke", "wamid.fixture-shared-media")).results[0]?.outcome, "revoked");
+        const updated = await storage.getConversation(conversationId);
+        assert.equal(updated?.lastMessagePreview, "[Message deleted]");
+        assert.equal(updated?.lastMessageAt?.toISOString(), latestAt.toISOString());
+        assert.equal((updated?.aiControl as { generationEpoch: number }).generationEpoch, 5);
+      } finally {
+        connection.ws.terminate();
+        if (previousSecret === undefined) delete process.env.META_APP_SECRET;
+        else process.env.META_APP_SECRET = previousSecret;
+        if (previousBase === undefined) delete process.env.CLOUDFLARE_R2_PUBLIC_URL;
+        else process.env.CLOUDFLARE_R2_PUBLIC_URL = previousBase;
+        await f.database.delete(schema.automationTimerJobs).where(eq(schema.automationTimerJobs.kind, "whatsapp_revoked_media_purge"));
+        await f.database.delete(schema.messages).where(eq(schema.messages.conversationId, conversationId));
+        await f.database.delete(schema.conversations).where(eq(schema.conversations.id, conversationId));
+        await f.database.update(schema.users).set({ metaConnected: false, metaConnectionType: null, metaPhoneNumberId: null })
+          .where(eq(schema.users.id, "owner-a"));
+      }
     });
     await t.test("lightweight rollout includes existing and fresh workspaces and rollback blocks all row reads", async () => {
       const savedGlobal = process.env.INBOX_LIGHTWEIGHT_GLOBAL_ENABLED;

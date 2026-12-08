@@ -1,3 +1,5 @@
+import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
+import { logWhatsAppRevocation } from "../whatsappRevocationDiagnostics";
 import { replyState, InboxCoordinationError } from "../inboxSendCoordination";
 import { inboxScope, inboxSendRuntime } from "../inboxDispatchFence";
 import { notifyUser } from "../presence";
@@ -470,6 +472,20 @@ export function registerConversationRoutes(app: Express): void {
       }
 
       const channel = conversation.channel;
+      const blockRevokedMedia = () => {
+        logWhatsAppRevocation("media_access_blocked", message.userId, message.externalMessageId || "");
+        res.set("Cache-Control", "private, no-store").status(410).json({ error: "Media unavailable" });
+      };
+      if (message.errorCode === WHATSAPP_REVOKED) return blockRevokedMedia();
+
+      // Recheck after asynchronous retrieval so a revoke received during a download still takes effect.
+      const mediaWasRevoked = async () => {
+        if (channel !== "whatsapp") return false;
+        const current = await storage.getMessage(message.id);
+        if (current && current.errorCode !== WHATSAPP_REVOKED) return false;
+        blockRevokedMedia();
+        return true;
+      };
 
       // ------------------------------------------------------------------
       // Determine MIME type from contentType field
@@ -509,9 +525,10 @@ export function registerConversationRoutes(app: Express): void {
           return res.status(502).json({ error: "Could not download WhatsApp media." });
         }
 
+        if (channel === "whatsapp" && await mediaWasRevoked()) return;
         const mime = mimeFromContentType(message.contentType);
         res.set('Content-Type', mime);
-        res.set('Cache-Control', 'private, max-age=300');
+        res.set('Cache-Control', channel === "whatsapp" ? "private, no-store" : "private, max-age=300");
         if (message.contentType === 'document') {
           res.set('Content-Disposition', `attachment; filename="document.pdf"`);
         } else {
@@ -540,9 +557,10 @@ export function registerConversationRoutes(app: Express): void {
             const buf = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded);
             const ct =
               (metadata.contentType as string | undefined) || mimeFromContentType(message.contentType);
+            if (channel === "whatsapp" && await mediaWasRevoked()) return;
             res.set("X-Content-Type-Options", "nosniff");
             res.set("Content-Type", ct);
-            res.set("Cache-Control", "private, max-age=3600");
+            res.set("Cache-Control", channel === "whatsapp" ? "private, no-store" : "private, max-age=3600");
             if (message.contentType === "document") {
               res.set("Content-Disposition", `attachment; filename="${objectFn}"`);
             } else {
@@ -577,9 +595,10 @@ export function registerConversationRoutes(app: Express): void {
         if (localFn) {
           const filepath = path.join(process.cwd(), "uploads", localFn);
           if (fs.existsSync(filepath)) {
+            if (channel === "whatsapp" && await mediaWasRevoked()) return;
             const mime = mimeFromContentType(message.contentType);
             res.set("Content-Type", mime);
-            res.set("Cache-Control", "private, max-age=3600");
+            res.set("Cache-Control", channel === "whatsapp" ? "private, no-store" : "private, max-age=3600");
             if (message.contentType === "document") {
               res.set("Content-Disposition", `attachment; filename="${localFn}"`);
             } else {
@@ -588,7 +607,7 @@ export function registerConversationRoutes(app: Express): void {
             console.log(
               `[MediaProxy] messageId=${messageId} channel=${channel} reason=served_local_disk path=${filepath}`
             );
-            return res.sendFile(filepath);
+            return res.sendFile(filepath, { cacheControl: channel !== "whatsapp" });
           }
           console.warn(
             `[MediaProxy] messageId=${messageId} channel=${channel} reason=local_upload_missing path=${filepath}`
@@ -640,8 +659,9 @@ export function registerConversationRoutes(app: Express): void {
           const ct = response.headers.get("content-type") || mimeFromContentType(message.contentType);
           const arrayBuffer = await response.arrayBuffer();
           const buffer = Buffer.from(arrayBuffer);
+          if (channel === "whatsapp" && await mediaWasRevoked()) return;
           res.set("Content-Type", ct);
-          res.set("Cache-Control", "private, max-age=300");
+          res.set("Cache-Control", channel === "whatsapp" ? "private, no-store" : "private, max-age=300");
           if (message.contentType === "document") {
             res.set("Content-Disposition", `attachment; filename="document"`);
           } else {

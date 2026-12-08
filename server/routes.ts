@@ -1,3 +1,4 @@
+import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { projectFollowUpList } from "./followUpList";
 import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
 import { markInboxAuthorized, sendTimedInboxJson, startInboxRequestTiming } from "./inboxRequestTiming";
@@ -2646,9 +2647,9 @@ export async function registerRoutes(
       const webhookTimestamp = new Date().toISOString();
       devLog(`[Meta Webhook] ===== INBOUND WEBHOOK RECEIVED at ${webhookTimestamp} =====`);
       devLog(`[Meta Webhook] Headers: x-hub-signature-256=${req.headers["x-hub-signature-256"] ? "present" : "MISSING"}, content-type=${req.headers["content-type"]}`);
-      devLog(`[Meta Webhook] Raw payload preview: ${JSON.stringify(req.body).substring(0, 800)}`);
 
       const inboundPreview = summarizeMetaWebhookInbound(req.body);
+      const smbEnvelope = inboundPreview.changesFields.includes("smb_message_echoes") || inboundPreview.smbMessageEchoCount > 0;
       let resolvedUserId: string | null = null;
       if (inboundPreview.phoneNumberIdFromPayload) {
         try {
@@ -2828,7 +2829,7 @@ export async function registerRoutes(
         }
       }
 
-      console.info(
+      if (!smbEnvelope) console.info(
         `[Meta Webhook] signature diagnostics ${JSON.stringify({
           object: webhookObjectType ?? null,
           metaAppSecretExists: !!globalAppSecretRaw,
@@ -2880,6 +2881,8 @@ export async function registerRoutes(
         );
       }
 
+      let verifiedWhatsAppPhoneId: string | undefined;
+
       // If app-level secrets didn't verify, try legacy user-level secrets only for WhatsApp payloads.
       // Facebook/Instagram webhooks are app-owned subscriptions:
       // - page object uses META_APP_SECRET
@@ -2898,6 +2901,7 @@ export async function registerRoutes(
               ? decryptMetaCredential(user.metaAppSecret)
               : user.metaAppSecret;
             signatureValid = verifyMetaWebhookSignature(verificationPayload, signature, userSecret.trim());
+            if (signatureValid) verifiedWhatsAppPhoneId = String(phoneNumberId);
             devLog(`[Meta Webhook] User (${user.id}) app secret check for phoneNumberId ${phoneNumberId}: ${signatureValid ? "PASSED" : "failed"}`);
           } else if (user) {
             console.warn(`[Meta Webhook] User ${user.id} matched but has no metaAppSecret stored`);
@@ -2920,7 +2924,7 @@ export async function registerRoutes(
             console.error(`[Meta Webhook] REJECTED (production): No app secret configured — cannot verify signature. Set META_APP_SECRET env var or store metaAppSecret on user account.`);
           } else {
             console.error(
-              `[Meta Webhook] REJECTED (production): Signature verification failed. Signature prefix: ${receivedSignatureHash.slice(0, 12) || "missing"}... Body source: ${rawBodyBuffer ? "rawBody buffer" : "JSON.stringify fallback"}`
+              `[Meta Webhook] REJECTED (production): Signature verification failed. Body source: ${rawBodyBuffer ? "rawBody buffer" : "JSON.stringify fallback"}`
             );
           }
           return res.status(403).send("Invalid signature");
@@ -2973,15 +2977,15 @@ export async function registerRoutes(
         );
       }
 
-      try {
-        const { handleSmbMessageEchoesWebhook } = await import("./whatsappSmbMessageEchoHandler");
-        const echoResult = await handleSmbMessageEchoesWebhook(req.body);
-        smbEchoHandled = echoResult.handled;
-      } catch (echoErr) {
-        console.warn(
-          "[Meta Webhook] smb_message_echoes handling failed (non-fatal)",
-          echoErr instanceof Error ? echoErr.message : echoErr,
-        );
+      if (smbEnvelope && signatureValid && rawBodyBuffer && webhookObjectType === "whatsapp_business_account") {
+        try {
+          const { handleSmbMessageEchoesWebhook } = await import("./whatsappSmbMessageEchoHandler");
+          const echoResult = await handleSmbMessageEchoesWebhook(req.body, verifiedWhatsAppPhoneId);
+          smbEchoHandled = echoResult.handled;
+        } catch {
+          console.warn("[Meta Webhook] smb_message_echoes handling failed");
+          return res.sendStatus(503);
+        }
       }
 
       // [Stage 2] Classify the payload by object type so downstream sections are easy to trace
@@ -3600,6 +3604,7 @@ export async function registerRoutes(
                 );
                 return;
               }
+              if (row.errorCode === WHATSAPP_REVOKED) return;
               const tsSec = Number(statusUpdate.timestamp);
               const ts = Number.isFinite(tsSec) ? new Date(tsSec * 1000) : new Date();
               const cur = (row.status || "pending").toLowerCase();
@@ -11634,7 +11639,7 @@ export async function registerRoutes(
       }
       const userId = req.user.id;
 
-      const { chatId, conversationHistory, tone, aiMode: requestedMode, contactContext, contactId: bodyContactId, channel: bodyChannel, autoDispatch } =
+      const { chatId, conversationHistory, tone, aiMode: requestedMode, contactContext: requestedContactContext, contactId: bodyContactId, channel: bodyChannel, autoDispatch } =
         req.body;
 
       let resolvedContactId: string | null =
@@ -11645,6 +11650,9 @@ export async function registerRoutes(
       let autoSendContext: {sendAttemptId:string;replyRevision:string;aiEpoch:number}|undefined;
       let contactWebchatIdForGate = "";
       let groundedWhatsAppDraft: string | null = null;
+      let contactContext = requestedContactContext;
+      let whatsappHistory: ChatTurn[] | undefined;
+      let whatsappAiEpoch: number | undefined;
       const resolvedConversationId =
         typeof chatId === "string" && chatId.trim() ? chatId.trim() : null;
 
@@ -11655,6 +11663,16 @@ export async function registerRoutes(
         }
         resolvedContactId = convOwned.contactId;
         if (convOwned.channel === "whatsapp") {
+          whatsappAiEpoch = readConversationAiControl(convOwned.aiControl).generationEpoch;
+          const rows = await storage.getMessages(convOwned.id, 100);
+          if (rows.some(message => message.errorCode === WHATSAPP_REVOKED)) {
+            whatsappHistory = rows.filter(message => message.errorCode !== WHATSAPP_REVOKED &&
+              message.userId === userId && message.contactId === convOwned.contactId).map(message => ({
+                role: message.direction === "inbound" ? "user" : "assistant",
+                content: message.content || "",
+              }));
+            contactContext = undefined;
+          }
           const install = await storage.getTemplateInstall(userId, "realtor-growth-engine");
           if (install?.installStatus === "installed") {
             const waSettings = await storage.getAiSettings(userId);
@@ -11662,7 +11680,7 @@ export async function registerRoutes(
                 ["full_auto", "auto"].includes(waSettings.aiMode)) {
               return res.json({ suggestion: "", autoSendAllowed: false, autoSendReason: "server_whatsapp_owns_reply" });
             }
-            const latest = (await storage.getMessages(convOwned.id, 12)).reverse().find((message) => message.direction === "inbound");
+            const latest = rows.slice(-12).reverse().find((message) => message.direction === "inbound");
             if (latest?.content && fairHousingConcern(latest.content)) {
               return res.json({
                 suggestion: fairHousingReplies[housingLanguage(latest.content)],
@@ -11767,7 +11785,7 @@ export async function registerRoutes(
           ? bodyChannel.trim().toLowerCase()
           : null;
 
-      let historyTurns = conversationHistory as ChatTurn[];
+      let historyTurns = whatsappHistory ?? (conversationHistory as ChatTurn[]);
       if (messagingChannel === "email") {
         const { stripQuotedEmailReplies } = await import("./emailChannel/htmlSanitize");
         historyTurns = historyTurns.map((m) => ({
@@ -12272,6 +12290,13 @@ export async function registerRoutes(
         modelGenerationSucceeded = suggestion.modelGenerationSucceeded === true;
       }
 
+      if (whatsappAiEpoch !== undefined && resolvedConversationId) {
+        const latest = await getConversationForWorkspace(userId, resolvedConversationId);
+        if (!latest || readConversationAiControl(latest.aiControl).generationEpoch !== whatsappAiEpoch) {
+          return res.json({ suggestion: "", autoSendAllowed: false, autoSendReason: "reply_context_changed" });
+        }
+      }
+
       if (messagingChannel === "whatsapp" && suggestion.suggestion && fairHousingConcern(suggestion.suggestion) &&
           (await storage.getTemplateInstall(userId, "realtor-growth-engine"))?.installStatus === "installed") {
         return res.json({
@@ -12324,7 +12349,7 @@ export async function registerRoutes(
 
       let autoSendStrongIntent = false;
       if (wantsAuto) {
-        const history = conversationHistory as Array<{ role: string; content?: string }>;
+        const history = historyTurns;
         const inboundContents = history.filter((m) => m.role === "user").map((m) => m.content || "");
         const joinedInbound = inboundContents.join("\n");
         const lastInboundForIntent = inboundContents[inboundContents.length - 1]?.trim() || "";
