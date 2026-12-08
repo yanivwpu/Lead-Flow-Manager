@@ -297,6 +297,10 @@ export function isHousingAvailabilityFollowUp(text: string) {
     /^(?:do you have (?:anything|any (?:matching )?(?:properties|listings|homes|apartments))(?: available| that (?:match|fit)(?: my criteria)?)?|¿(?:tienen|hay) (?:propiedades|inmuebles|pisos) (?:disponibles|que encajen)|(?:האם )?יש(?: לכם)? נכסים (?:שמתאימים|מתאימים|זמינים))[?？]?$/iu.test(inquiry);
 }
 
+export function requestsHousingOptions(text: string) {
+  return /(?:^|[.!?] +)(?:(?:yes|sure)[,! ]+)?(?:please +)?(?:can|could|would) you (?:help (?:me|us) )?(?:find|suggest|recommend|show|send) (?:me |us )?(?:(?:some|a few|matching|suitable) )*(?:options|listings|properties|homes|apartments|something suitable)\b/iu.test(text);
+}
+
 export function recoverHousingContinuation(context: HousingContext, inquiry: string) {
   const text = inquiry.trim();
   if (!canInterpretHousingContinuation(text) || fairHousingConcern(text)) return;

@@ -29,7 +29,7 @@ import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
-import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, isHousingAvailabilityFollowUp, recoverHousingContinuation, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
+import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, isHousingAvailabilityFollowUp, recoverHousingContinuation, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
@@ -722,7 +722,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const seeksInventory = !propertyResponse && !poolQuestion && !safeRedirect && !requestId && !fairHousingConcern(inquiry) &&
     isInventoryConnectorEnabled() && (context?.kind === "buyer" || context?.kind === "rental") &&
     (propertyAnchor ? continuation?.propertyIntent === "more_options" :
-      continuation?.availabilityRequest || isHousingAvailabilityFollowUp(inquiry));
+      continuation?.availabilityRequest || isHousingAvailabilityFollowUp(inquiry) || (continuation && requestsHousingOptions(inquiry)));
   let reviewedProfile: string | undefined;
   let reviewedFingerprint: string | undefined;
   let propertyListingIds: string[] = [];
