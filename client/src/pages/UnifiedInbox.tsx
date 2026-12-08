@@ -2652,7 +2652,9 @@ export function UnifiedInbox() {
     },
     onError: (error: Error, data, context) => {
       const code=(error as any).sendPayload?.code;
+      const sendConversationId = data.coordination?.conversationId ?? context?.conversationId;
       const mayRestoreDraft = data.draftAiEpoch === undefined &&
+        (!sendConversationId || sendConversationId === currentDraftContext.current.conversationId) &&
         !(data.source === "ai_auto" && draftContext.whatsapp);
       if (code === "ai_superseded" && data.draftAiEpoch !== undefined && context?.conversationId) {
         if (currentDraftContext.current.conversationId === context.conversationId &&
@@ -3261,6 +3263,9 @@ export function UnifiedInbox() {
   const handleAutoSend = useCallback((message: string, meta?: { idempotencyKey?: string; sendAttemptId?:string; replyRevision?:string; aiEpoch?:number }) => {
     if (!message.trim() || !selectedContactId) return;
     if(!meta?.sendAttemptId||typeof meta.replyRevision!=="string"||typeof meta.aiEpoch!=="number")return;
+    if (draftContext.whatsapp && (currentDraftContext.current !== draftContext ||
+        !draftContext.conversationId ||
+        queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(draftContext.conversationId))?.aiEpoch !== meta.aiEpoch)) return;
     if (contactReachableChannels.length === 0) {
       toast({
         title: inboxText("inboxUi.cannotSend"),
@@ -3290,7 +3295,7 @@ export function UnifiedInbox() {
           console.warn("[AI-AUTO-SEND]", "failed", err instanceof Error ? err.message : err),
       },
     );
-  }, [selectedContactId, activeConversationId, sendMessageMutation, contactReachableChannels.length, toast]);
+  }, [selectedContactId, activeConversationId, sendMessageMutation, contactReachableChannels.length, toast, draftContext]);
 
   const ACCEPTED_TYPES: Record<string, string> = {
     "image/jpeg": "image", "image/jpg": "image", "image/png": "image", "image/webp": "image",
