@@ -1,4 +1,4 @@
-import { addCustomerNameQuestion } from "@shared/customerRapport";
+import { addCustomerNameQuestion, preferredCustomerName } from "@shared/customerRapport";
 import { loadCustomerRapport } from "./customerRapport";
 import { persistVerifiedShowingQualification } from "./verifiedShowingQualification";
 import { hasPropertyShowingIntent } from "@shared/conversationTextSignals";
@@ -29,7 +29,7 @@ import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
-import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, isHousingAvailabilityFollowUp, recoverHousingContinuation, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
+import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, isHousingAvailabilityFollowUp, recoverHousingContinuation, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
@@ -432,11 +432,12 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const rapport = !fairHousingConcern(inquiry) ? await dependencies.loadRapport?.({
     userId: job.userId, conversationId: turn.conversationId, inboundMessageId: turn.messageId, allowCapture: true,
   }) : undefined;
-  // A name-only reply is identity evidence. It must not be interpreted as a
-  // geography, timing, or other answer to an older qualification question.
-  if (rapport?.nameOnly) return storage.markAutomationTimerJobCompleted(job.id, "customer_name_captured");
   const resolved = resolveHousingConversation(state.rows, state.control.generationEpoch);
   const preceding = housingContinuationAnchor(state.rows, state.control.generationEpoch);
+  const nameReply = rapport?.nameOnly ? housingNameAcknowledgment(preceding, inquiry, rapport.name) : undefined;
+  // An introduction outside our delivered name question can update memory, but
+  // cannot authorize a reply or fill a housing qualification field.
+  if (rapport?.nameOnly && !nameReply) return storage.markAutomationTimerJobCompleted(job.id, "customer_name_captured");
   const precedingMeta = preceding?.reply.generationMeta as { pendingRealtorRequestId?: string } | null;
   const awaitingRequestId = readRealtorHandoff(preceding?.reply)?.requestId ?? precedingMeta?.pendingRealtorRequestId;
   // Resume fences old questions and jobs. A confirmed delivery still establishes
@@ -537,7 +538,9 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   };
   let continuation: Extract<z.infer<typeof continuationResponse>, { decision: "continue" }> | undefined;
   let continuingContext;
-  if (!publicShowing && anchor && anchor === propertyAnchor && flyerReference && (await resolvePropertyReference(flyerReference)).length === 1) {
+  if (nameReply && preceding) {
+    continuingContext = preceding.context;
+  } else if (!publicShowing && anchor && anchor === propertyAnchor && flyerReference && (await resolvePropertyReference(flyerReference)).length === 1) {
     continuation = { decision: "continue", answersQuestion: false, availabilityRequest: false, updates: {},
       propertyIntent: "showing", propertyReference: flyerReference, handoffEvidence: undefined, preferredContactTime: undefined };
     continuingContext = anchor.context;
@@ -648,7 +651,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     es: `Gracias por tu interés en visitar ${showingLabel ?? "esta propiedad"}. Avisaré a tu agente inmobiliario para que pueda coordinar los próximos pasos contigo.`,
     he: `תודה על ההתעניינות בביקור בנכס${showingLabel ? ` ${showingLabel}` : ""}. אעדכן את המתווך כדי שיוכל לתאם איתך את הצעדים הבאים.`,
   }[housingLanguage(inquiry)];
-  let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : publicShowingReply ?? (ambiguousInterest ? {
+  let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : nameReply ?? publicShowingReply ?? (ambiguousInterest ? {
     en: "Which property caught your eye? You can reply with its number from the list.",
     es: "¿Qué propiedad te interesó? Puedes responder con el número que aparece en la lista.",
     he: "איזה נכס מצא חן בעיניך? אפשר להשיב עם המספר שלו ברשימה.",
@@ -719,7 +722,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     draft = answer;
   }
 
-  const seeksInventory = !propertyResponse && !poolQuestion && !safeRedirect && !requestId && !fairHousingConcern(inquiry) &&
+  const seeksInventory = !nameReply && !propertyResponse && !poolQuestion && !safeRedirect && !requestId && !fairHousingConcern(inquiry) &&
     isInventoryConnectorEnabled() && (context?.kind === "buyer" || context?.kind === "rental") &&
     (propertyAnchor ? continuation?.propertyIntent === "more_options" :
       continuation?.availabilityRequest || isHousingAvailabilityFollowUp(inquiry) || (continuation && requestsHousingOptions(inquiry)));
@@ -851,7 +854,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   }
 
 
-  if (!seeksInventory && !propertyResponse && !poolQuestion) {
+  if (!nameReply && !seeksInventory && !propertyResponse && !poolQuestion) {
     const result = await persistPreferences();
     if (result.superseded) return skip(result.superseded);
   }
@@ -899,6 +902,15 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }
     if (poolQuestion && (propertyProfileFingerprint(readBuyerPreferenceProfile(live.contact)) !== propertyProfileFingerprint(propertyProfile) ||
         await answerPoolQuestion(poolQuestion.listingIds) !== draft)) throw new InboxCoordinationError("property_inventory_changed");
+    if (nameReply) {
+      const current = housingContinuationAnchor(live.rows, live.control.generationEpoch);
+      if (!current || current.reply.id !== preceding?.reply.id ||
+          live.control.generationEpoch !== state.control.generationEpoch ||
+          JSON.stringify(current.context) !== JSON.stringify(context) ||
+          housingNameAcknowledgment(current, inquiry, preferredCustomerName(live.contact.customerNameMemory)) !== draft ||
+          fairHousingConcern(draft)) throw new InboxCoordinationError("reply_context_changed");
+      return;
+    }
     const latestProperty = propertyAnchor && await propertyContinuationAnchor(live.rows, live.inbound, flyerReference);
     const latestAnchor = continuation && (propertyAnchor
       ? latestProperty?.messageId === propertyHistory?.messageId && latestProperty?.reply.id === propertyAnchor.reply.id &&
@@ -964,5 +976,5 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }).catch(() => undefined);
     return storage.markAutomationTimerJobCompleted(job.id, "fair_housing_redirect_sent");
   }
-  return storage.markAutomationTimerJobCompleted(job.id, recovery);
+  return storage.markAutomationTimerJobCompleted(job.id, nameReply ? "customer_name_acknowledged" : recovery);
 }

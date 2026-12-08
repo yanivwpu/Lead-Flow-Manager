@@ -1,3 +1,4 @@
+import { containsCustomerNameQuestion, extractCustomerName } from "@shared/customerRapport";
 import { readExplicitPoolBudget } from "@shared/inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
 import { findExplicitBudgetAmount } from "@shared/inventory/sheetsMatchPrice";
@@ -139,6 +140,24 @@ export function housingContinuationAnchor(rows: Message[], epoch: number,
     unanswered.push({ id: row.id, content: customerAuthoredText(row.content).slice(0, 600) });
   }
   return reject("history_exhausted");
+}
+
+/** Identity answers may continue a verified search only in response to our own prompt. */
+export function housingNameAcknowledgment(
+  anchor: ReturnType<typeof housingContinuationAnchor>,
+  inquiry: string,
+  savedName: string | null | undefined,
+) {
+  if (!savedName || !anchor || anchor.unansweredCount || anchor.reply.contentType !== "text" ||
+      !containsCustomerNameQuestion(anchor.reply.content) || fairHousingConcern(inquiry) ||
+      !["buyer", "rental", "housing_search"].includes(anchor.context.kind)) return;
+  const candidate = extractCustomerName(inquiry, true);
+  if (!candidate?.nameOnly || candidate.name !== savedName) return;
+  return {
+    en: `Thanks, ${savedName}. If there’s a feature you’d like me to prioritize in your property search, let me know.`,
+    es: `Gracias, ${savedName}. Si hay alguna característica que quieras priorizar en tu búsqueda, dímelo.`,
+    he: `תודה, ${savedName}. אם יש משהו שחשוב לך במיוחד בחיפוש הנכס, אפשר לעדכן אותי.`,
+  }[anchor.context.locale];
 }
 
 export type HousingContinuationUpdate = {

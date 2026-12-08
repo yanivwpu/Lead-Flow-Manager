@@ -34,7 +34,7 @@ export function extractCustomerName(text: string | null, answeringNameQuestion: 
   // equivalents also introduce ordinary statements.
   const cue = correctionCue ?? body.match(introduction) ??
     (informalAnswer && /^[\p{Lu}\p{Script=Hebrew}]/u.test(informalAnswer) ? informalCue : null);
-  if (!cue && !answeringNameQuestion) return null;
+  if (!cue && (!answeringNameQuestion || /^(?:of course|claro|por supuesto|בטח|כמובן)[.!]*$/iu.test(body))) return null;
   const remainder = cue ? body.slice((cue.index ?? 0) + cue[0].length) : body;
   const answer = cue ? remainder.split(/[.,!;?\n]| (?:and i|y (?:yo|quiero|busco)|ואני) /iu)[0] : body.replace(/[.!]$/u, "");
   // Multiword bare replies need name-shaped capitalization or an explicit cue.

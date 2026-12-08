@@ -29,7 +29,7 @@ test("accepts short name replies only after the question and rejects unrelated o
     assert.equal(extractCustomerName(name, false), null);
   }
   for (const value of [
-    "No thanks", "Shipping", "No", "¿Cuánto cuesta?", "לא", "+1 415 555 0199", "WhatsApp User",
+    "No thanks", "Shipping", "No", "Claro", "Por supuesto", "בטח", "¿Cuánto cuesta?", "לא", "+1 415 555 0199", "WhatsApp User",
     "My name is Acme Realty.", "Me llamo Grupo Norte.", "שמי חנות רות.",
     "I'm Interested.", "I'm looking for a house", "> My name is John.",
     "On Monday someone wrote:\nMy name is John.", "My name is Jo\u202ehn.",

@@ -18,7 +18,7 @@ function canReadQaDiagnostics(req: import("express").Request) {
 }
 
 const qaReasons = new Set([
-  "delivery_unknown", "turn_superseded", "send_in_progress", "already_replied", "paused", "entitlement",
+  "customer_name_captured", "customer_name_acknowledged", "delivery_unknown", "turn_superseded", "send_in_progress", "already_replied", "paused", "entitlement",
   "provider_unavailable", "provider_hold", "provider_auth_rejected", "workflow_owns_reply", "chatbot_owns_reply",
   "human_takeover", "human_typing", "human_review", "opt_out", "whatsapp_window_closed", "unverified_intent",
   "conversation_unavailable", "generation_unavailable", "rate_limit", "usage_limit", "confidence_or_grounding",
@@ -73,7 +73,7 @@ export function registerInboxSendStateRoutes(app: Express) {
       res.setHeader("Cache-Control", "no-store");
       if (!canReadQaDiagnostics(req)) return res.sendStatus(404);
       const messageId = req.params.messageId;
-      if (messageId !== "2d17b4b8-65b3-41e5-8fce-b20aa6b97075") {
+      if (!["2d17b4b8-65b3-41e5-8fce-b20aa6b97075", "39bbbd89-ba4a-4ac3-a022-894b1c6af814"].includes(messageId)) {
         return res.sendStatus(404);
       }
       try {

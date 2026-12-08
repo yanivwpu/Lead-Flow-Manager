@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import { messages } from "@shared/schema";
+import { activityEvents, automationTimerJobs, messages } from "@shared/schema";
+import { containsCustomerNameQuestion, extractCustomerName, preferredCustomerName } from "@shared/customerRapport";
 import { customerAuthoredText } from "@shared/buyerPreferenceEvidence";
 import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, renewedHousingSearchArea } from "@shared/rgeWhatsAppReplyPolicy";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
@@ -8,7 +9,7 @@ import { readBuyerPreferenceProfile } from "../buyerPreferenceService";
 import { resolvePublicFlyerShowing } from "../inventory/publicFlyerShowing";
 import { propertyContinuationAnchor } from "../rgePropertyRecommendations";
 import { flyerShowingReference } from "../rgePropertyReaction";
-import { contextualHousingEvidence, HOUSING_CONTINUATION_HISTORY_LIMIT, housingContinuationAnchor, resolveHousingConversation } from "../rgeWhatsAppConversation";
+import { contextualHousingEvidence, HOUSING_CONTINUATION_HISTORY_LIMIT, housingContinuationAnchor, housingNameAcknowledgment, resolveHousingConversation } from "../rgeWhatsAppConversation";
 import { storage } from "../storage";
 
 export async function readRgeQaEligibility(workspace: string, messageId: string) {
@@ -38,6 +39,29 @@ export async function readRgeQaEligibility(workspace: string, messageId: string)
   const anchor = targetIsLast ? housingContinuationAnchor(rows, epoch, (reason, row) => {
     anchorRejection = { reason, messageId: row?.id };
   }) : undefined;
+  if (messageId === "39bbbd89-ba4a-4ac3-a022-894b1c6af814") {
+    const [job] = await db.select({ status: automationTimerJobs.status, reason: automationTimerJobs.lastError })
+      .from(automationTimerJobs).where(and(eq(automationTimerJobs.userId, workspace),
+        eq(automationTimerJobs.dedupKey, `rge_whatsapp_ai_reply:${workspace}:${messageId}`))).limit(1);
+    const promptDelivered = Boolean(anchor && !anchor.unansweredCount && containsCustomerNameQuestion(anchor.reply.content));
+    const extracted = extractCustomerName(authored, promptDelivered);
+    const savedName = preferredCustomerName(contact.customerNameMemory);
+    const promptSource = (anchor?.reply.generationMeta as { inboundMessageId?: string } | null)?.inboundMessageId;
+    const [review] = promptSource ? await db.select({
+      status: sql<string>`${activityEvents.eventData}->>'status'`,
+      listingCount: sql<number>`CASE WHEN jsonb_typeof(${activityEvents.eventData}->'recommendations') = 'array'
+        THEN jsonb_array_length(${activityEvents.eventData}->'recommendations') END`,
+    }).from(activityEvents).where(and(eq(activityEvents.userId, workspace), eq(activityEvents.contactId, contact.id),
+      eq(activityEvents.conversationId, conversation.id),
+      eq(activityEvents.id, `rge_whatsapp_ai_reply:${workspace}:${promptSource}:property-review`))).limit(1) : [];
+    const draft = housingNameAcknowledgment(anchor, authored, savedName);
+    return { revision: process.env.RAILWAY_GIT_COMMIT_SHA, inboundId: messageId, job,
+      promptDelivered, nameOnly: extracted?.nameOnly ?? false,
+      savedNameMatchesAnswer: !!savedName && savedName === extracted?.name,
+      recommendationReview: review ?? null,
+      replay: { decision: draft ? "name_acknowledgment_eligible" : "hold", draft, anchorRejection },
+    };
+  }
   const flyer = flyerShowingReference(authored);
   const property = kind === "unverified_intent" && canInterpretHousingContinuation(authored)
     ? await propertyContinuationAnchor(rows, inbound, flyer) : undefined;

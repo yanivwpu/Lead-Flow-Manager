@@ -1,4 +1,4 @@
-import { containsCustomerNameQuestion } from "../shared/customerRapport";
+import { containsCustomerNameQuestion, customerNameQuestions, extractCustomerName, type CustomerNameMemory } from "../shared/customerRapport";
 import { projectPropertyTimeline } from "../server/rgePropertyTimeline";
 import { propertyContinuationAnchor, propertyOutreachDraft, propertyProfileFingerprint, verifiedPropertyFirstName } from "../server/rgePropertyRecommendations";
 import { resumeAiControl } from "../shared/webchatAiPolicy";
@@ -261,7 +261,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   const payload = job.payload as Record<string, unknown>;
   const message = { id: "inbound", contactId: "contact", conversationId: "conversation", content: "", direction: "inbound", contentType: "text", userId: "owner", createdAt };
   const contact = { userId: "owner", id: "contact", phone: "+15550000001", automationsPaused: false, tag: "",
-    buyerPreferenceProfile: null as BuyerPreferenceProfile | null, leadScore: 0 };
+    buyerPreferenceProfile: null as BuyerPreferenceProfile | null, leadScore: 0, customerNameMemory: null as CustomerNameMemory | null };
   const conv = { id: "conversation", userId: "owner", contactId: contact.id, channel: "whatsapp",
     windowExpiresAt: new Date(Date.now() + 3600_000), aiControl: {} };
   const settings = { aiMode: "suggest_only", rgeWhatsAppAutoEnabled: true };
@@ -586,6 +586,40 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   assert.match(lastSentText, /^Happy to help you keep looking in Fort Lauderdale\.\n\nCan I get your name/);
   await attempt(returningFortLauderdaleBuyer, "already_replied");
   assert.equal(sendCount, 16);
+
+  const approvalPrompt = { ...message, id: "approval-prompt", direction: "outbound",
+    status: "delivered", generatedBy: "ai_brain", generationMeta: lastSentMeta } as Message;
+  const search = resolveHousingConversation([{ ...message, content: miamiShortBuyer } as Message], 0).context!;
+  const beforeNames = generations;
+  for (const [locale, short, introduction, acknowledgment] of [
+    ["en", "David", "My name is David", "Thanks, David."],
+    ["es", "David", "Me llamo David.", "Gracias, David."],
+    ["he", "דוד", "קוראים לי דוד.", "תודה, דוד."],
+  ] as const) {
+    for (const answer of [short, introduction]) {
+      latestReply = null;
+      contact.customerNameMemory = null;
+      const continuedSearch = { ...search, locale, criteria: { geography: "Fort Lauderdale", budget: "USD 850,000" } };
+      preceding.splice(0, preceding.length, { ...approvalPrompt, content: customerNameQuestions[locale],
+        createdAt: new Date(message.createdAt.getTime() - 1000),
+        generationMeta: { source: "rge_whatsapp_ai_reply", housingContext: continuedSearch } });
+      dependencies.loadRapport = async () => {
+        const candidate = extractCustomerName(message.content, true);
+        assert.ok(candidate?.nameOnly);
+        contact.customerNameMemory = { preferredName: candidate.name, recordedAt: message.createdAt.getTime() };
+        return { name: candidate.name, nameOnly: true, recentlyAddressed: false, canAsk: false };
+      };
+      await attempt(answer, "customer_name_acknowledged");
+      assert.ok(lastSentText.startsWith(acknowledgment), lastSentText);
+      assert.deepEqual((lastSentMeta as { housingContext?: unknown } | null)?.housingContext, continuedSearch);
+      await attempt(answer, "already_replied");
+    }
+  }
+  latestReply = null;
+  preceding[0] = { ...preceding[0], status: "failed" };
+  await attempt("My name is David", "customer_name_captured");
+  assert.equal(sendCount, 22, "each verified answer sends once; failed prompts cannot authorize an acknowledgment");
+  assert.equal(generations, beforeNames, "identity answers bypass the housing model");
 });
 
 test("Fort Lauderdale search supersedes prior buyer criteria without trusting a failed reply", () => {
