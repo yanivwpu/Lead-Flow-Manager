@@ -47,7 +47,7 @@ import type { AutomationTimerJob } from "../shared/schema";
 const fortLauderdaleBuyer = "I'm looking for three bedroom house in Fort Lauderdale with a pool. My budget is around 850,000.";
 const revisedFortLauderdaleBuyer = "Actually, I've changed my mind. I'm looking for a three bedroom house with a pool in Fort Lauderdale. My maximum budget it's $850,000. Can you help me?";
 const miamiBuyer = "I'm still looking for a 3-bedroom single-family house in Miami, with a maximum budget of $600,000. I'm just starting my search.";
-const returningFortLauderdaleBuyer = "Hi, I'm still interested in finding a property in Fort Lauderdale.";
+const returningFortLauderdaleBuyer = "Hi I’m still interested in finding a property in Fort Lauderdale.";
 const miamiShortBuyer = "I'm looking for a 3-bedroom house in Miami";
 
 test("natural buyer inquiries yield grounded drafts without changing their location", () => {
@@ -564,7 +564,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   contact.buyerPreferenceProfile = normalizeBuyerPreferenceProfile({
     schemaVersion: 1,
     transactionIntent: field("buy", "I want to buy"),
-    targetAreas: field(["Fort Lauderdale"], "Fort Lauderdale"),
+    targetAreas: { ...field(["Fort Lauderdale"], "Fort Lauderdale"), source: "inferred" },
   });
   preceding.length = 0;
   preceding.push(...Array.from({ length: 39 }, (_, index) => ({
@@ -581,7 +581,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   await attempt(returningFortLauderdaleBuyer, "provider_unavailable");
   payload.sender = "15550108408";
   await attempt(returningFortLauderdaleBuyer);
-  assert.equal((draftingEvidence.verifiedCriteria as { transaction: string }).transaction, "buyer");
+  assert.equal((draftingEvidence.verifiedCriteria as { transaction: string }).transaction, "housing_search");
   assert.match(lastSentText, /^Happy to help you keep looking in Fort Lauderdale\.\n\nCan I get your name/);
   await attempt(returningFortLauderdaleBuyer, "already_replied");
   assert.equal(sendCount, 16);

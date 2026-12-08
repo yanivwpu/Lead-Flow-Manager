@@ -1,4 +1,4 @@
-import { and, desc, eq, lte } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { messages } from "@shared/schema";
 import { customerAuthoredText } from "@shared/buyerPreferenceEvidence";
 import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, renewedHousingSearchArea } from "@shared/rgeWhatsAppReplyPolicy";
@@ -21,10 +21,12 @@ export async function readRgeQaEligibility(workspace: string, messageId: string)
   if (conversation?.userId !== workspace || conversation.contactId !== inbound.contactId ||
       conversation.channel !== "whatsapp" || contact?.userId !== workspace) return;
 
-  // Same timestamp ordering as getMessages, restricted to the historical turn.
+  // Keep the boundary in Postgres so sub-millisecond precision is preserved.
+  // The worker reads this window in descending order and reverses it.
   const rows = (await db.select().from(messages).where(and(
     eq(messages.userId, workspace), eq(messages.contactId, contact.id),
-    eq(messages.conversationId, conversation.id), lte(messages.createdAt, inbound.createdAt),
+    eq(messages.conversationId, conversation.id),
+    sql`${messages.createdAt} <= (SELECT ${messages.createdAt} FROM ${messages} WHERE ${messages.id} = ${messageId})`,
   )).orderBy(desc(messages.createdAt)).limit(HOUSING_CONTINUATION_HISTORY_LIMIT)).reverse();
   const epoch = readConversationAiControl(conversation.aiControl).generationEpoch;
   const raw = inbound.content ?? "";

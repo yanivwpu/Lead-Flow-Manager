@@ -71,7 +71,7 @@ function excludedHousingText(text: string) {
 
 export function renewedHousingSearchArea(raw: string) {
   const text = customerAuthoredText(raw).trim();
-  return /^(?:(?:hi|hello|hey)[,!] +)?(?:i['’]m|i am|we['’]re|we are) still interested in finding (?:an? )?(?:property|properties|house|home|apartment|condo|townhouse) in ([\p{L}][\p{L}'-]{1,22}(?: +[\p{L}][\p{L}'-]{0,22}){0,3})[.!?]?$/iu.exec(text)?.[1];
+  return /^(?:(?:hi|hello|hey)[,!]? +)?(?:i['’]m|i am|we['’]re|we are) still interested in finding (?:an? )?(?:property|properties|house|home|apartment|condo|townhouse) in ([\p{L}][\p{L}'-]{1,22}(?: +[\p{L}][\p{L}'-]{0,22}){0,3})[.!?]?$/iu.exec(text)?.[1];
 }
 
 export function isContextualHousingCandidate(raw: string) {
