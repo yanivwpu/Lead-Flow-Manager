@@ -503,7 +503,10 @@ export async function mergeAndPersistBuyerPreferences(
     );
 
   if (meta?.verifiedInbound) {
-    if (patch.transactionIntent && current.transactionIntent?.value !== patch.transactionIntent.value) {
+    const previousIntent = current.transactionIntent?.value;
+    // Confirming the transaction for an existing search is not a buy/rent pivot.
+    if (patch.transactionIntent && (previousIntent === "buy" || previousIntent === "rent") &&
+        previousIntent !== patch.transactionIntent.value) {
       for (const key of ["priceMin", "priceMax", "budgetCurrency", "budgetPeriod", "conditionalBudgets"] as const) {
         if (!patch[key] && current[key]?.source !== "realtor") delete merged[key];
       }

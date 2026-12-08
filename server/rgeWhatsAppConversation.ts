@@ -190,7 +190,7 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
       budget && !updates.budgetCondition && !budgetIsConditional(inquiry) ? { budget } : {}),
   };
   if (Object.keys(updates).length && !transaction && !Object.keys(captured).length) return;
-  const previous = kind === context.kind || context.kind === "housing_search" && !context.criteria.budget
+  const previous = kind === context.kind || context.kind === "housing_search"
     ? context.criteria : { geography: context.criteria.geography };
   return { ...context, kind, criteria: mergeHousingCriteria(previous, captured),
     ask: answersQuestion || kind !== context.kind ? null : context.ask };
