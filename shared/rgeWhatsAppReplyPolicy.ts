@@ -69,11 +69,16 @@ function excludedHousingText(text: string) {
       /\b(?:birthday party|come (?:over|to my house)|pick up the kids|family dinner|fiesta de cumplea[nñ]os|cena familiar)\b|יום הולדת|ארוחת משפחה/u.test(text);
 }
 
+export function renewedHousingSearchArea(raw: string) {
+  const text = customerAuthoredText(raw).trim();
+  return /^(?:(?:hi|hello|hey)[,!] +)?(?:i['’]m|i am|we['’]re|we are) still interested in finding (?:an? )?(?:property|properties|house|home|apartment|condo|townhouse) in ([\p{L}][\p{L}'-]{1,22}(?: +[\p{L}][\p{L}'-]{0,22}){0,3})[.!?]?$/iu.exec(text)?.[1];
+}
+
 export function isContextualHousingCandidate(raw: string) {
   const text = customerAuthoredText(raw).trim().toLowerCase();
   if (excludedHousingText(text) || fairHousingConcern(text) || SENSITIVE.test(text) || DECLINED.test(text)) return false;
   // Require an outward-facing housing search before consulting the model.
-  return /\b(?:looking for|searching for|busco|buscamos) (?:[\p{L}0-9-]{1,24} ){0,5}(?:houses?|homes?|apartments?|condos?|townhouses?|casas?|apartamentos?|pisos?)(?=$|[,.!?]| (?:in|near|with|under|for sale|for rent|en|de|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)|מחפש(?:ת|ים|ות)? (?:דירה|בית)(?=$|[,.!?]| [בעם])/u.test(normalizeHousingBedroomCounts(text));
+  return !!renewedHousingSearchArea(text) || /\b(?:looking for|searching for|busco|buscamos) (?:[\p{L}0-9-]{1,24} ){0,5}(?:houses?|homes?|apartments?|condos?|townhouses?|casas?|apartamentos?|pisos?)(?=$|[,.!?]| (?:in|near|with|under|for sale|for rent|en|de|con) | [1-9][0-9]?[-‐‑ ]+(?:beds?|bedrooms?|habitaciones?|dormitorios?)\b)|מחפש(?:ת|ים|ות)? (?:דירה|בית)(?=$|[,.!?]| [בעם])/u.test(normalizeHousingBedroomCounts(text));
 }
 
 export function canInterpretHousingContinuation(raw: string) {

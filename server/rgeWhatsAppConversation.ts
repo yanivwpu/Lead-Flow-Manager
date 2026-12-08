@@ -2,7 +2,7 @@ import { readExplicitPoolBudget } from "@shared/inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
 import { findExplicitBudgetAmount } from "@shared/inventory/sheetsMatchPrice";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
-import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts, normalizeHousingMinimumArea } from "@shared/rgeWhatsAppReplyPolicy";
+import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts, normalizeHousingMinimumArea, renewedHousingSearchArea } from "@shared/rgeWhatsAppReplyPolicy";
 import type { Message } from "@shared/schema";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
 import { RGE_WHATSAPP_REPLY_JOB } from "./rgeWhatsAppOutbox";
@@ -203,7 +203,7 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
     const tail = text.slice(match.index + match[0].length).toLowerCase();
     return tail.startsWith(area.toLowerCase()) && !/^[\p{L}\p{N}-]/u.test(tail.slice(area.length));
   }));
-  const place = latinPlace ?? hebrewPlace ?? (explicitAreas.length === 1 ? explicitAreas[0] : undefined);
+  const place = renewedHousingSearchArea(text) ?? latinPlace ?? hebrewPlace ?? (explicitAreas.length === 1 ? explicitAreas[0] : undefined);
   const geography = place && criteriaIn("Location: " + place).geography;
   const pool = /\b(?:without (?:a )?pool|no pool)\b/iu.test(text) ? "excluded" :
     /\bwith (?:a )?pool\b(?! table)/iu.test(text) ? "required" : undefined;

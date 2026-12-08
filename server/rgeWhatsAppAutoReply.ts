@@ -8,7 +8,7 @@ import { resolveHousingBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import { activityEvents, automationTimerJobs, contacts, inboxSendAttempts, type AutomationTimerJob } from "@shared/schema";
-import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, fairHousingReplies, housingLanguage } from "@shared/rgeWhatsAppReplyPolicy";
+import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, fairHousingReplies, housingLanguage, renewedHousingSearchArea } from "@shared/rgeWhatsAppReplyPolicy";
 import { isProspectEmailUnsubscribeSignal } from "@shared/prospectEmailSuppression";
 import { customerAuthoredText } from "@shared/buyerPreferenceEvidence";
 import { contactHasAutomationsPaused } from "@shared/contactAutomationsPause";
@@ -511,6 +511,17 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       await storage.incrementAiUsage(job.userId, "repliesSuggested");
       if (result.data.intent === "hold" || result.data.confidence < 0.8) return hold("unverified_intent");
       contextualKind = result.data.intent;
+      if (contextualKind === "housing_search" && renewedHousingSearchArea(inquiry)) {
+        const { transactionIntent, targetAreas } = readBuyerPreferenceProfile(state.contact);
+        const { context } = resolveHousingConversation(state.rows, state.control.generationEpoch, contextualKind);
+        const area = context?.criteria.geography?.toLowerCase();
+        // Reuse a confirmed transaction when the customer explicitly resumes the same search.
+        if (transactionIntent && transactionIntent.source !== "inferred" && area &&
+            targetAreas && targetAreas.source !== "inferred" &&
+            targetAreas.value.some(savedArea => savedArea.toLowerCase() === area)) {
+          contextualKind = transactionIntent.value === "buy" ? "buyer" : "rental";
+        }
+      }
     }
   }
   const matchProperties = dependencies.matchProperties ?? findMatchingListingsForContact;

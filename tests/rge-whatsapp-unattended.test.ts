@@ -47,6 +47,7 @@ import type { AutomationTimerJob } from "../shared/schema";
 const fortLauderdaleBuyer = "I'm looking for three bedroom house in Fort Lauderdale with a pool. My budget is around 850,000.";
 const revisedFortLauderdaleBuyer = "Actually, I've changed my mind. I'm looking for a three bedroom house with a pool in Fort Lauderdale. My maximum budget it's $850,000. Can you help me?";
 const miamiBuyer = "I'm still looking for a 3-bedroom single-family house in Miami, with a maximum budget of $600,000. I'm just starting my search.";
+const returningFortLauderdaleBuyer = "Hi, I'm still interested in finding a property in Fort Lauderdale.";
 const miamiShortBuyer = "I'm looking for a 3-bedroom house in Miami";
 
 test("natural buyer inquiries yield grounded drafts without changing their location", () => {
@@ -258,7 +259,8 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
   } as AutomationTimerJob;
   const payload = job.payload as Record<string, unknown>;
   const message = { id: "inbound", contactId: "contact", conversationId: "conversation", content: "", direction: "inbound", contentType: "text", userId: "owner", createdAt };
-  const contact = { userId: "owner", id: "contact", phone: "+15550000001", automationsPaused: false, tag: "" };
+  const contact = { userId: "owner", id: "contact", phone: "+15550000001", automationsPaused: false, tag: "",
+    buyerPreferenceProfile: null as BuyerPreferenceProfile | null, leadScore: 0 };
   const conv = { id: "conversation", userId: "owner", contactId: contact.id, channel: "whatsapp",
     windowExpiresAt: new Date(Date.now() + 3600_000), aiControl: {} };
   const settings = { aiMode: "suggest_only", rgeWhatsAppAutoEnabled: true };
@@ -303,7 +305,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     const input = JSON.parse(messages[1].content);
     assert.equal(input.inquiry, message.content);
     if (messages[0].content.startsWith("Classify")) {
-      assert.equal(message.content, condoInquiry);
+      assert.ok([condoInquiry, returningFortLauderdaleBuyer].includes(message.content));
       return '{"intent":"housing_search","confidence":0.97}';
     }
     if (messages[0].content.startsWith("Interpret")) return '{"decision":"hold"}';
@@ -548,6 +550,41 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     await attempt(update, "already_replied");
   }
   assert.equal(sendCount, 15, "each verified localized turn sends once");
+
+  // December 8 QA: a hot buyer with remembered preferences and a full
+  // history window, but no recent provider-accepted AI housing reply.
+  nextInbound();
+  const field = <T>(value: T, evidence: string) => ({
+    value, evidence, source: "explicit" as const, confidence: 1, updatedAt: new Date().toISOString(),
+  });
+  contact.phone = "+15550108408";
+  payload.sender = "15550108408";
+  contact.leadScore = 100;
+  contact.tag = "Hot Lead";
+  contact.buyerPreferenceProfile = normalizeBuyerPreferenceProfile({
+    schemaVersion: 1,
+    transactionIntent: field("buy", "I want to buy"),
+    targetAreas: field(["Fort Lauderdale"], "Fort Lauderdale"),
+  });
+  preceding.length = 0;
+  preceding.push(...Array.from({ length: 39 }, (_, index) => ({
+    ...message, id: `qa-history-${index}`, content: "Hi there",
+  } as Message)));
+  dependencies.loadRapport = async () => ({ name: null, canAsk: true, recentlyAddressed: false });
+  modelOutput = modelDraft("Happy to help you keep looking in {{geography}}.", null);
+  const beforeReturningBuyer = generations;
+  await attempt("Hi, how are you?", "unverified_intent");
+  await attempt("I'm still interested in finding a property manager in Fort Lauderdale.", "unverified_intent");
+  await attempt("I'm still interested in finding a property in Fort Lauderdale. Can you pick up my groceries?", "unverified_intent");
+  assert.equal(generations, beforeReturningBuyer);
+  payload.sender = "15550000002";
+  await attempt(returningFortLauderdaleBuyer, "provider_unavailable");
+  payload.sender = "15550108408";
+  await attempt(returningFortLauderdaleBuyer);
+  assert.equal((draftingEvidence.verifiedCriteria as { transaction: string }).transaction, "buyer");
+  assert.match(lastSentText, /^Happy to help you keep looking in Fort Lauderdale\.\n\nCan I get your name/);
+  await attempt(returningFortLauderdaleBuyer, "already_replied");
+  assert.equal(sendCount, 16);
 });
 
 test("Fort Lauderdale search supersedes prior buyer criteria without trusting a failed reply", () => {
