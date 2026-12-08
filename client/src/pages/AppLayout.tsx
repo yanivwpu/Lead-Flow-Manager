@@ -199,7 +199,7 @@ function AppContent() {
         <AppNavigation isMobile={isMobile} />
         <main className="flex-1 flex flex-col min-h-0 min-w-0 bg-white md:mx-3 md:rounded-2xl md:shadow-sm border-gray-200 md:border overflow-hidden relative pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0">
           {location.startsWith("/app/inbox") && <InboxWorkspaceSelector />}
-          {subscription?.subscription?.isShopify && <div className="shrink-0 px-3 pt-3"><ShopifySupportContact /></div>}
+          {subscription?.subscription?.isShopify && <div className="shrink-0 px-3 pt-3 empty:hidden"><ShopifySupportContact /></div>}
           {showTrialEndingSoon && (
             <TrialEndingSoonBanner
               upgradeProviderLabel={upgradeProvider === "shopify" ? "Shopify" : "Stripe"}
