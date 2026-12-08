@@ -130,6 +130,13 @@ interface FailureInfo {
   payload?: Record<string, any>;
 }
 
+// Provider response bodies and arbitrary thrown errors may contain customer content.
+class GhlHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`GHL API ${status}`);
+  }
+}
+
 /** Exponential backoff: 1 s, 2 s, 4 s */
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
 
@@ -137,7 +144,7 @@ async function withRetry<T>(
   fn: () => Promise<T>,
   failureInfo: FailureInfo,
 ): Promise<T | null> {
-  let lastError: any;
+  let lastError: unknown;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     try {
       return await fn();
@@ -157,13 +164,17 @@ async function withRetry<T>(
       ghlContactId: failureInfo.ghlContactId ?? null,
       operation: failureInfo.operation,
       payload: failureInfo.payload ?? {},
-      errorMessage: String(lastError?.message ?? lastError).substring(0, 500),
+      errorMessage: lastError instanceof GhlHttpError
+        ? `GHL API ${lastError.status}`
+        : 'GHL request failed',
       retryCount: RETRY_DELAYS_MS.length,
       nextRetryAt: null,
       resolvedAt: null,
     });
-  } catch (logErr) {
-    console.error('[GHLSync] Failed to log sync failure:', logErr);
+  } catch {
+    console.error('[GHLSync] Failed to record sync failure', {
+      operation: failureInfo.operation,
+    });
   }
   return null;
 }
@@ -172,8 +183,8 @@ async function withRetry<T>(
 async function ghlFetch(url: string, options: RequestInit): Promise<any> {
   const resp = await fetch(url, options);
   if (!resp.ok) {
-    const body = await resp.text().catch(() => '');
-    throw new Error(`GHL API ${resp.status}: ${body.substring(0, 300)}`);
+    await resp.body?.cancel().catch(() => {});
+    throw new GhlHttpError(resp.status);
   }
   return resp.json().catch(() => ({}));
 }
@@ -317,28 +328,32 @@ export async function ghlSyncOutboundMessage(
     const token = await getValidToken(integration);
     if (!token) return;
 
-    await withRetry(
-      () => ghlFetch(`${GHL_API_BASE}/conversations/messages`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          Version: '2021-04-15',
-        },
-        body: JSON.stringify({ type: 'Custom', contactId: ghlContactId, message: content }),
-      }),
+    const synced = await withRetry(
+      async () => {
+        await ghlFetch(`${GHL_API_BASE}/conversations/messages`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            Version: '2021-04-15',
+          },
+          body: JSON.stringify({ type: 'Custom', contactId: ghlContactId, message: content }),
+        });
+        return true;
+      },
       {
         userId,
         entityType: 'message',
         ghlContactId,
         operation: 'sync_outbound_message',
-        payload: { preview: content.substring(0, 100) },
       },
     );
 
-    console.log(`[GHLSync] Outbound message synced → GHL contact: ${ghlContactId}`);
-  } catch (e) {
-    console.error('[GHLSync] Error syncing outbound message:', e);
+    if (synced) {
+      console.log(`[GHLSync] Outbound message synced → GHL contact: ${ghlContactId}`);
+    }
+  } catch {
+    console.error('[GHLSync] Error syncing outbound message');
   }
 }
 
