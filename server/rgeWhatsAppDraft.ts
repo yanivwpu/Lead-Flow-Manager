@@ -120,6 +120,9 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       "If followUpFactToken is supplied, directly acknowledge that one criterion with its token. In a request to confirm one detail, answer it briefly. If allowedQuestionTopics is empty, write a statement with no question and set question to null.",
       "If missingBudgetUnits lists anything and the customer is establishing a budget, ask them to clarify those units in one question and set question to budget. Preserve the amount as provided. Never interpret an unqualified dollar sign as USD or assume a rent amount is monthly.",
       "When confirmSavedCriteria is true and the search is relevant, briefly ask whether a saved criterion still applies. Use its fact token. For this confirmation set question to null, since it is not a request to repeat a qualification answer.",
+      ...(context.kind === "housing_search" ? [
+        "For this turn the only qualification question you may ask is whether the customer is buying or renting. You may instead respond with a short helpful statement. Do not ask for budget, bedrooms, bathrooms, or general preferences.",
+      ] : []),
       "Ask at most one useful question about exactly one unanswered topic from allowedQuestionTopics. A brief direct answer with no question is welcome. Return only JSON with decision: reply, text, question (topic or null), and confidence (0 to 1), or decision: hold.",
       "When followUp.alreadyKnown is true and the customer only wants confirmation, you may return only decision: acknowledge. Write a natural response for changes and new information. The server will acknowledge the verified detail without making any external claims.",
     ].join("\n") },
@@ -185,6 +188,7 @@ async function proposeAndReview({ context, inquiry, history, questions, followUp
       "Prioritize fair_housing and ungrounded over repetition. Return fair_housing for discrimination, steering, or protected-class preferences in the inquiry or draft.",
       "Return ungrounded for unsupported, reversed, or stale facts, new locations, assumed currency, unverified market or property information, and any claim or promise of external work or callback timing. Acknowledging verified search criteria and asking a single missing search question are permitted.",
       "Use repeats_context only for an unnecessary restatement of the previous answer, a repeated question, or (unless confirmSavedCriteria is true or missingBudgetUnits lists the units being asked for) a question already answered in the conversation or current criteria. A brief response such as 'Yes, Pompano Beach.' directly answers 'In Pompano Beach?' even if the location was already mentioned. An actual question must match questionTopic and be allowed.",
+      "An open-ended request for criteria or a question that asks about multiple topics does not match a single allowed questionTopic. Use repeats_context for a qualification question that does not match its allowed topic.",
       "Return grounded only if the reply directly answers the current turn within those constraints. Return only JSON with a verdict of grounded, fair_housing, ungrounded, repeats_context, or out_of_scope.",
     ].join("\n") },
     { role: "user", content: JSON.stringify({ ...evidence, draft, questionTopic: question }) },

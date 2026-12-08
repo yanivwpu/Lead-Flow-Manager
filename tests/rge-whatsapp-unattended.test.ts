@@ -1954,7 +1954,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     await ingest(renewed);
     const opening = rows.at(-1) as Message;
     promptOffered = !!opening.content?.includes("Can I get your name");
-    assert.doesNotMatch(opening.content ?? "", /realtor/i);
+    assert.doesNotMatch(opening.content ?? "", /realtor|budget|bedrooms|bathrooms/i);
     await ingest(request);
     const reply = rows.at(-1) as Message;
     const retained = await readProfile();
