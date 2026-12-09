@@ -5,6 +5,10 @@ import { safeTextLinks } from "../shared/safeTextLinks";
 import { renderMarketingUnsubscribePage } from "../server/marketingCompliance/unsubscribePage";
 import { isProspectEmailUnsubscribeSignal as isStop } from "../shared/prospectEmailSuppression";
 const secret = "a sufficiently long isolated test secret 120";
+assert.equal(normalizeMarketingEmail(" Person+list@Sub.Example.com "), "person+list@sub.example.com");
+for (const invalid of ["x@@example.com", "x@.example", "x@example.", "a b@example.com", "x@" + "!.".repeat(20_000)]) {
+  assert.throws(() => normalizeMarketingEmail(invalid), /Invalid recipient/);
+}
 const identity = { workspace: "tenant-a", email: "Person@Example.com" };
 const token = issueOptOutToken(identity, secret);
 assert.deepEqual(readOptOutToken(token, secret), { workspace: "tenant-a", email: "person@example.com" });

@@ -1,10 +1,22 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import type { MarketingBlockReason } from "@shared/marketingEligibility";
+
+export class MarketingEligibilityError extends Error {
+  constructor(public readonly reason: MarketingBlockReason, message: string) {
+    super(message);
+  }
+}
 
 const PURPOSE = "leadflow:marketing-optout:v1";
 export type OptOutIdentity = { workspace: string; email: string };
 export function normalizeMarketingEmail(value: string): string {
   const email = value.trim().normalize("NFC").toLowerCase();
-  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/u.test(email) || email.length > 254) throw new Error("Invalid recipient");
+  const at = email.indexOf("@");
+  const dot = email.lastIndexOf(".");
+  if (email.length > 254 || at < 1 || at !== email.lastIndexOf("@") ||
+      dot < at + 2 || dot === email.length - 1 || /[\s<>]/u.test(email)) {
+    throw new Error("Invalid recipient");
+  }
   return email;
 }
 function tokenKey(secret = process.env.MARKETING_OPTOUT_SECRET || "") {
@@ -44,7 +56,7 @@ export function readProductionPilotConfig(env: NodeJS.ProcessEnv = process.env, 
 } {
   if (env.NODE_ENV !== "production" || env.APP_ENV !== "production" ||
       env.MARKETING_SENDS_ENABLED !== "production-pilot") {
-    throw new Error("Marketing pilot is not enabled");
+    throw new MarketingEligibilityError("pilotSetup", "Marketing pilot is not enabled");
   }
   const workspace = env.MARKETING_PILOT_WORKSPACE_ID || "";
   const mailbox = env.MARKETING_PILOT_MAILBOX_ID || "";
@@ -53,13 +65,13 @@ export function readProductionPilotConfig(env: NodeJS.ProcessEnv = process.env, 
   if (!workspace || !mailbox || !/^\d{4}-\d{2}-\d{2}T/.test(expiration) ||
       !expiration.endsWith("Z") || !Number.isFinite(expiresAt) ||
       expiresAt <= nowMs || expiresAt > nowMs + 7 * 24 * 60 * 60 * 1000) {
-    throw new Error("Pilot requires a pinned workspace, mailbox and expiry within seven days");
+    throw new MarketingEligibilityError("pilotSetup", "Pilot requires a pinned workspace, mailbox and expiry within seven days");
   }
   let raw: unknown;
   try { raw = JSON.parse(env.MARKETING_PILOT_CONTACTS_JSON || ""); }
-  catch { throw new Error("Pilot requires a valid reviewed contact allowlist"); }
+  catch { throw new MarketingEligibilityError("pilotSetup", "Pilot requires a valid reviewed contact allowlist"); }
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 5) {
-    throw new Error("Pilot may contain between one and five reviewed recipients");
+    throw new MarketingEligibilityError("pilotSetup", "Pilot may contain between one and five reviewed recipients");
   }
   const recipients: Array<{contactId: string;email: string}> = [];
   const contactIds = new Set<string>();
@@ -68,11 +80,13 @@ export function readProductionPilotConfig(env: NodeJS.ProcessEnv = process.env, 
     if (!row || typeof row !== "object" || Array.isArray(row) ||
         typeof row.contactId !== "string" || !/^[a-zA-Z0-9_-]{8,128}$/.test(row.contactId) ||
         typeof row.email !== "string") {
-      throw new Error("Pilot contact allowlist is malformed");
+      throw new MarketingEligibilityError("pilotSetup", "Pilot contact allowlist is malformed");
     }
-    const email = normalizeMarketingEmail(row.email);
+    let email: string;
+    try { email = normalizeMarketingEmail(row.email); }
+    catch { throw new MarketingEligibilityError("pilotSetup", "Pilot contact allowlist contains an invalid email"); }
     if (contactIds.has(row.contactId) || emails.has(email)) {
-      throw new Error("Pilot requires unique contact identities and email addresses");
+      throw new MarketingEligibilityError("pilotSetup", "Pilot requires unique contact identities and email addresses");
     }
     contactIds.add(row.contactId);
     emails.add(email);
@@ -115,7 +129,7 @@ export function assertStagingMarketingRecipient(
     if (context.workspace !== config.workspace || context.mailbox !== config.mailbox ||
         (context.phase !== "queue" && context.phase !== "send") ||
         recipients.length !== 1) {
-      throw new Error("Pilot blocked: unapproved workspace, mailbox or multiple recipients");
+      throw new MarketingEligibilityError("workspaceRestricted", "Pilot blocked: unapproved workspace, mailbox or multiple recipients");
     }
     const email = normalizeMarketingEmail(recipients[0]);
     const allowed = config.recipients.some(row =>
@@ -125,9 +139,11 @@ export function assertStagingMarketingRecipient(
     return;
   }
   if (!staging && !productionTest) {
-    throw new Error("Marketing sending disabled. Release approval and staging acceptance are required.");
+    throw new MarketingEligibilityError("releaseHold", "Marketing sending disabled. Release approval and staging acceptance are required.");
   }
-  const approved = normalizeMarketingEmail(env.MARKETING_TEST_RECIPIENT || "");
+  let approved: string;
+  try { approved = normalizeMarketingEmail(env.MARKETING_TEST_RECIPIENT || ""); }
+  catch { throw new MarketingEligibilityError("testSetup", "Configure the approved marketing test recipient"); }
   if (recipients.length !== 1 || normalizeMarketingEmail(recipients[0]) !== approved) {
     throw new Error("Only the approved marketing test recipient may receive marketing");
   }
@@ -135,11 +151,13 @@ export function assertStagingMarketingRecipient(
     const expectedWorkspace = env.MARKETING_TEST_WORKSPACE_ID || "";
     const expectedMailbox = env.MARKETING_TEST_MAILBOX_ID || "";
     const expectedContact = env.MARKETING_TEST_CONTACT_ID || "";
-    if (!expectedWorkspace || !expectedMailbox || !expectedContact ||
-        context.workspace !== expectedWorkspace || context.mailbox !== expectedMailbox ||
+    if (!expectedWorkspace || !expectedMailbox || !expectedContact) {
+      throw new MarketingEligibilityError("testSetup", "Configure the approved marketing test workspace, mailbox and contact");
+    }
+    if (context.workspace !== expectedWorkspace || context.mailbox !== expectedMailbox ||
         (context.phase === "send" && context.contactId !== expectedContact) ||
         (context.phase !== "queue" && context.phase !== "send")) {
-      throw new Error("Production marketing acceptance is restricted to one verified workspace, mailbox and test contact");
+      throw new MarketingEligibilityError("workspaceRestricted", "Production marketing acceptance is restricted to one verified workspace, mailbox and test contact");
     }
   }
 }
@@ -158,7 +176,7 @@ export function addMarketingFooter(input: { text: string; html?: string | null; 
   const e = escapeMarketingHtml;
   return {
     text: `${input.text}\n\n${input.brand}\n${input.address}\nUnsubscribe: ${input.url}`,
-    html: `${input.html || `<div>${e(input.text).replace(/\n/g, "<br>")}</div>`}<footer><p>${e(input.brand)}<br>${e(input.address).replace(/\n/g, "<br>")}</p><p><a href="${e(input.url)}">Unsubscribe from marketing emails</a></p></footer>`,
+    html: `${input.html || `<div>${e(input.text).replace(/\n/g, "<br>")}</div>`}<footer><p dir="auto" style="font-size:13px;line-height:1.5;color:#475569">${e(input.brand)}<br>${e(input.address).replace(/\n/g, "<br>")}</p><p><a href="${e(input.url)}">Unsubscribe from marketing emails</a></p></footer>`,
   };
 }
 

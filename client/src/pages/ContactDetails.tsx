@@ -169,7 +169,7 @@ function ContactDetailsContent({ id }: { id: string | undefined }) {
       <div className="min-w-0"><h1 dir="auto" className="break-words text-xl font-semibold">{contact.name}</h1><p className="text-sm text-gray-500">{crmStageLabel(t, contact.pipelineStage)} · {crmTagLabel(t, contact.tag)}</p></div>
       {conversationHref ? <Link href={conversationHref}><Button variant="outline"><MessageSquare className="me-2 h-4 w-4" />{t("crmUi.openConversation")}</Button></Link> : <p className="text-sm text-gray-500">{t("crmUi.noConversation")}</p>}
     </header>
-    <ContactSuppressionStatus contactId={contact.id} identityRevision={JSON.stringify([contact.email, contact.phone])} />
+    <ContactSuppressionStatus email={contact.email} contactId={contact.id} identityRevision={JSON.stringify([contact.email, contact.phone])} />
 
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
       <section className={section} aria-label={t("crmUi.contactProfile")}>

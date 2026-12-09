@@ -31,16 +31,20 @@ test("real PostgreSQL: opt-out wins over waiting workers and retries without poo
   const keys = ["NODE_ENV", "APP_ENV", "MARKETING_SENDS_ENABLED", "MARKETING_TEST_RECIPIENT", "MARKETING_PUBLIC_ORIGIN", "MARKETING_OPTOUT_SECRET", "EMAIL_SEND_HOURLY_SOFT_CAP"];
   const previous = Object.fromEntries(keys.map(k => [k, process.env[k]]));
   try {
-    await pool.query("CREATE TABLE users(id varchar PRIMARY KEY); CREATE TABLE email_mailboxes(id varchar PRIMARY KEY,workspace_user_id varchar,messages_sent_today integer,messages_sent_hour integer,send_count_day_key text,send_count_hour_key text); INSERT INTO users VALUES ('a'),('b'); INSERT INTO email_mailboxes(id,workspace_user_id) VALUES ('ma','a'),('mb','b');");
+    await pool.query("CREATE TABLE users(id varchar PRIMARY KEY); CREATE TABLE email_mailboxes(id varchar PRIMARY KEY,workspace_user_id varchar,is_primary boolean DEFAULT true,sync_status text DEFAULT 'connected',email_address text,provider_account_id text,provider text DEFAULT 'gmail',scopes text,messages_sent_today integer,messages_sent_hour integer,send_count_day_key text,send_count_hour_key text); INSERT INTO users VALUES ('a'),('b'); INSERT INTO email_mailboxes(id,workspace_user_id) VALUES ('ma','a'),('mb','b');");
     for (const table of [chats, dripEnrollments, contacts, prospectIntelligence, prospectOutreachQueueItems, flowJobs, noReplyJobs, automationTimerJobs, campaignEnrollments]) {
       const config = getTableConfig(table);
       await pool.query(`CREATE TABLE ${config.name} (${config.columns.map(c => `"${c.name}" ${c.getSQLType()}`).join(",")})`);
     }
     await pool.query(await readFile("migrations/0113_marketing_compliance.sql", "utf8"));
+    await pool.query("ALTER TABLE contacts ADD PRIMARY KEY (id)");
+    await pool.query(await readFile("migrations/0120_marketing_workspace_activation.sql", "utf8"));
     await pool.query("INSERT INTO marketing_sender_profiles VALUES ('a','ma','Sender A','123 Test Road',now(),'a'),('b','mb','Sender B','456 Test Road',now(),'b'); INSERT INTO contacts(id,user_id,email,phone,custom_fields) VALUES ('ca','a','person@example.com','+12025550123','{}'); INSERT INTO prospect_outreach_queue_items(id,workspace_user_id,contact_id,selected_channel,recipient_identity_normalized,queue_status) VALUES ('qa','a','ca','email','person@example.com','queued');");
     Object.assign(process.env, { NODE_ENV: "test", APP_ENV: "staging", MARKETING_SENDS_ENABLED: "staging-only", MARKETING_TEST_RECIPIENT: "person@example.com", MARKETING_PUBLIC_ORIGIN: "https://test.example.com", MARKETING_OPTOUT_SECRET: "isolated postgres test secret at least 32 bytes" });
     const output = join(scratch, "boundary.mjs");
-    await build({ stdin: { contents: 'export * from "./server/marketingCompliance/service"; export * from "./server/marketingCompliance/store";', resolveDir: process.cwd(), loader: "ts" }, outfile: output, bundle: true, platform: "node", format: "esm", packages: "external", plugins: [{ name: "isolated-postgres", setup(b) {
+    await build({ stdin: { contents: 'export * from "./server/marketingCompliance/service"; export * from "./server/marketingCompliance/store"; export * from "./server/marketingCompliance/workspaceActivation";', resolveDir: process.cwd(), loader: "ts" }, outfile: output, bundle: true, platform: "node", format: "esm", packages: "external", plugins: [{ name: "isolated-postgres", setup(b) {
+      b.onLoad({ filter: /subscriptionService\.ts$/ }, () => ({ contents: "export const subscriptionService={getUserLimits:async()=>({plan:'pro'})}", loader: "ts" }));
+      b.onLoad({ filter: /emailChannel[/\\]oauth\.ts$/ }, () => ({ contents: "export async function getValidMailboxAccessToken(){return {accessToken:'fixture'}}", loader: "ts" }));
       b.onLoad({ filter: /[/\\]drizzle[/\\]db\.ts$/ }, () => ({ contents: "export const db=globalThis.__marketingConcurrency.db;", loader: "ts" }));
     } }] });
     const service = await import(pathToFileURL(output).href);
@@ -111,6 +115,32 @@ test("real PostgreSQL: opt-out wins over waiting workers and retries without poo
     const overCap = await Promise.allSettled(Array.from({length:4}, () => service.withCompliantMarketingEmail({ ...input, workspace:"b", mailbox:"mb" }, async () => { overCapCalls++; return {success:true}; })));
     assert(overCap.every(result => result.status === "rejected"));
     assert.equal(overCapCalls,0,"waiting workers must recheck the mailbox soft cap at the provider boundary");
+    process.env.EMAIL_SEND_HOURLY_SOFT_CAP = "30";
+    process.env.MARKETING_SENDS_ENABLED = "staging-workspace";
+    await pool.query(`UPDATE email_mailboxes SET scopes='https://www.googleapis.com/auth/gmail.send',
+      email_address=id || '@example.com',provider_account_id=id;
+      INSERT INTO contacts(id,user_id,email) VALUES ('gb1','b','first@example.com'),('gb2','b','second@example.com');`);
+    await service.enableWorkspaceMarketing("b", "mb", service.MARKETING_COMPLIANCE_VERSION);
+    await service.setWorkspaceMarketingMonthlyLimit("b", 1, "test_admin");
+    const consent = {sourceReference:"fixture signup",consentAt:new Date(Date.now()-60_000)};
+    await service.recordWorkspaceRecipientConsent("b","gb1",consent);
+    await service.recordWorkspaceRecipientConsent("b","gb2",consent);
+    let persistentCalls = 0;
+    const jobs = ["gb1","gb1","gb2"].map(contactId =>
+      service.withCompliantMarketingEmail({
+        ...input,workspace:"b",mailbox:"mb",contactId,
+        recipients:[contactId==="gb1" ? "first@example.com" : "second@example.com"],
+      }, async message => {
+        message.onDispatch();
+        persistentCalls++;
+        return {success:true};
+      })
+    );
+    const attempts = await Promise.allSettled(jobs);
+    assert.equal(attempts.filter(result=>result.status==="fulfilled").length,1);
+    assert.equal(persistentCalls,1,"concurrent workspace dispatch attempts must honor the atomic quota");
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM marketing_delivery_attempts WHERE status='accepted'")).rows[0].n,1);
+
 
 
   } finally {
