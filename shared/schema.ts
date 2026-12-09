@@ -3643,6 +3643,61 @@ export const marketingSuppressions = pgTable("marketing_suppressions", {
   suppressedAt: timestamp("suppressed_at").notNull().defaultNow(),
 }, t => ({ identity: primaryKey({ columns: [t.workspaceUserId, t.emailNormalized] }), validScope: check("marketing_suppressions_scope_check", sql`${t.scope} IN ('email','all')`) }));
 
+export const marketingWorkspaceActivations = pgTable("marketing_workspace_activations", {
+  workspaceUserId: varchar("workspace_user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  revision: bigint("revision", { mode: "bigint" }).notNull().default(sql`0`),
+  enabled: boolean("enabled").notNull().default(false),
+  suspended: boolean("suspended").notNull().default(false),
+  senderSnapshot: jsonb("sender_snapshot"),
+  complianceVersion: text("compliance_version"),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  monthlyLimit: integer("monthly_limit"),
+}, t => [
+  check("marketing_workspace_activations_monthly_limit_check", sql`${t.monthlyLimit} > 0`),
+  check("marketing_workspace_activations_check", sql`NOT ${t.enabled} OR (${t.senderSnapshot} IS NOT NULL AND ${t.complianceVersion} IS NOT NULL AND ${t.acceptedAt} IS NOT NULL)`),
+]);
+
+export const marketingActivationEvents = pgTable("marketing_activation_events", {
+  id: bigint("id", { mode: "bigint" }).primaryKey().generatedAlwaysAsIdentity(),
+  workspaceUserId: varchar("workspace_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  actor: text("actor").notNull(),
+  action: text("action").notNull(),
+  details: jsonb("details").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("marketing_activation_events_action_check", sql`${t.action} IN ('enable','disable','suspend','restore','set_monthly_limit')`),
+  index("marketing_activation_events_workspace_idx").on(t.workspaceUserId, t.id.desc()),
+]);
+
+export const marketingRecipientEvidence = pgTable("marketing_recipient_evidence", {
+  workspaceUserId: varchar("workspace_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  contactId: varchar("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
+  emailNormalized: text("email_normalized").notNull(),
+  sourceReference: text("source_reference").notNull(),
+  consentAt: timestamp("consent_at", { withTimezone: true }).notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+}, t => [
+  primaryKey({ columns: [t.workspaceUserId, t.contactId, t.emailNormalized] }),
+  check("marketing_recipient_evidence_source_reference_check", sql`length(trim(${t.sourceReference})) BETWEEN 1 AND 500`),
+]);
+
+export const marketingDeliveryAttempts = pgTable("marketing_delivery_attempts", {
+  id: uuid("id").primaryKey(),
+  workspaceUserId: varchar("workspace_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  mailboxId: varchar("mailbox_id").notNull(),
+  contactId: varchar("contact_id").notNull(),
+  emailNormalized: text("email_normalized").notNull(),
+  status: text("status").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+}, t => [
+  check("marketing_delivery_attempts_status_check", sql`${t.status} IN ('reserved','accepted','rejected','ambiguous')`),
+  uniqueIndex("marketing_delivery_first_touch_email_idx").on(t.workspaceUserId, t.emailNormalized).where(sql`${t.status}<>'rejected'`),
+  uniqueIndex("marketing_delivery_first_touch_contact_idx").on(t.workspaceUserId, t.contactId).where(sql`${t.status}<>'rejected'`),
+  index("marketing_delivery_usage_idx").on(t.workspaceUserId, t.createdAt).where(sql`${t.status}<>'rejected'`),
+]);
+
 // Durable manual/AI dispatch claims. Never store draft text or provider credentials here.
 export const inboxSendAttempts = pgTable("inbox_send_attempts", {
   id: varchar("id", { length: 200 }).primaryKey(),
