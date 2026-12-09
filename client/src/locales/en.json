@@ -3501,6 +3501,7 @@
       "reconnectMailbox": "Reconnect the primary email sender in Settings.",
       "reviewQueue": "Review and remove any outstanding queue items outside the approved pilot.",
       "unsubscribeSetup": "Ask a platform administrator to configure the marketing unsubscribe service.",
+      "workspaceActivation": "Review workspace marketing activation and sender eligibility.",
       "prospectAccess": "Ask a platform administrator to verify Prospect AI access for this workspace.",
       "unavailable": "Marketing eligibility is unavailable. Reload Settings to check again."
     },

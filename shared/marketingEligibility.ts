@@ -9,6 +9,7 @@ export type MarketingBlockReason =
   | "reviewQueue"
   | "unsubscribeSetup"
   | "prospectAccess"
+  | "workspaceActivation"
   | "unavailable";
 
 export type MarketingEligibility =

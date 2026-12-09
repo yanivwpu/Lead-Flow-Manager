@@ -18,6 +18,7 @@ export function MarketingSenderSetup() {
       case "reviewQueue": return t("marketingCompliance.status.reviewQueue");
       case "unsubscribeSetup": return t("marketingCompliance.status.unsubscribeSetup");
       case "prospectAccess": return t("marketingCompliance.status.prospectAccess");
+      case "workspaceActivation": return t("marketingCompliance.status.workspaceActivation");
       case "unavailable": return t("marketingCompliance.status.unavailable");
     }
   }

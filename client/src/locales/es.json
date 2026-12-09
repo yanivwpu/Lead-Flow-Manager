@@ -3512,6 +3512,7 @@
       "reconnectMailbox": "Vuelve a conectar el remitente de correo principal en Configuración.",
       "reviewQueue": "Revisa y elimina de la cola los elementos pendientes que no se incluyen en el piloto aprobado.",
       "unsubscribeSetup": "Pide a un administrador de la plataforma que configure el servicio de baja de marketing.",
+      "workspaceActivation": "Revisa la activación de marketing y los requisitos del remitente.",
       "prospectAccess": "Pide a un administrador de la plataforma que verifique el acceso a Prospect AI para este espacio de trabajo.",
       "unavailable": "No se puede consultar el estado de marketing. Vuelve a cargar Configuración para comprobarlo."
     },

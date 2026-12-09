@@ -20,6 +20,7 @@ import { registerInboxWorkspaceRoutes } from "./routes/inboxWorkspace";
 import { requireInboxWorkspace, inboxWorkspaceId } from "./inboxWorkspaceAccess";
 import { notifyUser, revokePresenceMembership } from "./presence";
 import { createSecondCartReview } from "./aiTestChat/secondCartReview";
+import { registerMarketingWorkspaceRoutes } from "./marketingCompliance/workspaceRoutes";
 import { registerMarketingComplianceRoutes } from "./marketingCompliance/routes";
 import { aiService } from "./aiService";
 import { registerTestChatRoutes } from "./aiTestChat/routes";
@@ -577,6 +578,7 @@ export async function registerRoutes(
   registerInboxSendStateRoutes(app);
   registerTeamInvitationRoutes(app);
   registerMarketingComplianceRoutes(app);
+  registerMarketingWorkspaceRoutes(app);
   registerSeoIntelligenceRoutes(app, requireSalesAdmin);
 
   // Object storage routes for file uploads

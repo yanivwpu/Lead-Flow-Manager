@@ -3,7 +3,7 @@ import express, { type Express, type Request } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "../../drizzle/db";
 import { readOptOutToken, normalizeMarketingEmail, normalizeMarketingPhone, normalizeStoredMarketingPhone, issueOptOutToken, addMarketingFooter, marketingPublicOrigin } from "./policy";
-import { suppressMarketingIdentity } from "./store";
+import { lockMarketingWorkspace, suppressMarketingIdentity } from "./store";
 import { getEmailMailboxById, listEmailMailboxes } from "../emailChannel/mailboxStore";
 import { renderMarketingUnsubscribePage } from "./unsubscribePage";
 
@@ -161,7 +161,8 @@ export function registerMarketingComplianceRoutes(app: Express) {
     } catch { return res.status(503).json({ error: "Marketing sender setup is unavailable" }); }
   });
   app.put("/api/marketing/sender-profiles/:mailboxId", async (req, res) => {
-    if (!req.user?.id) return res.status(401).json({ error: "Authentication required" });
+    const ownerId = req.user?.id;
+    if (!ownerId) return res.status(401).json({ error: "Authentication required" });
     const { brand, postalAddress, verified } = req.body || {};
     if (typeof brand !== "string" || brand.trim().length < 2 || brand.length > 120 || typeof postalAddress !== "string" || postalAddress.trim().length < 10 || postalAddress.length > 1000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(brand + postalAddress) || verified !== true) {
       return res.status(400).json({ error: "Enter the sender business name and real physical mailing address, then confirm verification." });
@@ -169,10 +170,13 @@ export function registerMarketingComplianceRoutes(app: Express) {
     try {
       const mailbox = await getEmailMailboxById(req.params.mailboxId);
       // Deliberately owner-only: an agent cannot attest for an independent sender.
-      if (!mailbox || mailbox.workspaceUserId !== req.user.id) return res.status(404).json({ error: "Sender not found" });
-      await db.execute(sql`INSERT INTO marketing_sender_profiles (workspace_user_id,mailbox_id,brand,postal_address,verified_at,verified_by)
-        VALUES (${req.user.id},${mailbox.id},${brand.trim()},${postalAddress.trim()},now(),${req.user.id})
+      if (!mailbox || mailbox.workspaceUserId !== ownerId) return res.status(404).json({ error: "Sender not found" });
+      await db.transaction(async tx => {
+        await lockMarketingWorkspace(tx, ownerId);
+        await tx.execute(sql`INSERT INTO marketing_sender_profiles (workspace_user_id,mailbox_id,brand,postal_address,verified_at,verified_by)
+        VALUES (${ownerId},${mailbox.id},${brand.trim()},${postalAddress.trim()},now(),${ownerId})
         ON CONFLICT (workspace_user_id,mailbox_id) DO UPDATE SET brand=EXCLUDED.brand,postal_address=EXCLUDED.postal_address,verified_at=now(),verified_by=EXCLUDED.verified_by`);
+      });
       return res.json({ saved: true });
     } catch { return res.status(503).json({ error: "Sender setup could not be saved" }); }
   });
