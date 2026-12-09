@@ -3535,6 +3535,12 @@
       "revokeConsent": "Revocar consentimiento",
       "consentSaved": "Evidencia de consentimiento guardada.",
       "consentRevoked": "Evidencia de consentimiento revocada.",
+      "platformTitle": "Control de envío de la plataforma",
+      "platformOpen": "Envío de marketing permitido en la plataforma",
+      "platformPaused": "Envío de marketing en pausa en la plataforma",
+      "confirmPlatformOpen": "Confirmo que se aprobó el lanzamiento. Las colas de espacios aptos podrán enviar.",
+      "pausePlatform": "Pausar el marketing de la plataforma",
+      "openPlatform": "Permitir el marketing de la plataforma",
       "adminSession": "Inicia sesión como administrador para gestionar el marketing del espacio de trabajo."
     },
     "senderTitle": "Configuración del remitente de marketing",

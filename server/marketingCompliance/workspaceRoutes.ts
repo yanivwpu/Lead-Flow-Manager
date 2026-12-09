@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { getPlatformMarketingRelease, productionWorkspaceMarketingConfigured, setPlatformMarketingRelease } from "./platformRelease";
 import type { Express, Response } from "express";
 import { requireAdmin } from "../adminAuth";
 import {
@@ -52,6 +54,34 @@ export function registerMarketingWorkspaceRoutes(app: Express) {
       } else {
         return res.status(400).json({ error: "Provide documented email consent or revoke it." });
       }
+      return res.json({ saved: true });
+    } catch (error) {
+      return activationFailure(res, error);
+    }
+  });
+
+  app.get("/api/admin/marketing/platform-release", requireAdmin, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if ((req.session as { isAdmin?: boolean } | undefined)?.isAdmin !== true) return res.sendStatus(403);
+    if (!productionWorkspaceMarketingConfigured()) return res.json({ available: false });
+    try {
+      return res.json(await getPlatformMarketingRelease());
+    } catch (error) {
+      return activationFailure(res, error);
+    }
+  });
+
+  app.put("/api/admin/marketing/platform-release", requireAdmin, async (req, res) => {
+    if ((req.session as { isAdmin?: boolean } | undefined)?.isAdmin !== true) return res.sendStatus(403);
+    if (!productionWorkspaceMarketingConfigured()) return res.status(403).json({ code: "releaseHold" });
+    const { enabled, reason } = req.body ?? {};
+    if (typeof enabled !== "boolean" || typeof reason !== "string" || !reason.trim() || reason.length > 500) {
+      return res.status(400).json({ error: "Provide a release decision and a reason." });
+    }
+    if (!req.user?.id && !req.sessionID) return res.sendStatus(403);
+    const actor = req.user?.id ?? `admin_session:${createHash("sha256").update(req.sessionID).digest("hex").slice(0,24)}`;
+    try {
+      await setPlatformMarketingRelease(enabled, actor, reason.trim());
       return res.json({ saved: true });
     } catch (error) {
       return activationFailure(res, error);

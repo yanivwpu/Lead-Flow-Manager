@@ -37,7 +37,7 @@ export type WorkspaceMarketingState =
       acceptedVersion: string | null;
       compliance: { version: string };
       status: "active" | "disabled" | "suspended" | "actionRequired";
-      reason: "sender" | "entitlement" | "compliance" | "unavailable" | null;
+      reason: "sender" | "entitlement" | "compliance" | "releaseHold" | "unavailable" | null;
       usage: WorkspaceMarketingUsage;
     };
 

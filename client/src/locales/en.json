@@ -3524,6 +3524,12 @@
       "revokeConsent": "Revoke opt-in",
       "consentSaved": "Opt-in evidence saved.",
       "consentRevoked": "Opt-in evidence revoked.",
+      "platformTitle": "Platform sending switch",
+      "platformOpen": "Platform marketing sending permitted",
+      "platformPaused": "Platform marketing sending paused",
+      "confirmPlatformOpen": "I confirm release approval. Eligible workspace queues may send.",
+      "pausePlatform": "Pause platform marketing",
+      "openPlatform": "Permit platform marketing",
       "adminSession": "Sign in with an administrator session to manage workspace marketing."
     },
     "senderTitle": "Marketing sender setup",

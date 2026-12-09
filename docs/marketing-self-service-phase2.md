@@ -1,5 +1,7 @@
 # Marketing self-service deployment and acceptance
 
+For the proposed persistent production mode, see the [production acceptance runbook](marketing-production-acceptance.md). The staging procedure below remains available for isolated QA.
+
 The owner and Admin controls are available only when the same release predicate
 used by persistent dispatch is true. That requires a non-production runtime,
 `APP_ENV=staging`, and `MARKETING_SENDS_ENABLED=staging-workspace`. Use an isolated

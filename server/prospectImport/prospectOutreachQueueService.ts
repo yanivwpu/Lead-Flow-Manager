@@ -1371,6 +1371,8 @@ export async function claimNextDueQueueItem(
   workspaceUserId: string,
 ): Promise<ProspectOutreachQueueItemRow | null> {
     if (runtimeDrain.isDraining) return null;
+  const { productionWorkspaceMarketingConfigured, readPlatformMarketingRelease } = await import("../marketingCompliance/platformRelease");
+  if (productionWorkspaceMarketingConfigured() && !(await readPlatformMarketingRelease(db)).enabled) return null;
   const settings = await getOutreachSettings(workspaceUserId);
   // Fail-closed: queueing alone must never send; Start arms queueRunning.
   if (!isProspectOutreachQueueArmed(settings)) return null;

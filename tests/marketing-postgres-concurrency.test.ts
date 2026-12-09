@@ -39,10 +39,12 @@ test("real PostgreSQL: opt-out wins over waiting workers and retries without poo
     await pool.query(await readFile("migrations/0113_marketing_compliance.sql", "utf8"));
     await pool.query("ALTER TABLE contacts ADD PRIMARY KEY (id)");
     await pool.query(await readFile("migrations/0120_marketing_workspace_activation.sql", "utf8"));
+    await pool.query(await readFile("migrations/0121_marketing_platform_release.sql", "utf8"));
     await pool.query("INSERT INTO marketing_sender_profiles VALUES ('a','ma','Sender A','123 Test Road',now(),'a'),('b','mb','Sender B','456 Test Road',now(),'b'); INSERT INTO contacts(id,user_id,email,phone,custom_fields) VALUES ('ca','a','person@example.com','+12025550123','{}'); INSERT INTO prospect_outreach_queue_items(id,workspace_user_id,contact_id,selected_channel,recipient_identity_normalized,queue_status) VALUES ('qa','a','ca','email','person@example.com','queued');");
     Object.assign(process.env, { NODE_ENV: "test", APP_ENV: "staging", MARKETING_SENDS_ENABLED: "staging-only", MARKETING_TEST_RECIPIENT: "person@example.com", MARKETING_PUBLIC_ORIGIN: "https://test.example.com", MARKETING_OPTOUT_SECRET: "isolated postgres test secret at least 32 bytes" });
     const output = join(scratch, "boundary.mjs");
-    await build({ stdin: { contents: 'export * from "./server/marketingCompliance/service"; export * from "./server/marketingCompliance/store"; export * from "./server/marketingCompliance/workspaceActivation";', resolveDir: process.cwd(), loader: "ts" }, outfile: output, bundle: true, platform: "node", format: "esm", packages: "external", plugins: [{ name: "isolated-postgres", setup(b) {
+    await build({ stdin: { contents: 'export * from "./server/marketingCompliance/service"; export * from "./server/marketingCompliance/store"; export * from "./server/marketingCompliance/platformRelease"; export * from "./server/marketingCompliance/workspaceActivation";', resolveDir: process.cwd(), loader: "ts" }, outfile: output, bundle: true, platform: "node", format: "esm", packages: "external", plugins: [{ name: "isolated-postgres", setup(b) {
+      b.onLoad({ filter: /prospectWorkspaceScope\.ts$/ }, () => ({ contents: "export async function isProspectAiActivatedForWorkspace(){return true}",loader:"ts" }));
       b.onLoad({ filter: /subscriptionService\.ts$/ }, () => ({ contents: "export const subscriptionService={getUserLimits:async()=>({plan:'pro'})}", loader: "ts" }));
       b.onLoad({ filter: /emailChannel[/\\]oauth\.ts$/ }, () => ({ contents: "export async function getValidMailboxAccessToken(){return {accessToken:'fixture'}}", loader: "ts" }));
       b.onLoad({ filter: /[/\\]drizzle[/\\]db\.ts$/ }, () => ({ contents: "export const db=globalThis.__marketingConcurrency.db;", loader: "ts" }));
@@ -142,6 +144,37 @@ test("real PostgreSQL: opt-out wins over waiting workers and retries without poo
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM marketing_delivery_attempts WHERE status='accepted'")).rows[0].n,1);
 
 
+
+    Object.assign(process.env,{NODE_ENV:"production",APP_ENV:"production",MARKETING_SENDS_ENABLED:"production-workspace"});
+    await service.setWorkspaceMarketingMonthlyLimit("b",null,"test_admin");
+    await pool.query("INSERT INTO contacts(id,user_id,email) VALUES ('gb3','b','third@example.com'),('gb4','b','fourth@example.com')");
+    await service.recordWorkspaceRecipientConsent("b","gb3",consent);
+    await service.recordWorkspaceRecipientConsent("b","gb4",consent);
+    await service.setPlatformMarketingRelease(true,"test_admin","mock release");
+    let enteredPlatform!: () => void; let releasePlatform!: () => void;
+    const platformStarted = new Promise<void>(resolve=>{ enteredPlatform=resolve; });
+    const providerGate = new Promise<void>(resolve=>{ releasePlatform=resolve; });
+    const sending = service.withCompliantMarketingEmail({
+      ...input,workspace:"b",mailbox:"mb",contactId:"gb3",recipients:["third@example.com"],
+    }, async message => {
+      message.onDispatch();
+      enteredPlatform();
+      await providerGate;
+      return {success:true};
+    });
+    await Promise.race([platformStarted,sending]);
+    let pauseFinished = false;
+    const pause = service.setPlatformMarketingRelease(false,"test_admin","mock emergency")
+      .then(() => {pauseFinished=true;});
+    await new Promise(resolve=>setTimeout(resolve,100));
+    const completedDuringSending = pauseFinished;
+    releasePlatform();
+    await sending;
+    await pause;
+    assert.equal(completedDuringSending,false,"the emergency update waits for in-flight provider I/O");
+    await assert.rejects(service.withCompliantMarketingEmail({
+      ...input,workspace:"b",mailbox:"mb",contactId:"gb4",recipients:["fourth@example.com"],
+    }, async () => { throw new Error("provider should not be called"); }),/Platform marketing sending is paused/);
 
   } finally {
     for (const key of keys) { if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key]; }
