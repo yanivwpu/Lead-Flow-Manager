@@ -1,11 +1,26 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MarketingEligibility } from "@shared/marketingEligibility";
+import type { MarketingBlockReason, MarketingEligibility } from "@shared/marketingEligibility";
 import { Button } from "@/components/ui/button";
 
 export function MarketingSenderSetup() {
   const { t, i18n } = useTranslation();
+  function eligibilityReason(reason: MarketingBlockReason): string {
+    switch (reason) {
+      case "releaseHold": return t("marketingCompliance.status.releaseHold");
+      case "pilotSetup": return t("marketingCompliance.status.pilotSetup");
+      case "workspaceRestricted": return t("marketingCompliance.status.workspaceRestricted");
+      case "testSetup": return t("marketingCompliance.status.testSetup");
+      case "connectMailbox": return t("marketingCompliance.status.connectMailbox");
+      case "verifyAddress": return t("marketingCompliance.status.verifyAddress");
+      case "reconnectMailbox": return t("marketingCompliance.status.reconnectMailbox");
+      case "reviewQueue": return t("marketingCompliance.status.reviewQueue");
+      case "unsubscribeSetup": return t("marketingCompliance.status.unsubscribeSetup");
+      case "prospectAccess": return t("marketingCompliance.status.prospectAccess");
+      case "unavailable": return t("marketingCompliance.status.unavailable");
+    }
+  }
   const queryClient = useQueryClient();
   const [mailbox, setMailbox] = useState("");
   const [brand, setBrand] = useState("");
@@ -25,10 +40,11 @@ export function MarketingSenderSetup() {
     <h2 className="text-lg font-semibold">{t("marketingCompliance.senderTitle", "Marketing sender setup")}</h2>
     <div role="status">
       {eligibility && <>
-        <p className="font-semibold">{t(`marketingCompliance.status.${eligibility.status}`)}</p>
-        <p>{t(eligibility.status === "active"
-          ? `marketingCompliance.status.${eligibility.mode}`
-          : `marketingCompliance.status.${eligibility.reason}`)}</p>
+        <p className="font-semibold">{eligibility.status === "active" ? t("marketingCompliance.status.active") :
+          eligibility.status === "disabled" ? t("marketingCompliance.status.disabled") : t("marketingCompliance.status.actionRequired")}</p>
+        <p>{eligibility.status === "active"
+          ? (eligibility.mode === "pilot" ? t("marketingCompliance.status.pilot") : t("marketingCompliance.status.test"))
+          : eligibilityReason(eligibility.reason)}</p>
       </>}
     </div>
     <p>{t("marketingCompliance.senderInstructions")}</p>
