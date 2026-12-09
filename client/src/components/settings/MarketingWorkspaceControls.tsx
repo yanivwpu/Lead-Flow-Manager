@@ -69,7 +69,8 @@ export function MarketingWorkspaceControls({ state, primarySender }: {
   return <div className="space-y-3 border-t pt-4">
     <p role="status" className="font-medium">{status}</p>
     {!termsAvailable && <p role="alert">{t("marketingCompliance.workspace.reviewTerms")}</p>}
-    {state.reason && <p className="text-sm">{errorLabel(state.reason)}</p>}
+    {state.reason && <p className="text-sm">{state.reason === "releaseHold"
+      ? t("marketingCompliance.workspace.platformPaused") : errorLabel(state.reason)}</p>}
     {primarySender && <p className="text-sm">{t("marketingCompliance.workspace.primary")} <bdi>{primarySender.email}</bdi></p>}
     <MarketingUsage usage={state.usage} />
     <p className="text-sm text-muted-foreground">{t("marketingCompliance.workspace.quotaNote")}</p>

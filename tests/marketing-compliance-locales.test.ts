@@ -41,6 +41,10 @@ try {
         assert(selfService.includes(copy.workspace.enable));
         assert(selfService.includes(copy.workspace.terms));
         assert(selfService.includes(copy.workspace.daily));
+        activation = {...activation,enabled:true,status:"disabled",reason:"releaseHold"};
+        const held = renderToStaticMarkup(React.createElement(I18nextProvider,{i18n:instance},React.createElement(component,props)));
+        assert(held.includes(copy.workspace.platformPaused));
+        assert(held.includes(copy.workspace.disable));
         const admin = renderToStaticMarkup(React.createElement(I18nextProvider,{i18n:instance},React.createElement(controls.AdminMarketingTab)));
         assert(admin.includes(copy.workspace.held));
         assert(!admin.includes(copy.workspace.suspend));
