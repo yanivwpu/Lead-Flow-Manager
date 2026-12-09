@@ -130,7 +130,6 @@ async function withWorkspaceMarketingEmail<T>(input: MarketingMessage, send: Mar
     await lockMarketingWorkspace(tx, workspace);
     const activation = await requireWorkspaceMarketing(tx, workspace, mailbox);
     await requireEligibleWorkspaceRecipient(tx, workspace, contactId, email);
-    await checkLegacyMarketingSuppression(tx, workspace, email);
     await reserveWorkspaceMarketingDelivery(tx, { id, workspace, mailbox, contactId, email, monthlyLimit: activation.monthlyLimit });
     return activation.revision;
   });
@@ -145,7 +144,6 @@ async function withWorkspaceMarketingEmail<T>(input: MarketingMessage, send: Mar
       const activation = await requireWorkspaceMarketing(tx, workspace, mailbox);
       if (activation.revision !== revision) throw new Error("Marketing activation changed. Review before retrying.");
       await requireEligibleWorkspaceRecipient(tx, workspace, contactId, email);
-      await checkLegacyMarketingSuppression(tx, workspace, email);
       const message = await prepareMarketingMessage(tx, input, email);
       const outcome = await send({ ...message, onDispatch: () => { dispatched = true; } });
       if (providerRejected(outcome)) {

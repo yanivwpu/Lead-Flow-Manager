@@ -5,6 +5,7 @@ import { getEmailChannelCaps } from "../emailChannel/emailChannelConfig";
 import { issueOptOutToken, marketingPublicOrigin, normalizeMarketingEmail } from "./policy";
 import { isContactDurablySuppressed, lockMarketingWorkspace, type MarketingBoundaryExecutor } from "./store";
 import { hasLegacyEmailMarketingOptOut } from "@shared/marketingEmailAudienceEligibility";
+import { isShopifyCustomerContact, SHOPIFY_CUSTOMER_PROSPECT_OUTREACH_BLOCK } from "@shared/shopifyProspectCustomerGuard";
 
 export const MARKETING_COMPLIANCE_VERSION = "2026-12-v1";
 export const MARKETING_COMPLIANCE_TERMS =
@@ -173,13 +174,13 @@ export async function requireWorkspaceMarketing(executor: MarketingBoundaryExecu
 }
 
 async function currentRecipient(executor: MarketingBoundaryExecutor, workspace: string, contactId: string) {
-  const { rows } = await executor.execute(sql`SELECT email, phone, custom_fields, automations_paused, tag, pipeline_stage FROM contacts
+  const { rows } = await executor.execute(sql`SELECT email, automations_paused FROM contacts
     WHERE id=${contactId} AND user_id=${workspace} FOR SHARE`);
   const contact = rows[0];
   if (!contact || typeof contact.email !== "string") {
     throw new MarketingActivationError("recipient", "No email recipient found in this workspace.");
   }
-  return { ...contact, email: normalizeMarketingEmail(contact.email), phone: typeof contact.phone === "string" ? contact.phone : null };
+  return { email: normalizeMarketingEmail(contact.email), automationsPaused: contact.automations_paused === true };
 }
 
 export async function recordWorkspaceRecipientConsent(workspace: string, contactId: string, input: { sourceReference: string; consentAt: Date } | null) {
@@ -208,10 +209,23 @@ export async function recordWorkspaceRecipientConsent(workspace: string, contact
 export async function requireEligibleWorkspaceRecipient(executor: MarketingBoundaryExecutor, workspace: string, contactId: string, email: string) {
   const contact = await currentRecipient(executor, workspace, contactId);
   if (contact.email !== email) throw new MarketingActivationError("recipient", "Recipient email changed.");
-  if (contact.automations_paused || hasLegacyEmailMarketingOptOut(contact.custom_fields) ||
-      /\b(do not contact|dnc|stop|unsubscribe|unsubscribed|opt out|remove me)\b/i.test([contact.tag, contact.pipeline_stage].join(" ")) ||
-      await isContactDurablySuppressed({ ...contact, userId: workspace }, "email", executor)) {
+  const identities = await executor.execute(sql`SELECT phone, custom_fields, tag, pipeline_stage, source, source_details
+    FROM contacts WHERE user_id=${workspace} AND (id=${contactId} OR lower(trim(email))=${email}) FOR SHARE`);
+  if (contact.automationsPaused) {
     throw new MarketingActivationError("suppressed", "Marketing recipient is suppressed or paused.");
+  }
+  for (const identity of identities.rows) {
+    if (isShopifyCustomerContact({
+      source: typeof identity.source === "string" ? identity.source : null,
+      sourceDetails: identity.source_details, customFields: identity.custom_fields,
+    })) throw new MarketingActivationError("recipient", SHOPIFY_CUSTOMER_PROSPECT_OUTREACH_BLOCK);
+    if (hasLegacyEmailMarketingOptOut(identity.custom_fields) ||
+        /\b(do not contact|dnc|stop|unsubscribe|unsubscribed|opt out|remove me)\b/i.test([identity.tag, identity.pipeline_stage].join(" ")) ||
+        await isContactDurablySuppressed({
+          userId: workspace, email, phone: typeof identity.phone === "string" ? identity.phone : null,
+        }, "email", executor)) {
+      throw new MarketingActivationError("suppressed", "Marketing recipient is suppressed or paused.");
+    }
   }
   const evidence = await executor.execute(sql`SELECT 1 FROM marketing_recipient_evidence
     WHERE workspace_user_id=${workspace} AND contact_id=${contactId} AND email_normalized=${email}

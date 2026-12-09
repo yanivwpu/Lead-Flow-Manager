@@ -349,6 +349,12 @@ try {
   await assert.rejects(routes.withCompliantMarketingEmail(second,send), /delivery attempt/);
   const third = {...ga,contactId:"ga-a3",recipients:["third@example.com"]};
   assert.equal((await action("put",consent,"a",evidence,{contactId:"ga-a3"})).status,200);
+  await pg.exec("INSERT INTO contacts(id,user_id,email,source) VALUES ('ga-shopify','a','third@example.com','shopify')");
+  await assert.rejects(routes.withCompliantMarketingEmail(third,send), /Shopify customer/);
+  await pg.exec("DELETE FROM contacts WHERE id='ga-shopify'");
+  await pg.exec(`INSERT INTO contacts(id,user_id,email,custom_fields) VALUES ('ga-duplicate','a','third@example.com','{"emailBounced":true}')`);
+  await assert.rejects(routes.withCompliantMarketingEmail(third,send), /suppressed/);
+  await pg.exec("DELETE FROM contacts WHERE id='ga-duplicate'");
   assert.equal((await action("put",consent,"a",{optIn:false},{contactId:"ga-a3"})).status,200);
   await assert.rejects(routes.withCompliantMarketingEmail(third,send), /opt-in/);
   await store.suppressMarketingIdentity({workspace:"a",email:"third@example.com",scope:"email",reason:"unsubscribe",source:"test"});
