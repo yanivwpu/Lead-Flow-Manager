@@ -1,4 +1,5 @@
-import { MARKETING_COMPLIANCE_VERSION, type MarketingAdminAudit, type MarketingAdminWorkspace, type WorkspaceMarketingState } from "@shared/marketingEligibility";
+import { productionWorkspaceMarketingConfigured, readPlatformMarketingRelease, workspaceMarketingConfigured } from "./platformRelease";
+import { MARKETING_COMPLIANCE_VERSION, PLATFORM_MARKETING_PAUSED, type MarketingAdminAudit, type MarketingAdminWorkspace, type WorkspaceMarketingState } from "@shared/marketingEligibility";
 import { sql } from "drizzle-orm";
 import { db } from "../../drizzle/db";
 import { isProspectAiPlanEligible } from "@shared/prospectAI";
@@ -16,15 +17,15 @@ export class MarketingActivationError extends Error {
   }
 }
 
-// Development acceptance only. Production always uses its existing release gate.
-export function workspaceMarketingTestEnabled(env = process.env) {
-  return env.NODE_ENV !== "production" && env.APP_ENV === "staging" &&
-    env.MARKETING_SENDS_ENABLED === "staging-workspace";
-}
-
 export async function requireProspectMarketingEntitlement(workspace: string) {
   const { subscriptionService } = await import("../subscriptionService");
   const limits = await subscriptionService.getUserLimits(workspace, { readOnly: true });
+  if (productionWorkspaceMarketingConfigured()) {
+    const { isProspectAiActivatedForWorkspace } = await import("../prospectImport/prospectWorkspaceScope");
+    if (!(await isProspectAiActivatedForWorkspace(workspace))) {
+      throw new MarketingActivationError("entitlement", "Activate Prospect AI for this workspace first.");
+    }
+  }
   if (!limits || !isProspectAiPlanEligible(limits.plan)) {
     throw new MarketingActivationError("entitlement", "Prospect AI email requires an eligible plan.");
   }
@@ -62,7 +63,7 @@ async function activationRow(executor: MarketingBoundaryExecutor, workspace: str
 }
 
 function requireWorkspaceMarketingRelease() {
-  if (!workspaceMarketingTestEnabled()) {
+  if (!workspaceMarketingConfigured()) {
     throw new MarketingActivationError("releaseHold", "Workspace marketing controls are unavailable during the release hold.");
   }
 }
@@ -84,7 +85,7 @@ async function workspaceUsage(executor: MarketingBoundaryExecutor, workspace: st
 }
 
 export async function getWorkspaceMarketingActivation(workspace: string): Promise<WorkspaceMarketingState> {
-  if (!workspaceMarketingTestEnabled()) return { available: false };
+  if (!workspaceMarketingConfigured()) return { available: false };
   const row = await activationRow(db, workspace);
   const enabled = row?.enabled === true;
   const suspended = row?.suspended === true;
@@ -107,7 +108,8 @@ export async function getWorkspaceMarketingActivation(workspace: string): Promis
     } catch (error) {
       status = "actionRequired";
       const code = error instanceof MarketingActivationError ? error.code : null;
-      reason = code === "sender" || code === "entitlement" || code === "compliance" ? code : "unavailable";
+      if (code === "releaseHold") status = "disabled";
+      reason = code === "sender" || code === "entitlement" || code === "compliance" || code === "releaseHold" ? code : "unavailable";
     }
   }
   return {
@@ -118,7 +120,7 @@ export async function getWorkspaceMarketingActivation(workspace: string): Promis
 }
 
 export async function listWorkspaceMarketing(after: string) {
-  if (!workspaceMarketingTestEnabled()) return { available: false as const };
+  if (!workspaceMarketingConfigured()) return { available: false as const };
   const result = await db.execute(sql`
     SELECT u.id,u.name,COALESCE(a.enabled,false) AS enabled,COALESCE(a.suspended,false) AS suspended,a.monthly_limit
     FROM users u LEFT JOIN marketing_workspace_activations a ON a.workspace_user_id=u.id
@@ -190,6 +192,7 @@ export async function enableWorkspaceMarketing(workspace: string, mailbox: strin
       ON CONFLICT (workspace_user_id) DO UPDATE SET enabled=true,sender_snapshot=EXCLUDED.sender_snapshot,
       compliance_version=EXCLUDED.compliance_version,accepted_at=EXCLUDED.accepted_at,
       revision=marketing_workspace_activations.revision+1`);
+    if (productionWorkspaceMarketingConfigured() && !row?.enabled) await pauseProspectQueue(tx, workspace);
     await recordEvent(tx, workspace, workspace, "enable", { sender, version });
   });
 }
@@ -252,7 +255,11 @@ export async function requireWorkspaceMarketing(executor: MarketingBoundaryExecu
   if (!accepted || Object.entries(sender).some(([key, value]) => value !== accepted[key as keyof typeof sender])) {
     throw new MarketingActivationError("sender", "The verified sender changed. Review it and enable marketing again.");
   }
-  return { revision: String(activation.revision), monthlyLimit: activation.monthly_limit === null ? null : Number(activation.monthly_limit) };
+  const platform = productionWorkspaceMarketingConfigured() ? await readPlatformMarketingRelease(executor) : null;
+  if (platform && !platform.enabled) {
+    throw new MarketingActivationError("releaseHold", PLATFORM_MARKETING_PAUSED);
+  }
+  return { platformRevision: platform?.revision, revision: String(activation.revision), monthlyLimit: activation.monthly_limit === null ? null : Number(activation.monthly_limit) };
 }
 
 async function currentRecipient(executor: MarketingBoundaryExecutor, workspace: string, contactId: string) {

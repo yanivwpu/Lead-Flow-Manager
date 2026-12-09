@@ -41,19 +41,24 @@ try {
         assert(selfService.includes(copy.workspace.enable));
         assert(selfService.includes(copy.workspace.terms));
         assert(selfService.includes(copy.workspace.daily));
+        activation = {...activation,enabled:true,status:"disabled",reason:"releaseHold"};
+        const held = renderToStaticMarkup(React.createElement(I18nextProvider,{i18n:instance},React.createElement(component,props)));
+        assert(held.includes(copy.workspace.platformPaused));
+        assert(held.includes(copy.workspace.disable));
         const admin = renderToStaticMarkup(React.createElement(I18nextProvider,{i18n:instance},React.createElement(controls.AdminMarketingTab)));
         assert(admin.includes(copy.workspace.held));
         assert(!admin.includes(copy.workspace.suspend));
         activation = {available:false};
         for (const status of [
           { status: "active", mode: "pilot" },
+          { status: "active", mode: "production-workspace" },
           { status: "disabled", reason: "releaseHold" },
           { status: "actionRequired", reason: "verifyAddress" },
         ]) {
           eligibility = status;
           const sender = renderToStaticMarkup(React.createElement(I18nextProvider,{i18n:instance},React.createElement(component,props)));
           assert(sender.includes(copy.status[status.status]));
-          assert(sender.includes(copy.status[status.mode ?? status.reason!]));
+          assert(sender.includes(copy.status[status.mode === "production-workspace" ? "productionWorkspace" : status.mode ?? status.reason!]));
         }
       }
     }

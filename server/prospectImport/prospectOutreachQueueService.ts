@@ -1,3 +1,4 @@
+import { PLATFORM_MARKETING_PAUSED } from "@shared/marketingEligibility";
 import { runtimeDrain } from "../runtimeDrain";
 import { queueDraftPreviewRevision } from "@shared/prospectBulkOutreach";
 /**
@@ -1146,7 +1147,7 @@ async function releaseClaimedItemAfterInfraPause(
       startedAt: null,
       updatedAt: new Date(),
     })
-    .where(eq(prospectOutreachQueueItems.id, item.id));
+    .where(and(eq(prospectOutreachQueueItems.id, item.id), eq(prospectOutreachQueueItems.queueStatus, "sending")));
 }
 
 export async function removeQueueItem(params: {
@@ -1370,7 +1371,7 @@ export async function retryFailedQueueItem(params: {
 export async function claimNextDueQueueItem(
   workspaceUserId: string,
 ): Promise<ProspectOutreachQueueItemRow | null> {
-    if (runtimeDrain.isDraining) return null;
+  if (runtimeDrain.isDraining) return null;
   const settings = await getOutreachSettings(workspaceUserId);
   // Fail-closed: queueing alone must never send; Start arms queueRunning.
   if (!isProspectOutreachQueueArmed(settings)) return null;
@@ -1386,6 +1387,10 @@ export async function claimNextDueQueueItem(
     return null;
   }
 
+  const { productionWorkspaceMarketingConfigured, readPlatformMarketingRelease } = await import("../marketingCompliance/platformRelease");
+  const emailHeld = productionWorkspaceMarketingConfigured() &&
+    !(await readPlatformMarketingRelease(db).then(state => state.enabled, () => false));
+
   const now = new Date();
   const due = await db
     .select()
@@ -1394,6 +1399,7 @@ export async function claimNextDueQueueItem(
       and(
         eq(prospectOutreachQueueItems.workspaceUserId, workspaceUserId),
         eq(prospectOutreachQueueItems.queueStatus, "queued"),
+        emailHeld ? ne(prospectOutreachQueueItems.selectedChannel, "email") : undefined,
         or(
           lte(prospectOutreachQueueItems.scheduledAt, now),
           sql`${prospectOutreachQueueItems.scheduledAt} IS NULL`,
@@ -1726,6 +1732,10 @@ export async function processClaimedQueueItem(
 
   if (!sendResult.success) {
     const sendErr = sendResult.error || "send_failed";
+    if (channel === "email" && sendErr === PLATFORM_MARKETING_PAUSED) {
+      await releaseClaimedItemAfterInfraPause(itemWithAttempt, sendErr);
+      return { ok: false, reason: sendErr };
+    }
     const scope = classifyProspectOutreachFailureScope(sendErr);
     const pauseRequested =
       sendResult.pauseQueue === true || shouldGloballyPauseProspectCampaign(sendErr);

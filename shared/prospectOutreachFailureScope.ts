@@ -14,7 +14,7 @@ const PROSPECT_REASON_RE =
 const TRANSIENT_RE =
   /\b(429|rate\s*limit|timeout|temporar|try again|503|502|econnreset|etimedout|backend error|unavailable)\b/i;
 
-const CAMPAIGN_LIMIT_RE = /\b(hourly email send limit|daily email send limit)\b/i;
+const CAMPAIGN_LIMIT_RE = /\b(hourly email send limit|daily email send limit|workspace marketing sending limit)\b/i;
 
 const CAMPAIGN_AUTH_RE =
   /\b(oauth|unauthorized|401|403|token.?refresh|decrypt|mailbox_disconnected|no_mailbox|needs_reconnect|not connected|reconnect|No connected email mailbox)\b/i;

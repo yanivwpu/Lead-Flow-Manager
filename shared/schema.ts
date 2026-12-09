@@ -3643,6 +3643,20 @@ export const marketingSuppressions = pgTable("marketing_suppressions", {
   suppressedAt: timestamp("suppressed_at").notNull().defaultNow(),
 }, t => ({ identity: primaryKey({ columns: [t.workspaceUserId, t.emailNormalized] }), validScope: check("marketing_suppressions_scope_check", sql`${t.scope} IN ('email','all')`) }));
 
+export const marketingPlatformRelease = pgTable("marketing_platform_release", {
+  singleton: boolean("singleton").primaryKey().default(true),
+  sendingEnabled: boolean("sending_enabled").notNull().default(false),
+  revision: bigint("revision", { mode: "bigint" }).notNull().default(sql`0`),
+}, t => [check("marketing_platform_release_singleton_check", sql`${t.singleton}`)]);
+
+export const marketingPlatformReleaseEvents = pgTable("marketing_platform_release_events", {
+  id: bigint("id", { mode: "bigint" }).primaryKey().generatedAlwaysAsIdentity(),
+  sendingEnabled: boolean("sending_enabled").notNull(),
+  actor: text("actor").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const marketingWorkspaceActivations = pgTable("marketing_workspace_activations", {
   workspaceUserId: varchar("workspace_user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   revision: bigint("revision", { mode: "bigint" }).notNull().default(sql`0`),

@@ -100,7 +100,7 @@ try {
     b.onLoad({ filter: /subscriptionService\.ts$/ }, () => ({ contents: "export const subscriptionService={getUserLimits:async()=>({plan:'pro'})}", loader: "ts" }));
     b.onLoad({ filter: /emailChannel[/\\]oauth\.ts$/ }, () => ({ contents: "export async function getValidMailboxAccessToken(){return {accessToken:'fixture'}}", loader: "ts" }));
     b.onLoad({ filter: /prospectImportAccess\.ts$/ }, () => ({ contents: "export function requireProspectImportAccess(req,res,next){next()}", loader: "ts" }));
-    b.onLoad({ filter: /prospectWorkspaceScope\.ts$/ }, () => ({ contents: "export async function resolveProspectWorkspaceUserId(){return 'a'}", loader: "ts" }));
+    b.onLoad({ filter: /prospectWorkspaceScope\.ts$/ }, () => ({ contents: "export async function resolveProspectWorkspaceUserId(){return 'a'}; export async function isProspectAiActivatedForWorkspace(){return true}", loader: "ts" }));
     b.onLoad({filter:/[/\\]channelService\.ts$/},()=>({contents:"export const channelService={registerAdapter:(channel,adapter)=>globalThis.__marketingTest.adapters.set(channel,adapter)}",loader:"ts"}));
     b.onResolve({filter:/^twilio$/}, () => ({path:"twilio",namespace:"fake"}));
     b.onLoad({filter:/.*/,namespace:"fake"}, () => ({contents:"export default function(){return {messages:{create:async()=>{if(globalThis.__marketingTest.transportFailure)throw new Error('ECONNRESET');return {sid:'fake',status:'sent'}}}}}",loader:"ts"}));
@@ -414,8 +414,95 @@ try {
   await assert.rejects(routes.withCompliantMarketingEmail({...ga,workspace:"b",mailbox:"other",contactId:"ga-b"},send), /disabled/);
   console.log("ok - tenant activation, owner/admin boundaries, consent, queue suspension, durable quotas and duplicate protection");
 
+  const platformPath = "/api/admin/marketing/platform-release";
+  await pg.exec(await readFile("migrations/0121_marketing_platform_release.sql","utf8"));
+  assert.equal((await action("put",platformPath,"admin",{enabled:true,reason:"fixture"},{},true)).status,403);
+  Object.assign(process.env,{NODE_ENV:"production",APP_ENV:"production",MARKETING_SENDS_ENABLED:"production-workspace"});
+  for (const key of ["MARKETING_PILOT_WORKSPACE_ID","MARKETING_PILOT_MAILBOX_ID","MARKETING_PILOT_EXPIRES_AT","MARKETING_PILOT_CONTACTS_JSON"]) delete process.env[key];
+  await pg.exec(`INSERT INTO contacts(id,user_id,email) VALUES ('prod-a','a','ready@example.com'),
+    ('prod-b','b','ready@example.com'),('prod-no-consent','b','unknown@example.com');`);
+  const prodA = {...ga,contactId:"prod-a",recipients:["ready@example.com"]};
+  const prodB = {...prodA,workspace:"b",mailbox:"other",contactId:"prod-b"};
+  let productionFixtureCalls = 0;
+  const mockDispatch = async (message: {onDispatch:()=>void}) => { message.onDispatch(); productionFixtureCalls++; return {success:true}; };
+  assert.equal((await action("get",platformPath,"admin",{},{},true)).data.enabled,false);
+  assert.equal((await action("put",platformPath,"a",{enabled:true,reason:"fixture"})).status,403);
+  assert.equal((await action("put",platformPath,"admin",{enabled:true,reason:" "},{},true)).status,400);
+  for (const [workspace,contactId] of [["a","prod-a"],["b","prod-b"]]) {
+    assert.equal((await action("put",consent,workspace,evidence,{contactId})).status,200);
+  }
+  await assert.rejects(routes.withCompliantMarketingEmail(prodA,mockDispatch), /Enable marketing/);
+  await assert.rejects(routes.withCompliantMarketingEmail(prodB,mockDispatch), /Platform marketing sending is paused/);
+  assert.equal((await action("put",platformPath,"admin",{enabled:true,reason:"isolated acceptance"},{},true)).status,200);
+  await assert.rejects(routes.withCompliantMarketingEmail(prodA,mockDispatch), /Enable marketing/);
+  assert.equal((await action("put",setup,"a",activationBody)).status,200);
+  await assert.rejects(routes.withCompliantMarketingEmail({...prodB,contactId:"prod-no-consent",recipients:["unknown@example.com"]},mockDispatch), /opt-in/);
+  assert.deepEqual(await routes.getMarketingEligibility("a"),{status:"active",mode:"production-workspace"});
+  await routes.withCompliantMarketingEmail(prodA,mockDispatch);
+  assert.equal((await action("put",platformPath,"admin",{enabled:false,reason:"emergency fixture"},{},true)).status,200);
+  await assert.rejects(routes.withCompliantMarketingEmail(prodB,mockDispatch), /Platform marketing sending is paused/);
+  assert.equal((await action("put",platformPath,"admin",{enabled:true,reason:"restore fixture"},{},true)).status,200);
+  await routes.withCompliantMarketingEmail(prodB,mockDispatch);
+  await assert.rejects(routes.withCompliantMarketingEmail(prodA,mockDispatch), /delivery attempt/);
+  assert.equal(productionFixtureCalls,2);
+  const platformAudit = (await action("get",platformPath,"admin",{},{},true)).data;
+  assert.deepEqual(platformAudit.events.map((event:{enabled:boolean})=>event.enabled),[true,false,true]);
+  assert.equal(platformAudit.events[1].reason,"emergency fixture");
+  process.env.MARKETING_SENDS_ENABLED = "disabled";
+  await assert.rejects(routes.withCompliantMarketingEmail(prodB,mockDispatch),/disabled/);
+  console.log("ok - persistent production policy with mocked provider, independent owners, global hold, and audited emergency pause");
+  const priorFetch = globalThis.fetch;
+  try {
+    const request = {
+      accessToken:"fixture",from:"from@example.com",
+      payload:{mailboxId:"m1",to:["ready@example.com"],subject:"Fixture",marketingUnsubscribeUrl:"https://example.com/unsubscribe"},
+      textBody:"Testing the mocked Gmail response.",
+    };
+    for (const [status,body] of [[503,{}],[408,{}],[200,{}]] as const) {
+      globalThis.fetch = async () => new Response(JSON.stringify(body),{status});
+      await assert.rejects(routes.gmailEmailProvider.sendNewEmail(request),/ambiguous_provider_delivery/);
+    }
+    globalThis.fetch = async () => new Response('{"id":"fixture-id","threadId":"fixture-thread"}',{status:200});
+    assert.equal((await routes.gmailEmailProvider.sendNewEmail(request)).providerMessageId,"fixture-id");
+    globalThis.fetch = async () => new Response('{"error":{"message":"invalid recipient"}}',{status:400});
+    assert.equal((await routes.gmailEmailProvider.sendNewEmail(request)).success,false);
+  } finally {
+    globalThis.fetch = priorFetch;
+  }
+
+
   // Run the entire production Retry handler with real queue reads/writes.
   const queueAst = ts.createSourceFile("queue.ts",await readFile("server/prospectImport/prospectOutreachQueueService.ts","utf8"),ts.ScriptTarget.Latest,true);
+  const claimFunction = queueAst.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==="claimNextDueQueueItem")!;
+  const claimOutput = join(scratch,"claim.mjs");
+  await build({stdin:{contents:`
+    import {and,eq,lte,ne,or,sql} from 'drizzle-orm';
+    import {prospectOutreachQueueItems} from '../../shared/schema';
+    const db=globalThis.__marketingTest.db;
+    const runtimeDrain={isDraining:false};
+    const getOutreachSettings=async()=>({dailySendLimit:100,hourlySendLimit:50});
+    const isProspectOutreachQueueArmed=()=>true;
+    const resolveExecutionEntitlement=async()=>({paidAutomationAllowed:true});
+    const resolveWorkspaceTimeZone=async()=>'UTC';
+    const countProspectSentToday=()=>0;
+    const prospectBulkOutreachLog=()=>({});
+    ${claimFunction.getText(queueAst)}`,resolveDir:join(process.cwd(),"server/prospectImport"),loader:"ts"},outfile:claimOutput,bundle:true,platform:"node",format:"esm",packages:"external",plugins:[{name:"claim-fixture",setup(b){
+      b.onLoad({filter:/[/\\]drizzle[/\\]db\.ts$/},()=>({contents:"export const db=globalThis.__marketingTest.db",loader:"ts"}));
+    }}]});
+  const {claimNextDueQueueItem} = await import(pathToFileURL(claimOutput).href);
+  await pg.exec(`INSERT INTO prospect_outreach_queue_items(id,workspace_user_id,selected_channel,queue_status,scheduled_at) VALUES
+    ('claim-email','b','email','queued',now()-interval '3 hours'),
+    ('claim-sms','b','sms','queued',now()-interval '2 hours'),
+    ('claim-wa','b','whatsapp','queued',now()-interval '1 hour');
+    UPDATE marketing_platform_release SET sending_enabled=false;`);
+  process.env.MARKETING_SENDS_ENABLED = "production-workspace";
+  assert.equal((await claimNextDueQueueItem("b")).id,"claim-sms");
+  assert.equal((await claimNextDueQueueItem("b")).id,"claim-wa");
+  assert.equal((await get("prospect_outreach_queue_items","claim-email")).queue_status,"queued");
+  assert.equal(await claimNextDueQueueItem("b"),null);
+  await pg.exec("UPDATE marketing_platform_release SET sending_enabled=true");
+  assert.equal((await claimNextDueQueueItem("b")).id,"claim-email");
+  process.env.MARKETING_SENDS_ENABLED = "disabled";
   const retryFunction = queueAst.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==="retryFailedQueueItem")!;
   const retryOutput = join(scratch,"retry.mjs");
   (globalThis as any).__marketingTest.contactSuppressionState = routes.contactSuppressionState;

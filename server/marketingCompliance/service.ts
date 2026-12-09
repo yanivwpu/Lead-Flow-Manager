@@ -9,8 +9,8 @@ import type { MarketingEligibility } from "@shared/marketingEligibility";
 import {
   MarketingActivationError, requireEligibleWorkspaceRecipient, requireProspectMarketingEntitlement,
   requireWorkspaceMarketing, reserveWorkspaceMarketingDelivery, resolveWorkspaceMarketingDelivery,
-  workspaceMarketingTestEnabled,
 } from "./workspaceActivation";
+import { productionWorkspaceMarketingConfigured, workspaceMarketingConfigured } from "./platformRelease";
 import { isMarketingSuppressed, lockMarketingWorkspace } from "./store";
 
 export async function requireMarketingSender(workspace: string, mailbox: string, executor: Pick<typeof db, "execute"> = db) {
@@ -25,7 +25,7 @@ export async function assertMarketingQueueSetup(workspace: string) {
   const result = await db.execute(sql`SELECT id,sync_status FROM email_mailboxes WHERE workspace_user_id=${workspace} AND is_primary=true LIMIT 1`);
   const mailbox = result.rows[0]?.id;
   if (!mailbox) throw new MarketingEligibilityError("connectMailbox", "Marketing blocked: connect a sender mailbox first.");
-  if (workspaceMarketingTestEnabled()) {
+  if (workspaceMarketingConfigured()) {
     await requireProspectMarketingEntitlement(workspace);
     await requireWorkspaceMarketing(db, workspace, String(mailbox));
     return;
@@ -66,9 +66,11 @@ export async function assertMarketingQueueSetup(workspace: string) {
 export async function getMarketingEligibility(workspace: string): Promise<MarketingEligibility> {
   try {
     await assertMarketingQueueSetup(workspace);
+    if (productionWorkspaceMarketingConfigured()) return { status: "active", mode: "production-workspace" };
     return { status: "active", mode: process.env.MARKETING_SENDS_ENABLED === "production-pilot" ? "pilot" : "test" };
   } catch (error) {
     if (error instanceof MarketingActivationError) {
+      if (error.code === "releaseHold") return { status: "disabled", reason: "releaseHold" };
       return { status: "actionRequired", reason: "workspaceActivation" };
     }
     if (!(error instanceof MarketingEligibilityError)) {
@@ -126,12 +128,12 @@ async function withWorkspaceMarketingEmail<T>(input: MarketingMessage, send: Mar
 
   // Commit the reservation before any provider I/O. A crash never makes an
   // uncertain attempt eligible for retry.
-  const revision = await db.transaction(async tx => {
+  const reservation = await db.transaction(async tx => {
     await lockMarketingWorkspace(tx, workspace);
     const activation = await requireWorkspaceMarketing(tx, workspace, mailbox);
     await requireEligibleWorkspaceRecipient(tx, workspace, contactId, email);
     await reserveWorkspaceMarketingDelivery(tx, { id, workspace, mailbox, contactId, email, monthlyLimit: activation.monthlyLimit });
-    return activation.revision;
+    return activation;
   });
 
   let dispatched = false;
@@ -142,7 +144,7 @@ async function withWorkspaceMarketingEmail<T>(input: MarketingMessage, send: Mar
     return await db.transaction(async tx => {
       await lockMarketingWorkspace(tx, workspace);
       const activation = await requireWorkspaceMarketing(tx, workspace, mailbox);
-      if (activation.revision !== revision) throw new Error("Marketing activation changed. Review before retrying.");
+      if (activation.revision !== reservation.revision || activation.platformRevision !== reservation.platformRevision) throw new Error("Marketing activation changed. Review before retrying.");
       await requireEligibleWorkspaceRecipient(tx, workspace, contactId, email);
       const message = await prepareMarketingMessage(tx, input, email);
       const outcome = await send({ ...message, onDispatch: () => { dispatched = true; } });
@@ -164,7 +166,7 @@ async function withWorkspaceMarketingEmail<T>(input: MarketingMessage, send: Mar
 }
 
 export async function withCompliantMarketingEmail<T>(input: MarketingMessage, send: MarketingSender<T>): Promise<T> {
-  if (workspaceMarketingTestEnabled()) return withWorkspaceMarketingEmail(input, send);
+  if (workspaceMarketingConfigured()) return withWorkspaceMarketingEmail(input, send);
   assertStagingMarketingRecipient(
     input.recipients, process.env,
     { workspace: input.workspace, mailbox: input.mailbox, contactId: input.contactId, phase: "send" },

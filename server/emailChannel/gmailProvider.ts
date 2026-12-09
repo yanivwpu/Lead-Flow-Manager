@@ -777,6 +777,10 @@ export class GmailEmailProvider implements EmailProvider {
       threadId?: string;
       error?: { message?: string };
     };
+    if (params.payload.marketingUnsubscribeUrl &&
+        (res.status >= 500 || res.status === 408 || (res.ok && !json.id))) {
+      throw new Error("ambiguous_provider_delivery: inspect provider delivery before retry");
+    }
     if (!res.ok) {
       return { success: false, error: json.error?.message || "Gmail send failed" };
     }
@@ -833,6 +837,10 @@ export class GmailEmailProvider implements EmailProvider {
       threadId?: string;
       error?: { message?: string };
     };
+    if (params.payload.marketingUnsubscribeUrl &&
+        (res.status >= 500 || res.status === 408 || (res.ok && !json.id))) {
+      throw new Error("ambiguous_provider_delivery: inspect provider delivery before retry");
+    }
     if (!res.ok) {
       return { success: false, error: json.error?.message || "Gmail reply failed" };
     }
