@@ -23,7 +23,7 @@ import { approvePropertyReview, getPropertyReview } from "../server/rgePropertyR
 import { processAutomationTimerJob } from "../server/automationTimerHandlers";
 import { processPropertyFollowUp, recordConfirmedPropertyDelivery } from "../server/rgePropertyFollowUp";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
-import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
+import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, housingNameRecallRequest, renderHousingNameRecall, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
 import { normalizeBuyerPreferenceProfile, type BuyerPreferenceProfile } from "../shared/buyerPreferenceSchema";
 import { heuristicPatchFromInboundText } from "../shared/buyerPreferenceExtractionNormalize";
 import { isConversationHandoffActive } from "../shared/handoffActivity";
@@ -714,7 +714,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const configuredComplete = aiProvider.complete.bind(aiProvider);
   let beforeDispatch: ((pendingOutboundMessageId?: string) => Promise<void>) | undefined;
   let readProfile = async (): Promise<BuyerPreferenceProfile | null> => null;
-  t.mock.method(storage, "getContact", async () => ({ ...contact, buyerPreferenceProfile: await readProfile() }));
+  let customerNameMemory: CustomerNameMemory | null = null;
+  t.mock.method(storage, "getContact", async () => ({ ...contact, buyerPreferenceProfile: await readProfile(), customerNameMemory }));
   let readControl = async (): Promise<unknown> => conversation.aiControl;
   let readActivity = async () => activity;
   t.mock.method(storage, "getConversation", async () => ({ ...conversation, aiControl: await readControl() }));
@@ -2013,6 +2014,43 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       review: autoSend ? "delivered; five-minute follow-up scheduled" : "pending approval",
       model: process.env.RGE_LIVE_RETURNING_WORKFLOW === "1" ? "configured" : "fixture" }));
   }
+
+  await resetJourney();
+  settings = { ...settings, rgePropertyAutoSend: false };
+  customerNameMemory = { preferredName: "David", recordedAt: Date.now() - 60_000 };
+  integrated.loadRapport = async () => ({ name: "David", canAsk: false, recentlyAddressed: false });
+  await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify({
+    schemaVersion: 1, agentConfirmedAt: new Date(Date.now() - 1000).toISOString(), ...initialUs,
+  })]);
+  await ingest(purchase);
+  const poolRequest = "I’d also prefer a house with a swimming pool can you help me with that?";
+  const nameRecall = "Do you remember my name and what kind of property I’m looking for?";
+  continuationFixtures.set(poolRequest, continued({
+    pool: { evidence: "with a swimming pool", preference: "preferred" },
+  }, false, true));
+  continuationFixtures.set(nameRecall, continued());
+  await ingest(poolRequest);
+  const poolReply = (rows.at(-1) as Message).content!;
+  assert.match(poolReply, /David.*prioritize properties with a pool/);
+  assert.doesNotMatch(poolReply, /https?:/);
+  const pendingReview = await getPropertyReview("owner", "contact");
+  assert.equal(pendingReview?.status, "pending_approval");
+  const retainedProfile = await readProfile();
+  assert.ok(retainedProfile?.preferredAmenities?.value.includes("pool"));
+  assert.notEqual(extractBuyerMatchCriteria(retainedProfile!).hardRequirePool, true);
+  const beforeRecall = continuationInputs.length;
+  await ingest(nameRecall);
+  const recap = (rows.at(-1) as Message).content!;
+  assert.match(recap, /David.*Fort Lauderdale.*3 bedrooms.*pool.*850,000/);
+  assert.doesNotMatch(recap, /Realtor|https?:/i);
+  assert.equal(continuationInputs.length, beforeRecall, "direct recall uses confirmed facts without model interpretation");
+  assert.deepEqual(await readProfile(), retainedProfile);
+  assert.deepEqual(await getPropertyReview("owner", "contact"), pendingReview);
+  assert.equal(housingNameRecallRequest("Do you remember my neighbor’s name?"), undefined);
+  assert.equal(housingNameRecallRequest("Do you remember my name and can you tell me a joke?"), undefined);
+  const recapContext = (rows.at(-1) as Message).generationMeta as { housingContext: NonNullable<ReturnType<typeof resolveHousingConversation>["context"]> };
+  assert.match(renderHousingNameRecall("name_and_search", recapContext.housingContext, null), /don’t have a confirmed preferred name.*Fort Lauderdale/);
+  console.info("RGE recall acceptance", JSON.stringify({ poolReply, recap, reviewStatus: pendingReview?.status }));
 
 
 

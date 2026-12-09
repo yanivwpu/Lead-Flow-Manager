@@ -29,7 +29,7 @@ import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
-import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, isHousingAvailabilityFollowUp, recoverHousingContinuation, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
+import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, housingNameRecallContext, renderHousingApprovalReply, renderHousingNameRecall, isHousingAvailabilityFollowUp, recoverHousingContinuation, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
@@ -176,7 +176,7 @@ const continuationResponse = z.discriminatedUnion("decision", [
     updates: z.object({
       transaction: evidenceSpan.optional(), geography: evidenceSpan.optional(), budget: evidenceSpan.optional(), timing: evidenceSpan.optional(),
       size: evidenceSpan.optional(), propertyType: evidenceSpan.optional(), budgetCondition: evidenceSpan.optional(),
-      pool: z.object({ evidence: evidenceSpan, preference: z.enum(["required", "excluded"]) }).strict().optional(),
+      pool: z.object({ evidence: evidenceSpan, preference: z.enum(["required", "preferred", "excluded"]) }).strict().optional(),
     }).strict().default({}),
   }).strict(),
 ]);
@@ -200,7 +200,7 @@ async function interpretHousingContinuation(inquiry: string, anchor: NonNullable
         "Resolve implicit references using the immediately preceding housing exchange. A customer asking whether anything is available right after discussing this search is asking about housing inventory. Set availabilityRequest true when the customer asks for listings, suitable options, or help finding a property, even if no criteria changed. Use the actual preceding property search to resolve what they want help finding. Do not require a new transaction keyword.",
       ] : []),
       "A short affirmative reply to a single yes/no housing question is a valid confirmation. For example, for a delivered question confirming a known selling timeframe followed by a simple yes, continue with answersQuestion true, availabilityRequest false, and empty updates. An affirmation to an open-ended question does not supply an answer.",
-      "For a verified continuation return JSON with decision continue, answersQuestion (boolean), availabilityRequest (boolean), and updates (object). Include every changed or newly supplied objective detail. Allowed keys are transaction, geography, budget, budgetCondition, timing, size, propertyType and pool. Every value must be an exact substring of the latest customer message. For transaction copy only the literal buy or rent verb when the customer explicitly states their own intended transaction. Omit it for hypotheticals, negations or other people’s intentions. For pool use an object with evidence (exact substring) and preference (required or excluded). If the budget only applies under a condition, include the exact conditional phrase as budgetCondition and do not turn that condition into an unconditional property requirement. Never infer a fact from a bare confirmation. Omit absent keys. Do not write a reply.",
+      "For a verified continuation return JSON with decision continue, answersQuestion (boolean), availabilityRequest (boolean), and updates (object). Include every changed or newly supplied objective detail. Allowed keys are transaction, geography, budget, budgetCondition, timing, size, propertyType and pool. Every value must be an exact substring of the latest customer message. For transaction copy only the literal buy or rent verb when the customer explicitly states their own intended transaction. Omit it for hypotheticals, negations or other people’s intentions. For pool use an object with evidence (exact substring) and preference (required, preferred, or excluded). Use preferred for a stated preference that is not a requirement. If the budget only applies under a condition, include the exact conditional phrase as budgetCondition and do not turn that condition into an unconditional property requirement. Never infer a fact from a bare confirmation. Omit absent keys. Do not write a reply.",
       "Copy evidence verbatim from the latest message in its original language. Do not translate it, add thousands separators, expand abbreviations, or copy old criteria from the conversation.",
       ...(retry ? ["The previous interpretation could not be validated. Return valid JSON and only verbatim spans for updates you can point to in the latest message."] : []),
     ].join("\n") },
@@ -434,6 +434,10 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   }) : undefined;
   const resolved = resolveHousingConversation(state.rows, state.control.generationEpoch);
   const preceding = housingContinuationAnchor(state.rows, state.control.generationEpoch);
+  const recall = resolved.classification.kind === "unverified_intent" ? housingNameRecallContext(preceding, inquiry) : undefined;
+  const recalledName = preferredCustomerName(state.contact.customerNameMemory);
+  const recallReply = recall && renderHousingNameRecall(recall.request,
+    useSavedHousingPreferences(recall.context, readBuyerPreferenceProfile(state.contact)), recalledName);
   const nameReply = rapport?.nameOnly ? housingNameAcknowledgment(preceding, inquiry, rapport.name) : undefined;
   // An introduction outside our delivered name question can update memory, but
   // cannot authorize a reply or fill a housing qualification field.
@@ -538,7 +542,9 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   };
   let continuation: Extract<z.infer<typeof continuationResponse>, { decision: "continue" }> | undefined;
   let continuingContext;
-  if (nameReply && preceding) {
+  if (recall) {
+    continuingContext = recall.context;
+  } else if (nameReply && preceding) {
     continuingContext = preceding.context;
   } else if (!publicShowing && anchor && anchor === propertyAnchor && flyerReference && (await resolvePropertyReference(flyerReference)).length === 1) {
     continuation = { decision: "continue", answersQuestion: false, availabilityRequest: false, updates: {},
@@ -651,7 +657,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     es: `Gracias por tu interés en visitar ${showingLabel ?? "esta propiedad"}. Avisaré a tu agente inmobiliario para que pueda coordinar los próximos pasos contigo.`,
     he: `תודה על ההתעניינות בביקור בנכס${showingLabel ? ` ${showingLabel}` : ""}. אעדכן את המתווך כדי שיוכל לתאם איתך את הצעדים הבאים.`,
   }[housingLanguage(inquiry)];
-  let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : nameReply ?? publicShowingReply ?? (ambiguousInterest ? {
+  let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : recallReply ?? nameReply ?? publicShowingReply ?? (ambiguousInterest ? {
     en: "Which property caught your eye? You can reply with its number from the list.",
     es: "¿Qué propiedad te interesó? Puedes responder con el número que aparece en la lista.",
     he: "איזה נכס מצא חן בעיניך? אפשר להשיב עם המספר שלו ברשימה.",
@@ -789,15 +795,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
             recommendations,
           },
         }).onConflictDoNothing({ target: activityEvents.id });
-        draft = delivery ?? (recommendations.length ? {
-          en: "I found some potential matches and flagged them for your Realtor to review.",
-          es: "Encontré algunas opciones que podrían encajar y las marqué para que tu agente inmobiliario las revise.",
-          he: "מצאתי כמה נכסים שעשויים להתאים והעברתי אותם לבדיקת המתווך.",
-        }[classification.locale] : {
-          en: "I couldn’t verify any matches in the connected inventory. I’ve flagged your search for your Realtor to check.",
-          es: "No pude verificar opciones que coincidan en el inventario conectado. He marcado tu búsqueda para que tu agente inmobiliario la revise.",
-          he: "לא הצלחתי לאמת נכסים מתאימים במלאי המחובר. העברתי את החיפוש לבדיקה של המתווך.",
-        }[classification.locale]);
+        draft = delivery ?? renderHousingApprovalReply(context, inquiry, recommendations.length > 0, rapport, followUp);
         nextContext = { ...context, ask: null };
         recovery = undefined;
         confidence = 1;
@@ -837,7 +835,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     recovery = result.recovery;
     confidence = result.confidence;
   }
-  if (!safeRedirect && !realtorHandoff && !requestId && !propertyResponse && !poolQuestion &&
+  if (!recall && !safeRedirect && !realtorHandoff && !requestId && !propertyResponse && !poolQuestion &&
       continuation?.journey !== "closing") {
     draft = addCustomerNameQuestion(draft, rapport, classification.locale);
   }
@@ -854,7 +852,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   }
 
 
-  if (!nameReply && !seeksInventory && !propertyResponse && !poolQuestion) {
+  if (!recall && !nameReply && !seeksInventory && !propertyResponse && !poolQuestion) {
     const result = await persistPreferences();
     if (result.superseded) return skip(result.superseded);
   }
@@ -902,6 +900,17 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }
     if (poolQuestion && (propertyProfileFingerprint(readBuyerPreferenceProfile(live.contact)) !== propertyProfileFingerprint(propertyProfile) ||
         await answerPoolQuestion(poolQuestion.listingIds) !== draft)) throw new InboxCoordinationError("property_inventory_changed");
+    if (recall) {
+      const current = housingContinuationAnchor(live.rows, live.control.generationEpoch);
+      const replay = housingNameRecallContext(current, inquiry);
+      if (!replay || current?.reply.id !== preceding?.reply.id ||
+          live.control.generationEpoch !== state.control.generationEpoch ||
+          JSON.stringify(replay.context) !== JSON.stringify(context) ||
+          renderHousingNameRecall(replay.request, useSavedHousingPreferences(replay.context, readBuyerPreferenceProfile(live.contact)),
+            preferredCustomerName(live.contact.customerNameMemory)) !== draft ||
+          fairHousingConcern(draft)) throw new InboxCoordinationError("reply_context_changed");
+      return;
+    }
     if (nameReply) {
       const current = housingContinuationAnchor(live.rows, live.control.generationEpoch);
       if (!current || current.reply.id !== preceding?.reply.id ||

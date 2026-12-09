@@ -7,7 +7,7 @@ import {
 } from "@shared/buyerPreferenceSchema";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
 import { isVerifiedUsBudgetSearch, readExplicitPoolBudget, resolveConditionalHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
-import { fairHousingConcern, normalizeHousingBedroomCounts } from "@shared/rgeWhatsAppReplyPolicy";
+import { fairHousingConcern, normalizeHousingBedroomCounts, statedPoolPreference } from "@shared/rgeWhatsAppReplyPolicy";
 import { aiProvider } from "./aiProvider";
 import { mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { supersedesBuyerSearch } from "@shared/buyerSearchCommand";
@@ -36,6 +36,8 @@ export function useSavedHousingPreferences(
     size: beds == null ? undefined : String(beds),
     timing: confirmed(profile.moveTimeline),
     bathrooms: confirmed(profile.bathsMin)?.toString(),
+    pool: confirmed(profile.pool) === true ? "required" :
+      confirmed(profile.preferredAmenities)?.some(amenity => /\b(?:pool|piscina)\b|בריכה/iu.test(amenity)) ? "preferred" : undefined,
     propertyType: confirmed(profile.propertyTypes)?.[0],
     ...Object.fromEntries(Object.entries(context.criteria).filter(([, value]) => value !== undefined)),
   };
@@ -194,8 +196,15 @@ export async function saveVerifiedHousingPreferences(
     patch.budgetPeriod = { ...money, value: terms.period };
   }
 
+  const poolPreference = !conditional && statedPoolPreference(inquiry);
+  if (poolPreference) {
+    const confirmedStoredAmenities = current.preferredAmenities?.source !== "inferred" ? current.preferredAmenities?.value : undefined;
+    patch.preferredAmenities = confirmed([...new Set([
+      "pool", ...(confirmedStoredAmenities ?? []), ...(patch.preferredAmenities?.value ?? []),
+    ])].slice(0, 30), poolPreference);
+  }
   if (patch.preferredAmenities?.value.some(amenity => /\b(?:pool|piscina)\b|בריכה/iu.test(amenity)) &&
-      (current.pool?.source !== "realtor") && !patch.mustHaves?.value.some(amenity => /\b(?:pool|piscina)\b|בריכה/iu.test(amenity))) {
+      (current.pool?.source !== "realtor") && (!poolPreference || context.criteria.pool !== "required") && !patch.mustHaves?.value.some(amenity => /\b(?:pool|piscina)\b|בריכה/iu.test(amenity))) {
     patch.pool = { ...patch.preferredAmenities, value: false };
     if (current.mustHaves && current.mustHaves.source !== "realtor" && !patch.mustHaves) {
       patch.mustHaves = {

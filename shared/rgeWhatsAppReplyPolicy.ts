@@ -105,3 +105,8 @@ export function classifyRgeWhatsAppTurn(raw: string) {
   if (/\b(?:rent|rental|lease|alquilar|rentar|alquiler|arrendar)\b|לשכור|להשכרה|שכירות/u.test(transactionText)) return { locale, kind: "rental" } as const;
   return { locale, kind: "buyer" } as const;
 }
+
+// A literal preference is not the same as requiring every recommendation to have a pool.
+export function statedPoolPreference(text: string) {
+  return /^(?:i|we)(?:['’]d| would)? +(?:also +)?prefer +(?:(?:a|an|the) +)?(?:(?:single[- ]family|detached) +)?(?:(?:house|home|property|condo|apartment|townhouse)s? +)?with (?:a )?(?:swimming )?pool\b(?! table)/iu.exec(text)?.[0];
+}

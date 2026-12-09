@@ -1,9 +1,9 @@
-import { containsCustomerNameQuestion, extractCustomerName } from "@shared/customerRapport";
+import { addressCustomer, containsCustomerNameQuestion, extractCustomerName, type CustomerRapport } from "@shared/customerRapport";
 import { readExplicitPoolBudget } from "@shared/inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
 import { findExplicitBudgetAmount } from "@shared/inventory/sheetsMatchPrice";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
-import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts, normalizeHousingMinimumArea, renewedHousingSearchArea } from "@shared/rgeWhatsAppReplyPolicy";
+import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts, normalizeHousingMinimumArea, renewedHousingSearchArea, statedPoolPreference } from "@shared/rgeWhatsAppReplyPolicy";
 import type { Message } from "@shared/schema";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
 import { RGE_WHATSAPP_REPLY_JOB } from "./rgeWhatsAppOutbox";
@@ -14,7 +14,7 @@ export type HousingQuestion = ObjectiveField | "transaction";
 type Kind = ContextualHousingKind | "accessibility";
 type Locale = "en" | "es" | "he";
 type Criteria = Partial<Record<ObjectiveField, string>> & {
-  pool?: "required" | "excluded";
+  pool?: "required" | "preferred" | "excluded";
   bathrooms?: string;
   squareFeet?: string;
   squareFeetMinimum?: boolean;
@@ -160,10 +160,100 @@ export function housingNameAcknowledgment(
   }[anchor.context.locale];
 }
 
+/** Recognize direct recall questions, without treating third-party identity or unrelated requests as housing intent. */
+export function housingNameRecallRequest(inquiry: string) {
+  const text = inquiry.normalize("NFKC").trim();
+  const name = /^(?:(?:do you|can you) (?:remember|recall) my (?:preferred )?name|what(?:['’]s| is) my (?:preferred )?name|¿?(?:recuerdas|sabes) (?:mi nombre|cómo me llamo)|(?:אתה |את |האם )?זוכר(?:ת)? (?:את שמי|איך קוראים לי))(?=$|[?.!, ]| ו)/iu.exec(text);
+  if (!name) return;
+  const rest = text.slice(name[0].length).trim().replace(/[?.!]+$/u, "").trim();
+  if (!rest) return "name";
+  if (/^,? *(?:and (?:what (?:kind|type) of (?:property|home|house) (?:i['’]m|i am) looking for|what (?:i['’]m|i am) looking for|my (?:property|housing|search) (?:criteria|preferences))|y (?:qu[eé] (?:tipo de )?(?:propiedad|casa|vivienda) busco|mis preferencias de b[uú]squeda)|ו(?:איזה נכס אני מחפש(?:ת)?|מה אני מחפש(?:ת)?))$/iu.test(rest)) {
+    return "name_and_search";
+  }
+}
+
+export function housingNameRecallContext(
+  anchor: ReturnType<typeof housingContinuationAnchor>,
+  inquiry: string,
+) {
+  const request = housingNameRecallRequest(inquiry);
+  const meta = anchor?.reply.generationMeta as { pendingRealtorRequestId?: string; realtorHandoff?: unknown } | null;
+  if (!request || !anchor || anchor.unansweredCount || meta?.pendingRealtorRequestId || meta?.realtorHandoff ||
+      !["buyer", "rental", "housing_search"].includes(anchor.context.kind) || fairHousingConcern(inquiry)) return;
+  return { request, context: anchor.context };
+}
+
+export function renderHousingNameRecall(request: NonNullable<ReturnType<typeof housingNameRecallRequest>>,
+  { locale, kind, criteria }: HousingContext, name: string | null) {
+  const identity = name ? {
+    en: `Yes, I have your name as ${name}.`, es: `Sí, tengo tu nombre como ${name}.`, he: `כן, השם ששמור אצלי הוא ${name}.`,
+  }[locale] : {
+    en: "I don’t have a confirmed preferred name for you yet.",
+    es: "Aún no tengo un nombre preferido confirmado para ti.",
+    he: "עדיין אין לי שם מועדף שאישרת.",
+  }[locale];
+  if (request === "name") return identity;
+  const typeNames = {
+    house: { en: "house", es: "casa", he: "בית" },
+    condo: { en: "condo", es: "apartamento", he: "דירה" },
+    townhouse: { en: "townhouse", es: "casa adosada", he: "בית טורי" },
+    multi_family: { en: "multifamily property", es: "inmueble multifamiliar", he: "נכס רב־משפחתי" },
+    land: { en: "land", es: "terreno", he: "מגרש" },
+  } as const;
+  const propertyType = typeNames[criteria.propertyType as keyof typeof typeNames]?.[locale];
+  const { geography, size, budget, pool } = criteria;
+  const details = {
+    en: [[propertyType, geography && `in ${geography}`].filter(Boolean).join(" "), size && `${size} bedrooms`, pool === "required" && "a pool", pool === "preferred" && "preferably with a pool",
+      pool === "excluded" && "no pool", budget && `a budget of ${budget}`],
+    es: [[propertyType, geography && `en ${geography}`].filter(Boolean).join(" "), size && `${size} dormitorios`, pool === "required" && "piscina", pool === "preferred" && "preferiblemente con piscina",
+      pool === "excluded" && "sin piscina", budget && `un presupuesto de ${budget}`],
+    he: [[propertyType, geography && `באזור ${geography}`].filter(Boolean).join(" "), size && `${size} חדרי שינה`, pool === "required" && "בריכה", pool === "preferred" && "עדיפות לבריכה",
+      pool === "excluded" && "בלי בריכה", budget && `תקציב של ${budget}`],
+  }[locale].filter((value): value is string => Boolean(value));
+  if (!details.length) return identity + " " + {
+    en: "I don’t have specific property criteria confirmed yet.",
+    es: "Aún no tengo criterios específicos confirmados para la búsqueda.",
+    he: "עדיין אין לי פרטים מאומתים על הנכס הרצוי.",
+  }[locale];
+  const summary = new Intl.ListFormat(locale).format(details);
+  return identity + " " + {
+    en: `Here’s what I have for your ${kind === "buyer" ? "home purchase" : kind === "rental" ? "rental" : "property"} search: ${summary}.`,
+    es: `Estos son los criterios de tu búsqueda${kind === "buyer" ? " de compra" : kind === "rental" ? " de alquiler" : ""}: ${summary}.`,
+    he: `אלה הפרטים ששמורים לחיפוש${kind === "buyer" ? " לקנייה" : kind === "rental" ? " להשכרה" : ""}: ${summary}.`,
+  }[locale];
+}
+
+export function renderHousingApprovalReply(
+  context: HousingContext,
+  inquiry: string,
+  hasMatches: boolean,
+  rapport?: CustomerRapport,
+  followUp?: CriteriaFollowUp,
+) {
+  const { locale, criteria } = context;
+  const status = hasMatches ? {
+    en: "I found some potential matches and flagged them for your Realtor to review.",
+    es: "Encontré algunas opciones que podrían encajar y las marqué para que tu agente inmobiliario las revise.",
+    he: "מצאתי כמה נכסים שעשויים להתאים והעברתי אותם לבדיקת המתווך.",
+  }[locale] : {
+    en: "I couldn’t verify any matches in the connected inventory. I’ve flagged your search for your Realtor to check.",
+    es: "No pude verificar opciones que coincidan en el inventario conectado. He marcado tu búsqueda para que tu agente inmobiliario la revise.",
+    he: "לא הצלחתי לאמת נכסים מתאימים במלאי המחובר. העברתי את החיפוש לבדיקה של המתווך.",
+  }[locale];
+  const poolPreference = !budgetIsConditional(inquiry) && statedPoolPreference(inquiry);
+  const detail = poolPreference && criteria.pool !== "excluded" ? {
+    en: "I’ll prioritize properties with a pool.",
+    es: "Daré prioridad a las propiedades con piscina.",
+    he: "אתן עדיפות לנכסים עם בריכה.",
+  }[locale] : followUp && !followUp.alreadyKnown
+    ? housingFallback(context, followUp, [], inquiry).draft : undefined;
+  return detail ? `${addressCustomer(detail, rapport)} ${status}` : status;
+}
+
 export type HousingContinuationUpdate = {
   transaction?: string;
   geography?: string; budget?: string; size?: string; timing?: string;
-  propertyType?: string; pool?: { evidence: string; preference: "required" | "excluded" };
+  propertyType?: string; pool?: { evidence: string; preference: "required" | "preferred" | "excluded" };
   budgetCondition?: string;
 };
 
@@ -206,8 +296,9 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
     ? condition.toLowerCase().includes(poolEvidence.toLowerCase()) ||
       poolEvidence.toLowerCase().includes(condition.toLowerCase())
     : budgetIsConditional(inquiry));
-  const pool = poolEvidence && !poolIsConditional && (!updates.budgetCondition || condition)
-    ? updates.pool?.preference : undefined;
+  const preferredPool = !budgetIsConditional(inquiry) && !updates.budgetCondition && statedPoolPreference(inquiry);
+  const pool = preferredPool ? (context.criteria.pool === "required" ? "required" : "preferred") :
+    poolEvidence && !poolIsConditional && (!updates.budgetCondition || condition) ? updates.pool?.preference : undefined;
   if (condition && fairHousingConcern("Only " + condition)) return;
   const captured: Criteria = {
     ...(geography ? { geography } : {}), ...(size ? { size } : {}), ...(timing ? { timing } : {}),
@@ -252,7 +343,7 @@ function inboundCriteria(raw: string, locale: Locale): Criteria {
   const place = renewedHousingSearchArea(text) ?? latinPlace ?? hebrewPlace ?? (explicitAreas.length === 1 ? explicitAreas[0] : undefined);
   const geography = place && criteriaIn("Location: " + place).geography;
   const pool = /\b(?:without (?:a )?pool|no pool)\b/iu.test(text) ? "excluded" :
-    /\bwith (?:a )?pool\b(?! table)/iu.test(text) ? "required" : undefined;
+    statedPoolPreference(text) ? "preferred" : /\bwith (?:a )?pool\b(?! table)/iu.test(text) ? "required" : undefined;
   return {
     ...criteriaIn(text, null, locale),
     ...(amount && !budgetIsConditional(text) ? { budget: amount } : {}),
@@ -528,7 +619,7 @@ export function renderHousingPlan(context: HousingContext, captured: Criteria, a
       (budget ? ` within a ${budget} budget. ` : ". ") + ending;
   }
   if (context.kind === "buyer" && context.locale === "en" && facts.geography && facts.size && facts.pool) {
-    const pool = facts.pool === "required" ? "with a pool" : "without a pool";
+    const pool = facts.pool === "excluded" ? "without a pool" : facts.pool === "preferred" ? "preferably with a pool" : "with a pool";
     const budget = facts.budget ? `, with a budget of ${facts.budget}` : "";
     return `I'll focus on ${facts.size}-bedroom homes ${pool} in ${facts.geography}${budget}. ` + ending;
   }

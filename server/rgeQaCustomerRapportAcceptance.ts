@@ -13,6 +13,11 @@ export async function runRgeQaCustomerRapportAcceptance() {
       process.env.RAILWAY_ENVIRONMENT_NAME !== "qa") return;
   const target = new URL(process.env.DATABASE_URL ?? "");
   if (target.hostname !== "postgres.railway.internal" || target.pathname !== "/rge_qa") return;
+  try {
+    await (await import("./rgeQaPropertyRecallAcceptance")).runRgeQaPropertyRecallAcceptance();
+  } catch (error) {
+    console.error("[RgeQaPropertyRecallAcceptance]", { outcome: "failed", code: (error as { code?: string })?.code });
+  }
   const rollback = new Error("qa_rapport_rollback");
   let check = "fixtures";
   try {
