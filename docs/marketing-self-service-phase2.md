@@ -1,53 +1,51 @@
-# Marketing self-service Phase 2 handoff
+# Marketing self-service deployment and acceptance
 
-Phase 1 adds database-backed owner activation, sender and compliance snapshots,
-recipient opt-in evidence, suspension, and an attempt ledger. Apply migration
-`0120_marketing_workspace_activation.sql` through the reviewed migration process
-in an isolated environment. The migration creates empty tables. The persistent
-dispatch path is available only with `NODE_ENV` other than production,
-`APP_ENV=staging`, and `MARKETING_SENDS_ENABLED=staging-workspace`. Use a mocked
-provider during development. Existing production modes and channel holds remain
-in force.
+The owner and Admin controls are available only when the same release predicate
+used by persistent dispatch is true. That requires a non-production runtime,
+`APP_ENV=staging`, and `MARKETING_SENDS_ENABLED=staging-workspace`. Use an isolated
+database and a mocked provider for acceptance. The existing production pilot,
+production test and disabled modes continue to use their established policy.
+A production runtime rejects the persistent workspace mode even if its
+environment is labeled staging.
 
-## Customer Settings
+## Database deployment
 
-- Use `GET /api/marketing/activation` to fetch owner intent, suspension, the
-  accepted version, and the current acceptance text. Submit explicit current
-  version acceptance and a verified primary mailbox via
-  `PUT /api/marketing/activation`. Disabling sends only `enabled: false`.
-- Add status details that distinguish the release gate from persisted owner
-  intent, suspension, entitlement, and any sender or recipient prerequisite.
-  Localize the terms, controls, and error codes in English, Spanish, and Hebrew.
-  Verify keyboard accessibility and RTL layout.
-- Show sender identity, verified address, and the existing safe HTML/plain-text
-  recipient preview. Explain when a mailbox or address change requires
-  acceptance again.
-- Add read-only UTC daily and monthly usage from the delivery attempt ledger.
-  Distinguish accepted deliveries from reserved and ambiguous attempts that
-  consume capacity. Display effective mailbox and workspace limits.
-- Use the owner-only recipient evidence endpoint for documented email opt-in.
-  Review source integrations and recipient eligibility policies before adding
-  other consent bases.
+Apply `0120_marketing_workspace_activation.sql` through the reviewed migration
+process. It adds four tables and indexes with no customer backfill or updates to
+existing tables. The staging bootstrap artifact also creates these tables for a
+fresh installation. The populated-database regression applies the migration
+twice and compares legacy customer, contact, mailbox, sender, suppression and
+queue rows before and after. Workspace activation begins empty.
 
-## Platform Admin
+Production can serve the sender setup and current-policy status during the
+release hold without querying the new tables. Persistent activation, suspension,
+restoration, consent and quota writes return a release-hold response. They do
+not pause or reconfigure a legacy production queue. The existing sender profile,
+opt-out, and legacy sending paths continue to use their established controls.
 
-- Build a paginated workspace overview and a workspace audit timeline. Wire
-  suspend, restore, and monthly override controls to the Phase 1 Admin routes.
-  Restoration leaves the queue paused for review when suspension paused it.
-- Add attributable admin identity, reasons for administrative changes, and
-  redacted delivery history. Define reconciliation for reserved or ambiguous
-  attempts. Keep them ineligible for automatic replay.
-- Add an audited emergency control before any production self-service release.
-  Keep the existing platform-wide environment hold available for rollback.
-- Validate provider acceptance, bounce and complaint reporting, and sender
-  authentication or alignment before advertising those capabilities.
+## Staging acceptance
 
-## Production acceptance
+- In Marketing Sender Setup, verify the primary address, accept the current
+  terms, enable, and disable. Review status, sender identity, and UTC daily and
+  monthly usage. Verify the recipient preview in HTML and plain text.
+- In contact marketing preferences, record documented opt-in for the displayed
+  email or revoke its evidence. An address change prevents evidence for the old
+  address from being applied to the new one. Review the localized controls in
+  English, Spanish and Hebrew.
+- In Admin → Marketing, open a workspace, review quota usage, recent activation
+  events and delivery-attempt states, change the monthly override, suspend, and
+  restore. Restoration does not automatically resume a paused queue. Admin
+  controls require an administrator session.
+- Check two independent workspaces, the production-shaped hold, migration replay,
+  ambiguous delivery handling, and the environment kill switch. Keep recipient
+  addresses, sender snapshots and message content out of the Admin audit view.
 
-Exercise a default-off rollout and all owner, admin and provider boundaries
-with independent fixture workspaces. After approval, validate AffordablePompano
-through the same path as any workspace, including live routing for authorized
-assistants. Review each proposed recipient and final message before any real
-send. Retire pilot-specific environment authorization when the persistent
-production gate is approved. Campaigns, broadcasts and automated email require
-their own release review.
+## General availability release gates
+
+A separate release must authorize the persistent production policy, with a
+default-off rollout and an audited emergency control. Keep the environment
+hold available for rollback. Validate sender authentication, live provider
+acceptance, bounce and complaint reporting, and the reconciliation procedure
+for uncertain attempts. Validate AffordablePompano and authorized assistant
+routing through the same workspace policy used by all eligible workspaces.
+Campaigns, broadcasts and automated email require separate release reviews.

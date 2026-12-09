@@ -1,3 +1,4 @@
+import { workspaceMarketingTestEnabled } from "./workspaceActivation";
 import { requireProspectImportAccess } from "../routes/prospectImportAccess";
 import express, { type Express, type Request } from "express";
 import { sql } from "drizzle-orm";
@@ -88,7 +89,7 @@ export function registerMarketingComplianceRoutes(app: Express) {
       try { if (contact.email) keys.push(normalizeMarketingEmail(contact.email)); } catch {}
       try { if (contact.phone) keys.push(`phone:${normalizeStoredMarketingPhone(contact.phone)}`); } catch {}
       const result = keys.length ? await db.execute(sql`SELECT scope,reason,source,suppressed_at FROM marketing_suppressions WHERE workspace_user_id=${req.user.id} AND email_normalized IN (${sql.join(keys.map(k => sql`${k}`), sql`,`)})`) : { rows: [] };
-      return res.json({ history: result.rows, canSuppress: keys.length > 0 });
+      return res.json({ history: result.rows, canSuppress: keys.length > 0, consentControlsAvailable: workspaceMarketingTestEnabled() });
     } catch { return res.status(503).json({ error: "Unable to load opt-out history" }); }
   });
   app.post("/api/marketing/contacts/:contactId/dnc", async (req, res) => {
@@ -155,7 +156,7 @@ export function registerMarketingComplianceRoutes(app: Express) {
     if (!req.user?.id) return res.status(401).json({ error: "Authentication required" });
     try {
       const result = await db.execute(sql`SELECT mailbox_id,brand,postal_address,verified_at FROM marketing_sender_profiles WHERE workspace_user_id=${req.user.id}`);
-      const mailboxes = (await listEmailMailboxes(req.user.id)).map(m => ({ id: m.id, email: m.emailAddress }));
+      const mailboxes = (await listEmailMailboxes(req.user.id)).map(m => ({ id: m.id, email: m.emailAddress, primary: m.isPrimary }));
       const eligibility = await getOwnerMarketingEligibility(req);
       return res.json({ profiles: result.rows, mailboxes, eligibility });
     } catch { return res.status(503).json({ error: "Marketing sender setup is unavailable" }); }

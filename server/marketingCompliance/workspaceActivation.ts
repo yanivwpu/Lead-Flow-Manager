@@ -1,3 +1,4 @@
+import { MARKETING_COMPLIANCE_VERSION, type MarketingAdminAudit, type MarketingAdminWorkspace, type WorkspaceMarketingState } from "@shared/marketingEligibility";
 import { sql } from "drizzle-orm";
 import { db } from "../../drizzle/db";
 import { isProspectAiPlanEligible } from "@shared/prospectAI";
@@ -7,9 +8,7 @@ import { isContactDurablySuppressed, lockMarketingWorkspace, type MarketingBound
 import { hasLegacyEmailMarketingOptOut } from "@shared/marketingEmailAudienceEligibility";
 import { isShopifyCustomerContact, SHOPIFY_CUSTOMER_PROSPECT_OUTREACH_BLOCK } from "@shared/shopifyProspectCustomerGuard";
 
-export const MARKETING_COMPLIANCE_VERSION = "2026-12-v1";
-export const MARKETING_COMPLIANCE_TERMS =
-  "I confirm that the sender identity and mailing address are accurate, will send only to recipients with documented permission, and will honor unsubscribe and do-not-contact requests.";
+export { MARKETING_COMPLIANCE_VERSION };
 
 export class MarketingActivationError extends Error {
   constructor(public readonly code: string, message: string) {
@@ -62,15 +61,94 @@ async function activationRow(executor: MarketingBoundaryExecutor, workspace: str
   return rows[0];
 }
 
-export async function getWorkspaceMarketingActivation(workspace: string) {
-  const row = await activationRow(db, workspace);
+function requireWorkspaceMarketingRelease() {
+  if (!workspaceMarketingTestEnabled()) {
+    throw new MarketingActivationError("releaseHold", "Workspace marketing controls are unavailable during the release hold.");
+  }
+}
+
+async function workspaceUsage(executor: MarketingBoundaryExecutor, workspace: string, monthlyLimit: number | null) {
+  const { rows: [usage] } = await executor.execute(sql`
+    SELECT count(*) FILTER (WHERE created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS daily,
+      count(*) FILTER (WHERE status='accepted' AND created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS daily_accepted,
+      count(*) FILTER (WHERE status='accepted') AS monthly_accepted,
+      count(*) AS monthly FROM marketing_delivery_attempts WHERE workspace_user_id=${workspace}
+      AND status<>'rejected' AND created_at>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+  `);
+  const caps = getEmailChannelCaps();
   return {
-    enabled: row?.enabled === true,
-    suspended: row?.suspended === true,
-    acceptedVersion: row?.compliance_version ?? null,
-    acceptedAt: row?.accepted_at ?? null,
-    monthlyLimit: row?.monthly_limit ?? null,
-    compliance: { version: MARKETING_COMPLIANCE_VERSION, terms: MARKETING_COMPLIANCE_TERMS },
+    daily: Number(usage.daily), monthly: Number(usage.monthly),
+    dailyAccepted: Number(usage.daily_accepted), monthlyAccepted: Number(usage.monthly_accepted),
+    dailyLimit: caps.dailySoftCap, monthlyLimit, mailboxHourlyLimit: caps.hourlySoftCap,
+  };
+}
+
+export async function getWorkspaceMarketingActivation(workspace: string): Promise<WorkspaceMarketingState> {
+  if (!workspaceMarketingTestEnabled()) return { available: false };
+  const row = await activationRow(db, workspace);
+  const enabled = row?.enabled === true;
+  const suspended = row?.suspended === true;
+  const acceptedVersion = typeof row?.compliance_version === "string" ? row.compliance_version : null;
+  let status: Extract<WorkspaceMarketingState, { available: true }>["status"] = suspended ? "suspended" : "disabled";
+  let reason: Extract<WorkspaceMarketingState, { available: true }>["reason"] = null;
+  if (!suspended) {
+    try {
+      await requireProspectMarketingEntitlement(workspace);
+      const result = await db.execute(sql`SELECT id FROM email_mailboxes WHERE workspace_user_id=${workspace} AND is_primary LIMIT 1`);
+      const mailbox = String(result.rows[0]?.id ?? "");
+      if (enabled && acceptedVersion !== MARKETING_COMPLIANCE_VERSION) {
+        throw new MarketingActivationError("compliance", "Review and accept the current marketing requirements.");
+      }
+      if (enabled) await requireWorkspaceMarketing(db, workspace, mailbox);
+      else await verifiedSender(db, workspace, mailbox);
+      marketingPublicOrigin();
+      issueOptOutToken({ workspace, email: "status@example.invalid" });
+      if (enabled) status = "active";
+    } catch (error) {
+      status = "actionRequired";
+      const code = error instanceof MarketingActivationError ? error.code : null;
+      reason = code === "sender" || code === "entitlement" || code === "compliance" ? code : "unavailable";
+    }
+  }
+  return {
+    available: true, enabled, suspended, acceptedVersion, status, reason,
+    compliance: { version: MARKETING_COMPLIANCE_VERSION },
+    usage: await workspaceUsage(db, workspace, row?.monthly_limit == null ? null : Number(row.monthly_limit)),
+  };
+}
+
+export async function listWorkspaceMarketing(after: string) {
+  if (!workspaceMarketingTestEnabled()) return { available: false as const };
+  const result = await db.execute(sql`
+    SELECT u.id,u.name,COALESCE(a.enabled,false) AS enabled,COALESCE(a.suspended,false) AS suspended,a.monthly_limit
+    FROM users u LEFT JOIN marketing_workspace_activations a ON a.workspace_user_id=u.id
+    WHERE u.id>${after} ORDER BY u.id LIMIT 26
+  `);
+  const rows: MarketingAdminWorkspace[] = result.rows.slice(0,25).map(row => ({
+    id: String(row.id), name: String(row.name), enabled: row.enabled === true, suspended: row.suspended === true,
+    monthlyLimit: row.monthly_limit == null ? null : Number(row.monthly_limit),
+  }));
+  return { available: true as const, rows, next: result.rows.length > 25 ? rows[24].id : null };
+}
+
+export async function getWorkspaceMarketingAudit(workspace: string): Promise<MarketingAdminAudit> {
+  requireWorkspaceMarketingRelease();
+  const row = await activationRow(db, workspace);
+  const events = await db.execute(sql`
+    SELECT id::text, actor, action, details->>'reason' AS reason, created_at FROM marketing_activation_events
+    WHERE workspace_user_id=${workspace} ORDER BY id DESC LIMIT 25
+  `);
+  const attempts = await db.execute(sql`
+    SELECT id,status,created_at FROM marketing_delivery_attempts
+    WHERE workspace_user_id=${workspace} ORDER BY created_at DESC,id DESC LIMIT 25
+  `);
+  return {
+    usage: await workspaceUsage(db, workspace, row?.monthly_limit == null ? null : Number(row.monthly_limit)),
+    attempts: attempts.rows.map(attempt => ({ id: String(attempt.id), status: String(attempt.status), at: new Date(String(attempt.created_at)).toISOString() })),
+    events: events.rows.map(event => ({
+      id: String(event.id), actor: String(event.actor), action: String(event.action),
+      reason: typeof event.reason === "string" ? event.reason : null, at: new Date(String(event.created_at)).toISOString(),
+    })),
   };
 }
 
@@ -80,6 +158,7 @@ async function recordEvent(executor: MarketingBoundaryExecutor, workspace: strin
 }
 
 export async function enableWorkspaceMarketing(workspace: string, mailbox: string, version: string) {
+  requireWorkspaceMarketingRelease();
   if (version !== MARKETING_COMPLIANCE_VERSION) {
     throw new MarketingActivationError("compliance", "Review and accept the current marketing requirements.");
   }
@@ -121,6 +200,7 @@ async function pauseProspectQueue(executor: MarketingBoundaryExecutor, workspace
 }
 
 export async function disableWorkspaceMarketing(workspace: string) {
+  requireWorkspaceMarketingRelease();
   await db.transaction(async tx => {
     await lockMarketingWorkspace(tx, workspace);
     const changed = await tx.execute(sql`UPDATE marketing_workspace_activations SET enabled=false,revision=revision+1
@@ -133,6 +213,7 @@ export async function disableWorkspaceMarketing(workspace: string) {
 }
 
 export async function setWorkspaceMarketingSuspension(workspace: string, suspended: boolean, actor: string, reason: string) {
+  requireWorkspaceMarketingRelease();
   await db.transaction(async tx => {
     await lockMarketingWorkspace(tx, workspace);
     const changed = await tx.execute(sql`INSERT INTO marketing_workspace_activations (workspace_user_id,suspended)
@@ -147,6 +228,7 @@ export async function setWorkspaceMarketingSuspension(workspace: string, suspend
 }
 
 export async function setWorkspaceMarketingMonthlyLimit(workspace: string, limit: number | null, actor: string) {
+  requireWorkspaceMarketingRelease();
   if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1 || limit > 2147483647)) {
     throw new MarketingActivationError("limit", "Enter a positive monthly limit or clear the override.");
   }
@@ -159,7 +241,7 @@ export async function setWorkspaceMarketingMonthlyLimit(workspace: string, limit
 }
 
 export async function requireWorkspaceMarketing(executor: MarketingBoundaryExecutor, workspace: string, mailbox: string) {
-  if (!workspaceMarketingTestEnabled()) throw new MarketingActivationError("releaseHold", "Marketing release is disabled.");
+  requireWorkspaceMarketingRelease();
   const activation = await activationRow(executor, workspace);
   if (activation?.suspended) throw new MarketingActivationError("suspended", "Marketing access is suspended.");
   if (!activation?.enabled || activation.compliance_version !== MARKETING_COMPLIANCE_VERSION) {
@@ -183,7 +265,8 @@ async function currentRecipient(executor: MarketingBoundaryExecutor, workspace: 
   return { email: normalizeMarketingEmail(contact.email), automationsPaused: contact.automations_paused === true };
 }
 
-export async function recordWorkspaceRecipientConsent(workspace: string, contactId: string, input: { sourceReference: string; consentAt: Date } | null) {
+export async function recordWorkspaceRecipientConsent(workspace: string, contactId: string, input: { sourceReference: string; consentAt: Date; expectedEmail?: string } | null) {
+  requireWorkspaceMarketingRelease();
   if (input && (!input.sourceReference.trim() || input.sourceReference.length > 500 ||
       !Number.isFinite(input.consentAt.getTime()) || input.consentAt > new Date())) {
     throw new MarketingActivationError("recipient", "Provide the evidence reference and the date of documented email opt-in.");
@@ -196,6 +279,9 @@ export async function recordWorkspaceRecipientConsent(workspace: string, contact
       return;
     }
     const { email } = await currentRecipient(tx, workspace, contactId);
+    if (input.expectedEmail !== undefined && email !== normalizeMarketingEmail(input.expectedEmail)) {
+      throw new MarketingActivationError("recipient", "Recipient email changed. Refresh before recording consent.");
+    }
     const recorded = await tx.execute(sql`INSERT INTO marketing_recipient_evidence
       (workspace_user_id,contact_id,email_normalized,source_reference,consent_at)
       VALUES (${workspace},${contactId},${email},${input.sourceReference.trim()},${input.consentAt.toISOString()})
@@ -243,13 +329,9 @@ export async function reserveWorkspaceMarketingDelivery(executor: MarketingBound
     WHERE workspace_user_id=${workspace} AND selected_channel='email' AND queue_status='sent'
       AND (contact_id=${contactId} OR lower(trim(recipient_identity_normalized))=${email}) LIMIT 1`);
   if (prior.rows.length) throw new MarketingActivationError("duplicate", "Recipient has already received outreach.");
-  const { rows: [usage] } = await executor.execute(sql`
-    SELECT count(*) FILTER (WHERE created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS daily,
-      count(*) AS monthly FROM marketing_delivery_attempts WHERE workspace_user_id=${workspace}
-      AND status<>'rejected' AND created_at>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-  `);
-  if (Number(usage.daily) >= getEmailChannelCaps().dailySoftCap ||
-      (input.monthlyLimit !== null && Number(usage.monthly) >= input.monthlyLimit)) {
+  const usage = await workspaceUsage(executor, workspace, input.monthlyLimit);
+  if (usage.daily >= usage.dailyLimit ||
+      (usage.monthlyLimit !== null && usage.monthly >= usage.monthlyLimit)) {
     throw new MarketingActivationError("quota", "Workspace marketing sending limit reached.");
   }
   const result = await executor.execute(sql`INSERT INTO marketing_delivery_attempts

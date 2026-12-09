@@ -2,13 +2,13 @@ import type { Express, Response } from "express";
 import { requireAdmin } from "../adminAuth";
 import {
   disableWorkspaceMarketing, enableWorkspaceMarketing, getWorkspaceMarketingActivation,
-  MarketingActivationError, recordWorkspaceRecipientConsent, setWorkspaceMarketingMonthlyLimit,
+  getWorkspaceMarketingAudit, listWorkspaceMarketing, MarketingActivationError, recordWorkspaceRecipientConsent, setWorkspaceMarketingMonthlyLimit,
   setWorkspaceMarketingSuspension,
 } from "./workspaceActivation";
 
 function activationFailure(res: Response, error: unknown) {
   if (error instanceof MarketingActivationError) {
-    return res.status(409).json({ code: error.code, error: error.message });
+    return res.status(error.code === "releaseHold" ? 403 : 409).json({ code: error.code, error: error.message });
   }
   return res.status(503).json({ code: "unavailable", error: "Marketing activation is unavailable." });
 }
@@ -43,16 +43,38 @@ export function registerMarketingWorkspaceRoutes(app: Express) {
 
   app.put("/api/marketing/contacts/:contactId/consent", async (req, res) => {
     if (!req.isAuthenticated?.() || !req.user?.id) return res.sendStatus(401);
-    const { optIn, sourceReference, consentAt } = req.body ?? {};
+    const { optIn, sourceReference, consentAt, expectedEmail } = req.body ?? {};
     try {
       if (optIn === false) {
         await recordWorkspaceRecipientConsent(req.user.id, req.params.contactId, null);
-      } else if (optIn === true && typeof sourceReference === "string" && typeof consentAt === "string") {
-        await recordWorkspaceRecipientConsent(req.user.id, req.params.contactId, { sourceReference, consentAt: new Date(consentAt) });
+      } else if (optIn === true && typeof sourceReference === "string" && typeof consentAt === "string" && (expectedEmail === undefined || typeof expectedEmail === "string")) {
+        await recordWorkspaceRecipientConsent(req.user.id, req.params.contactId, { sourceReference, consentAt: new Date(consentAt), expectedEmail });
       } else {
         return res.status(400).json({ error: "Provide documented email consent or revoke it." });
       }
       return res.json({ saved: true });
+    } catch (error) {
+      return activationFailure(res, error);
+    }
+  });
+
+  app.get("/api/admin/marketing/workspaces", requireAdmin, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if ((req.session as { isAdmin?: boolean } | undefined)?.isAdmin !== true) return res.sendStatus(403);
+    const after = typeof req.query.after === "string" ? req.query.after : "";
+    if (after.length > 200) return res.sendStatus(400);
+    try {
+      return res.json(await listWorkspaceMarketing(after));
+    } catch (error) {
+      return activationFailure(res, error);
+    }
+  });
+
+  app.get("/api/admin/marketing/workspaces/:workspaceId/audit", requireAdmin, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if ((req.session as { isAdmin?: boolean } | undefined)?.isAdmin !== true) return res.sendStatus(403);
+    try {
+      return res.json(await getWorkspaceMarketingAudit(req.params.workspaceId));
     } catch (error) {
       return activationFailure(res, error);
     }

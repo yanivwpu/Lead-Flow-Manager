@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MarketingBlockReason, MarketingEligibility } from "@shared/marketingEligibility";
+import type { MarketingBlockReason, MarketingEligibility, WorkspaceMarketingState } from "@shared/marketingEligibility";
+import { MarketingWorkspaceControls } from "./MarketingWorkspaceControls";
 import { Button } from "@/components/ui/button";
 
 export function MarketingSenderSetup() {
@@ -23,6 +24,14 @@ export function MarketingSenderSetup() {
     }
   }
   const queryClient = useQueryClient();
+  const activation = useQuery({
+    queryKey: ["marketing-activation"], refetchInterval: 30_000,
+    queryFn: async (): Promise<WorkspaceMarketingState> => {
+      const response = await fetch("/api/marketing/activation", { credentials: "include" });
+      if (!response.ok) throw new Error("Marketing activation unavailable");
+      return response.json();
+    },
+  });
   const [mailbox, setMailbox] = useState("");
   const [brand, setBrand] = useState("");
   const [address, setAddress] = useState("");
@@ -32,7 +41,7 @@ export function MarketingSenderSetup() {
   const profiles = useQuery({ queryKey: ["marketing-sender-profiles"], refetchInterval: 30_000, queryFn: async () => {
     const response = await fetch("/api/marketing/sender-profiles", { credentials: "include" });
     if (!response.ok) throw new Error(t("marketingCompliance.senderUnavailable", "Sender setup is unavailable"));
-    return response.json() as Promise<{ eligibility: MarketingEligibility; mailboxes: Array<{ id: string; email: string }>; profiles: Array<{ mailbox_id: string; brand: string; postal_address: string; verified_at: string }> }>;
+    return response.json() as Promise<{ eligibility: MarketingEligibility; mailboxes: Array<{ id: string; email: string; primary?: boolean }>; profiles: Array<{ mailbox_id: string; brand: string; postal_address: string; verified_at: string }> }>;
   }});
   const eligibility = profiles.isError
     ? { status: "actionRequired", reason: "unavailable" } as const
@@ -40,7 +49,7 @@ export function MarketingSenderSetup() {
   return <section lang={i18n.resolvedLanguage || i18n.language || "en"} dir={i18n.dir?.() || ((i18n.resolvedLanguage || i18n.language || "en").startsWith("he") ? "rtl" : "ltr")} className="rounded-xl border border-gray-200 bg-white p-4 space-y-3" aria-label={t("marketingCompliance.senderTitle", "Marketing sender setup")}>
     <h2 className="text-lg font-semibold">{t("marketingCompliance.senderTitle", "Marketing sender setup")}</h2>
     <div role="status">
-      {eligibility && <>
+      {eligibility && !activation.data?.available && <>
         <p className="font-semibold">{eligibility.status === "active" ? t("marketingCompliance.status.active") :
           eligibility.status === "disabled" ? t("marketingCompliance.status.disabled") : t("marketingCompliance.status.actionRequired")}</p>
         <p>{eligibility.status === "active"
@@ -57,7 +66,7 @@ export function MarketingSenderSetup() {
         if (!response.ok) throw new Error(t("marketingCompliance.saveError", "Unable to save"));
         setStatus(t("marketingCompliance.saved", "Sender address saved."));
         await queryClient.invalidateQueries({ queryKey: ["marketing-preview"] });
-        await profiles.refetch();
+        await Promise.all([profiles.refetch(), activation.refetch()]);
       } catch (error) { setStatus(error instanceof Error ? error.message : t("marketingCompliance.saveError", "Unable to save")); }
       finally { setSaving(false); }
     }}>
@@ -67,6 +76,9 @@ export function MarketingSenderSetup() {
       <label className="block"><input type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} /> {t("marketingCompliance.attestation", "I verified that this is the sender’s current physical mailing address.")}</label>
       <Button disabled={!verified || saving} type="submit">{t("marketingCompliance.saveSender", "Save verified sender")}</Button>
     </form>
+    {activation.data?.available && <MarketingWorkspaceControls state={activation.data}
+      primarySender={profiles.data?.mailboxes.find(sender => sender.primary)} />}
+    {activation.isError && <p role="alert">{t("marketingCompliance.status.unavailable")}</p>}
     {status && <p role="status">{status}</p>}
   </section>;
 }

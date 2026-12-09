@@ -16,7 +16,7 @@ const db = drizzle(pg);
 await mkdir("work", { recursive: true });
 const scratch = await mkdtemp(join(process.cwd(), "work", "marketing-db-"));
 try {
-  await pg.exec("CREATE TABLE users(id varchar PRIMARY KEY); CREATE TABLE prospect_outreach_settings(workspace_user_id varchar PRIMARY KEY,outreach_instructions jsonb,paused boolean,queue_running boolean); CREATE TABLE email_mailboxes(id varchar PRIMARY KEY,workspace_user_id varchar,is_primary boolean DEFAULT true,sync_status text DEFAULT 'connected',email_address text,provider_account_id text,provider text DEFAULT 'gmail',scopes text,messages_sent_today integer,messages_sent_hour integer,send_count_day_key text,send_count_hour_key text); CREATE FUNCTION pg_advisory_xact_lock(bigint) RETURNS int LANGUAGE SQL AS 'SELECT 1'; INSERT INTO users VALUES ('a'),('b');");
+  await pg.exec("CREATE TABLE users(id varchar PRIMARY KEY,name text); CREATE TABLE prospect_outreach_settings(workspace_user_id varchar PRIMARY KEY,outreach_instructions jsonb,paused boolean,queue_running boolean); CREATE TABLE email_mailboxes(id varchar PRIMARY KEY,workspace_user_id varchar,is_primary boolean DEFAULT true,sync_status text DEFAULT 'connected',email_address text,provider_account_id text,provider text DEFAULT 'gmail',scopes text,messages_sent_today integer,messages_sent_hour integer,send_count_day_key text,send_count_hour_key text); CREATE FUNCTION pg_advisory_xact_lock(bigint) RETURNS int LANGUAGE SQL AS 'SELECT 1'; INSERT INTO users VALUES ('a'),('b');");
   for (const table of [chats, dripEnrollments, contacts, prospectIntelligence, prospectOutreachQueueItems, flowJobs, noReplyJobs, automationTimerJobs, campaignEnrollments]) {
     const config = getTableConfig(table);
     await pg.exec(`CREATE TABLE ${config.name} (${config.columns.map(c => `"${c.name}" ${c.getSQLType()}`).join(",")})`);
@@ -27,7 +27,6 @@ try {
 
   await pg.exec(await readFile("migrations/0113_marketing_compliance.sql", "utf8"));
   await pg.exec("ALTER TABLE contacts ADD PRIMARY KEY (id)");
-  await pg.exec(await readFile("migrations/0120_marketing_workspace_activation.sql", "utf8"));
   assert.equal((await pg.query("SELECT * FROM marketing_suppressions")).rows.length, 5, "email-only opt-outs and explicit global DNC identities backfilled");
   const historical = (await pg.query<{email_normalized: string; scope: string}>("SELECT email_normalized,scope FROM marketing_suppressions WHERE workspace_user_id='a'")).rows;
   const scopeOf = (key: string) => historical.find(r => r.email_normalized === key)?.scope;
@@ -282,7 +281,7 @@ try {
     let status = 200;
     let data: any;
     const response = { set(){return this}, status(value: number){status=value;return this}, sendStatus(value: number){status=value;return this}, json(value: any){data=value;return this} };
-    await registered.get(method+path)!.at(-1)!({user:{id:user},isAuthenticated:()=>Boolean(user),session:{isAdmin},body,params},response);
+    await registered.get(method+path)!.at(-1)!({user:{id:user},isAuthenticated:()=>Boolean(user),session:{isAdmin},body,params,query:{}},response);
     return {status,data};
   };
   const setup = "/api/marketing/activation";
@@ -294,6 +293,38 @@ try {
     INSERT INTO marketing_sender_profiles VALUES ('b','other','Second Sender','456 Test Road',now(),'b');
     INSERT INTO contacts(id,user_id,email) VALUES ('ga-a','a','shared@example.com'),('ga-b','b','shared@example.com'),('ga-a2','a','second@example.com'),('ga-a3','a','third@example.com');`);
   const activationBody = {enabled:true, mailboxId:"m1", acceptedVersion:version, workspaceId:"b"};
+  await pg.exec("UPDATE prospect_outreach_settings SET queue_running=true,paused=false WHERE workspace_user_id='a'");
+  const policyFixtures = async () => Promise.all(["users","contacts","email_mailboxes","marketing_suppressions",
+    "marketing_sender_profiles","prospect_outreach_settings","prospect_outreach_queue_items"]
+    .map(async table => (await pg.query(`SELECT * FROM ${table} ORDER BY 1,2`)).rows));
+  const existingRows = await policyFixtures();
+  const migration = await readFile("migrations/0120_marketing_workspace_activation.sql", "utf8");
+  await pg.exec(migration);
+  await pg.exec(migration);
+  assert.deepEqual(await policyFixtures(),existingRows,"replaying the additive migration preserves existing customer records");
+
+  const adminList = "/api/admin/marketing/workspaces";
+  const auditPath = "/api/admin/marketing/workspaces/:workspaceId/audit";
+  for (const mode of ["disabled","production-pilot","production-test-only","staging-workspace"]) {
+    process.env.MARKETING_SENDS_ENABLED = mode;
+    assert.deepEqual((await action("get",setup,"a")).data,{available:false});
+    assert.deepEqual((await action("get",adminList,"admin",{}, {}, true)).data,{available:false});
+    assert.equal((await action("put",setup,"a",activationBody)).data.code,"releaseHold");
+    assert.equal((await action("put",setup,"a",{enabled:false})).status,403);
+    for (const suspended of [true,false]) {
+      assert.equal((await action("put",suspension,"admin",{suspended,reason:"fixture"},{workspaceId:"a"},true)).status,403);
+    }
+    assert.equal((await action("put",monthLimit,"admin",{limit:1},{workspaceId:"a"},true)).status,403);
+    assert.equal((await action("put",consent,"a",{optIn:false},{contactId:"ga-a"})).status,403);
+    assert.equal((await action("get",auditPath,"admin",{},{workspaceId:"a"},true)).status,403);
+  }
+  assert.deepEqual(await policyFixtures(),existingRows,"held controls leave the legacy production queue and mailboxes intact");
+  assert.equal((await pg.query("SELECT * FROM marketing_workspace_activations")).rows.length,0);
+  assert.equal((await pg.query("SELECT * FROM marketing_activation_events")).rows.length,0);
+  process.env.APP_ENV = "staging";
+  await assert.rejects(routes.enableWorkspaceMarketing("a","m1",version), /release hold/);
+  process.env.NODE_ENV = "test";
+
   assert.equal((await action("put",setup,"",activationBody)).status,401);
   assert.equal((await action("put",setup,"b",activationBody)).status,409,"a foreign sender cannot be activated");
   assert.equal((await action("put",setup,"a",{...activationBody,acceptedVersion:"stale"})).status,409);
@@ -302,6 +333,10 @@ try {
   const activation = await action("get",setup,"a");
   assert.equal(activation.data.enabled,true);
   assert.equal(activation.data.acceptedVersion,version);
+  assert.equal(activation.data.status,"active");
+  assert.equal(activation.data.usage.monthly,0);
+  assert.equal((await action("get",adminList,"a")).status,403);
+  assert.equal((await action("get",adminList,"admin",{},{},true)).data.rows.length,2);
   assert.equal((await action("put",suspension,"a",{suspended:true,reason:"fixture"},{workspaceId:"b"})).status,403);
 
   const evidence = {optIn:true, sourceReference:"fixture signup", consentAt:new Date(Date.now()-3600_000).toISOString()};
@@ -309,7 +344,11 @@ try {
   assert.equal((await action("put",consent,"a",evidence,{contactId:"ga-a"})).status,200);
   assert.equal((await action("put",consent,"b",evidence,{contactId:"ga-b"})).status,200);
   const ga = {...marketing,contactId:"ga-a",recipients:["shared@example.com"]};
-  process.env.MARKETING_SENDS_ENABLED = "staging-workspace";
+  process.env.NODE_ENV = "production";
+  await assert.rejects(routes.disableWorkspaceMarketing("a"), /release hold/);
+  await assert.rejects(routes.setWorkspaceMarketingSuspension("a",true,"admin","fixture"), /release hold/);
+  assert.deepEqual((await pg.query("SELECT enabled,suspended FROM marketing_workspace_activations WHERE workspace_user_id='a'")).rows,
+    [{enabled:true,suspended:false}]);
   await assert.rejects(routes.withCompliantMarketingEmail(ga, send), /disabled/, "persistent activation cannot bypass production hold");
   process.env.NODE_ENV = "test"; process.env.APP_ENV = "staging";
   await routes.assertMarketingQueueSetup("a");
@@ -333,6 +372,13 @@ try {
   const race = await Promise.allSettled([routes.withCompliantMarketingEmail(ga,send),routes.withCompliantMarketingEmail(ga,send)]);
   assert.equal(race.filter(outcome=>outcome.status==="fulfilled").length,1);
   assert.equal(sent,3,"only one dispatch for the same workspace recipient");
+  const audit = (await action("get",auditPath,"admin",{},{workspaceId:"a"},true)).data;
+  assert.equal(audit.usage.monthlyAccepted,1);
+  assert.equal(audit.events[0].action,"set_monthly_limit");
+  assert.equal(audit.attempts[0].status,"accepted");
+  assert(!JSON.stringify(audit).includes("shared@example.com"));
+  assert.equal((await action("put",consent,"a",{...evidence,expectedEmail:"old@example.com"},{contactId:"ga-a2"})).status,409);
+  assert(!JSON.stringify(audit).includes("123 Test Road"));
   assert.equal((await action("put",consent,"a",evidence,{contactId:"ga-a2"})).status,200);
   const second = {...ga,contactId:"ga-a2",recipients:["second@example.com"]};
   await assert.rejects(routes.withCompliantMarketingEmail(second,send), /limit reached/);
