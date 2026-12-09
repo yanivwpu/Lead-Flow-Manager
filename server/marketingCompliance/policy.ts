@@ -11,7 +11,12 @@ const PURPOSE = "leadflow:marketing-optout:v1";
 export type OptOutIdentity = { workspace: string; email: string };
 export function normalizeMarketingEmail(value: string): string {
   const email = value.trim().normalize("NFC").toLowerCase();
-  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/u.test(email) || email.length > 254) throw new Error("Invalid recipient");
+  const at = email.indexOf("@");
+  const dot = email.lastIndexOf(".");
+  if (email.length > 254 || at < 1 || at !== email.lastIndexOf("@") ||
+      dot < at + 2 || dot === email.length - 1 || /[\s<>]/u.test(email)) {
+    throw new Error("Invalid recipient");
+  }
   return email;
 }
 function tokenKey(secret = process.env.MARKETING_OPTOUT_SECRET || "") {
