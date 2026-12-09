@@ -55,7 +55,10 @@ export async function runRgeQaPropertyRecallAcceptance() {
     const prior = housingContinuationAnchor(rows.slice(0, preferenceIndex + 1), meta.housingContext.epoch);
     if (!prior) return { outcome: "missing_preference_context" };
     const continued = applyHousingContinuation(prior.context, preference, {}, false);
-    const nextContext = { ...recall.context, criteria: { ...recall.context.criteria, pool: continued?.criteria.pool } };
+    const nextContext = { ...recall.context, criteria: {
+      ...recall.context.criteria, pool: continued?.criteria.pool,
+      propertyType: continued?.criteria.propertyType ?? recall.context.criteria.propertyType,
+    } };
     const firstReply = renderHousingApprovalReply(nextContext, preference, true, rapportForName(name, recentReplies));
     const replayRows = rows.map(row => row.id === approval.id ? {
       ...row, content: firstReply, generationMeta: { ...meta, housingContext: nextContext },

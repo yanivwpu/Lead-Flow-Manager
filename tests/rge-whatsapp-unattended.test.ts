@@ -2041,7 +2041,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const beforeRecall = continuationInputs.length;
   await ingest(nameRecall);
   const recap = (rows.at(-1) as Message).content!;
-  assert.match(recap, /David.*Fort Lauderdale.*3 bedrooms.*pool.*850,000/);
+  assert.match(recap, /David.*house in Fort Lauderdale.*3 bedrooms.*pool.*850,000/);
   assert.doesNotMatch(recap, /Realtor|https?:/i);
   assert.equal(continuationInputs.length, beforeRecall, "direct recall uses confirmed facts without model interpretation");
   assert.deepEqual(await readProfile(), retainedProfile);

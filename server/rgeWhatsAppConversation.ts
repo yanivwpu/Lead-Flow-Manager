@@ -286,7 +286,8 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
   const sizeText = quoted(updates.size);
   const size = sizeText && (criteriaIn(sizeText, "size", context.locale).size ??
     (/^[1-9][0-9]?$/u.test(sizeText) ? sizeText : undefined));
-  const propertyText = quoted(updates.propertyType);
+  const preferredPool = !budgetIsConditional(inquiry) && !updates.budgetCondition && statedPoolPreference(inquiry);
+  const propertyText = quoted(updates.propertyType) ?? (preferredPool || undefined);
   const propertyTypes = propertyText && heuristicPatchFromInboundText(propertyText).propertyTypes?.value;
   const propertyType = propertyTypes && propertyTypes.length === 1 ? propertyTypes[0] : undefined;
   const condition = quoted(updates.budgetCondition);
@@ -296,7 +297,6 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
     ? condition.toLowerCase().includes(poolEvidence.toLowerCase()) ||
       poolEvidence.toLowerCase().includes(condition.toLowerCase())
     : budgetIsConditional(inquiry));
-  const preferredPool = !budgetIsConditional(inquiry) && !updates.budgetCondition && statedPoolPreference(inquiry);
   const pool = preferredPool ? (context.criteria.pool === "required" ? "required" : "preferred") :
     poolEvidence && !poolIsConditional && (!updates.budgetCondition || condition) ? updates.pool?.preference : undefined;
   if (condition && fairHousingConcern("Only " + condition)) return;
