@@ -74,3 +74,47 @@ record and proof of the provider outcome.
   [Gmail Postmaster Tools](https://support.google.com/mail/answer/9981691),
   [ICO electronic mail marketing guidance](https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guide-to-pecr/electronic-and-telephone-marketing/electronic-mail-marketing/),
   [CRTC CASL guidance](https://crtc.gc.ca/eng/internet/anti.htm).
+
+## Migration 0121 execution checklist
+
+- Confirm the production database and exact deployment commit. Read
+  `to_regclass` for both switch tables and record the current enabled workspace
+  count and the current queue and suppression counts. The normal first rollout
+  has neither switch table and has zero enabled workspaces.
+- Take a fresh production snapshot immediately before execution. Record its
+  identifier and confirm its restore procedure. Capture counts and row digests
+  for workspace activations, recipient evidence, delivery attempts, mailbox
+  profiles, suppression, and queue data. Use one repeatable-read transaction
+  with short lock and statement timeouts for the comparison and migration.
+- Verify the new singleton is paused with revision zero and its audit table is
+  empty on first install. Verify unchanged existing records and recheck
+  production health. On replay, preserve the existing switch and audit state.
+  If checks disagree, stop before changing the runtime release mode or opening
+  the switch.
+
+## Authorized internal Gmail acceptance
+
+Use an isolated production-shaped test environment, a dedicated test sender and
+one explicitly authorized, operator-controlled test recipient. Confirm the
+recipient identity and permission before any live action. Use the existing
+single-recipient acceptance mode in that environment. Keep the production
+workspace mode and platform switch held throughout. Use the mocked Gmail and
+PostgreSQL suites to verify persistent authorization separately.
+
+1. Record the test recipient, test mailbox, consent evidence and unique test
+   subject in the private acceptance record. Send one labeled test message only
+   after test authorization. Keep prospect data and queues outside this fixture.
+2. Match the Gmail submission ID to the message received by that mailbox.
+   Inspect Gmail Show original for SPF, DKIM and DMARC results and alignment.
+   Check From and Reply-To, the postal footer, and both unsubscribe headers.
+   Record pass or fail for each. A submission ID alone is not proof of delivery.
+3. Reply from the same authorized mailbox and verify authenticated Pub/Sub
+   receipt, durable handoff, and sync completion for the matching mailbox.
+   Exercise the one-click unsubscribe POST and verify tenant-scoped durable
+   suppression. Confirm a repeat attempt is blocked before provider dispatch
+   with the mocked provider.
+4. Verify bounce correlation with the synthetic DSN fixture. For live DSN
+   acceptance use only an authorized, operator-controlled test address with a
+   controlled rejection. Compare the DSN recipient to the original attempt,
+   confirm durable suppression and confirm retries are blocked. Absence of a
+   live DSN leaves this acceptance item open. Keep the test fixture isolated.

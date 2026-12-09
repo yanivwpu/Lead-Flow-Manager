@@ -10,7 +10,7 @@ import {
   MarketingActivationError, requireEligibleWorkspaceRecipient, requireProspectMarketingEntitlement,
   requireWorkspaceMarketing, reserveWorkspaceMarketingDelivery, resolveWorkspaceMarketingDelivery,
 } from "./workspaceActivation";
-import { workspaceMarketingConfigured } from "./platformRelease";
+import { productionWorkspaceMarketingConfigured, workspaceMarketingConfigured } from "./platformRelease";
 import { isMarketingSuppressed, lockMarketingWorkspace } from "./store";
 
 export async function requireMarketingSender(workspace: string, mailbox: string, executor: Pick<typeof db, "execute"> = db) {
@@ -66,6 +66,7 @@ export async function assertMarketingQueueSetup(workspace: string) {
 export async function getMarketingEligibility(workspace: string): Promise<MarketingEligibility> {
   try {
     await assertMarketingQueueSetup(workspace);
+    if (productionWorkspaceMarketingConfigured()) return { status: "active", mode: "production-workspace" };
     return { status: "active", mode: process.env.MARKETING_SENDS_ENABLED === "production-pilot" ? "pilot" : "test" };
   } catch (error) {
     if (error instanceof MarketingActivationError) {

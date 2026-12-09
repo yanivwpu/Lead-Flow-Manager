@@ -53,7 +53,8 @@ export function MarketingSenderSetup() {
         <p className="font-semibold">{eligibility.status === "active" ? t("marketingCompliance.status.active") :
           eligibility.status === "disabled" ? t("marketingCompliance.status.disabled") : t("marketingCompliance.status.actionRequired")}</p>
         <p>{eligibility.status === "active"
-          ? (eligibility.mode === "pilot" ? t("marketingCompliance.status.pilot") : t("marketingCompliance.status.test"))
+          ? (eligibility.mode === "production-workspace" ? t("marketingCompliance.status.productionWorkspace")
+            : eligibility.mode === "pilot" ? t("marketingCompliance.status.pilot") : t("marketingCompliance.status.test"))
           : eligibilityReason(eligibility.reason)}</p>
       </>}
     </div>
@@ -77,6 +78,7 @@ export function MarketingSenderSetup() {
       <Button disabled={!verified || saving} type="submit">{t("marketingCompliance.saveSender", "Save verified sender")}</Button>
     </form>
     {activation.data?.available && <MarketingWorkspaceControls state={activation.data}
+      productionWorkspace={eligibility?.status === "active" && eligibility.mode === "production-workspace"}
       primarySender={profiles.data?.mailboxes.find(sender => sender.primary)} />}
     {activation.isError && <p role="alert">{t("marketingCompliance.status.unavailable")}</p>}
     {status && <p role="status">{status}</p>}

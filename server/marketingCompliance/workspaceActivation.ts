@@ -1,5 +1,5 @@
 import { productionWorkspaceMarketingConfigured, readPlatformMarketingRelease, workspaceMarketingConfigured } from "./platformRelease";
-import { MARKETING_COMPLIANCE_VERSION, type MarketingAdminAudit, type MarketingAdminWorkspace, type WorkspaceMarketingState } from "@shared/marketingEligibility";
+import { MARKETING_COMPLIANCE_VERSION, PLATFORM_MARKETING_PAUSED, type MarketingAdminAudit, type MarketingAdminWorkspace, type WorkspaceMarketingState } from "@shared/marketingEligibility";
 import { sql } from "drizzle-orm";
 import { db } from "../../drizzle/db";
 import { isProspectAiPlanEligible } from "@shared/prospectAI";
@@ -257,7 +257,7 @@ export async function requireWorkspaceMarketing(executor: MarketingBoundaryExecu
   }
   const platform = productionWorkspaceMarketingConfigured() ? await readPlatformMarketingRelease(executor) : null;
   if (platform && !platform.enabled) {
-    throw new MarketingActivationError("releaseHold", "Platform marketing sending is paused.");
+    throw new MarketingActivationError("releaseHold", PLATFORM_MARKETING_PAUSED);
   }
   return { platformRevision: platform?.revision, revision: String(activation.revision), monthlyLimit: activation.monthly_limit === null ? null : Number(activation.monthly_limit) };
 }

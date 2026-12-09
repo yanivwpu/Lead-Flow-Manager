@@ -18,9 +18,10 @@ export function MarketingUsage({ usage }: { usage: WorkspaceMarketingUsage }) {
   </dl>;
 }
 
-export function MarketingWorkspaceControls({ state, primarySender }: {
+export function MarketingWorkspaceControls({ state, primarySender, productionWorkspace }: {
   state: WorkspaceMarketingState;
   primarySender?: { id: string; email: string };
+  productionWorkspace?: boolean;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -68,6 +69,7 @@ export function MarketingWorkspaceControls({ state, primarySender }: {
 
   return <div className="space-y-3 border-t pt-4">
     <p role="status" className="font-medium">{status}</p>
+    {state.status === "active" && productionWorkspace && <p className="text-sm">{t("marketingCompliance.status.productionWorkspace")}</p>}
     {!termsAvailable && <p role="alert">{t("marketingCompliance.workspace.reviewTerms")}</p>}
     {state.reason && <p className="text-sm">{state.reason === "releaseHold"
       ? t("marketingCompliance.workspace.platformPaused") : errorLabel(state.reason)}</p>}

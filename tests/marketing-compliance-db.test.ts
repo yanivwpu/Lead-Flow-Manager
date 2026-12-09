@@ -437,6 +437,7 @@ try {
   await assert.rejects(routes.withCompliantMarketingEmail(prodA,mockDispatch), /Enable marketing/);
   assert.equal((await action("put",setup,"a",activationBody)).status,200);
   await assert.rejects(routes.withCompliantMarketingEmail({...prodB,contactId:"prod-no-consent",recipients:["unknown@example.com"]},mockDispatch), /opt-in/);
+  assert.deepEqual(await routes.getMarketingEligibility("a"),{status:"active",mode:"production-workspace"});
   await routes.withCompliantMarketingEmail(prodA,mockDispatch);
   assert.equal((await action("put",platformPath,"admin",{enabled:false,reason:"emergency fixture"},{},true)).status,200);
   await assert.rejects(routes.withCompliantMarketingEmail(prodB,mockDispatch), /Platform marketing sending is paused/);
@@ -472,6 +473,36 @@ try {
 
   // Run the entire production Retry handler with real queue reads/writes.
   const queueAst = ts.createSourceFile("queue.ts",await readFile("server/prospectImport/prospectOutreachQueueService.ts","utf8"),ts.ScriptTarget.Latest,true);
+  const claimFunction = queueAst.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==="claimNextDueQueueItem")!;
+  const claimOutput = join(scratch,"claim.mjs");
+  await build({stdin:{contents:`
+    import {and,eq,lte,ne,or,sql} from 'drizzle-orm';
+    import {prospectOutreachQueueItems} from '../../shared/schema';
+    const db=globalThis.__marketingTest.db;
+    const runtimeDrain={isDraining:false};
+    const getOutreachSettings=async()=>({dailySendLimit:100,hourlySendLimit:50});
+    const isProspectOutreachQueueArmed=()=>true;
+    const resolveExecutionEntitlement=async()=>({paidAutomationAllowed:true});
+    const resolveWorkspaceTimeZone=async()=>'UTC';
+    const countProspectSentToday=()=>0;
+    const prospectBulkOutreachLog=()=>({});
+    ${claimFunction.getText(queueAst)}`,resolveDir:join(process.cwd(),"server/prospectImport"),loader:"ts"},outfile:claimOutput,bundle:true,platform:"node",format:"esm",packages:"external",plugins:[{name:"claim-fixture",setup(b){
+      b.onLoad({filter:/[/\\]drizzle[/\\]db\.ts$/},()=>({contents:"export const db=globalThis.__marketingTest.db",loader:"ts"}));
+    }}]});
+  const {claimNextDueQueueItem} = await import(pathToFileURL(claimOutput).href);
+  await pg.exec(`INSERT INTO prospect_outreach_queue_items(id,workspace_user_id,selected_channel,queue_status,scheduled_at) VALUES
+    ('claim-email','b','email','queued',now()-interval '3 hours'),
+    ('claim-sms','b','sms','queued',now()-interval '2 hours'),
+    ('claim-wa','b','whatsapp','queued',now()-interval '1 hour');
+    UPDATE marketing_platform_release SET sending_enabled=false;`);
+  process.env.MARKETING_SENDS_ENABLED = "production-workspace";
+  assert.equal((await claimNextDueQueueItem("b")).id,"claim-sms");
+  assert.equal((await claimNextDueQueueItem("b")).id,"claim-wa");
+  assert.equal((await get("prospect_outreach_queue_items","claim-email")).queue_status,"queued");
+  assert.equal(await claimNextDueQueueItem("b"),null);
+  await pg.exec("UPDATE marketing_platform_release SET sending_enabled=true");
+  assert.equal((await claimNextDueQueueItem("b")).id,"claim-email");
+  process.env.MARKETING_SENDS_ENABLED = "disabled";
   const retryFunction = queueAst.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==="retryFailedQueueItem")!;
   const retryOutput = join(scratch,"retry.mjs");
   (globalThis as any).__marketingTest.contactSuppressionState = routes.contactSuppressionState;

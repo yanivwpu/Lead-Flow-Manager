@@ -3553,6 +3553,7 @@
       "active": "Activo",
       "disabled": "Desactivado",
       "actionRequired": "Acción requerida",
+      "productionWorkspace": "El marketing del espacio de trabajo en producción está activo para destinatarios aptos con consentimiento documentado.",
       "pilot": "El correo de Prospect AI está disponible para los destinatarios aprobados del piloto. Se comprueban la campaña y el destinatario antes del envío.",
       "test": "El correo de marketing se limita al destinatario de prueba aprobado.",
       "releaseHold": "Un administrador de la plataforma debe aprobar y activar el piloto de marketing.",

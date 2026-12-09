@@ -15,7 +15,7 @@ export type MarketingBlockReason =
   | "unavailable";
 
 export type MarketingEligibility =
-  | { status: "active"; mode: "pilot" | "test" }
+  | { status: "active"; mode: "pilot" | "test" | "production-workspace" }
   | { status: "disabled" | "actionRequired"; reason: MarketingBlockReason };
 
 export type WorkspaceMarketingUsage = {
@@ -54,3 +54,5 @@ export type MarketingAdminAudit = {
   attempts: Array<{ id: string; status: string; at: string }>;
   events: Array<{ id: string; actor: string; action: string; reason: string | null; at: string }>;
 };
+
+export const PLATFORM_MARKETING_PAUSED = "Platform marketing sending is paused.";

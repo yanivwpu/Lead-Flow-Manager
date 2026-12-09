@@ -3542,6 +3542,7 @@
       "active": "Active",
       "disabled": "Disabled",
       "actionRequired": "Action Required",
+      "productionWorkspace": "Production workspace marketing is active for eligible recipients with documented consent.",
       "pilot": "Prospect AI email is available for approved pilot recipients. Campaign and recipient checks apply before delivery.",
       "test": "Marketing email is limited to the approved test recipient.",
       "releaseHold": "A platform administrator must approve and enable the marketing pilot.",

@@ -51,13 +51,14 @@ try {
         activation = {available:false};
         for (const status of [
           { status: "active", mode: "pilot" },
+          { status: "active", mode: "production-workspace" },
           { status: "disabled", reason: "releaseHold" },
           { status: "actionRequired", reason: "verifyAddress" },
         ]) {
           eligibility = status;
           const sender = renderToStaticMarkup(React.createElement(I18nextProvider,{i18n:instance},React.createElement(component,props)));
           assert(sender.includes(copy.status[status.status]));
-          assert(sender.includes(copy.status[status.mode ?? status.reason!]));
+          assert(sender.includes(copy.status[status.mode === "production-workspace" ? "productionWorkspace" : status.mode ?? status.reason!]));
         }
       }
     }
