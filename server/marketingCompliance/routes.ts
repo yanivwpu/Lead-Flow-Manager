@@ -1,11 +1,34 @@
 import { requireProspectImportAccess } from "../routes/prospectImportAccess";
-import express, { type Express } from "express";
+import express, { type Express, type Request } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "../../drizzle/db";
 import { readOptOutToken, normalizeMarketingEmail, normalizeMarketingPhone, normalizeStoredMarketingPhone, issueOptOutToken, addMarketingFooter, marketingPublicOrigin } from "./policy";
 import { suppressMarketingIdentity } from "./store";
 import { getEmailMailboxById, listEmailMailboxes } from "../emailChannel/mailboxStore";
 import { renderMarketingUnsubscribePage } from "./unsubscribePage";
+
+async function getOwnerMarketingEligibility(req: Request) {
+  const user = req.user;
+  if (!user) return { status: "actionRequired", reason: "prospectAccess" } as const;
+  const { getMarketingEligibility } = await import("./service");
+  const eligibility = await getMarketingEligibility(user.id);
+  if (eligibility.status !== "active") return eligibility;
+
+  try {
+    const { canAccessProspectWorkspaceTools, resolveProspectWorkspaceUserId } =
+      await import("../prospectImport/prospectWorkspaceScope");
+    if (await canAccessProspectWorkspaceTools({
+      userId: user.id,
+      email: user.email,
+      isAdmin: (req.session as { isAdmin?: boolean } | undefined)?.isAdmin === true,
+    }) && await resolveProspectWorkspaceUserId(user.id) === user.id) {
+      return eligibility;
+    }
+    return { status: "actionRequired", reason: "prospectAccess" } as const;
+  } catch {
+    return { status: "actionRequired", reason: "unavailable" } as const;
+  }
+}
 
 export function registerMarketingComplianceRoutes(app: Express) {
   const path = "/api/marketing/unsubscribe/:token";
@@ -52,8 +75,8 @@ export function registerMarketingComplianceRoutes(app: Express) {
       const campaignLink = rendering?.campaignLinkUrl || "";
       const preserveAuthoredUrls = rendering?.preserveAuthoredUrls !== false;
       const preview = addMarketingFooter({ text, html: renderProspectOutreachEmailHtml(text, [campaignLink], preserveAuthoredUrls), brand: sender.brand, address: sender.postal_address, url });
-      return res.json({ ...preview, subject: item.subject_snapshot, sendingDisabled: true });
-    } catch { return res.status(409).json({ error: "Recipient preview requires a verified sender address and configured unsubscribe service. Marketing remains blocked." }); }
+      return res.json({ ...preview, subject: item.subject_snapshot });
+    } catch { return res.status(409).json({ error: "Recipient preview requires a verified sender address and configured unsubscribe service." }); }
   });
   app.get("/api/marketing/contacts/:contactId/suppression", async (req, res) => {
     if (!req.user?.id) return res.status(401).json({ error: "Authentication required" });
@@ -128,11 +151,13 @@ export function registerMarketingComplianceRoutes(app: Express) {
   });
 
   app.get("/api/marketing/sender-profiles", async (req, res) => {
+    res.set("Cache-Control", "no-store");
     if (!req.user?.id) return res.status(401).json({ error: "Authentication required" });
     try {
       const result = await db.execute(sql`SELECT mailbox_id,brand,postal_address,verified_at FROM marketing_sender_profiles WHERE workspace_user_id=${req.user.id}`);
       const mailboxes = (await listEmailMailboxes(req.user.id)).map(m => ({ id: m.id, email: m.emailAddress }));
-      return res.json({ profiles: result.rows, mailboxes, sendingDisabled: true });
+      const eligibility = await getOwnerMarketingEligibility(req);
+      return res.json({ profiles: result.rows, mailboxes, eligibility });
     } catch { return res.status(503).json({ error: "Marketing sender setup is unavailable" }); }
   });
   app.put("/api/marketing/sender-profiles/:mailboxId", async (req, res) => {
@@ -148,7 +173,7 @@ export function registerMarketingComplianceRoutes(app: Express) {
       await db.execute(sql`INSERT INTO marketing_sender_profiles (workspace_user_id,mailbox_id,brand,postal_address,verified_at,verified_by)
         VALUES (${req.user.id},${mailbox.id},${brand.trim()},${postalAddress.trim()},now(),${req.user.id})
         ON CONFLICT (workspace_user_id,mailbox_id) DO UPDATE SET brand=EXCLUDED.brand,postal_address=EXCLUDED.postal_address,verified_at=now(),verified_by=EXCLUDED.verified_by`);
-      return res.json({ saved: true, sendingDisabled: true });
+      return res.json({ saved: true });
     } catch { return res.status(503).json({ error: "Sender setup could not be saved" }); }
   });
 }

@@ -2,21 +2,23 @@ import { getEmailChannelCaps } from "../emailChannel/emailChannelConfig";
 import { renderProspectOutreachEmailHtml } from "../prospectImport/prospectOutreachEmailHtml";
 import { sql } from "drizzle-orm";
 import { db } from "../../drizzle/db";
-import { addMarketingFooter, assertStagingMarketingRecipient, issueOptOutToken, marketingPublicOrigin, marketingQueueProbeRecipient, readProductionPilotConfig } from "./policy";
+import { addMarketingFooter, assertStagingMarketingRecipient, issueOptOutToken, marketingPublicOrigin, marketingQueueProbeRecipient, readProductionPilotConfig, MarketingEligibilityError } from "./policy";
+import { isEmailMailboxSyncStatusSendable } from "@shared/emailMailboxAvailability";
+import type { MarketingEligibility } from "@shared/marketingEligibility";
 import { isMarketingSuppressed, lockMarketingWorkspace } from "./store";
 
 export async function requireMarketingSender(workspace: string, mailbox: string, executor: Pick<typeof db, "execute"> = db) {
   const result = await executor.execute(sql`SELECT brand,postal_address FROM marketing_sender_profiles WHERE workspace_user_id=${workspace} AND mailbox_id=${mailbox} AND verified_at IS NOT NULL`);
   const profile = result.rows[0] as { brand: string; postal_address: string } | undefined;
-  if (!profile) throw new Error("Marketing blocked: verify this sender's physical mailing address in Settings → Marketing sender setup.");
+  if (!profile) throw new MarketingEligibilityError("verifyAddress", "Marketing blocked: verify this sender's physical mailing address in Settings → Marketing sender setup.");
   return profile;
 }
 export async function assertMarketingQueueSetup(workspace: string) {
   // Resolve the sender first: production acceptance requires an exact mailbox
   // and workspace match. An unrelated user's queue cannot be started.
-  const result = await db.execute(sql`SELECT id FROM email_mailboxes WHERE workspace_user_id=${workspace} AND is_primary=true LIMIT 1`);
+  const result = await db.execute(sql`SELECT id,sync_status FROM email_mailboxes WHERE workspace_user_id=${workspace} AND is_primary=true LIMIT 1`);
   const mailbox = result.rows[0]?.id;
-  if (!mailbox) throw new Error("Marketing blocked: connect a sender mailbox first.");
+  if (!mailbox) throw new MarketingEligibilityError("connectMailbox", "Marketing blocked: connect a sender mailbox first.");
   const probe = marketingQueueProbeRecipient();
   assertStagingMarketingRecipient(
     [probe], process.env,
@@ -26,22 +28,44 @@ export async function assertMarketingQueueSetup(workspace: string) {
   // campaigns. Each queued identity must exactly match the approved list.
   if (process.env.MARKETING_SENDS_ENABLED === "production-pilot") {
     const pilot = readProductionPilotConfig();
-    const pending = await db.execute(sql`SELECT contact_id,recipient_identity_normalized
-      FROM prospect_outreach_queue_items
-      WHERE workspace_user_id=${workspace}
-      AND queue_status IN ('queued','paused','sending') LIMIT 50`);
-    const invalid = pending.rows.some(row =>
-      !pilot.recipients.some(allowed =>
-        allowed.contactId === String(row.contact_id) &&
-        allowed.email === String(row.recipient_identity_normalized || "").trim().toLowerCase()
-      )
-    );
-    if (invalid) throw new Error("Pilot start blocked: review and remove all non-pilot queued items first");
+    const approved = sql.join(pilot.recipients.map(({ contactId, email }) =>
+      sql`(${contactId}::text,${email}::text)`), sql`,`);
+    const pending = await db.execute(sql`SELECT 1 FROM prospect_outreach_queue_items AS item
+      WHERE item.workspace_user_id=${workspace}
+      AND item.queue_status IN ('queued','paused','sending')
+      AND NOT EXISTS (
+        SELECT 1 FROM (VALUES ${approved}) AS allowed(contact_id,email)
+        WHERE allowed.contact_id=item.contact_id
+        AND allowed.email=lower(trim(item.recipient_identity_normalized))
+      ) LIMIT 1`);
+    if (pending.rows.length) throw new MarketingEligibilityError("reviewQueue", "Pilot start blocked: review and remove all non-pilot queued items first");
   }
-  marketingPublicOrigin();
-  issueOptOutToken({ workspace, email: probe });
+  try {
+    marketingPublicOrigin();
+    issueOptOutToken({ workspace, email: probe });
+  } catch {
+    throw new MarketingEligibilityError("unsubscribeSetup", "Marketing blocked: configure the unsubscribe service.");
+  }
   await requireMarketingSender(workspace, String(mailbox));
+  if (!isEmailMailboxSyncStatusSendable(String(result.rows[0].sync_status))) {
+    throw new MarketingEligibilityError("reconnectMailbox", "Marketing blocked: reconnect the primary sender mailbox.");
+  }
 }
+/** Read-only queue preflight. Live provider health and recipient checks still run at send time. */
+export async function getMarketingEligibility(workspace: string): Promise<MarketingEligibility> {
+  try {
+    await assertMarketingQueueSetup(workspace);
+    return { status: "active", mode: process.env.MARKETING_SENDS_ENABLED === "production-pilot" ? "pilot" : "test" };
+  } catch (error) {
+    if (!(error instanceof MarketingEligibilityError)) {
+      return { status: "actionRequired", reason: "unavailable" };
+    }
+    const { reason } = error;
+    const disabled = reason === "releaseHold" || reason === "workspaceRestricted";
+    return { status: disabled ? "disabled" : "actionRequired", reason };
+  }
+}
+
 export async function withCompliantMarketingEmail<T>(input: {
   workspace: string; mailbox: string; contactId?: string; recipients: string[]; text: string; html?: string | null;
 }, send: (message: { text: string; html: string; unsubscribeUrl: string; onDispatch: () => void }) => Promise<T>): Promise<T> {

@@ -15,7 +15,7 @@ const db = drizzle(pg);
 await mkdir("work", { recursive: true });
 const scratch = await mkdtemp(join(process.cwd(), "work", "marketing-db-"));
 try {
-  await pg.exec("CREATE TABLE users(id varchar PRIMARY KEY); CREATE TABLE prospect_outreach_settings(workspace_user_id varchar PRIMARY KEY,outreach_instructions jsonb); CREATE TABLE email_mailboxes(id varchar PRIMARY KEY,workspace_user_id varchar,messages_sent_today integer,messages_sent_hour integer,send_count_day_key text,send_count_hour_key text); CREATE FUNCTION pg_advisory_xact_lock(bigint) RETURNS int LANGUAGE SQL AS 'SELECT 1'; INSERT INTO users VALUES ('a'),('b');");
+  await pg.exec("CREATE TABLE users(id varchar PRIMARY KEY); CREATE TABLE prospect_outreach_settings(workspace_user_id varchar PRIMARY KEY,outreach_instructions jsonb); CREATE TABLE email_mailboxes(id varchar PRIMARY KEY,workspace_user_id varchar,is_primary boolean DEFAULT true,sync_status text DEFAULT 'connected',messages_sent_today integer,messages_sent_hour integer,send_count_day_key text,send_count_hour_key text); CREATE FUNCTION pg_advisory_xact_lock(bigint) RETURNS int LANGUAGE SQL AS 'SELECT 1'; INSERT INTO users VALUES ('a'),('b');");
   for (const table of [chats, dripEnrollments, contacts, prospectIntelligence, prospectOutreachQueueItems, flowJobs, noReplyJobs, automationTimerJobs, campaignEnrollments]) {
     const config = getTableConfig(table);
     await pg.exec(`CREATE TABLE ${config.name} (${config.columns.map(c => `"${c.name}" ${c.getSQLType()}`).join(",")})`);
@@ -226,6 +226,7 @@ try {
   await assert.rejects(routes.withCompliantMarketingEmail(marketing, send), /physical mailing address/);
   assert.equal(sent,0);
   await pg.exec("INSERT INTO email_mailboxes(id,workspace_user_id) VALUES ('m1','a'); INSERT INTO marketing_sender_profiles VALUES ('a','m1','Sender','123 Test Road',now(),'a')");
+  assert.deepEqual(await routes.getMarketingEligibility("a"), {status:"active",mode:"test"});
   await assert.rejects(routes.withCompliantMarketingEmail(marketing, message => routes.gmailEmailProvider.sendNewEmail({accessToken:"fake",from:"sender@example.com",payload:{mailboxId:"m1",to:["allowed@example.com"],subject:"Bad\nHeader"},textBody:message.text,htmlBody:message.html,onDispatch:message.onDispatch})), /Unsafe email header/);
   await routes.withCompliantMarketingEmail(marketing, send);
   assert.equal(sent,1);
@@ -244,6 +245,31 @@ try {
   process.env.NODE_ENV="production";
   await assert.rejects(routes.withCompliantMarketingEmail(marketing, send), /disabled/);
   assert.equal(sent,1);
+  assert.deepEqual(await routes.getMarketingEligibility("a"), {status:"disabled",reason:"releaseHold"});
+  process.env.APP_ENV = "production";
+  process.env.MARKETING_SENDS_ENABLED = "production-pilot";
+  assert.deepEqual(await routes.getMarketingEligibility("a"), {status:"actionRequired",reason:"pilotSetup"});
+  process.env.MARKETING_PILOT_WORKSPACE_ID = "a";
+  process.env.MARKETING_PILOT_MAILBOX_ID = "m1";
+  process.env.MARKETING_PILOT_EXPIRES_AT = new Date(Date.now() + 3_600_000).toISOString();
+  process.env.MARKETING_PILOT_CONTACTS_JSON = JSON.stringify([{contactId:"approved_contact",email:"pilot@example.com"}]);
+  await pg.exec("INSERT INTO email_mailboxes(id,workspace_user_id) VALUES ('other','b')");
+  assert.deepEqual(await routes.getMarketingEligibility("b"), {status:"disabled",reason:"workspaceRestricted"});
+  assert.deepEqual(await routes.getMarketingEligibility("a"), {status:"active",mode:"pilot"});
+  await pg.exec("INSERT INTO prospect_outreach_queue_items(id,workspace_user_id,contact_id,recipient_identity_normalized,queue_status) VALUES ('off-pilot','a','approved_contact','wrong@example.com','paused')");
+  assert.deepEqual(await routes.getMarketingEligibility("a"), {status:"actionRequired",reason:"reviewQueue"});
+  await assert.rejects(routes.assertMarketingQueueSetup("a"), /non-pilot queued items/);
+  await pg.exec("DELETE FROM prospect_outreach_queue_items WHERE id='off-pilot'");
+  const pilot = {...marketing, contactId:"approved_contact", recipients:["pilot@example.com"]};
+  await assert.rejects(routes.withCompliantMarketingEmail({...pilot, contactId:"wrong_contact"}, send), /not reviewed/);
+  await assert.rejects(routes.withCompliantMarketingEmail({...pilot, workspace:"b", mailbox:"other"}, send), /unapproved workspace/);
+  await routes.withCompliantMarketingEmail(pilot, send);
+  assert.equal(sent,2);
+  process.env.MARKETING_PILOT_EXPIRES_AT = new Date(Date.now() - 1).toISOString();
+  assert.deepEqual(await routes.getMarketingEligibility("a"), {status:"actionRequired",reason:"pilotSetup"});
+  await assert.rejects(routes.withCompliantMarketingEmail(pilot, send), /expiry/);
+  assert.equal(sent,2);
+
   // Run the entire production Retry handler with real queue reads/writes.
   const queueAst = ts.createSourceFile("queue.ts",await readFile("server/prospectImport/prospectOutreachQueueService.ts","utf8"),ts.ScriptTarget.Latest,true);
   const retryFunction = queueAst.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==="retryFailedQueueItem")!;

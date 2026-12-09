@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { MarketingEligibility } from "@shared/marketingEligibility";
 import { Button } from "@/components/ui/button";
 
 export function MarketingSenderSetup() {
@@ -12,22 +13,32 @@ export function MarketingSenderSetup() {
   const [verified, setVerified] = useState(false);
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
-  const profiles = useQuery({ queryKey: ["marketing-sender-profiles"], queryFn: async () => {
+  const profiles = useQuery({ queryKey: ["marketing-sender-profiles"], refetchInterval: 30_000, queryFn: async () => {
     const response = await fetch("/api/marketing/sender-profiles", { credentials: "include" });
     if (!response.ok) throw new Error(t("marketingCompliance.senderUnavailable", "Sender setup is unavailable"));
-    return response.json() as Promise<{ mailboxes: Array<{ id: string; email: string }>; profiles: Array<{ mailbox_id: string; brand: string; postal_address: string; verified_at: string }> }>;
+    return response.json() as Promise<{ eligibility: MarketingEligibility; mailboxes: Array<{ id: string; email: string }>; profiles: Array<{ mailbox_id: string; brand: string; postal_address: string; verified_at: string }> }>;
   }});
+  const eligibility = profiles.isError
+    ? { status: "actionRequired", reason: "unavailable" } as const
+    : profiles.data?.eligibility;
   return <section lang={i18n.resolvedLanguage || i18n.language || "en"} dir={i18n.dir?.() || ((i18n.resolvedLanguage || i18n.language || "en").startsWith("he") ? "rtl" : "ltr")} className="rounded-xl border border-gray-200 bg-white p-4 space-y-3" aria-label={t("marketingCompliance.senderTitle", "Marketing sender setup")}>
     <h2 className="text-lg font-semibold">{t("marketingCompliance.senderTitle", "Marketing sender setup")}</h2>
-    <p>{t("marketingCompliance.senderHold", "Marketing sending is disabled pending staging acceptance and release approval. Each connected sender must have its own verified physical mailing address. Use the independent sender’s address.")}</p>
+    <div role="status">
+      {eligibility && <>
+        <p className="font-semibold">{t(`marketingCompliance.status.${eligibility.status}`)}</p>
+        <p>{t(eligibility.status === "active"
+          ? `marketingCompliance.status.${eligibility.mode}`
+          : `marketingCompliance.status.${eligibility.reason}`)}</p>
+      </>}
+    </div>
+    <p>{t("marketingCompliance.senderInstructions")}</p>
     {profiles.data?.profiles?.map(p => <p key={p.mailbox_id}>{p.brand} · {p.postal_address} · {t("marketingCompliance.verified", "Verified")} {new Date(p.verified_at).toLocaleDateString()}</p>)}
     <form className="space-y-3" onSubmit={async event => {
       event.preventDefault(); setSaving(true); setStatus("");
       try {
         const response = await fetch(`/api/marketing/sender-profiles/${encodeURIComponent(mailbox)}`, { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brand, postalAddress: address, verified }) });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || t("marketingCompliance.saveError", "Unable to save"));
-        setStatus(t("marketingCompliance.saved", "Sender address saved. Marketing sending remains disabled."));
+        if (!response.ok) throw new Error(t("marketingCompliance.saveError", "Unable to save"));
+        setStatus(t("marketingCompliance.saved", "Sender address saved."));
         await queryClient.invalidateQueries({ queryKey: ["marketing-preview"] });
         await profiles.refetch();
       } catch (error) { setStatus(error instanceof Error ? error.message : t("marketingCompliance.saveError", "Unable to save")); }
@@ -39,6 +50,6 @@ export function MarketingSenderSetup() {
       <label className="block"><input type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} /> {t("marketingCompliance.attestation", "I verified that this is the sender’s current physical mailing address.")}</label>
       <Button disabled={!verified || saving} type="submit">{t("marketingCompliance.saveSender", "Save verified sender")}</Button>
     </form>
-    {(status || profiles.isError) && <p role="status">{status || t("marketingCompliance.senderUnavailableHold", "Sender setup is unavailable. Marketing remains blocked.")}</p>}
+    {status && <p role="status">{status}</p>}
   </section>;
 }

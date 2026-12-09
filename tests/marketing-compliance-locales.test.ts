@@ -11,10 +11,12 @@ import { join } from "node:path";
 await mkdir("work",{recursive:true});
 const scratch = await mkdtemp(join(process.cwd(),"work","marketing-locales-"));
 try {
+  let eligibility: {status: string; reason?: string; mode?: string};
+  (globalThis as any).marketingEligibilityFixture = () => eligibility;
   const outfile = join(scratch,"controls.mjs");
   await build({stdin:{contents:'export {MarketingSenderSetup} from "./client/src/components/settings/MarketingSenderSetup"; export {MarketingEmailPreview} from "./client/src/components/settings/MarketingEmailPreview"; export {ContactSuppressionStatus} from "./client/src/components/ContactSuppressionStatus";',resolveDir:process.cwd(),loader:"tsx"},outfile,bundle:true,platform:"node",format:"esm",packages:"external",jsx:"automatic",plugins:[{name:"no-network-query",setup(b){
     b.onResolve({filter:/^@tanstack\/react-query$/},()=>({path:"query",namespace:"fixture"}));
-    b.onLoad({filter:/.*/,namespace:"fixture"},()=>({loader:"js",contents:`export const useQueryClient=()=>({invalidateQueries(){}});export const useMutation=()=>({isPending:false});export const useQuery=({queryKey})=>({isPending:false,isFetching:false,data:queryKey[0]==='marketing-preview'?{subject:'שלום <script>',text:'Hola שלום https://example.com',html:'<p dir="rtl">שלום</p>'}:queryKey[0]==='marketing-sender-profiles'?{profiles:[],mailboxes:[{id:'m',email:'sender@example.com'}]}:{canSuppress:true,history:[]}});` }));
+    b.onLoad({filter:/.*/,namespace:"fixture"},()=>({loader:"js",contents:`export const useQueryClient=()=>({invalidateQueries(){}});export const useMutation=()=>({isPending:false});export const useQuery=({queryKey})=>({isPending:false,isFetching:false,data:queryKey[0]==='marketing-preview'?{subject:'שלום <script>',text:'Hola שלום https://example.com',html:'<p dir="rtl">שלום</p>'}:queryKey[0]==='marketing-sender-profiles'?{eligibility:globalThis.marketingEligibilityFixture(),profiles:[],mailboxes:[{id:'m',email:'sender@example.com'}]}:{canSuppress:true,history:[]}});` }));
   }}]});
   const controls = await import(pathToFileURL(outfile).href);
   const resources = Object.fromEntries(await Promise.all(["en","es","he"].map(async lang=>[lang,{translation:JSON.parse(await readFile(`client/src/locales/${lang}.json`,"utf8"))}])));
@@ -30,7 +32,18 @@ try {
       assert(html.includes(copy[key]),`${lang}: ${key}`);
       assert(!html.includes('marketingCompliance.'));
       if(key==='previewTitle') {assert(html.includes('sandbox=""'));assert(html.includes('dir="auto"'));assert(!html.includes('<script>'));}
-      if(key==='senderTitle') assert(html.includes(copy.senderHold));
+      if (key === "senderTitle") {
+        for (const status of [
+          { status: "active", mode: "pilot" },
+          { status: "disabled", reason: "releaseHold" },
+          { status: "actionRequired", reason: "verifyAddress" },
+        ]) {
+          eligibility = status;
+          const sender = renderToStaticMarkup(React.createElement(I18nextProvider,{i18n:instance},React.createElement(component,props)));
+          assert(sender.includes(copy.status[status.status]));
+          assert(sender.includes(copy.status[status.mode ?? status.reason!]));
+        }
+      }
     }
   }
   console.log("ok - actual English, Spanish and Hebrew RTL sender, suppression and safe recipient-preview controls");
