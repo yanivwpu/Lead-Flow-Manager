@@ -3,7 +3,7 @@ import { readExplicitPoolBudget } from "@shared/inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
 import { findExplicitBudgetAmount } from "@shared/inventory/sheetsMatchPrice";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
-import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, isContextualHousingCandidate, normalizeHousingBedroomCounts, normalizeHousingMinimumArea, renewedHousingSearchArea, statedPoolPreference } from "@shared/rgeWhatsAppReplyPolicy";
+import { canInterpretHousingContinuation, classifyRgeWhatsAppTurn, fairHousingConcern, housingLanguage, isContextualHousingCandidate, normalizeHousingBedroomCounts, normalizeHousingMinimumArea, renewedHousingSearchArea, statedPoolPreference } from "@shared/rgeWhatsAppReplyPolicy";
 import type { Message } from "@shared/schema";
 import { findW2BudgetAmount, getW2QualificationLanguage } from "./w2QualificationLanguage";
 import { RGE_WHATSAPP_REPLY_JOB } from "./rgeWhatsAppOutbox";
@@ -102,7 +102,10 @@ const INTERVENING_CUSTOMER_HISTORY_LIMIT = 6;
 
 export function housingContinuationAnchor(rows: Message[], epoch: number,
   onRejection?: (reason: string, row?: Message) => void) {
-  const reject = (reason: string, row?: Message) => { onRejection?.(reason, row); };
+  const reject = (reason: string, row?: Message) => {
+    onRejection?.(reason, row);
+    return undefined;
+  };
   const inbound = rows.at(-1);
   if (!inbound?.createdAt || !canInterpretHousingContinuation(inbound.content ?? "")) return reject("inbound_ineligible", inbound);
 
@@ -160,32 +163,30 @@ export function housingNameAcknowledgment(
   }[anchor.context.locale];
 }
 
-/** Recognize direct recall questions, without treating third-party identity or unrelated requests as housing intent. */
-export function housingNameRecallRequest(inquiry: string) {
-  const text = inquiry.normalize("NFKC").trim();
-  const name = /^(?:(?:do you|can you) (?:remember|recall) my (?:preferred )?name|what(?:['’]s| is) my (?:preferred )?name|¿?(?:recuerdas|sabes) (?:mi nombre|cómo me llamo)|(?:אתה |את |האם )?זוכר(?:ת)? (?:את שמי|איך קוראים לי))(?=$|[?.!, ]| ו)/iu.exec(text);
-  if (!name) return;
-  const rest = text.slice(name[0].length).trim().replace(/[?.!]+$/u, "").trim();
-  if (!rest) return "name";
-  if (/^,? *(?:and (?:what (?:kind|type) of (?:property|home|house) (?:i['’]m|i am) looking for|what (?:i['’]m|i am) looking for|my (?:property|housing|search) (?:criteria|preferences))|y (?:qu[eé] (?:tipo de )?(?:propiedad|casa|vivienda) busco|mis preferencias de b[uú]squeda)|ו(?:איזה נכס אני מחפש(?:ת)?|מה אני מחפש(?:ת)?))$/iu.test(rest)) {
-    return "name_and_search";
-  }
-}
+export type HousingRecallTopic = "name" | "search" | "name_and_search";
 
-export function housingNameRecallContext(
+export function housingRecallContext(
   anchor: ReturnType<typeof housingContinuationAnchor>,
   inquiry: string,
+  request: HousingRecallTopic,
 ) {
-  const request = housingNameRecallRequest(inquiry);
   const meta = anchor?.reply.generationMeta as { pendingRealtorRequestId?: string; realtorHandoff?: unknown } | null;
-  if (!request || !anchor || anchor.unansweredCount || meta?.pendingRealtorRequestId || meta?.realtorHandoff ||
-      !["buyer", "rental", "housing_search"].includes(anchor.context.kind) || fairHousingConcern(inquiry)) return;
-  return { request, context: anchor.context };
+  if (!anchor || anchor.unansweredCount || meta?.pendingRealtorRequestId || meta?.realtorHandoff ||
+      !["buyer", "rental", "housing_search"].includes(anchor.context.kind) ||
+      !canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
+  // Read-back is scoped to the current verified conversation. For identity,
+  // also require a literal indication of the customer's own name in this turn.
+  if (request !== "search" &&
+      !/\b(?:my (?:preferred |first |full )?name|what (?:do|did|would|should) you call me|what name (?:do|did) you (?:have|save|use) for me|mi nombre|c[oó]mo me llamo)\b|(?:את )?שמי|השם שלי|איך קוראים לי/iu.test(inquiry.normalize("NFKC"))) return;
+  return {
+    request,
+    context: { ...anchor.context, locale: housingLanguage(inquiry) },
+  };
 }
 
-export function renderHousingNameRecall(request: NonNullable<ReturnType<typeof housingNameRecallRequest>>,
+export function renderHousingRecall(request: HousingRecallTopic,
   { locale, kind, criteria }: HousingContext, name: string | null) {
-  const identity = name ? {
+  const identity = request === "search" ? "" : name ? {
     en: `Yes, I have your name as ${name}.`, es: `Sí, tengo tu nombre como ${name}.`, he: `כן, השם ששמור אצלי הוא ${name}.`,
   }[locale] : {
     en: "I don’t have a confirmed preferred name for you yet.",
@@ -201,22 +202,23 @@ export function renderHousingNameRecall(request: NonNullable<ReturnType<typeof h
     land: { en: "land", es: "terreno", he: "מגרש" },
   } as const;
   const propertyType = typeNames[criteria.propertyType as keyof typeof typeNames]?.[locale];
-  const { geography, size, budget, pool } = criteria;
+  const { geography, size, bathrooms, budget, pool, timing } = criteria;
   const details = {
-    en: [[propertyType, geography && `in ${geography}`].filter(Boolean).join(" "), size && `${size} bedrooms`, pool === "required" && "a pool", pool === "preferred" && "preferably with a pool",
-      pool === "excluded" && "no pool", budget && `a budget of ${budget}`],
-    es: [[propertyType, geography && `en ${geography}`].filter(Boolean).join(" "), size && `${size} dormitorios`, pool === "required" && "piscina", pool === "preferred" && "preferiblemente con piscina",
-      pool === "excluded" && "sin piscina", budget && `un presupuesto de ${budget}`],
-    he: [[propertyType, geography && `באזור ${geography}`].filter(Boolean).join(" "), size && `${size} חדרי שינה`, pool === "required" && "בריכה", pool === "preferred" && "עדיפות לבריכה",
-      pool === "excluded" && "בלי בריכה", budget && `תקציב של ${budget}`],
+    en: [[propertyType, geography && `in ${geography}`].filter(Boolean).join(" "), size && `${size} bedrooms`, bathrooms && `${bathrooms} bathrooms`, pool === "required" && "a pool", pool === "preferred" && "preferably with a pool",
+      pool === "excluded" && "no pool", budget && `a budget of ${budget}`, timing && `timing: ${timing}`],
+    es: [[propertyType, geography && `en ${geography}`].filter(Boolean).join(" "), size && `${size} dormitorios`, bathrooms && `${bathrooms} baños`, pool === "required" && "piscina", pool === "preferred" && "preferiblemente con piscina",
+      pool === "excluded" && "sin piscina", budget && `un presupuesto de ${budget}`, timing && `plazo: ${timing}`],
+    he: [[propertyType, geography && `באזור ${geography}`].filter(Boolean).join(" "), size && `${size} חדרי שינה`, bathrooms && `${bathrooms} חדרי רחצה`, pool === "required" && "בריכה", pool === "preferred" && "עדיפות לבריכה",
+      pool === "excluded" && "בלי בריכה", budget && `תקציב של ${budget}`, timing && `מועד: ${timing}`],
   }[locale].filter((value): value is string => Boolean(value));
-  if (!details.length) return identity + " " + {
+  const prefix = identity ? identity + " " : "";
+  if (!details.length) return prefix + {
     en: "I don’t have specific property criteria confirmed yet.",
     es: "Aún no tengo criterios específicos confirmados para la búsqueda.",
     he: "עדיין אין לי פרטים מאומתים על הנכס הרצוי.",
   }[locale];
   const summary = new Intl.ListFormat(locale).format(details);
-  return identity + " " + {
+  return prefix + {
     en: `Here’s what I have for your ${kind === "buyer" ? "home purchase" : kind === "rental" ? "rental" : "property"} search: ${summary}.`,
     es: `Estos son los criterios de tu búsqueda${kind === "buyer" ? " de compra" : kind === "rental" ? " de alquiler" : ""}: ${summary}.`,
     he: `אלה הפרטים ששמורים לחיפוש${kind === "buyer" ? " לקנייה" : kind === "rental" ? " להשכרה" : ""}: ${summary}.`,

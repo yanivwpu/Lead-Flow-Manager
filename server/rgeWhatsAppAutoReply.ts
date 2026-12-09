@@ -25,11 +25,12 @@ import { coordinatedSend, replyState, InboxCoordinationError } from "./inboxSend
 import { contactHasDoNotContact, withAutomationSendGuard } from "./automationSendGuard";
 import { evaluateFullAutoSend, businessKnowledgeFromAiRecord } from "./aiAutoSendGate";
 import { hasInboxHumanTyping, notifyUser } from "./presence";
+import { assertQaPhoneRecipient } from "./rgeQaRecipientGuard";
 import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
-import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, housingNameRecallContext, renderHousingApprovalReply, renderHousingNameRecall, isHousingAvailabilityFollowUp, recoverHousingContinuation, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp } from "./rgeWhatsAppConversation";
+import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, housingRecallContext, renderHousingApprovalReply, renderHousingRecall, isHousingAvailabilityFollowUp, recoverHousingContinuation, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp, type HousingContext } from "./rgeWhatsAppConversation";
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
@@ -162,8 +163,13 @@ const housingIntentResponse = z.object({
 
 const evidenceSpan = z.string().trim().min(1).max(120);
 const optionalHandoffEvidence = z.string().trim().max(120).nullish().transform(value => value || undefined);
+const recallResponse = z.object({
+  decision: z.literal("recall"), topic: z.enum(["name", "search", "name_and_search"]),
+}).strict();
+const holdResponse = z.object({ decision: z.literal("hold") }).strict();
 const continuationResponse = z.discriminatedUnion("decision", [
-  z.object({ decision: z.literal("hold") }).strict(),
+  holdResponse,
+  recallResponse,
   z.object({
     decision: z.literal("continue"),
     answersQuestion: z.boolean().default(false),
@@ -188,8 +194,9 @@ async function interpretHousingContinuation(inquiry: string, anchor: NonNullable
       ...(propertyBatch ? [
         "Classify the latest message using the recent delivered shortlist. If it relates to that real estate search, return decision continue and set propertyIntent to exactly one of more_options, pool, showing, or other. If it is personal, mixed-topic, unsafe, or unclear, return decision hold.",
         "Use more_options when the customer wants to see, find, or learn what other or similar options are available, or rejects a recommendation while leaving the search open. These are inventory requests even without a property noun, new criteria, or transaction keyword. Distinguish a request for alternatives from a question about general market trends. Apply the same meaning in English, Spanish, and Hebrew.",
-        "Use pool when the customer asks which of the delivered options has a pool. Use empty updates for a question about a listed feature. Use showing for interest in seeing listed properties or for selecting from the shortlist. For showing, copy only the literal property reference into propertyReference when supplied, and omit that field for general interest or pronouns like it. Leave handoffEvidence and preferredContactTime empty for these showing reactions. Do not change any saved criteria for showing interest. Use other for other clearly real estate continuations. The propertyIntent field determines the action for this batch. A repeated showing response still answers the persisted showing question when previous unanswered turns were also showing responses. Never carry an affirmation across a personal topic change.",
+        "Use pool when the customer asks which of the delivered options has a pool. Use empty updates for a question about a listed feature. Use showing for interest in seeing listed properties or for selecting from the shortlist. For showing, copy only the literal property reference into propertyReference when supplied, and omit that field for general interest or pronouns like it. Leave handoffEvidence and preferredContactTime empty for these showing reactions. Do not change any saved criteria for showing interest. Use other for other clearly real estate continuations. Read-back requests use decision recall instead of propertyIntent. The propertyIntent field determines the action for this batch. A repeated showing response still answers the persisted showing question when previous unanswered turns were also showing responses. Never carry an affirmation across a personal topic change.",
       ] : []),
+      "First decide whether the latest message is requesting a read-back of this customer's own saved name or their established property search. A request to summarize their search, recap preferences, or pick up where the conversation left off can be a read-back without real estate keywords. Return exactly {decision: 'recall', topic: 'name' | 'search' | 'name_and_search'} with no other fields. Select name only when the customer asks for their own name, search only for their property search or a recap of the established conversation, and name_and_search only when both are requested in the latest message. Never choose recall for someone else's identity, an unrelated or mixed request, secrets, an ambiguous fragment, a change to preferences, or a request for new options. Prior turns tell you what the search refers to; do not copy an earlier request into this turn. Do not return memory values or compose the response.",
       "Continue for relevant turns across this real estate journey, including qualification, availability, market questions, showing logistics, financing basics, transaction steps, documents, concerns, clarification, and a courteous closing. General questions can be answered within scope even when the exact market data, requirements, or advice need a human. Prior context does not make a personal, unrelated, mixed-topic, discriminatory, unsafe or ambiguous message eligible. A bare yes needs a clear preceding question it can answer. For unrelated or unclear messages return JSON with decision hold.",
       "If the customer asks for help or contact from the Realtor or asks to arrange a specific appointment, return continue with handoffEvidence copied verbatim from that request. A question about when the Realtor could contact them is a contact request. If the request includes the customer’s preferred time, copy it into preferredContactTime. Do not use handoffEvidence for questions about the general process or for unrelated uses of a word such as agent. For general questions and closings use journey with one of market, showing, financing, process, documents, concern, closing.",
       ...(awaitingPreferredTime ? ["A delivered reply in this verified conversation asked which times work for the customer to speak with the Realtor. A literal day, date, time, time range, or a statement of flexibility offered in answer to that question is a valid real estate continuation. Return continue with preferredContactTime copied verbatim from the latest message. Never infer availability from a bare yes, a request about a different topic, or a suggestion to call someone else. Omit preferredContactTime if the customer gives no preference."] : []),
@@ -200,9 +207,9 @@ async function interpretHousingContinuation(inquiry: string, anchor: NonNullable
         "Resolve implicit references using the immediately preceding housing exchange. A customer asking whether anything is available right after discussing this search is asking about housing inventory. Set availabilityRequest true when the customer asks for listings, suitable options, or help finding a property, even if no criteria changed. Use the actual preceding property search to resolve what they want help finding. Do not require a new transaction keyword.",
       ] : []),
       "A short affirmative reply to a single yes/no housing question is a valid confirmation. For example, for a delivered question confirming a known selling timeframe followed by a simple yes, continue with answersQuestion true, availabilityRequest false, and empty updates. An affirmation to an open-ended question does not supply an answer.",
-      "For a verified continuation return JSON with decision continue, answersQuestion (boolean), availabilityRequest (boolean), and updates (object). Include every changed or newly supplied objective detail. Allowed keys are transaction, geography, budget, budgetCondition, timing, size, propertyType and pool. Every value must be an exact substring of the latest customer message. For transaction copy only the literal buy or rent verb when the customer explicitly states their own intended transaction. Omit it for hypotheticals, negations or other people’s intentions. For pool use an object with evidence (exact substring) and preference (required, preferred, or excluded). Use preferred for a stated preference that is not a requirement. If the budget only applies under a condition, include the exact conditional phrase as budgetCondition and do not turn that condition into an unconditional property requirement. Never infer a fact from a bare confirmation. Omit absent keys. Do not write a reply.",
+      "For verified continuations other than recall, return JSON with decision continue, answersQuestion (boolean), availabilityRequest (boolean), and updates (object). Include every changed or newly supplied objective detail. Allowed keys are transaction, geography, budget, budgetCondition, timing, size, propertyType and pool. Every value must be an exact substring of the latest customer message. For transaction copy only the literal buy or rent verb when the customer explicitly states their own intended transaction. Omit it for hypotheticals, negations or other people’s intentions. For pool use an object with evidence (exact substring) and preference (required, preferred, or excluded). Use preferred for a stated preference that is not a requirement. If the budget only applies under a condition, include the exact conditional phrase as budgetCondition and do not turn that condition into an unconditional property requirement. Never infer a fact from a bare confirmation. Omit absent keys. Do not write a reply.",
       "Copy evidence verbatim from the latest message in its original language. Do not translate it, add thousands separators, expand abbreviations, or copy old criteria from the conversation.",
-      ...(retry ? ["The previous interpretation could not be validated. Return valid JSON and only verbatim spans for updates you can point to in the latest message."] : []),
+      ...(retry ? ["The previous interpretation could not be validated. Return one JSON object for exactly one decision. For recall use only decision and topic. For continue copy verbatim evidence for updates."] : []),
     ].join("\n") },
     { role: "user", content: JSON.stringify({
       inquiry, deliveredReply: anchor.reply.content?.slice(0, 600), verifiedConversation: anchor.history,
@@ -211,6 +218,20 @@ async function interpretHousingContinuation(inquiry: string, anchor: NonNullable
     }) },
   ], { jsonMode: true, maxTokens: 350, timeoutMs: 10_000, logErrors: false }).catch(() => null);
   const result = validateRgeModelOutput(output, continuationResponse);
+  if (result.data?.decision === "recall") {
+    // The context interpreter may carry a previously requested topic forward.
+    // Verify which subjects this turn asks to read back without exposing
+    // previous requests, saved values, or the proposed classification.
+    const output = await aiProvider.complete("automation", [
+      { role: "system", content: "Scope a read-back request in an already verified property conversation. Use only the latest customer message. Return one JSON object, exactly {decision:'recall',topic:'name'|'search'|'name_and_search'}, or {decision:'hold'}. The preceding exchange has already been verified as a property search. If the message asks for a recap of earlier discussion or to be reminded of the last point in this conversation without naming another subject, select search. Name means their own saved name. Select both only when both are requested in this message. Hold third-party information, mixed or unrelated questions, secrets, requests for new actions, and unclear messages. Do not supply a name or any other data." },
+      { role: "user", content: JSON.stringify({ inquiry }) },
+    ], { jsonMode: true, maxTokens: 80, timeoutMs: 10_000, logErrors: false }).catch(() => null);
+    const scoped = validateRgeModelOutput(output, z.discriminatedUnion("decision", [holdResponse, recallResponse]));
+    if (scoped.data?.decision === "recall" && !housingRecallContext(anchor, inquiry, scoped.data.topic)) {
+      return { failure: "unsupported_evidence", data: undefined } as const;
+    }
+    return scoped;
+  }
   if (propertyBatch && result.data?.decision === "continue" &&
       (!result.data.propertyIntent || (result.data.propertyReference &&
         (result.data.propertyIntent !== "showing" || !inquiry.normalize("NFKC").toLowerCase()
@@ -239,6 +260,17 @@ function readRealtorHandoff(message: { generationMeta: unknown } | undefined): R
   return typeof data?.requestId === "string" && typeof data.generationEpoch === "number" ? data : undefined;
 }
 
+type RecallPreview = (result: { outcome: "ready"; draft: string } | { outcome: "held"; reason: string }) => void;
+
+export async function previewRgeWhatsAppRecall(job: AutomationTimerJob, preview: RecallPreview) {
+  const noDelivery = async (): Promise<never> => { throw new Error("recall_preview_cannot_deliver"); };
+  await processRgeWhatsAppReply(job, {
+    readReplyState: replyState, humanTyping: hasInboxHumanTyping, loadRapport: loadCustomerRapport,
+    rateLimit: async () => ({ allowed: true, count: 0 }),
+    coordinate: noDelivery, guardSend: noDelivery, send: noDelivery,
+  }, preview);
+}
+
 export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependencies: ReplyDependencies = {
   readReplyState: replyState,
   coordinate: coordinatedSend,
@@ -247,7 +279,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   rateLimit: consumeRateLimit,
   humanTyping: hasInboxHumanTyping,
   loadRapport: loadCustomerRapport,
-}) {
+}, previewRecall?: RecallPreview) {
   const turn = job.payload as TurnJob;
   const validationFailures: Array<{ stage: RgeModelStage; category: RgeModelFailure }> = [];
   const trackValidation = (stage: RgeModelStage, category: RgeModelFailure, outcome: "retry" | "recovered" | "held") => {
@@ -255,11 +287,13 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     console.info("[RGE WhatsApp AI] Model validation", { jobId: job.id, stage, category, outcome });
   };
   const skip = (reason: string) => {
+    if (previewRecall) return previewRecall({ outcome: "held", reason });
     if (validationFailures.length) console.info("[RGE WhatsApp AI] Model recovery result", { jobId: job.id, outcome: "held" });
     return storage.markAutomationTimerJobSkipped(job.id, reason);
   };
   const hold = async (reason: string, gateReason?: string) => {
     await skip(reason);
+    if (previewRecall) return;
     console.info("[RGE WhatsApp AI] Reply held", {
       jobId: job.id, inboundMessageId: turn.messageId, conversationId: turn.conversationId, reason, gateReason,
     });
@@ -402,6 +436,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   };
   const state = await load();
   if (!state.inbound) {
+    if (previewRecall) return skip(state.reason);
     if (state.delivered) {
       const meta = state.delivered.generationMeta as { policy?: string; recovery?: string } | null;
       const showing = (state.delivered.generationMeta as { propertyShowing?: Parameters<typeof recordPropertyShowing>[0] } | null)?.propertyShowing;
@@ -413,6 +448,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     return skip(state.reason);
   }
   if (turn.awaitingArbitration) {
+    if (previewRecall) return skip("arbitration_pending");
     const { evaluateChatbotInboundArbitration } = await import("./chatbotEngine");
     const chatbot = await evaluateChatbotInboundArbitration({
       userId: job.userId, contactId: turn.contactId, conversationId: turn.conversationId,
@@ -430,18 +466,16 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const inboundText = state.inbound.content || "";
   const inquiry = customerAuthoredText(inboundText);
   const rapport = !fairHousingConcern(inquiry) ? await dependencies.loadRapport?.({
-    userId: job.userId, conversationId: turn.conversationId, inboundMessageId: turn.messageId, allowCapture: true,
+    userId: job.userId, conversationId: turn.conversationId, inboundMessageId: turn.messageId, allowCapture: !previewRecall,
   }) : undefined;
   const resolved = resolveHousingConversation(state.rows, state.control.generationEpoch);
   const preceding = housingContinuationAnchor(state.rows, state.control.generationEpoch);
-  const recall = resolved.classification.kind === "unverified_intent" ? housingNameRecallContext(preceding, inquiry) : undefined;
-  const recalledName = preferredCustomerName(state.contact.customerNameMemory);
-  const recallReply = recall && renderHousingNameRecall(recall.request,
-    useSavedHousingPreferences(recall.context, readBuyerPreferenceProfile(state.contact)), recalledName);
+  let recall: ReturnType<typeof housingRecallContext>;
+  let recallDecision: Extract<z.infer<typeof continuationResponse>, { decision: "recall" }> | undefined;
   const nameReply = rapport?.nameOnly ? housingNameAcknowledgment(preceding, inquiry, rapport.name) : undefined;
   // An introduction outside our delivered name question can update memory, but
   // cannot authorize a reply or fill a housing qualification field.
-  if (rapport?.nameOnly && !nameReply) return storage.markAutomationTimerJobCompleted(job.id, "customer_name_captured");
+  if (rapport?.nameOnly && !nameReply && !previewRecall) return storage.markAutomationTimerJobCompleted(job.id, "customer_name_captured");
   const precedingMeta = preceding?.reply.generationMeta as { pendingRealtorRequestId?: string } | null;
   const awaitingRequestId = readRealtorHandoff(preceding?.reply)?.requestId ?? precedingMeta?.pendingRealtorRequestId;
   // Resume fences old questions and jobs. A confirmed delivery still establishes
@@ -493,6 +527,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   if (resolved.classification.kind === "unverified_intent" && !needsContextualIntent && !anchor && !publicShowing) return skipUnverified("no_eligible_anchor");
   if (anchor && fairHousingConcern(inquiry)) return hold("human_review", "fair_housing_in_context");
   if (resolved.classification.kind === "human_review") {
+    if (previewRecall) return skip("human_review");
     await storage.createActivityEvent({
       userId: job.userId, contactId: turn.contactId, conversationId: turn.conversationId, actorType: "system",
       eventType: "note", eventData: { kind: "whatsapp_ai_held", title: "WhatsApp AI held for human review" },
@@ -506,6 +541,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
 
   let contextualKind: ContextualHousingKind | undefined;
   if (needsContextualIntent) {
+    if (previewRecall) return skip("no_eligible_anchor");
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
     const result = await classifyContextualHousingInquiry(inboundText, resolved.verifiedContext);
@@ -541,10 +577,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     return resolveDeliveredPropertyReference(reference, listingIds, current?.matches ?? [], batch.content ?? "");
   };
   let continuation: Extract<z.infer<typeof continuationResponse>, { decision: "continue" }> | undefined;
-  let continuingContext;
-  if (recall) {
-    continuingContext = recall.context;
-  } else if (nameReply && preceding) {
+  let continuingContext: HousingContext | undefined;
+  if (nameReply && preceding) {
     continuingContext = preceding.context;
   } else if (!publicShowing && anchor && anchor === propertyAnchor && flyerReference && (await resolvePropertyReference(flyerReference)).length === 1) {
     continuation = { decision: "continue", answersQuestion: false, availabilityRequest: false, updates: {},
@@ -594,16 +628,25 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       continuingContext = anchor.context;
     }
     if (!interpreted) return hold("action_invalid_output");
-    await storage.incrementAiUsage(job.userId, "repliesSuggested");
-    if (interpreted.decision === "hold" || (anchor.unansweredCount && interpreted.answersQuestion &&
+    if (!previewRecall) await storage.incrementAiUsage(job.userId, "repliesSuggested");
+    if (interpreted.decision === "hold" || (interpreted.decision === "continue" && anchor.unansweredCount && interpreted.answersQuestion &&
         !interpreted.handoffEvidence && !interpreted.preferredContactTime && !interpreted.availabilityRequest &&
         (!interpreted.propertyIntent || interpreted.propertyIntent === "other") &&
         !interpreted.journey && Object.keys(interpreted.updates).length === 0)) {
       return skipUnverified("classifier_declined");
     }
-    continuation = interpreted;
-    if (!continuingContext) return hold("draft_ungrounded", "continuation_evidence_invalid");
+    if (interpreted.decision === "recall") {
+      recallDecision = interpreted;
+      recall = housingRecallContext(anchor, inquiry, interpreted.topic);
+      if (!recall) return hold("draft_ungrounded", "recall_evidence_invalid");
+      continuingContext = recall.context;
+    } else {
+      continuation = interpreted;
+      if (!continuingContext) return hold("draft_ungrounded", "continuation_evidence_invalid");
+    }
   }
+  // A preview may only proceed through the read-only recall action.
+  if (previewRecall && !recall) return skip("not_read_only_recall");
   let interpretedFollowUp: CriteriaFollowUp | undefined;
   if (continuation && continuingContext && anchor) {
     const fields = ["geography", "budget", "size", "timing"] as const;
@@ -657,6 +700,9 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     es: `Gracias por tu interés en visitar ${showingLabel ?? "esta propiedad"}. Avisaré a tu agente inmobiliario para que pueda coordinar los próximos pasos contigo.`,
     he: `תודה על ההתעניינות בביקור בנכס${showingLabel ? ` ${showingLabel}` : ""}. אעדכן את המתווך כדי שיוכל לתאם איתך את הצעדים הבאים.`,
   }[housingLanguage(inquiry)];
+  const recallReply = recall && renderHousingRecall(recall.request,
+    useSavedHousingPreferences(recall.context, readBuyerPreferenceProfile(state.contact)),
+    preferredCustomerName(state.contact.customerNameMemory));
   let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : recallReply ?? nameReply ?? publicShowingReply ?? (ambiguousInterest ? {
     en: "Which property caught your eye? You can reply with its number from the list.",
     es: "¿Qué propiedad te interesó? Puedes responder con el número que aparece en la lista.",
@@ -900,13 +946,20 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }
     if (poolQuestion && (propertyProfileFingerprint(readBuyerPreferenceProfile(live.contact)) !== propertyProfileFingerprint(propertyProfile) ||
         await answerPoolQuestion(poolQuestion.listingIds) !== draft)) throw new InboxCoordinationError("property_inventory_changed");
-    if (recall) {
-      const current = housingContinuationAnchor(live.rows, live.control.generationEpoch);
-      const replay = housingNameRecallContext(current, inquiry);
-      if (!replay || current?.reply.id !== preceding?.reply.id ||
+    if (recallDecision) {
+      let current = housingContinuationAnchor(live.rows, live.control.generationEpoch);
+      if (propertyAnchor && propertyHistory) {
+        const latest = await propertyContinuationAnchor(live.rows, live.inbound, flyerReference);
+        current = latest?.messageId === propertyHistory.messageId && latest.reply.id === propertyAnchor.reply.id &&
+          latest.unansweredCount === propertyAnchor.unansweredCount &&
+          propertyProfileFingerprint(readBuyerPreferenceProfile(live.contact)) === propertyProfileFingerprint(propertyProfile)
+          ? { ...propertyAnchor, reply: latest.reply } : undefined;
+      }
+      const replay = housingRecallContext(current, inquiry, recallDecision.topic);
+      if (!replay || current?.reply.id !== anchor?.reply.id ||
           live.control.generationEpoch !== state.control.generationEpoch ||
           JSON.stringify(replay.context) !== JSON.stringify(context) ||
-          renderHousingNameRecall(replay.request, useSavedHousingPreferences(replay.context, readBuyerPreferenceProfile(live.contact)),
+          renderHousingRecall(replay.request, useSavedHousingPreferences(replay.context, readBuyerPreferenceProfile(live.contact)),
             preferredCustomerName(live.contact.customerNameMemory)) !== draft ||
           fairHousingConcern(draft)) throw new InboxCoordinationError("reply_context_changed");
       return;
@@ -940,6 +993,11 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }
   };
   try {
+    if (previewRecall) {
+      await validateBeforeSend();
+      assertQaPhoneRecipient(state.contact.phone ?? "");
+      return previewRecall({ outcome: "ready", draft });
+    }
     const result = await dependencies.coordinate({
       ...target, ai: true, aiEpoch: state.control.generationEpoch, revision: before.revision,
       attemptId, payload: { content: draft },

@@ -43,7 +43,7 @@ export const fairHousingReplies = {
   he: "פניות בנושא דיור נבדקות לפי קריטריונים ענייניים. אפשר לעזור לפי מיקום, תקציב, גודל, מאפייני הנכס או דרישות נגישות.",
 } as const;
 
-export function housingLanguage(text: string) {
+export function housingLanguage(text: string): "en" | "es" | "he" {
   const { code } = detectConversationLanguage(text);
   return code === "he" ? "he" : code === "es" || /\b(?:alquilar|vender|comprar|inmueble|apartamento|alquiler)\b/i.test(text) ? "es" : "en";
 }

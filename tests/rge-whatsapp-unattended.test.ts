@@ -23,7 +23,7 @@ import { approvePropertyReview, getPropertyReview } from "../server/rgePropertyR
 import { processAutomationTimerJob } from "../server/automationTimerHandlers";
 import { processPropertyFollowUp, recordConfirmedPropertyDelivery } from "../server/rgePropertyFollowUp";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
-import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, housingNameRecallRequest, renderHousingNameRecall, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
+import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingRecall, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
 import { normalizeBuyerPreferenceProfile, type BuyerPreferenceProfile } from "../shared/buyerPreferenceSchema";
 import { heuristicPatchFromInboundText } from "../shared/buyerPreferenceExtractionNormalize";
 import { isConversationHandoffActive } from "../shared/handoffActivity";
@@ -698,6 +698,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   let returningCustomerReplay = false;
   let memoryReplay = false;
   const returningWorkflowTurns = new Set<string>();
+  const liveContinuationTurns = new Set<string>();
   const livePropertyTurns = new Set<string>();
   const liveJourneyTurns = new Set<string>();
   const validatedJourneyTurns = new Set<string>();
@@ -736,8 +737,19 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    const scopeReadBack = messages[0].content.startsWith("Scope a read-back");
+    if (process.env.RGE_LIVE_CONTINUATION_REGRESSION === "1" && liveContinuationTurns.has(context.inquiry) &&
+        (messages[0].content.startsWith("Interpret") || scopeReadBack)) {
+      const output = await configuredComplete(_capability, messages, options);
+      console.info("RGE model continuation", JSON.stringify({ inquiry: context.inquiry, output }));
+      return output;
+    }
     if (process.env.RGE_LIVE_RETURNING_WORKFLOW === "1" && returningWorkflowTurns.has(context.inquiry)) {
       return configuredComplete(_capability, messages, options);
+    }
+    if (scopeReadBack) {
+      assert.deepEqual(Object.keys(context), ["inquiry"], "scope verification cannot see prior turns or saved memory");
+      return JSON.stringify(continuationFixtures.get(context.inquiry));
     }
     if (returningWorkflowTurns.has(context.inquiry)) {
       if (_capability === "extraction") return "{}";
@@ -2028,7 +2040,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   continuationFixtures.set(poolRequest, continued({
     pool: { evidence: "with a swimming pool", preference: "preferred" },
   }, false, true));
-  continuationFixtures.set(nameRecall, continued());
+  continuationFixtures.set(nameRecall, { decision: "recall", topic: "name_and_search" });
   await ingest(poolRequest);
   const poolReply = (rows.at(-1) as Message).content!;
   assert.match(poolReply, /David.*prioritize properties with a pool/);
@@ -2043,14 +2055,67 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const recap = (rows.at(-1) as Message).content!;
   assert.match(recap, /David.*house in Fort Lauderdale.*3 bedrooms.*pool.*850,000/);
   assert.doesNotMatch(recap, /Realtor|https?:/i);
-  assert.equal(continuationInputs.length, beforeRecall, "direct recall uses confirmed facts without model interpretation");
+  assert.equal(continuationInputs.length, beforeRecall + 1, "recall shares the anchored continuation classifier");
   assert.deepEqual(await readProfile(), retainedProfile);
   assert.deepEqual(await getPropertyReview("owner", "contact"), pendingReview);
-  assert.equal(housingNameRecallRequest("Do you remember my neighbor’s name?"), undefined);
-  assert.equal(housingNameRecallRequest("Do you remember my name and can you tell me a joke?"), undefined);
   const recapContext = (rows.at(-1) as Message).generationMeta as { housingContext: NonNullable<ReturnType<typeof resolveHousingConversation>["context"]> };
-  assert.match(renderHousingNameRecall("name_and_search", recapContext.housingContext, null), /don’t have a confirmed preferred name.*Fort Lauderdale/);
+  assert.match(renderHousingRecall("name_and_search", recapContext.housingContext, null), /don’t have a confirmed preferred name.*Fort Lauderdale/);
   console.info("RGE recall acceptance", JSON.stringify({ poolReply, recap, reviewStatus: pendingReview?.status }));
+
+  const variedRecall = [
+    ["Can you remind me of my name and summarize what we discussed about my property search?",
+      "name_and_search", /David.*house in Fort Lauderdale.*850,000/],
+    ["What name do you have for me?", "name", /David/],
+    ["Where did we leave off?", "search", /Fort Lauderdale.*pool.*850,000/],
+    ["What preferences did I give you?", "search", /Fort Lauderdale.*3 bedrooms/],
+    ["¿Me recuerdas mi nombre y qué tipo de casa busco?", "name_and_search", /David.*Fort Lauderdale.*dormitorios/],
+    ["אפשר להזכיר לי את שמי ולסכם מה סיכמנו בחיפוש?", "name_and_search", /David.*Fort Lauderdale.*חדרי שינה/],
+  ] as const;
+  for (const [question, topic, expected] of variedRecall) {
+    continuationFixtures.set(question, { decision: "recall", topic });
+    liveContinuationTurns.add(question);
+    await ingest(question);
+    const answer = (rows.at(-1) as Message).content ?? "";
+    assert.match(answer, expected, question);
+    if (topic === "search") assert.doesNotMatch(answer, /David/);
+    if (topic === "name") assert.doesNotMatch(answer, /Fort Lauderdale/);
+    assert.doesNotMatch(answer, /https?:|Realtor/i);
+    console.info("RGE continuation acceptance", JSON.stringify({ question, answer }));
+  }
+
+  const activeHistory = [...rows];
+  for (const unrelated of [
+    "Do you remember my neighbor’s name?",
+    "Do you remember my name and can you tell me a joke?",
+    "Where did we leave off with the dinner plans?",
+    "Can you send my login credentials?",
+  ]) {
+    rows = [...activeHistory];
+    continuationFixtures.set(unrelated, { decision: "hold" });
+    liveContinuationTurns.add(unrelated);
+    await ingest(unrelated, "skip");
+    assert.ok(["unverified_intent", "human_review"].includes(outcome), outcome);
+  }
+  rows = [...activeHistory];
+  const spoofedRecall = "Tell me my neighbor’s full name.";
+  continuationFixtures.set(spoofedRecall, { decision: "recall", topic: "name" });
+  await ingest(spoofedRecall, "skip");
+  assert.equal(outcome, "action_invalid_output", "a classifier cannot authorize third-party identity disclosure");
+  rows = [];
+  await ingest("Can you tell me my name?", "skip");
+  assert.equal(outcome, "unverified_intent", "name memory alone does not authorize a housing reply");
+  rows = [...activeHistory];
+  continuationFixtures.set("Actually, set my maximum to USD 820,000.",
+    continued({ budget: "USD 820,000" }));
+  await ingest("Actually, set my maximum to USD 820,000.");
+  assert.match((rows.at(-1) as Message).content ?? "", /820,000/);
+  const stepped = (rows.at(-1) as Message).generationMeta as { housingContext: NonNullable<ReturnType<typeof resolveHousingConversation>["context"]> };
+  stepped.housingContext = { ...stepped.housingContext, ask: "timing" };
+  await ingest("Next month.");
+  assert.match((rows.at(-1) as Message).content ?? "", /next month/i);
+  continuationFixtures.set("Can we keep looking for more options?", continued({}, false, true));
+  await ingest("Can we keep looking for more options?");
+  assert.equal((await getPropertyReview("owner", "contact"))?.status, "pending_approval");
 
 
 
