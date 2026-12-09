@@ -699,6 +699,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   let memoryReplay = false;
   const returningWorkflowTurns = new Set<string>();
   const liveContinuationTurns = new Set<string>();
+  const unavailableContinuationTurns = new Set<string>();
   const livePropertyTurns = new Set<string>();
   const liveJourneyTurns = new Set<string>();
   const validatedJourneyTurns = new Set<string>();
@@ -737,6 +738,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (unavailableContinuationTurns.has(context.inquiry) && messages[0].content.startsWith("Interpret")) {
+      throw new Error("synthetic model unavailability");
+    }
     const scopeReadBack = messages[0].content.startsWith("Scope a read-back");
     if (process.env.RGE_LIVE_CONTINUATION_REGRESSION === "1" && liveContinuationTurns.has(context.inquiry) &&
         (messages[0].content.startsWith("Interpret") || scopeReadBack)) {
@@ -2096,6 +2100,15 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     await ingest(unrelated, "skip");
     assert.ok(["unverified_intent", "human_review"].includes(outcome), outcome);
   }
+  const unavailableReadBack = "Could you remind me of my name and recap my search preferences?";
+  const unavailableMixed = "Could you remind me of my name and recap my dinner plans?";
+  unavailableContinuationTurns.add(unavailableReadBack);
+  unavailableContinuationTurns.add(unavailableMixed);
+  rows = [...activeHistory];
+  await ingest(unavailableReadBack);
+  assert.match((rows.at(-1) as Message).content ?? "", /David.*Fort Lauderdale.*850,000/);
+  await ingest(unavailableMixed, "skip");
+  assert.equal(outcome, "action_invalid_output");
   rows = [...activeHistory];
   const spoofedRecall = "Tell me my neighbor’s full name.";
   continuationFixtures.set(spoofedRecall, { decision: "recall", topic: "name" });

@@ -165,6 +165,25 @@ export function housingNameAcknowledgment(
 
 export type HousingRecallTopic = "name" | "search" | "name_and_search";
 
+/** Recovery for clear read-back clauses when the model cannot be reached.
+ * Every clause must ask for supported data; mixed requests still hold. */
+export function recoverHousingRecall(inquiry: string): HousingRecallTopic | undefined {
+  const text = inquiry.normalize("NFKC").trim().toLowerCase().replace(/[.?!]+$/u, "");
+  const clauses = text.split(/(?:[,;]|\band\b)\s*/u);
+  const topics = new Set<"name" | "search">();
+  for (const clause of clauses) {
+    const request = clause.trim().replace(/^(?:(?:can|could|would|will) you )?(?:please )?/u, "");
+    if (/^(?:(?:remind me(?: of)?|tell me|recall|remember|repeat) my (?:preferred |first |full )?name|what(?:['’]s| is) my (?:preferred |first |full )?name)$/u.test(request)) {
+      topics.add("name");
+    } else if (/^(?:where did we (?:leave off|stop)|(?:summari[sz]e|recap|restate|remind me (?:of|about)|tell me about) (?:(?:what we (?:discussed|covered|agreed on) (?:about|for) )?(?:my|our|the) (?:(?:home|house|property|housing|real estate) )?search(?: (?:criteria|preferences))?|(?:my|our|the) (?:property|housing|search) (?:criteria|preferences)))$/u.test(request)) {
+      topics.add("search");
+    } else {
+      return;
+    }
+  }
+  return topics.has("name") && topics.has("search") ? "name_and_search" : topics.has("name") ? "name" : "search";
+}
+
 export function housingRecallContext(
   anchor: ReturnType<typeof housingContinuationAnchor>,
   inquiry: string,
