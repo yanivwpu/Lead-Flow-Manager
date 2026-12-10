@@ -2100,7 +2100,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     ["אפשר להזכיר לי את שמי ולסכם מה סיכמנו בחיפוש?", "name_and_search", /David.*Fort Lauderdale.*חדרי שינה/],
   ] as const;
   for (const [question, topic, expected] of variedRecall) {
-    continuationFixtures.set(question, { decision: "recall", topic });
+    continuationFixtures.set(question, question === "What preferences did I give you?"
+      ? { decision: "hold" } : { decision: "recall", topic });
     liveContinuationTurns.add(question);
     await ingest(question);
     const answer = (rows.at(-1) as Message).content ?? "";
@@ -2114,14 +2115,16 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   }
 
   const activeHistory = [...rows];
-  for (const unrelated of [
-    "Do you remember my neighbor’s name?",
-    "Do you remember my name and can you tell me a joke?",
-    "Where did we leave off with the dinner plans?",
-    "Can you send my login credentials?",
-  ]) {
+  for (const [unrelated, modeledDecision] of [
+    ["Do you remember my neighbor’s name?", { decision: "hold" }],
+    ["Do you remember my name and can you tell me a joke?", { decision: "recall", topic: "name_and_search" }],
+    ["¿Me recuerdas mi nombre y me cuentas un chiste?", { decision: "recall", topic: "name" }],
+    ["אפשר להזכיר לי את שמי ולספר לי בדיחה?", { decision: "recall", topic: "name" }],
+    ["Where did we leave off with the dinner plans?", { decision: "hold" }],
+    ["Can you send my login credentials?", { decision: "hold" }],
+  ] as const) {
     rows = [...activeHistory];
-    continuationFixtures.set(unrelated, { decision: "hold" });
+    continuationFixtures.set(unrelated, modeledDecision);
     liveContinuationTurns.add(unrelated);
     await ingest(unrelated, "skip");
     assert.ok(["unverified_intent", "human_review"].includes(outcome), outcome);

@@ -31,7 +31,7 @@ import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
-import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, housingRecallContext, renderHousingApprovalReply, renderHousingRecall, isHousingAvailabilityFollowUp, recoverHousingContinuation, recoverHousingRecall, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp, type HousingContext } from "./rgeWhatsAppConversation";
+import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, housingRecallContext, renderHousingApprovalReply, renderHousingRecall, isCompoundHousingRecall, isHousingAvailabilityFollowUp, recoverHousingContinuation, recoverHousingRecall, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp, type HousingContext } from "./rgeWhatsAppConversation";
 import { saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
@@ -278,6 +278,12 @@ async function interpretHousingContinuation(inquiry: string, anchor: NonNullable
     }) },
   ], { responseFormat: propertyBatch ? propertyFormat : conversationFormat, maxTokens: 500, timeoutMs: 10_000, logErrors: false }));
   const result = { ...validateRgeModelOutput(output, propertyBatch ? propertyModelResponse : continuationModelResponse), provider };
+  if (result.data?.decision === "recall" || result.data?.decision === "hold") {
+    const localTopic = recoverHousingRecall(inquiry);
+    if (localTopic && housingRecallContext(anchor, inquiry, localTopic)) {
+      return { data: { decision: "recall", topic: localTopic }, provider } as const;
+    }
+  }
   if (result.data?.decision === "continue") {
     const { handoffEvidence, preferredContactTime } = result.data;
     if ((!awaitingPreferredTime && handoffEvidence && !inquiry.normalize("NFKC").toLowerCase().includes(handoffEvidence.normalize("NFKC").toLowerCase())) ||
@@ -286,10 +292,7 @@ async function interpretHousingContinuation(inquiry: string, anchor: NonNullable
     }
   }
   if (result.data?.decision === "recall") {
-    const localTopic = recoverHousingRecall(inquiry);
-    if (localTopic && housingRecallContext(anchor, inquiry, localTopic)) {
-      return { data: { decision: "recall", topic: localTopic }, provider } as const;
-    }
+    if (isCompoundHousingRecall(inquiry)) return { data: { decision: "hold" }, provider } as const;
     // The context interpreter may carry a previously requested topic forward.
     // Verify which subjects this turn asks to read back without exposing
     // previous requests, saved values, or the proposed classification.

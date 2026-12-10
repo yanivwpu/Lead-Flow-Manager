@@ -165,34 +165,48 @@ export function housingNameAcknowledgment(
 
 export type HousingRecallTopic = "name" | "search" | "name_and_search";
 
+function housingRecallClauses(inquiry: string) {
+  const text = inquiry.normalize("NFKC").trim().toLowerCase();
+  const separators = {
+    en: /(?:[,:;!?\n]|\.(?=\s)|\band\b)/u,
+    es: /(?:[,:;!?¿¡\n]|\.(?=\s)|\by\b)/u,
+    he: /(?:[,:;!?\n]|\.(?=\s)|\s+ו(?=\p{Script=Hebrew}))/u,
+  };
+  const locale = housingLanguage(text);
+  const clauses = text.split(separators[locale])
+    .map(clause => clause.trim().replace(/[.!?]+$/u, ""))
+    .filter(clause => clause && !/^(?:hi|hey|hello|please|hola|por favor|שלום|היי|בבקשה)$/u.test(clause));
+  return { locale, clauses };
+}
+
+export function isCompoundHousingRecall(inquiry: string) {
+  return housingRecallClauses(inquiry).clauses.length > 1;
+}
+
 /** Recovery for clear read-back clauses when the model cannot be reached.
  * Every clause must ask for supported data; mixed requests still hold. */
 export function recoverHousingRecall(inquiry: string): HousingRecallTopic | undefined {
-  const text = inquiry.normalize("NFKC").trim().toLowerCase().replace(/^[¿¡]+|[.?!]+$/gu, "");
-  const locale = housingLanguage(text);
+  const { locale, clauses } = housingRecallClauses(inquiry);
   const grammar = {
     en: {
-      separator: /(?:[,;]|\band\b)\s*/u,
-      prefix: /^(?:(?:can|could|would|will) you )?(?:please )?/u,
+      prefix: /^(?:(?:can|could|would|will|do) you )?(?:please )?/u,
       name: /^(?:(?:remind me(?: of)?|tell me|recall|remember|repeat) my (?:preferred |first |full )?name|what(?:['’]s| is) my (?:preferred |first |full )?name)$/u,
-      search: /^(?:where did we (?:leave off|stop)|(?:summari[sz]e|recap|restate|remind me (?:of|about)|tell me about) (?:(?:what we (?:discussed|covered|agreed on) (?:about|for) )?(?:my|our|the) (?:(?:home|house|property|housing|real estate) )?search(?: (?:criteria|preferences))?|(?:my|our|the) (?:property|housing|search) (?:criteria|preferences)))$/u,
+      search: /^(?:where did we (?:leave off|stop)|what (?:(?:property|housing|search) )?(?:preferences|criteria|requirements) (?:did i (?:give|tell|send) you|(?:did|have) i share(?:d)? with you|do you have (?:saved|on file) for me)|what (?:kind|type|sort) of (?:property|home|house|place) (?:am i|i am|i['’]m) looking for|(?:summari[sz]e|recap|restate|remind me (?:of|about)|tell me about) (?:(?:what we (?:discussed|covered|agreed on) (?:about|for) )?(?:my|our|the) (?:(?:home|house|property|housing|real estate) )?search(?: (?:criteria|preferences))?|(?:my|our|the) (?:property|housing|search) (?:criteria|preferences)))$/u,
     },
     es: {
-      separator: /(?:[,;]|\by\b)\s*/u,
       prefix: /^(?:(?:por favor )?(?:puedes |podr[ií]as )?)/u,
       name: /^(?:(?:me )?(?:recordar|recuerdas|dices|decir|rec[uú]erdame|dime)(?: me)? mi nombre|cu[aá]l es mi nombre|c[oó]mo me llamo)$/u,
-      search: /^(?:(?:en )?qu[eé] quedamos|(?:me )?(?:resume|resumes|resumir|recuerda|recuerdas|recordar|rec[uú]erdame|repasa|repasar)(?: me)? (?:(?:los criterios de |las preferencias de |lo que hablamos (?:sobre|de) )?(?:mi|nuestra|la) b[uú]squeda(?: de (?:casa|vivienda|propiedad))?|mis preferencias (?:de vivienda|inmobiliarias)))$/u,
+      search: /^(?:(?:en )?qu[eé] quedamos|qu[eé] (?:tipo|clase) de (?:casa|vivienda|propiedad|inmueble) (?:busco|estoy buscando)|(?:me )?(?:resume|resumes|resumir|recuerda|recuerdas|recordar|rec[uú]erdame|repasa|repasar)(?: me)? (?:(?:los criterios de |las preferencias de |lo que hablamos (?:sobre|de) )?(?:mi|nuestra|la) b[uú]squeda(?: de (?:casa|vivienda|propiedad))?|mis preferencias (?:de vivienda|inmobiliarias)))$/u,
     },
     he: {
-      separator: /(?:[,;]\s*|\s+ו(?=(?:תזכיר|להזכיר|תסכם|לסכם)\s))/u,
       prefix: /^(?:בבקשה )?(?:אפשר |תוכל(?:י)? )?/u,
       name: /^(?:(?:להזכיר|תזכיר(?:י)?|לומר|תגיד(?:י)?) לי (?:את )?(?:שמי|השם שלי)|איך קוראים לי)$/u,
-      search: /^(?:איפה עצרנו|(?:לסכם|תסכם(?:י)?|להזכיר|תזכיר(?:י)?) (?:לי )?(?:את )?(?:(?:מה (?:שסיכמנו|שדיברנו עליו) )?בחיפוש(?: הנכס| שלי)?|(?:פרטי |העדפות )?חיפוש הנכס(?: שלי)?|ההעדפות שלי בחיפוש))$/u,
+      search: /^(?:איפה עצרנו|(?:לסכם|תסכם(?:י)?|להזכיר|תזכיר(?:י)?) (?:לי )?(?:את )?(?:(?:מה (?:ש?סיכמנו|שדיברנו עליו) )?בחיפוש(?: הנכס| שלי)?|(?:פרטי |העדפות )?חיפוש הנכס(?: שלי)?|ההעדפות שלי בחיפוש))$/u,
     },
   }[locale];
   const topics = new Set<"name" | "search">();
-  for (const clause of text.split(grammar.separator)) {
-    const request = clause.trim().replace(grammar.prefix, "");
+  for (const clause of clauses) {
+    const request = clause.replace(grammar.prefix, "");
     if (grammar.name.test(request)) {
       topics.add("name");
     } else if (grammar.search.test(request)) {
@@ -201,6 +215,7 @@ export function recoverHousingRecall(inquiry: string): HousingRecallTopic | unde
       return;
     }
   }
+  if (!topics.size) return;
   return topics.has("name") && topics.has("search") ? "name_and_search" : topics.has("name") ? "name" : "search";
 }
 
@@ -220,6 +235,7 @@ export function housingRecallContext(
   if (!anchor || (anchor.unansweredCount && !isRepeatedReadBack(anchor, inquiry)) || meta?.pendingRealtorRequestId || meta?.realtorHandoff ||
       !["buyer", "rental", "housing_search"].includes(anchor.context.kind) ||
       !canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
+  if (isCompoundHousingRecall(inquiry) && recoverHousingRecall(inquiry) !== request) return;
   // Read-back is scoped to the current verified conversation. For identity,
   // also require a literal indication of the customer's own name in this turn.
   if (request !== "search" &&
