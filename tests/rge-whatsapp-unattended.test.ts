@@ -764,7 +764,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       return output;
     }
     if (process.env.RGE_LIVE_RETURNING_WORKFLOW === "1" && returningWorkflowTurns.has(context.inquiry)) {
-      return configuredComplete(_capability, messages, options);
+      const output = await configuredComplete(_capability, messages, options);
+      if (messages[0].content.startsWith("Interpret")) console.info("Returning buyer interpretation", JSON.stringify({ inquiry: context.inquiry, output }));
+      return output;
     }
     if (scopeReadBack) {
       assert.deepEqual(Object.keys(context), ["inquiry"], "scope verification cannot see prior turns or saved memory");
@@ -774,7 +776,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       if (_capability === "extraction") return "{}";
       if (messages[0].content.startsWith("Classify")) return '{"intent":"housing_search","confidence":0.98}';
       if (messages[0].content.startsWith("Interpret")) {
-        return '{"decision":"continue","availabilityRequest":true,"updates":{"transaction":"buy"}}';
+        return JSON.stringify({ decision: "continue", availabilityRequest: true,
+          updates: { transaction: context.inquiry.split("? ").at(-1) } });
       }
       if (messages[0].content.startsWith("Review")) return groundedReview;
       return modelDraft("I can help narrow down your search in {{geography}}.");

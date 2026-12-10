@@ -351,10 +351,11 @@ export function applyHousingContinuation(context: HousingContext, inquiry: strin
     /(?:^|[.!?] +)(?:(?:i|we)(?:['’]m|['’]re| am| are| have)? +)(?:ready|planning|looking|hoping|want|intend|decided) to (buy|purchase|rent|lease)\b/gu,
   )].map(match => /^(?:buy|purchase)$/u.test(match[1]) ? "buy" : "rent") : [];
   const explicitTransaction = new Set(commitments);
-  const transaction = quoted(updates.transaction) ?? (explicitTransaction.size === 1 ? commitments[0] : undefined);
+  const transactionEvidence = quoted(updates.transaction);
+  const transaction = explicitTransaction.size === 1 ? commitments[0] : transactionEvidence;
   const purchase = transaction && /^(?:buy(?:ing)?|purchase|comprar|compra|לקנות|לרכוש)$/iu.test(transaction);
   const rent = transaction && /^(?:rent(?:ing)?|lease|alquilar|rentar|alquiler|לשכור|שכירות)$/iu.test(transaction);
-  if (updates.transaction && (!purchase && !rent || !supportsTransaction)) return;
+  if (updates.transaction && (!transactionEvidence || (!purchase && !rent) || !supportsTransaction)) return;
   const kind = purchase ? "buyer" : rent ? "rental" : context.kind;
   const place = quoted(updates.geography);
   const geography = place && criteriaIn("Location: " + place, null, context.locale).geography;
