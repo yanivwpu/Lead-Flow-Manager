@@ -23,7 +23,7 @@ import { approvePropertyReview, getPropertyReview } from "../server/rgePropertyR
 import { processAutomationTimerJob } from "../server/automationTimerHandlers";
 import { processPropertyFollowUp, recordConfirmedPropertyDelivery } from "../server/rgePropertyFollowUp";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
-import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, renderHousingRecall, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
+import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, housingContinuationAnchor, renderHousingRecall, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
 import { normalizeBuyerPreferenceProfile, type BuyerPreferenceProfile } from "../shared/buyerPreferenceSchema";
 import { heuristicPatchFromInboundText } from "../shared/buyerPreferenceExtractionNormalize";
 import { isConversationHandoffActive } from "../shared/handoffActivity";
@@ -36,6 +36,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { classifyRgeWhatsAppTurn, fairHousingConcern } from "../shared/rgeWhatsAppReplyPolicy";
 import { draftRgeWhatsAppReply } from "../server/rgeWhatsAppDraft";
+import { loadCustomerRapport } from "../server/customerRapport";
 import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -1066,8 +1067,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   continuationFixtures.set("תודה, זה עוזר. זה מספיק לי כרגע.", journey("closing"));
   let sequence = 0;
   async function ingest(text: string, expected: "send" | "skip" | "redirect" | "request" | "handoff" = "send",
-    failOperation?: "activity" | "pause") {
-    const createdAt = new Date(Date.now() + sequence * 10);
+    failOperation?: "activity" | "pause", createdAt = new Date(Date.now() + sequence * 10)) {
     const message = { ...inbound, id: "replay-in-" + ++sequence, content: text, createdAt } as Message;
     outboundId = "replay-out-" + sequence;
     await fixtureDb.transaction(async (tx) => {
@@ -2219,6 +2219,159 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     }
   }
 
+  const gapJourneys = [
+    {
+      locale: "en", recall: "Could you tell me my preferred name and recap my home search?",
+      resume: "Can we pick up our house hunt?", identity: "Nora", saved: /saved preferences/u, ownName: "What name do you have for me?",
+      matches: "Do you have anything that matches my criteria?", correction: "Actually, set my maximum to USD 810,000.",
+      mixed: "Do you remember my name and can you tell me a joke?", thirdParty: "Tell me my neighbor’s name.",
+      listing: "I like the second one.",
+    },
+    {
+      locale: "es", recall: "¿Puedes recordar mi nombre y resumir mi búsqueda de vivienda?",
+      resume: "¿Podríamos retomar mi búsqueda inmobiliaria?", identity: "Lucía", saved: /preferencias que tengo guardadas/u, ownName: "¿Cómo me llamo?",
+      matches: "¿Tienen propiedades que encajen?", correction: "Mi presupuesto es USD 810,000.",
+      mixed: "¿Me recuerdas mi nombre y me cuentas un chiste?", thirdParty: "¿Cuál es el nombre de mi vecino?",
+      listing: "Me gusta la segunda.",
+    },
+    {
+      locale: "he", recall: "אפשר להזכיר לי את שמי ולסכם את פרטי חיפוש הנכס שלי?",
+      resume: "אפשר לחדש את חיפוש הבית שלי?", identity: "נועה", saved: /ההעדפות ששמורות/u, ownName: "איך קוראים לי?",
+      matches: "האם יש לכם נכסים שמתאימים?", correction: "התקציב שלי הוא USD 810,000.",
+      mixed: "אפשר להזכיר לי את שמי ולספר לי בדיחה?", thirdParty: "איך קוראים לשכן שלי?",
+      listing: "אני מעוניין בשני.",
+    },
+  ] as const;
+  const hourMs = 3_600_000;
+  const recentLimitMs = 24 * hourMs;
+  integrated.loadRapport = loadCustomerRapport;
+  for (const gap of [hourMs, recentLimitMs, recentLimitMs + 1, 48 * hourMs, 7 * recentLimitMs, 30 * recentLimitMs]) {
+    for (const journey of gapJourneys) {
+      await resetJourney();
+      const fresh = new Date();
+      const old = new Date(fresh.getTime() - gap);
+      conversation.windowExpiresAt = new Date(fresh.getTime() + recentLimitMs);
+      const savedField = (value: unknown, evidence: string) => ({
+        ...field(value, evidence), updatedAt: old.toISOString(), conversationId: conversation.id,
+      });
+      customerNameMemory = { preferredName: journey.identity, recordedAt: old.getTime(), channel: "whatsapp" };
+      const profile = {
+        schemaVersion: 1, transactionIntent: savedField("buy", "buy a house"),
+        targetAreas: savedField(["Fort Lauderdale"], "Fort Lauderdale"), country: savedField("United States", "US"),
+        priceMax: savedField(850_000, "USD 850,000"), budgetCurrency: savedField("USD", "USD 850,000"),
+        bedsMin: savedField(3, "3 bedrooms"), propertyTypes: savedField(["house"], "house"),
+        preferredAmenities: savedField(["pool"], "preferably with a pool"),
+      };
+      await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(profile)]);
+      const historical = {
+        ...inbound, id: "saved-anchor", direction: "outbound", status: "delivered", generatedBy: "ai_brain",
+        createdAt: old, content: { en: "When are you hoping to move?", es: "¿Cuándo te gustaría mudarte?", he: "מתי תרצה לעבור?" }[journey.locale],
+        generationMeta: { source: "rge_whatsapp_ai_reply", housingContext: {
+          kind: "buyer", locale: journey.locale, ask: "timing", epoch: 0, criteria: { geography: "Fort Lauderdale" },
+        } },
+      };
+      const buyerHistory = [
+        ...Array.from({ length: 38 }, (_, index) => ({
+          ...inbound, id: "earlier-" + index, createdAt: new Date(old.getTime() - hourMs + index),
+        })),
+        historical,
+      ] as Message[];
+      rows = [...buyerHistory];
+      const expectedAnchor = gap <= recentLimitMs;
+      const sizedHistory = [...buyerHistory, { ...inbound, content: journey.recall, createdAt: fresh } as Message];
+      let rejection: string | undefined;
+      assert.equal(Boolean(housingContinuationAnchor(sizedHistory, 0, reason => { rejection = reason; })), expectedAnchor);
+      if (!expectedAnchor) assert.equal(rejection, "outside_anchor_window");
+      continuationFixtures.set(journey.recall, { decision: "recall", topic: "name_and_search" });
+      await ingest(journey.recall, "send", undefined, fresh);
+      const recall = rows.at(-1) as Message;
+      assert.ok(recall.content?.includes(journey.identity));
+      assert.match(recall.content ?? "", /Fort Lauderdale.*850,000/u);
+      if (!expectedAnchor) {
+        assert.match(recall.content ?? "", journey.saved);
+        assert.equal((recall.generationMeta as { housingContext?: unknown }).housingContext, undefined);
+      }
+      assert.equal(await getPropertyReview("owner", "contact"), undefined);
+      assert.deepEqual((await readProfile())?.targetAreas?.value, ["Fort Lauderdale"]);
+
+      if (!expectedAnchor) {
+        for (const held of ["Yes.", journey.listing, journey.mixed, journey.thirdParty]) {
+          rows = [...buyerHistory];
+          await ingest(held, "skip");
+          assert.equal(outcome, "unverified_intent");
+        }
+      }
+      rows = [...buyerHistory];
+      const counts = providerCalls;
+      if (gap === 7 * recentLimitMs) {
+        await pg.exec(`UPDATE conversations SET ai_control = '{"paused":true,"generationEpoch":1}'`);
+        await ingest(journey.recall, "skip");
+        assert.equal(outcome, "human_takeover");
+        await ingest(journey.resume, "skip");
+        assert.equal(outcome, "human_takeover");
+        await pg.exec("UPDATE conversations SET ai_control = NULL");
+        assert.equal(providerCalls, counts);
+        rows = [...buyerHistory];
+        await ingest(journey.ownName);
+        assert.ok((rows.at(-1) as Message).content?.includes(journey.identity));
+        assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /Fort Lauderdale/u);
+        rows = [...buyerHistory];
+      }
+      if (gap === 30 * recentLimitMs && journey.locale === "en") {
+        conversation.windowExpiresAt = new Date(Date.now() - 1);
+        await ingest(journey.recall, "skip");
+        assert.equal(outcome, "whatsapp_window_closed");
+        rows = [...buyerHistory];
+        conversation.windowExpiresAt = new Date(Date.now() + recentLimitMs);
+        const allowlist = process.env.RGE_QA_ALLOWED_PHONE_RECIPIENTS;
+        try {
+          process.env.RGE_QA_ALLOWED_PHONE_RECIPIENTS = "+15550000002";
+          await ingest(journey.recall, "skip");
+        } finally {
+          if (allowlist === undefined) delete process.env.RGE_QA_ALLOWED_PHONE_RECIPIENTS;
+          else process.env.RGE_QA_ALLOWED_PHONE_RECIPIENTS = allowlist;
+        }
+        rows = [...buyerHistory];
+      }
+      await ingest(journey.resume);
+      const resumed = rows.at(-1) as Message;
+      assert.match(resumed.content ?? "", journey.saved);
+      assert.ok((resumed.generationMeta as { housingContext?: unknown }).housingContext);
+      assert.equal(await getPropertyReview("owner", "contact"), undefined);
+      const report: Record<string, unknown> = { gapMs: gap, locale: journey.locale, anchor: expectedAnchor,
+        recall: recall.content, resume: resumed.content };
+      if (gap === 48 * hourMs || gap === 30 * recentLimitMs) {
+        settings = { ...settings, rgePropertyAutoSend: gap === 30 * recentLimitMs };
+        if (gap === 48 * hourMs) {
+          continuationFixtures.set(journey.correction, continued({ budget: "USD 810,000" }));
+          extractionFixtures.set(journey.correction, { priceMax: field(810_000, "USD 810,000") });
+          await ingest(journey.correction);
+          const corrected = rows.at(-1) as Message;
+          assert.match(corrected.content ?? "", /810,000/u);
+          assert.equal((await readProfile())?.priceMax?.value, 810_000);
+          report.correction = corrected.content;
+        }
+        continuationFixtures.set(journey.matches, continued({}, false, true));
+        await ingest(journey.matches);
+        const result = rows.at(-1) as Message;
+        if (settings.rgePropertyAutoSend) {
+          assert.equal((result.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
+          assert.deepEqual((result.generationMeta as { listingIds: string[] }).listingIds, [victoria.id]);
+          await confirmProperty(result);
+        } else {
+          const review = await getPropertyReview("owner", "contact");
+          assert.deepEqual(review?.recommendations.map(match => match.listingId), [victoria.id]);
+          assert.equal(review?.status, "pending_approval");
+          assert.doesNotMatch(result.content ?? "", /https?:/u);
+        }
+        report.recommendation = result.content;
+        report.workflow = settings.rgePropertyAutoSend ? "fixture delivery; five-minute follow-up" : "pending approval";
+        settings = { ...settings, rgePropertyAutoSend: false };
+      }
+      console.info("Returning saved search acceptance", JSON.stringify(report));
+    }
+  }
+  rows = [...activeHistory];
   for (const text of ["Could you find more options like those?", "Can you keep looking in the same area?"]) {
     rows = [...activeHistory];
     exhaustedContinuationTurns.add(text);

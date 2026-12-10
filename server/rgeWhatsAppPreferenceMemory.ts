@@ -1,18 +1,20 @@
 import type { SellerPreferenceProfile } from "@shared/sellerPreferenceSchema";
 import type { Contact, Message } from "@shared/schema";
+import { preferredCustomerName, type CustomerNameMemory } from "@shared/customerRapport";
 import {
   buyerPreferenceExtractionPatchSchema,
+  emptyBuyerPreferenceProfile,
   type BuyerPreferenceExtractionPatch,
   type BuyerPreferenceProfile,
 } from "@shared/buyerPreferenceSchema";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
 import { isVerifiedUsBudgetSearch, readExplicitPoolBudget, resolveConditionalHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
-import { fairHousingConcern, normalizeHousingBedroomCounts, statedPoolPreference } from "@shared/rgeWhatsAppReplyPolicy";
+import { canInterpretHousingContinuation, fairHousingConcern, housingLanguage, normalizeHousingBedroomCounts, statedPoolPreference } from "@shared/rgeWhatsAppReplyPolicy";
 import { callRgeModel } from "./rgeModelValidation";
 import { aiProvider } from "./aiProvider";
 import { mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { supersedesBuyerSearch } from "@shared/buyerSearchCommand";
-import type { HousingContext } from "./rgeWhatsAppConversation";
+import { recoverHousingRecall, renderHousingRecall, requestsSavedHousingSearch, type HousingContext } from "./rgeWhatsAppConversation";
 
 export function useSavedHousingPreferences(
   context: HousingContext, profile: BuyerPreferenceProfile, seller?: SellerPreferenceProfile,
@@ -49,6 +51,47 @@ export function useSavedHousingPreferences(
     criteria.budgetCondition = conditional.condition;
   }
   return { ...context, criteria };
+}
+
+export function resolveSavedHousingRequest(contact: Contact, inbound: Message, inquiry: string, epoch: number) {
+  if (inbound.userId !== contact.userId || inbound.contactId !== contact.id || !inbound.createdAt ||
+      !canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
+  const recall = recoverHousingRecall(inquiry, "saved_search");
+  const resume = !recall && requestsSavedHousingSearch(inquiry);
+  if (!recall && !resume) return;
+
+  const at = inbound.createdAt.getTime();
+  const memory = contact.customerNameMemory as Partial<CustomerNameMemory> | null;
+  const recordedAt = memory?.recordedAt ?? 0;
+  const name = recall !== "search" && memory?.channel === "whatsapp" && recordedAt > 0 && recordedAt <= at
+    ? preferredCustomerName(memory) : null;
+  const profile = readBuyerPreferenceProfile(contact);
+  const verified = emptyBuyerPreferenceProfile();
+  for (const key of Object.keys(buyerPreferenceExtractionPatchSchema.shape) as (keyof BuyerPreferenceExtractionPatch)[]) {
+    const field = profile[key];
+    if (field && field.source !== "inferred" && Date.parse(field.updatedAt) <= at &&
+        (!field.conversationId || field.conversationId === inbound.conversationId) &&
+        !fairHousingConcern(JSON.stringify(field.value))) {
+      Object.assign(verified, { [key]: field });
+    }
+  }
+  const intent = verified.transactionIntent?.value;
+  const kind = intent === "buy" ? "buyer" : intent === "rent" ? "rental" : "housing_search";
+  const locale = housingLanguage(inquiry);
+  const context = useSavedHousingPreferences({ kind, locale, criteria: {}, ask: null, epoch }, verified);
+  const hasSearch = [context.criteria.geography, context.criteria.budget, context.criteria.size, context.criteria.bathrooms,
+    context.criteria.propertyType, context.criteria.pool, context.criteria.timing].some(Boolean);
+  if (recall) {
+    if (!(recall !== "search" && name) && !(recall !== "name" && hasSearch)) return;
+    return { intent: "recall", context, draft: renderHousingRecall(recall, context, name, true) } as const;
+  }
+  if (!hasSearch) return;
+  const prompt = {
+    en: "Are those still the preferences you’d like me to use to look for matches?",
+    es: "¿Siguen siendo las preferencias que quieres que use para buscar opciones?",
+    he: "ההעדפות האלה עדיין מתאימות לך לחיפוש נכסים?",
+  }[locale];
+  return { intent: "resume", context, draft: `${renderHousingRecall("search", context, null, true)} ${prompt}` } as const;
 }
 
 export async function saveVerifiedHousingPreferences(

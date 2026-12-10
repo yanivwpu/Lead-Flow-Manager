@@ -183,25 +183,28 @@ export function isCompoundHousingRecall(inquiry: string) {
   return housingRecallClauses(inquiry).clauses.length > 1;
 }
 
-/** Recovery for clear read-back clauses when the model cannot be reached.
- * Every clause must ask for supported data; mixed requests still hold. */
-export function recoverHousingRecall(inquiry: string): HousingRecallTopic | undefined {
+/** Every clause must ask for supported data. Outside a recent exchange, the
+ * search itself also needs an explicit housing subject. */
+export function recoverHousingRecall(inquiry: string, scope: "recent_exchange" | "saved_search" = "recent_exchange"): HousingRecallTopic | undefined {
   const { locale, clauses } = housingRecallClauses(inquiry);
   const grammar = {
     en: {
       prefix: /^(?:(?:can|could|would|will|do) you )?(?:please )?/u,
-      name: /^(?:(?:remind me(?: of)?|tell me|recall|remember|repeat) my (?:preferred |first |full )?name|what(?:['’]s| is) my (?:preferred |first |full )?name)$/u,
-      search: /^(?:where did we (?:leave off|stop)|what (?:(?:property|housing|search) )?(?:preferences|criteria|requirements) (?:did i (?:give|tell|send) you|(?:did|have) i share(?:d)? with you|do you have (?:saved|on file) for me)|what (?:kind|type|sort) of (?:property|home|house|place) (?:am i|i am|i['’]m) looking for|(?:summari[sz]e|recap|restate|remind me (?:of|about)|tell me about) (?:(?:what we (?:discussed|covered|agreed on) (?:about|for) )?(?:my|our|the) (?:(?:home|house|property|housing|real estate) )?search(?: (?:criteria|preferences))?|(?:my|our|the) (?:property|housing|search) (?:criteria|preferences)))$/u,
+      name: /^(?:(?:remind me(?: of)?|tell me|recall|remember|repeat) my (?:preferred |first |full )?name|what(?:['’]s| is) my (?:preferred |first |full )?name|(?:(?:tell me|remind me) )?what name (?:do you |did you |you )(?:have|save|use)(?: on file)? for me)$/u,
+      search: /^(?:where did we (?:leave off|stop)|what (?:(?:property|housing|search) )?(?:preferences|criteria|requirements) (?:did i (?:give|tell|send) you|(?:did|have) i share(?:d)? with you|do you have (?:saved|on file) for me)|what (?:kind|type|sort) of (?:property|home|house|place) (?:am i|i am|i['’]m) looking for|what do you have (?:saved|on file) for my (?:home|house|property|housing|real estate) search|(?:summari[sz]e|recap|restate|remind me(?: (?:of|about))?|tell me about) (?:(?:what we (?:discussed|covered|agreed on) (?:about|for) )?(?:my|our|the) (?:(?:home|house|property|housing|real estate) )?search(?: (?:criteria|preferences|details|requirements))?|(?:my|our|the) (?:property|housing|search) (?:criteria|preferences)))$/u,
+      housingSubject: /\b(?:property|housing|home|house|real estate)\b/u,
     },
     es: {
       prefix: /^(?:(?:por favor )?(?:puedes |podr[ií]as )?)/u,
       name: /^(?:(?:me )?(?:recordar|recuerdas|dices|decir|rec[uú]erdame|dime)(?: me)? mi nombre|cu[aá]l es mi nombre|c[oó]mo me llamo)$/u,
       search: /^(?:(?:en )?qu[eé] quedamos|qu[eé] (?:tipo|clase) de (?:casa|vivienda|propiedad|inmueble) (?:busco|estoy buscando)|(?:me )?(?:resume|resumes|resumir|recuerda|recuerdas|recordar|rec[uú]erdame|repasa|repasar)(?: me)? (?:(?:los criterios de |las preferencias de |lo que hablamos (?:sobre|de) )?(?:mi|nuestra|la) b[uú]squeda(?: de (?:casa|vivienda|propiedad))?|mis preferencias (?:de vivienda|inmobiliarias)))$/u,
+      housingSubject: /\b(?:casa|vivienda|propiedad|inmueble|inmobiliarias)\b/u,
     },
     he: {
       prefix: /^(?:בבקשה )?(?:אפשר |תוכל(?:י)? )?/u,
       name: /^(?:(?:להזכיר|תזכיר(?:י)?|לומר|תגיד(?:י)?) לי (?:את )?(?:שמי|השם שלי)|איך קוראים לי)$/u,
       search: /^(?:איפה עצרנו|(?:לסכם|תסכם(?:י)?|להזכיר|תזכיר(?:י)?) (?:לי )?(?:את )?(?:(?:מה (?:ש?סיכמנו|שדיברנו עליו) )?בחיפוש(?: הנכס| שלי)?|(?:פרטי |העדפות )?חיפוש הנכס(?: שלי)?|ההעדפות שלי בחיפוש))$/u,
+      housingSubject: /(?:^| )הנכס(?: |$)/u,
     },
   }[locale];
   const topics = new Set<"name" | "search">();
@@ -209,7 +212,7 @@ export function recoverHousingRecall(inquiry: string): HousingRecallTopic | unde
     const request = clause.replace(grammar.prefix, "");
     if (grammar.name.test(request)) {
       topics.add("name");
-    } else if (grammar.search.test(request)) {
+    } else if (grammar.search.test(request) && (scope === "recent_exchange" || grammar.housingSubject.test(request))) {
       topics.add("search");
     } else {
       return;
@@ -217,6 +220,17 @@ export function recoverHousingRecall(inquiry: string): HousingRecallTopic | unde
   }
   if (!topics.size) return;
   return topics.has("name") && topics.has("search") ? "name_and_search" : topics.has("name") ? "name" : "search";
+}
+
+/** A renewed search has a stated action and housing subject, with no implied listing or old question. */
+export function requestsSavedHousingSearch(inquiry: string) {
+  const { locale, clauses } = housingRecallClauses(inquiry);
+  if (clauses.length !== 1) return false;
+  return {
+    en: /^(?:(?:can|could|would|shall) (?:we|you)(?: please)? |(?:i['’]d like|i want) to )?(?:help me )?(?:(?:resume|restart|continue|pick up|get back to) (?:my|our|the) (?:(?:home|house|property|housing|real estate|apartment) (?:search|hunt)|search for (?:a |an )?(?:home|house|property|apartment))|(?:keep|continue) (?:looking|searching) for (?:a |an )?(?:home|house|property|apartment|homes|properties|apartments) (?:that (?:fit|match)(?:s)? (?:my|our) (?:criteria|preferences)|using (?:my|our) saved preferences))(?: again)?$/u,
+    es: /^(?:(?:podemos|puedes|podr[ií]amos|podr[ií]as|quiero|quisiera) )?(?:retomar|reanudar|continuar|seguir con) (?:mi|nuestra|la) (?:b[uú]squeda (?:de |para comprar |para alquilar )(?:una? )?(?:casa|vivienda|propiedad|apartamento|piso)|b[uú]squeda inmobiliaria)(?: de nuevo)?$/u,
+    he: /^(?:(?:אפשר|אני רוצה|נוכל) )?(?:להמשיך(?: את| עם)? |לחזור ל|לחדש את )(?:ה?חיפוש (?:אחר |של )?(?:ה?נכס|ה?דירה|ה?בית)|לחפש (?:נכס|דירה|בית))(?: שלי)?(?: שוב)?$/u,
+  }[locale].test(clauses[0]);
 }
 
 function isRepeatedReadBack(anchor: NonNullable<ReturnType<typeof housingContinuationAnchor>>, inquiry: string) {
@@ -258,7 +272,7 @@ function formatRecallTiming(timing: string | undefined, locale: Locale) {
 }
 
 export function renderHousingRecall(request: HousingRecallTopic,
-  { locale, kind, criteria }: HousingContext, name: string | null) {
+  { locale, kind, criteria }: HousingContext, name: string | null, saved = false) {
   const identity = request === "search" ? "" : name ? {
     en: `Yes, I have your name as ${name}.`, es: `Sí, tengo tu nombre como ${name}.`, he: `כן, השם ששמור אצלי הוא ${name}.`,
   }[locale] : {
@@ -292,11 +306,20 @@ export function renderHousingRecall(request: HousingRecallTopic,
     he: "עדיין אין לי פרטים מאומתים על הנכס הרצוי.",
   }[locale];
   const summary = new Intl.ListFormat(locale).format(details);
-  return prefix + {
-    en: `Here’s what I have for your ${kind === "buyer" ? "home purchase" : kind === "rental" ? "rental" : "property"} search: ${summary}.`,
-    es: `Estos son los criterios de tu búsqueda${kind === "buyer" ? " de compra" : kind === "rental" ? " de alquiler" : ""}: ${summary}.`,
-    he: `אלה הפרטים ששמורים לחיפוש${kind === "buyer" ? " לקנייה" : kind === "rental" ? " להשכרה" : ""}: ${summary}.`,
+  const search = {
+    en: kind === "buyer" ? "home purchase" : kind === "rental" ? "rental" : "property",
+    es: kind === "buyer" ? " de compra" : kind === "rental" ? " de alquiler" : "",
+    he: kind === "buyer" ? " לקנייה" : kind === "rental" ? " להשכרה" : "",
   }[locale];
+  return prefix + (saved ? {
+    en: `For your ${search} search, I have these saved preferences: ${summary}.`,
+    es: `Estas son las preferencias que tengo guardadas para tu búsqueda${search}: ${summary}.`,
+    he: `אלה ההעדפות ששמורות אצלי לחיפוש${search}: ${summary}.`,
+  } : {
+    en: `Here’s what I have for your ${search} search: ${summary}.`,
+    es: `Estos son los criterios de tu búsqueda${search}: ${summary}.`,
+    he: `אלה הפרטים ששמורים לחיפוש${search}: ${summary}.`,
+  })[locale];
 }
 
 export function renderHousingApprovalReply(
