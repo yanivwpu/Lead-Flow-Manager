@@ -11967,6 +11967,7 @@ export async function registerRoutes(
                 shouldRunBuyerPreferencePipeline,
                 syncBuyerPreferencesForInboundMessage,
                 readBuyerPreferenceProfile,
+                loadBuyerPreferenceProfileForSearch,
                 isRgeInstalledForUser,
               } = await import("./buyerPreferenceService");
               const { buildBuyerPreferenceAiContext } = await import(
@@ -12077,6 +12078,8 @@ export async function registerRoutes(
                 !isBookingSuggestRoute &&
                 !skipBuyerForSeller
               ) {
+                profile = await loadBuyerPreferenceProfileForSearch(contactForPrefs, profile);
+                copilotTraceProfile = profile;
                 const {
                   assessBuyerQualification,
                   formatQualificationContextForAi,

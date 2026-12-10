@@ -2,6 +2,7 @@ import { fairHousingConcern } from "@shared/rgeWhatsAppReplyPolicy";
 import { isVerifiedUsBudgetSearch, resolveHousingBudgetCurrency, sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
 import { budgetIsConditional } from "@shared/buyerPreferenceExtractionNormalize";
 import { buyerPreferenceEvidenceTranscript, customerAuthoredText } from "@shared/buyerPreferenceEvidence";
+import { buyerAmenityFromLabel, buyerAmenityListFields, buyerAmenityModeFromEvidence, isVerifiedAmenityField } from "@shared/buyerAmenities";
 import { isInventoryContactEligible } from "./inventory/inventoryContactEligibility";
 /**
  * RGE Inventory Intelligence — buyer preference memory (Phase 1).
@@ -225,6 +226,37 @@ export async function shouldRunBuyerPreferencePipeline(
 export function readBuyerPreferenceProfile(contact: Contact): BuyerPreferenceProfile {
   const raw = (contact as Contact & { buyerPreferenceProfile?: unknown }).buyerPreferenceProfile;
   return normalizeForDisplay(raw);
+}
+
+/** Recover modality from the verified inbound behind an older extracted label.
+ * Only search consumers use this projection. Persistence reads the stored profile. */
+export async function loadBuyerPreferenceProfileForSearch(contact: Contact, profile = readBuyerPreferenceProfile(contact)): Promise<BuyerPreferenceProfile> {
+  const keys = [...buyerAmenityListFields, "additionalRequirements", "pool", "waterfront", "parking"] as const;
+  const candidates = keys.flatMap(key => {
+    const field = profile[key];
+    if (!field?.messageId || field.source !== "explicit" || !isVerifiedAmenityField(field)) return [];
+    const labels = Array.isArray(field.value) ? field.value : field.value ? [key] : [];
+    const amenities = labels.flatMap(label => buyerAmenityFromLabel(label) ?? []);
+    return amenities.some(amenity => !buyerAmenityModeFromEvidence(field.evidence, amenity))
+      ? [{ key, field, messageId: field.messageId, amenities }] : [];
+  });
+  if (!candidates.length) return profile;
+
+  const ids = [...new Set(candidates.map(({ messageId }) => messageId))];
+  const messages = await Promise.all(ids.map(id => storage.getMessage(id).catch(() => undefined)));
+  const projected = { ...profile };
+  for (const { key, field, messageId, amenities } of candidates) {
+    const inbound = messages.find(message => message?.id === messageId);
+    if (!inbound || inbound.userId !== contact.userId || inbound.contactId !== contact.id ||
+        inbound.direction !== "inbound" || inbound.contentType !== "text" ||
+        (inbound.generatedBy && inbound.generatedBy !== "human") ||
+        (field.conversationId && field.conversationId !== inbound.conversationId)) continue;
+    const evidence = customerAuthoredText(inbound.content).slice(0, 200);
+    if (amenities.some(amenity => buyerAmenityModeFromEvidence(evidence, amenity))) {
+      Object.assign(projected, { [key]: { ...field, evidence, conversationId: inbound.conversationId } });
+    }
+  }
+  return projected;
 }
 
 export function readBuyerPreferenceProfileRaw(contact: Contact): unknown {

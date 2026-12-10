@@ -71,6 +71,8 @@ function buyerChipDisplay(chip: BuyerPreferenceChip, t: TFunction, language: str
     Intent: t("rgeMatching.intent"), Area: t("rgeMatching.area"), Location: t("rgeMatching.location"),
     Budget: t("rgeMatching.budget"), Type: t("rgeMatching.type"), Beds: t("rgeMatching.bedrooms"),
     Baths: t("rgeMatching.bathrooms"), "Must-have": t("rgeMatching.mustHave"),
+    "Preferred amenity": t("rgeMatching.preferredAmenity"), "Excluded amenity": t("rgeMatching.excludedAmenity"),
+    "Conditional budget": t("rgeMatching.conditionalAmenityBudget"),
     Pool: t("rgeMatching.pool"), Waterfront: t("rgeMatching.waterfront"), Modern: t("rgeMatching.featureModern"),
     Gated: t("rgeMatching.featureGated"), Parking: t("rgeMatching.featureParking"),
     "Pet-friendly": t("rgeMatching.featurePets"), "Low HOA": t("rgeMatching.lowHoa"),
@@ -79,7 +81,23 @@ function buyerChipDisplay(chip: BuyerPreferenceChip, t: TFunction, language: str
   };
   const label = labels[chip.label] ?? chip.label;
   let value = chip.value;
-  if (chip.id === "transactionIntent") {
+  if (chip.amenity) {
+    const amenity = t({
+      pool: "rgeMatching.pool", garage: "rgeMatching.featureGarage", waterfront: "rgeMatching.waterfront",
+      parking: "rgeMatching.featureParking", outdoorSpace: "rgeMatching.featureOutdoorSpace",
+    }[chip.amenity]);
+    const terms = chip.conditionalBudget;
+    if (terms) {
+      const price = formatRegionalNumber(terms.maximum, language, { style: "currency", currency: terms.currency });
+      const period = terms.period && {
+        day: "rgeMatching.priceDaily", week: "rgeMatching.priceWeekly",
+        month: "rgeMatching.priceMonthly", year: "rgeMatching.priceYearly",
+      }[terms.period];
+      value = t("rgeMatching.conditionalAmenityAmount", { price: period ? t(period, { price }) : price, amenity });
+    } else {
+      value = amenity;
+    }
+  } else if (chip.id === "transactionIntent") {
     value = value === "Rent" ? t("rgeMatching.rent") : t("rgeMatching.buy");
   } else if (chip.id === "propertyTypes") {
     const types: Record<string, string> = {
@@ -136,7 +154,7 @@ function ChipBadge({ chip, valueOnly }: { chip: BuyerPreferenceChip; valueOnly?:
       )}
       title={chip.source === "realtor" ? inboxText("propertyMemory.realtorConfirmed") : chip.source === "inferred" ? inboxText("inboxUi.inferredFromConversation") : inboxText("inboxUi.savedExplicitly")}
     >
-      {valueOnly ? (
+      {valueOnly && !chip.amenity ? (
         <span className="truncate" dir="auto">{display.value}</span>
       ) : (
         <>
@@ -219,7 +237,7 @@ export function BuyerPreferencesPanel({
   const verifiedEligibility = hasVerifiedContactEligibilityResponse(data);
 
   const resolvedChips = useMemo(() => {
-    if (data?.chips && data.chips.length > 0) return data.chips;
+    if (data?.chips) return data.chips;
     if (apiRaw != null) return chipsFromRaw(apiRaw);
     if (initialProfile != null) return chipsFromRaw(initialProfile);
     return [];

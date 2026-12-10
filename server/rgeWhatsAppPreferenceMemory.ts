@@ -1,6 +1,7 @@
 import type { SellerPreferenceProfile } from "@shared/sellerPreferenceSchema";
 import type { Contact, Message } from "@shared/schema";
 import { preferredCustomerName, type CustomerNameMemory } from "@shared/customerRapport";
+import { buyerAmenityFromLabel, buyerAmenityListFields, buyerAmenityModeFromEvidence, buyerAmenityLabels, resolveBuyerAmenities, resolveBuyerAmenityBudgets, type BuyerAmenity } from "@shared/buyerAmenities";
 import {
   buyerPreferenceExtractionPatchSchema,
   emptyBuyerPreferenceProfile,
@@ -8,8 +9,8 @@ import {
   type BuyerPreferenceProfile,
 } from "@shared/buyerPreferenceSchema";
 import { budgetIsConditional, heuristicPatchFromInboundText } from "@shared/buyerPreferenceExtractionNormalize";
-import { isVerifiedUsBudgetSearch, readExplicitPoolBudget, resolveConditionalHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
-import { canInterpretHousingContinuation, fairHousingConcern, housingLanguage, normalizeHousingBedroomCounts, statedPoolPreference } from "@shared/rgeWhatsAppReplyPolicy";
+import { isVerifiedUsBudgetSearch, readExplicitPoolBudget, resolveHousingBudgetTerms, sheetsBudgetTerms, statedBudgetAmounts } from "@shared/inventory/sheetsMatchPrice";
+import { canInterpretHousingContinuation, fairHousingConcern, housingLanguage, normalizeHousingBedroomCounts } from "@shared/rgeWhatsAppReplyPolicy";
 import { callRgeModel } from "./rgeModelValidation";
 import { aiProvider } from "./aiProvider";
 import { mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile } from "./buyerPreferenceService";
@@ -33,27 +34,34 @@ export function useSavedHousingPreferences(
     ? [currency, maximum.toLocaleString("en-US"), period && `/ ${period}`].filter(Boolean).join(" ")
     : undefined;
   const beds = confirmed(profile.bedsMin);
+  const amenities = resolveBuyerAmenities(profile);
+  const pool = amenities.find(amenity => amenity.amenity === "pool")?.mode;
   const criteria: HousingContext["criteria"] = {
     geography: confirmed(profile.targetAreas)?.slice(0, 3).join(", "),
     budget,
     size: beds == null ? undefined : String(beds),
     timing: confirmed(profile.moveTimeline),
     bathrooms: confirmed(profile.bathsMin)?.toString(),
-    pool: confirmed(profile.pool) === true ? "required" :
-      confirmed(profile.preferredAmenities)?.some(amenity => /\b(?:pool|piscina)\b|בריכה/iu.test(amenity)) ? "preferred" : undefined,
+    pool,
+    amenities: amenities.length ? amenities : undefined,
     propertyType: confirmed(profile.propertyTypes)?.[0],
     ...Object.fromEntries(Object.entries(context.criteria).filter(([, value]) => value !== undefined)),
   };
-  const conditional = confirmed(profile.conditionalBudgets)?.at(-1);
-  const stretchCurrency = conditional && resolveConditionalHousingBudgetCurrency(profile, conditional);
-  if (!criteria.conditionalBudget && conditional && stretchCurrency && (intent === "buy" || conditional.period)) {
-    criteria.conditionalBudget = [stretchCurrency, conditional.maximum.toLocaleString("en-US"), conditional.period && `/ ${conditional.period}`].filter(Boolean).join(" ");
-    criteria.budgetCondition = conditional.condition;
+  const conditionalBudgets = resolveBuyerAmenityBudgets(profile, amenities).map(entry => ({
+    amenity: entry.amenity, condition: entry.condition,
+    amount: [entry.currency, entry.maximum.toLocaleString("en-US"), entry.period && `/ ${entry.period}`].filter(Boolean).join(" "),
+  }));
+  if (conditionalBudgets.length) {
+    criteria.amenityBudgets = conditionalBudgets;
+    const latest = conditionalBudgets.at(-1)!;
+    criteria.conditionalBudget ??= latest.amount;
+    criteria.budgetCondition ??= latest.condition;
   }
   return { ...context, criteria };
 }
 
-export function resolveSavedHousingRequest(contact: Contact, inbound: Message, inquiry: string, epoch: number) {
+export function resolveSavedHousingRequest(contact: Contact, inbound: Message, inquiry: string, epoch: number,
+  profile = readBuyerPreferenceProfile(contact)) {
   if (inbound.userId !== contact.userId || inbound.contactId !== contact.id || !inbound.createdAt ||
       !canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
   const recall = recoverHousingRecall(inquiry, "saved_search");
@@ -65,7 +73,6 @@ export function resolveSavedHousingRequest(contact: Contact, inbound: Message, i
   const recordedAt = memory?.recordedAt ?? 0;
   const name = recall !== "search" && memory?.channel === "whatsapp" && recordedAt > 0 && recordedAt <= at
     ? preferredCustomerName(memory) : null;
-  const profile = readBuyerPreferenceProfile(contact);
   const verified = emptyBuyerPreferenceProfile();
   for (const key of Object.keys(buyerPreferenceExtractionPatchSchema.shape) as (keyof BuyerPreferenceExtractionPatch)[]) {
     const field = profile[key];
@@ -80,7 +87,7 @@ export function resolveSavedHousingRequest(contact: Contact, inbound: Message, i
   const locale = housingLanguage(inquiry);
   const context = useSavedHousingPreferences({ kind, locale, criteria: {}, ask: null, epoch }, verified);
   const hasSearch = [context.criteria.geography, context.criteria.budget, context.criteria.size, context.criteria.bathrooms,
-    context.criteria.propertyType, context.criteria.pool, context.criteria.timing].some(Boolean);
+    context.criteria.propertyType, context.criteria.amenities?.length, context.criteria.amenityBudgets?.length, context.criteria.timing].some(Boolean);
   if (recall) {
     if (!(recall !== "search" && name) && !(recall !== "name" && hasSearch)) return;
     return { intent: "recall", context, draft: renderHousingRecall(recall, context, name, true) } as const;
@@ -255,22 +262,37 @@ export async function saveVerifiedHousingPreferences(
     patch.budgetPeriod = { ...money, value: terms.period };
   }
 
-  const poolPreference = !conditional && statedPoolPreference(inquiry);
-  if (poolPreference) {
-    const confirmedStoredAmenities = current.preferredAmenities?.source !== "inferred" ? current.preferredAmenities?.value : undefined;
-    patch.preferredAmenities = confirmed([...new Set([
-      "pool", ...(confirmedStoredAmenities ?? []), ...(patch.preferredAmenities?.value ?? []),
-    ])].slice(0, 30), poolPreference);
-  }
-  if (patch.preferredAmenities?.value.some(amenity => /\b(?:pool|piscina)\b|בריכה/iu.test(amenity)) &&
-      (current.pool?.source !== "realtor") && (!poolPreference || context.criteria.pool !== "required") && !patch.mustHaves?.value.some(amenity => /\b(?:pool|piscina)\b|בריכה/iu.test(amenity))) {
-    patch.pool = { ...patch.preferredAmenities, value: false };
-    if (current.mustHaves && current.mustHaves.source !== "realtor" && !patch.mustHaves) {
-      patch.mustHaves = {
-        ...patch.preferredAmenities,
-        value: current.mustHaves.value.filter(amenity => !/\b(?:pool|piscina)\b|בריכה/iu.test(amenity)),
-      };
+  const amenityFields = { required: "mustHaves", preferred: "preferredAmenities", excluded: "dealBreakers" } as const;
+  const quote = inquiry.slice(0, 200);
+  const agentAmenities = resolveBuyerAmenities(current).filter(item => item.source === "realtor");
+  const changes = new Map<BuyerAmenity, typeof buyerAmenityListFields[number] | null>();
+  for (const amenity of Object.keys(buyerAmenityLabels) as BuyerAmenity[]) {
+    const mode = buyerAmenityModeFromEvidence(quote, amenity);
+    if (!mode || mode === "conditional" || agentAmenities.some(item => item.amenity === amenity)) continue;
+    if (mode === "not_required") {
+      changes.set(amenity, null);
+      continue;
     }
+    if (current[amenityFields[mode]]?.source === "realtor") continue;
+    changes.set(amenity, amenityFields[mode]);
+  }
+  for (const key of buyerAmenityListFields) {
+    if (!changes.size || current[key]?.source === "realtor") continue;
+    const original = patch[key]?.value ?? (current[key]?.source === "explicit" ? current[key]?.value : undefined) ?? [];
+    const additions = [...changes].filter(([, field]) => field === key).map(([amenity]) => buyerAmenityLabels[amenity].en);
+    const kept = original.filter(value => {
+      const amenity = buyerAmenityFromLabel(value);
+      return !amenity || !changes.has(amenity);
+    });
+    if (additions.length || kept.length !== original.length) {
+      patch[key] = confirmed([...new Set([...kept, ...additions])].slice(0, 30), quote);
+    }
+  }
+  for (const key of ["pool", "waterfront", "parking"] as const) {
+    if (current[key]?.source === "realtor") continue;
+    const field = changes.get(key);
+    // Clear a stale hard boolean when the buyer reclassifies the amenity.
+    if (changes.has(key)) patch[key] = confirmed(field === "mustHaves", quote);
   }
   if (patch.targetAreas && /\b(?:also|as well|también|además)\b|(?:^|\s)גם\s/iu.test(patch.targetAreas.evidence || "")) {
     patch.targetAreas.value = [...new Set([...(current.targetAreas?.value ?? []), ...patch.targetAreas.value])].slice(0, 30);

@@ -11,7 +11,7 @@ import {
   buildListingVerifiedFactsSummary,
   filterReasonsToVerifiedListingFacts,
 } from "@shared/inventory/listingVerifiedMatchReasons";
-import { readBuyerPreferenceProfile, loadPersistedBuyerPreferenceProfile } from "../buyerPreferenceService";
+import { loadBuyerPreferenceProfileForSearch } from "../buyerPreferenceService";
 import { aiProvider } from "../aiProvider";
 import { storage } from "../storage";
 import { getAppOrigin } from "../urlOrigins";
@@ -214,9 +214,9 @@ export async function generateInventoryMatchDraft(
   }
 
   const listing = inventoryListingToMatchInput(listingRow);
-  const profile =
-    (await loadPersistedBuyerPreferenceProfile(contactId)) ??
-    readBuyerPreferenceProfile(contact);
+  const refreshed = await storage.getContact(contactId);
+  if (refreshed?.userId !== userId) return { error: "Contact not found", httpStatus: 404 };
+  const profile = await loadBuyerPreferenceProfileForSearch(refreshed);
   const profileSummary = formatBuyerPreferenceSummaryForAi(profile);
   const criteria = extractBuyerMatchCriteria(profile);
 

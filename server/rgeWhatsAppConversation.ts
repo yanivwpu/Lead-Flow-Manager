@@ -1,4 +1,5 @@
 import { addressCustomer, containsCustomerNameQuestion, extractCustomerName, type CustomerRapport } from "@shared/customerRapport";
+import { buyerAmenityLabels, type BuyerAmenity, type resolveBuyerAmenities } from "@shared/buyerAmenities";
 import { readExplicitPoolBudget } from "@shared/inventory/sheetsMatchPrice";
 import { customerAuthoredText, matchPropertyBedBath } from "@shared/buyerPreferenceEvidence";
 import { findExplicitBudgetAmount } from "@shared/inventory/sheetsMatchPrice";
@@ -15,6 +16,8 @@ type Kind = ContextualHousingKind | "accessibility";
 type Locale = "en" | "es" | "he";
 type Criteria = Partial<Record<ObjectiveField, string>> & {
   pool?: "required" | "preferred" | "excluded";
+  amenities?: ReturnType<typeof resolveBuyerAmenities>;
+  amenityBudgets?: { amenity: BuyerAmenity; amount: string }[];
   bathrooms?: string;
   squareFeet?: string;
   squareFeetMinimum?: boolean;
@@ -291,13 +294,34 @@ export function renderHousingRecall(request: HousingRecallTopic,
   const propertyType = typeNames[criteria.propertyType as keyof typeof typeNames]?.[locale];
   const { geography, size, bathrooms, budget, pool } = criteria;
   const timing = formatRecallTiming(criteria.timing, locale);
+  const amenities = [...(criteria.amenities ?? []).filter(item => item.amenity !== "pool"),
+    ...(pool ? [{ amenity: "pool" as const, mode: pool }] : [])];
+  const amenityDetails = (["required", "preferred", "excluded"] as const).flatMap(mode => {
+    const labels = amenities.filter(item => item.mode === mode).map(item => buyerAmenityLabels[item.amenity][locale]);
+    if (!labels.length) return [];
+    const list = new Intl.ListFormat(locale).format(labels);
+    return [{
+      en: { required: `${list} as a requirement`, preferred: `${list} as a preference`, excluded: `without ${list}` },
+      es: { required: `${list} como requisito`, preferred: `${list} como preferencia`, excluded: `sin ${list}` },
+      he: { required: `${list} כדרישת חובה`, preferred: `עדיפות ל${list}`, excluded: `בלי ${list}` },
+    }[locale][mode]];
+  });
+  const englishPropertyAmenity = {
+    pool: "with a pool", garage: "with a garage", waterfront: "on the waterfront",
+    parking: "with parking", outdoorSpace: "with outdoor space",
+  };
+  const conditional = (criteria.amenityBudgets ?? []).map(({ amenity, amount }) => ({
+    en: `Up to ${amount} for a property ${englishPropertyAmenity[amenity]}.`,
+    es: `Hasta ${amount} para un inmueble con ${buyerAmenityLabels[amenity].es}.`,
+    he: `עד ${amount} לנכס עם ${buyerAmenityLabels[amenity].he}.`,
+  }[locale]));
   const details = {
-    en: [[propertyType, geography && `in ${geography}`].filter(Boolean).join(" "), size && `${size} bedrooms`, bathrooms && `${bathrooms} bathrooms`, pool === "required" && "a pool", pool === "preferred" && "preferably with a pool",
-      pool === "excluded" && "no pool", budget && `a budget of ${budget}`, timing && `timing: ${timing}`],
-    es: [[propertyType, geography && `en ${geography}`].filter(Boolean).join(" "), size && `${size} dormitorios`, bathrooms && `${bathrooms} baños`, pool === "required" && "piscina", pool === "preferred" && "preferiblemente con piscina",
-      pool === "excluded" && "sin piscina", budget && `un presupuesto de ${budget}`, timing && `plazo: ${timing}`],
-    he: [[propertyType, geography && `באזור ${geography}`].filter(Boolean).join(" "), size && `${size} חדרי שינה`, bathrooms && `${bathrooms} חדרי רחצה`, pool === "required" && "בריכה", pool === "preferred" && "עדיפות לבריכה",
-      pool === "excluded" && "בלי בריכה", budget && `תקציב של ${budget}`, timing && `מועד: ${timing}`],
+    en: [[propertyType, geography && `in ${geography}`].filter(Boolean).join(" "), size && `${size} bedrooms`, bathrooms && `${bathrooms} bathrooms`,
+      ...amenityDetails, budget && `a budget of ${budget}`, timing && `timing: ${timing}`],
+    es: [[propertyType, geography && `en ${geography}`].filter(Boolean).join(" "), size && `${size} dormitorios`, bathrooms && `${bathrooms} baños`,
+      ...amenityDetails, budget && `un presupuesto de ${budget}`, timing && `plazo: ${timing}`],
+    he: [[propertyType, geography && `באזור ${geography}`].filter(Boolean).join(" "), size && `${size} חדרי שינה`, bathrooms && `${bathrooms} חדרי רחצה`,
+      ...amenityDetails, budget && `תקציב של ${budget}`, timing && `מועד: ${timing}`],
   }[locale].filter((value): value is string => Boolean(value));
   const prefix = identity ? identity + " " : "";
   if (!details.length) return prefix + {
@@ -319,7 +343,7 @@ export function renderHousingRecall(request: HousingRecallTopic,
     en: `Here’s what I have for your ${search} search: ${summary}.`,
     es: `Estos son los criterios de tu búsqueda${search}: ${summary}.`,
     he: `אלה הפרטים ששמורים לחיפוש${search}: ${summary}.`,
-  })[locale];
+  })[locale] + (conditional.length ? " " + conditional.join(" ") : "");
 }
 
 export function renderHousingApprovalReply(

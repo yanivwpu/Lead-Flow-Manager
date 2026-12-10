@@ -1,5 +1,6 @@
 import type { InventoryListingDetails } from "./inventoryListingSchema";
 import type { MatchListingInput } from "./inventoryMatchScoring";
+import { buyerAmenityFromLabel, buyerAmenityLabels, type BuyerAmenity } from "../buyerAmenities";
 
 /** Canonical customer-facing reason labels grounded in listing data only. */
 export const VERIFIED_LISTING_REASON = {
@@ -11,6 +12,8 @@ export const VERIFIED_LISTING_REASON = {
   luxury: "Luxury home",
   renovated: "Renovated",
   parking: "Parking",
+  garage: "Garage",
+  outdoorSpace: "Outdoor space",
   petFriendly: "Pet friendly",
   walkability: "Walkable area",
   schoolPriority: "Schools nearby",
@@ -109,6 +112,33 @@ export function listingHasParkingAttribute(listing: MatchListingInput): boolean 
   );
 }
 
+/** Use affirmative inventory fields for amenity requirements and conditional spending. */
+export function listingHasVerifiedBuyerAmenity(listing: MatchListingInput, amenity: BuyerAmenity): boolean {
+  const features = listingFeatureTerms(listing).map(normalizeText);
+  if (amenity === "pool" || amenity === "waterfront") {
+    const flag = listing.listingDetails?.[amenity];
+    if (typeof flag === "boolean") return flag;
+  }
+  const negative = /^(?:none|no |without |sin |בלי |ללא )/u;
+  if (features.some(feature => negative.test(feature) && buyerAmenityFromLabel(feature) === amenity)) return false;
+  const matchesFeature = (feature: string) => {
+    if (negative.test(feature)) return false;
+    if (buyerAmenityFromLabel(feature) === amenity) return true;
+    return {
+      pool: /^(?:private|heated|inground|in ground|community|outdoor) (?:swimming )?pool$/u,
+      garage: /^(?:(?:attached|detached|private|covered|two.car|one.car|[1-9].car) )?garage$/u,
+      waterfront: /^(?:ocean|bay|lake|river|canal|intracoastal) front(?:age)?$/u,
+      parking: /^(?:(?:assigned|covered|off.street|private|guest|garage) parking(?: spaces?)?|assigned|carport|driveway|[1-9]\d*(?: or more)? spaces?)$/u,
+      outdoorSpace: /^(?:patio|deck|balcon(?:y|ies)|backyard|yard|garden|terrace|terraza|patio exterior|jard[ií]n|מרפסת|חצר|גינה)$/u,
+    }[amenity].test(feature);
+  };
+  if (features.some(matchesFeature)) return true;
+  if (amenity === "parking" && listingHasVerifiedBuyerAmenity(listing, "garage")) return true;
+  if (amenity !== "parking" && amenity !== "garage") return false;
+  const parkingGarage = normalizeText(listing.listingDetails?.parkingGarage ?? "");
+  return parkingGarage.split(/[,;/]\s*/u).some(matchesFeature);
+}
+
 export function listingHasPetFriendlyAttribute(listing: MatchListingInput): boolean {
   return /\b(pet friendly|pet-friendly|no pet restrictions|pets allowed)\b/.test(
     listingAttributeHaystack(listing),
@@ -133,14 +163,16 @@ export function listingHasInvestmentAttribute(listing: MatchListingInput): boole
 
 const FEATURE_REASON_CHECKS: { reason: VerifiedListingFeatureReason; check: (l: MatchListingInput) => boolean }[] =
   [
-    { reason: VERIFIED_LISTING_REASON.pool, check: listingHasPoolAttribute },
-    { reason: VERIFIED_LISTING_REASON.waterfront, check: listingHasWaterfrontAttribute },
+    { reason: VERIFIED_LISTING_REASON.pool, check: listing => listingHasPoolAttribute(listing) || listingHasVerifiedBuyerAmenity(listing, "pool") },
+    { reason: VERIFIED_LISTING_REASON.waterfront, check: listing => listingHasWaterfrontAttribute(listing) || listingHasVerifiedBuyerAmenity(listing, "waterfront") },
     { reason: VERIFIED_LISTING_REASON.oceanView, check: listingHasOceanViewAttribute },
     { reason: VERIFIED_LISTING_REASON.modernStyle, check: listingHasModernStyleAttribute },
     { reason: VERIFIED_LISTING_REASON.renovated, check: listingHasRenovatedAttribute },
     { reason: VERIFIED_LISTING_REASON.gatedCommunity, check: listingHasGatedCommunityAttribute },
     { reason: VERIFIED_LISTING_REASON.luxury, check: listingHasLuxuryAttribute },
-    { reason: VERIFIED_LISTING_REASON.parking, check: listingHasParkingAttribute },
+    { reason: VERIFIED_LISTING_REASON.parking, check: listing => listingHasParkingAttribute(listing) || listingHasVerifiedBuyerAmenity(listing, "parking") },
+    { reason: VERIFIED_LISTING_REASON.garage, check: listing => listingHasVerifiedBuyerAmenity(listing, "garage") },
+    { reason: VERIFIED_LISTING_REASON.outdoorSpace, check: listing => listingHasVerifiedBuyerAmenity(listing, "outdoorSpace") },
     { reason: VERIFIED_LISTING_REASON.petFriendly, check: listingHasPetFriendlyAttribute },
     { reason: VERIFIED_LISTING_REASON.walkability, check: listingHasWalkabilityAttribute },
     { reason: VERIFIED_LISTING_REASON.schoolPriority, check: listingHasSchoolPriorityAttribute },
@@ -218,7 +250,6 @@ const STRUCTURAL_REASON_PREFIXES = [
   "matches preferred area",
   "near preferred area",
   "within budget",
-  "within conditional budget with a verified pool",
   "slightly above budget",
   "slightly below minimum",
   "matches property type",
@@ -270,12 +301,16 @@ export function filterReasonsToVerifiedListingFacts(
   return reasons.filter((reason) => {
     const trimmed = reason.trim();
     if (!trimmed) return false;
-    if (isStructuralMatchReason(trimmed)) return true;
-    if (/^includes\s+/i.test(trimmed)) return false;
-
     const lower = trimmed.toLowerCase();
+    if (lower.startsWith("within conditional budget with a verified ")) {
+      const amenity = (Object.keys(buyerAmenityLabels) as BuyerAmenity[]).find(key =>
+        lower === `within conditional budget with a verified ${buyerAmenityLabels[key].en}`);
+      return !!amenity && listingHasVerifiedBuyerAmenity(listing, amenity);
+    }
     const canonical = aliasMap[lower];
     if (canonical) return verified.has(canonical.toLowerCase());
+    if (isStructuralMatchReason(trimmed)) return true;
+    if (/^includes\s+/i.test(trimmed)) return false;
 
     for (const v of verified) {
       if (lower === v.toLowerCase() || lower.includes(v.toLowerCase())) return true;
@@ -337,6 +372,8 @@ export const VERIFIED_REASON_SOURCE_FIELDS: Record<VerifiedListingFeatureReason,
   [VERIFIED_LISTING_REASON.luxury]: "features[] | description (luxury/prestigious)",
   [VERIFIED_LISTING_REASON.renovated]: "features[] | description (renovated/updated/remodeled)",
   [VERIFIED_LISTING_REASON.parking]: "listing_details.parkingGarage | features[] | description",
+  [VERIFIED_LISTING_REASON.garage]: "listing_details.parkingGarage | features[]",
+  [VERIFIED_LISTING_REASON.outdoorSpace]: "features[]",
   [VERIFIED_LISTING_REASON.petFriendly]: "features[] | description",
   [VERIFIED_LISTING_REASON.walkability]: "features[] | description",
   [VERIFIED_LISTING_REASON.schoolPriority]: "features[] | description",

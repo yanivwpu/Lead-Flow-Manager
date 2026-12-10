@@ -1,4 +1,5 @@
 import { resolveHousingBudgetTerms } from "./inventory/sheetsMatchPrice";
+import { buyerAmenityFromLabel, buyerAmenityLabels, isVerifiedAmenityField, resolveBuyerAmenities, resolveBuyerAmenityBudgets, type BuyerAmenity } from "./buyerAmenities";
 import type { BuyerPreferenceProfile, PreferenceField } from "./buyerPreferenceSchema";
 import { normalizeBuyerPreferenceProfile } from "./buyerPreferenceSchema";
 import { formatGeoConstraintLabel } from "./inventory/buyerGeoConstraints";
@@ -10,6 +11,8 @@ export type BuyerPreferenceChip = {
   label: string;
   value: string;
   source?: NonNullable<BuyerPreferenceProfile["priceMax"]>["source"];
+  amenity?: BuyerAmenity;
+  conditionalBudget?: { maximum: number; currency: string; period: "day" | "week" | "month" | "year" | null };
 };
 
 function titleCaseWords(s: string): string {
@@ -332,15 +335,30 @@ export function buildBuyerPreferenceChips(
     });
   }
 
+  const amenities = resolveBuyerAmenities(profile);
+  for (const { amenity, mode, source } of amenities) {
+    chips.push({
+      id: amenity, amenity, label: { required: "Must-have", preferred: "Preferred amenity", excluded: "Excluded amenity" }[mode],
+      value: titleCaseWords(buyerAmenityLabels[amenity].en), source,
+    });
+  }
+  for (const { amenity, maximum, currency, period, source } of resolveBuyerAmenityBudgets(profile, amenities)) {
+    chips.push({
+      id: `conditional-budget:${amenity}`, amenity, label: "Conditional budget",
+      value: `Up to ${currency} ${maximum.toLocaleString("en-US")}${period ? ` per ${period}` : ""} with ${buyerAmenityLabels[amenity].en}`,
+      conditionalBudget: { maximum, currency, period },
+      source,
+    });
+  }
   const feature = (id: string, display: string, f?: PreferenceField<boolean>) => {
     if (!f?.value || f.confidence < 0.5) return;
     chips.push({ id, label: display, value: display, source: f.source });
   };
-  feature("pool", "Pool", profile.pool);
+  if (profile.pool?.source === "inferred") feature("pool", "Pool", profile.pool);
   feature("modern", "Modern", profile.modernStyle);
-  feature("waterfront", "Waterfront", profile.waterfront);
+  if (profile.waterfront?.source === "inferred") feature("waterfront", "Waterfront", profile.waterfront);
   feature("gated", "Gated", profile.gatedCommunity);
-  feature("parking", "Parking", profile.parking);
+  if (profile.parking?.source === "inferred") feature("parking", "Parking", profile.parking);
   feature("pet-friendly", "Pet-friendly", profile.petFriendly);
   feature("low-hoa", "Low HOA", profile.lowHoa);
   feature("walkable", "Walkable", profile.walkability);
@@ -352,7 +370,7 @@ export function buildBuyerPreferenceChips(
     const items = (profile.mustHaves.value || []).map((s) => String(s).trim()).filter(Boolean);
     for (const item of items.slice(0, 8)) {
       const lower = item.toLowerCase();
-      if (MUST_HAVE_FEATURE_ALIASES[lower]) continue;
+      if (buyerAmenityFromLabel(item) && isVerifiedAmenityField(profile.mustHaves)) continue;
       if (isAreaSpecificSoftArea(item)) continue;
       if (profile.propertyTypes?.value.length && /^(?:single[- ]family(?: home)?|sfh|condo|apartment|house|townhouse)$/i.test(item)) continue;
       if (profile.bedsMin && /^\d+\s*(?:beds?|bedrooms?)$/i.test(item)) continue;

@@ -1,5 +1,6 @@
-import { resolveConditionalHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms, sheetsPriceInBudgetUnits, type SheetsMatchPrice } from "./sheetsMatchPrice";
+import { resolveHousingBudgetTerms, sheetsBudgetTerms, sheetsPriceInBudgetUnits, type SheetsMatchPrice } from "./sheetsMatchPrice";
 import type { BuyerGeoConstraint, BuyerPreferenceProfile } from "../buyerPreferenceSchema";
+import { buyerAmenityFromLabel, buyerAmenityLabels, isVerifiedAmenityField, resolveBuyerAmenities, resolveBuyerAmenityBudgets, type BuyerAmenity } from "../buyerAmenities";
 import { isAreaSpecificSoftArea } from "../buyerPreferenceFieldClassification";
 import type { InventoryListingDetails } from "./inventoryListingSchema";
 import { parseSqftMinFromProfile, parseSqftMaxFromProfile } from "../buyerQualification";
@@ -25,11 +26,11 @@ import {
   listingHasWaterfrontAttribute,
   listingHasModernStyleAttribute,
   listingHasGatedCommunityAttribute,
-  listingHasParkingAttribute,
   listingHasPetFriendlyAttribute,
   listingHasWalkabilityAttribute,
   listingHasSchoolPriorityAttribute,
   listingHasInvestmentAttribute,
+  listingHasVerifiedBuyerAmenity,
   verifiedMustHaveReason,
 } from "./listingVerifiedMatchReasons";
 
@@ -44,6 +45,7 @@ export type BuyerMatchCriteria = {
   priceMax: number | null;
   sheetsBudget?: ReturnType<typeof sheetsBudgetTerms>;
   poolBudgetMax?: number;
+  conditionalAmenityBudgets?: Partial<Record<BuyerAmenity, number>>;
   bedsMin: number | null;
   bedsMax: number | null;
   bathsMin: number | null;
@@ -58,6 +60,8 @@ export type BuyerMatchCriteria = {
   lowHoa: boolean;
   hardRequirePool: boolean;
   hardRequireWaterfront: boolean;
+  requiredAmenities: BuyerAmenity[];
+  excludedAmenities: BuyerAmenity[];
   geoConstraints: BuyerGeoConstraint[];
   features: {
     pool: boolean;
@@ -65,6 +69,8 @@ export type BuyerMatchCriteria = {
     modernStyle: boolean;
     gatedCommunity: boolean;
     parking: boolean;
+    garage: boolean;
+    outdoorSpace: boolean;
     petFriendly: boolean;
     walkability: boolean;
     schoolPriority: boolean;
@@ -248,8 +254,14 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     .map((s) => String(s).trim())
     .filter(Boolean)
     .filter((v, i, arr) => arr.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i);
-  const mustHaves = rawMustHaves.filter((m) => !isAreaSpecificSoftArea(String(m)));
-  const dealBreakers = fieldValue<string[]>(profile, "dealBreakers") ?? [];
+  const amenities = resolveBuyerAmenities(profile);
+  const mode = (amenity: BuyerAmenity) => amenities.find(item => item.amenity === amenity)?.mode;
+  const handled = (value: string, field: typeof profile.mustHaves) => {
+    const amenity = buyerAmenityFromLabel(value);
+    return amenity && (mode(amenity) || isVerifiedAmenityField(field));
+  };
+  const mustHaves = rawMustHaves.filter(m => !isAreaSpecificSoftArea(m) && !handled(m, profile.mustHaves));
+  const dealBreakers = (fieldValue<string[]>(profile, "dealBreakers") ?? []).filter(m => !handled(m, profile.dealBreakers));
   const financingStatus = fieldValue<string>(profile, "financingStatus");
   const sqftMin = parseSqftMinFromProfile(profile);
   const sqftMax = parseSqftMaxFromProfile(profile);
@@ -259,37 +271,35 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
   );
 
   const sheetsBudget = resolveHousingBudgetTerms(profile);
-  let poolBudgetMax: number | undefined;
-  if (priceMax != null && (transactionIntent === "buy" || transactionIntent === "rent") &&
-      profile.conditionalBudgets?.source !== "inferred") {
-    for (const budget of fieldValue<NonNullable<BuyerPreferenceProfile["conditionalBudgets"]>["value"]>(profile, "conditionalBudgets") ?? []) {
-      const condition = normalizeText(budget.condition).replace(/[.!?]+$/u, "");
-      if (!/^(?:pool|(?:if (?:it|the (?:property|house|home|listing|unit|condo|apartment)) has (?:a )?|with (?:a )?)pool|(?:si (?:tiene|hay) (?:una )?|con (?:una )?)?piscina|(?:אם יש |עם )?בריכה)$/iu.test(condition)) continue;
-      const currency = resolveConditionalHousingBudgetCurrency(profile, budget);
-      if (!currency) continue;
-      const maximum = sheetsPriceInBudgetUnits({
-        amount: String(budget.maximum), currency, rentalPeriod: budget.period ?? undefined,
-      }, transactionIntent === "rent", sheetsBudget);
-      if (maximum != null && maximum > (poolBudgetMax ?? priceMax)) poolBudgetMax = maximum;
-    }
-  }
+  const conditionalAmenityBudgets: Partial<Record<BuyerAmenity, number>> = Object.fromEntries(
+    resolveBuyerAmenityBudgets(profile, amenities).map(entry => [entry.amenity, entry.comparableMaximum]),
+  );
 
-  const preferred = fieldValue<string[]>(profile, "preferredAmenities") ?? [];
-  const requiredPool = fieldValue<boolean>(profile, "pool") === true;
+  const requiredAmenities = amenities.filter(amenity => amenity.mode === "required").map(item => item.amenity);
+  const excludedAmenities = amenities.filter(amenity => amenity.mode === "excluded").map(item => item.amenity);
+  // Preserve existing inferred search controls when the buyer has supplied no verified choice for that amenity.
+  const inferredPool = !mode("pool") && ((profile.pool?.source === "inferred" && fieldValue<boolean>(profile, "pool") === true) ||
+    (profile.mustHaves?.source === "inferred" && mustHaveRequiresPool(mustHaves)));
+  const inferredWaterfront = !mode("waterfront") && ((profile.waterfront?.source === "inferred" && fieldValue<boolean>(profile, "waterfront") === true) ||
+    (profile.mustHaves?.source === "inferred" && mustHaveRequiresWaterfront(mustHaves)));
+  const wants = (amenity: BuyerAmenity) => mode(amenity) === "preferred" || mode(amenity) === "required";
   const features = {
-    pool: requiredPool || preferred.some(amenity => /\b(?:pool|piscina)\b|בריכה/iu.test(amenity)),
-    waterfront: fieldValue<boolean>(profile, "waterfront") === true,
+    pool: wants("pool") || inferredPool,
+    waterfront: wants("waterfront") || inferredWaterfront,
     modernStyle: fieldValue<boolean>(profile, "modernStyle") === true,
     gatedCommunity: fieldValue<boolean>(profile, "gatedCommunity") === true,
-    parking: fieldValue<boolean>(profile, "parking") === true,
+    parking: wants("parking") || (!mode("parking") && profile.parking?.source === "inferred" &&
+      fieldValue<boolean>(profile, "parking") === true),
+    garage: wants("garage"),
+    outdoorSpace: wants("outdoorSpace"),
     petFriendly: fieldValue<boolean>(profile, "petFriendly") === true,
     walkability: fieldValue<boolean>(profile, "walkability") === true,
     schoolPriority: fieldValue<boolean>(profile, "schoolPriority") === true,
     investmentIntent: fieldValue<boolean>(profile, "investmentIntent") === true,
   };
 
-  const hardRequirePool = requiredPool || mustHaveRequiresPool(mustHaves);
-  const hardRequireWaterfront = features.waterfront || mustHaveRequiresWaterfront(mustHaves);
+  const hardRequirePool = requiredAmenities.includes("pool") || inferredPool;
+  const hardRequireWaterfront = requiredAmenities.includes("waterfront") || inferredWaterfront;
   const geoConstraints = fieldValue<BuyerGeoConstraint[]>(profile, "geoConstraints") ?? [];
 
   const hasAnyCriteria =
@@ -304,6 +314,7 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     mustHaves.length > 0 ||
     softGeoPreferences.length > 0 ||
     dealBreakers.length > 0 ||
+    excludedAmenities.length > 0 ||
     financingStatus != null ||
     sqftMin != null ||
     sqftMax != null ||
@@ -316,7 +327,8 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     priceMin,
     priceMax,
     sheetsBudget,
-    poolBudgetMax,
+    poolBudgetMax: conditionalAmenityBudgets.pool,
+    conditionalAmenityBudgets,
     bedsMin,
     bedsMax,
     bathsMin,
@@ -331,6 +343,8 @@ export function extractBuyerMatchCriteria(profile: BuyerPreferenceProfile): Buye
     lowHoa,
     hardRequirePool,
     hardRequireWaterfront,
+    requiredAmenities,
+    excludedAmenities,
     geoConstraints,
     features,
   };
@@ -412,17 +426,21 @@ function priceForMatching(listing: MatchListingInput, criteria: BuyerMatchCriter
   return sheetsPriceInBudgetUnits(listing.sheets.price, isRental, criteria.sheetsBudget);
 }
 
+function listingConditionalBudget(listing: MatchListingInput, criteria: BuyerMatchCriteria) {
+  const budgets = Object.entries(criteria.conditionalAmenityBudgets ?? {}) as [BuyerAmenity, number][];
+  return budgets.filter(([amenity]) => listingHasVerifiedBuyerAmenity(listing, amenity))
+    .sort((left, right) => right[1] - left[1])[0];
+}
+
 function listingBudgetMax(listing: MatchListingInput, criteria: BuyerMatchCriteria): number | null {
-  if (criteria.poolBudgetMax == null) return criteria.priceMax;
-  // Conditional spending requires affirmative inventory data. Descriptions can
-  // mention room for a future pool or an amenity at a neighboring property.
-  const features = listingFeatureTerms(listing);
-  const pool = listing.listingDetails?.pool ?? (
-    features.some(feature =>
-      /^(?:(?:private |heated |swimming |inground |community )?pool|piscina|בריכה)$/iu.test(feature.trim()),
-    ) && !features.some(feature => /^(?:no pool|without (?:a )?pool|sin piscina|ללא בריכה)$/iu.test(feature.trim()))
-  );
-  return pool ? criteria.poolBudgetMax : criteria.priceMax;
+  return listingConditionalBudget(listing, criteria)?.[1] ?? criteria.priceMax;
+}
+
+function listingAmenityExclusion(listing: MatchListingInput, criteria: BuyerMatchCriteria) {
+  const missing = criteria.requiredAmenities.find(amenity => !listingHasVerifiedBuyerAmenity(listing, amenity));
+  if (missing) return `missing ${buyerAmenityLabels[missing].en}`;
+  const excluded = criteria.excludedAmenities.find(amenity => listingHasVerifiedBuyerAmenity(listing, amenity));
+  return excluded ? `deal-breaker: ${buyerAmenityLabels[excluded].en}` : undefined;
 }
 
 function requiresComparablePrice(listing: MatchListingInput, criteria: BuyerMatchCriteria): boolean {
@@ -464,7 +482,8 @@ function passesHardGates(listing: MatchListingInput, criteria: BuyerMatchCriteri
     if (!lt || !criteria.propertyTypes.includes(lt)) return false;
   }
 
-  if (criteria.hardRequirePool && !listingHasPoolSignal(listing)) return false;
+  if (listingAmenityExclusion(listing, criteria)) return false;
+  if (criteria.hardRequirePool && !criteria.requiredAmenities.includes("pool") && !listingHasPoolSignal(listing)) return false;
   if (criteria.hardRequireWaterfront && !listingHasWaterfrontSignal(listing)) return false;
 
   if (criteria.sqftMin != null) {
@@ -685,11 +704,13 @@ const FEATURE_PREFERENCE_CHECKS: {
   check: (listing: MatchListingInput) => boolean;
   reason: string;
 }[] = [
-  { key: "pool", check: listingHasPoolAttribute, reason: VERIFIED_LISTING_REASON.pool },
-  { key: "waterfront", check: listingHasWaterfrontAttribute, reason: VERIFIED_LISTING_REASON.waterfront },
+  { key: "pool", check: listing => listingHasVerifiedBuyerAmenity(listing, "pool"), reason: VERIFIED_LISTING_REASON.pool },
+  { key: "waterfront", check: listing => listingHasVerifiedBuyerAmenity(listing, "waterfront"), reason: VERIFIED_LISTING_REASON.waterfront },
   { key: "modernStyle", check: listingHasModernStyleAttribute, reason: VERIFIED_LISTING_REASON.modernStyle },
   { key: "gatedCommunity", check: listingHasGatedCommunityAttribute, reason: VERIFIED_LISTING_REASON.gatedCommunity },
-  { key: "parking", check: listingHasParkingAttribute, reason: VERIFIED_LISTING_REASON.parking },
+  { key: "parking", check: listing => listingHasVerifiedBuyerAmenity(listing, "parking"), reason: VERIFIED_LISTING_REASON.parking },
+  { key: "garage", check: listing => listingHasVerifiedBuyerAmenity(listing, "garage"), reason: VERIFIED_LISTING_REASON.garage },
+  { key: "outdoorSpace", check: listing => listingHasVerifiedBuyerAmenity(listing, "outdoorSpace"), reason: VERIFIED_LISTING_REASON.outdoorSpace },
   { key: "petFriendly", check: listingHasPetFriendlyAttribute, reason: VERIFIED_LISTING_REASON.petFriendly },
   { key: "walkability", check: listingHasWalkabilityAttribute, reason: VERIFIED_LISTING_REASON.walkability },
   { key: "schoolPriority", check: listingHasSchoolPriorityAttribute, reason: VERIFIED_LISTING_REASON.schoolPriority },
@@ -769,11 +790,12 @@ export function scoreListingAgainstCriteria(
   const softGeo = softGeoPreferenceScore(listing, criteria.softGeoPreferences);
   const comparablePrice = priceForMatching(listing, criteria);
   const cents = comparablePrice == null ? null : comparablePrice * 100;
-  const effectiveMax = listingBudgetMax(listing, criteria);
+  const conditional = listingConditionalBudget(listing, criteria);
+  const effectiveMax = conditional?.[1] ?? criteria.priceMax;
   const price = priceMatchScore(cents, criteria.priceMin, effectiveMax);
-  if (effectiveMax !== criteria.priceMax && comparablePrice != null &&
+  if (conditional && comparablePrice != null &&
       criteria.priceMax != null && comparablePrice > criteria.priceMax) {
-    price.reasons = ["Within conditional budget with a verified pool"];
+    price.reasons = [`Within conditional budget with a verified ${buyerAmenityLabels[conditional[0]].en}`];
   }
   const pType = propertyTypeScore(listing, criteria.propertyTypes);
   const bedsBaths = bedsBathsScore(listing, criteria.bedsMin, criteria.bedsMax, criteria.bathsMin);
@@ -989,7 +1011,9 @@ export function getListingExclusionReason(
     if (!lt || !criteria.propertyTypes.includes(lt)) return "wrong property type";
   }
 
-  if (criteria.hardRequirePool && !listingHasPoolSignal(listing)) return "missing pool";
+  const amenityExclusion = listingAmenityExclusion(listing, criteria);
+  if (amenityExclusion) return amenityExclusion;
+  if (criteria.hardRequirePool && !criteria.requiredAmenities.includes("pool") && !listingHasPoolSignal(listing)) return "missing pool";
   if (criteria.hardRequireWaterfront && !listingHasWaterfrontSignal(listing)) return "missing waterfront";
 
   if (criteria.sqftMin != null && listing.squareFeet != null && listing.squareFeet < criteria.sqftMin) {

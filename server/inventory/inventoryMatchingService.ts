@@ -1,4 +1,4 @@
-import { listingHasPoolAttribute, verifiedMustHaveReason } from "@shared/inventory/listingVerifiedMatchReasons";
+import { listingHasPoolAttribute, listingHasVerifiedBuyerAmenity, verifiedMustHaveReason } from "@shared/inventory/listingVerifiedMatchReasons";
 import { projectSheetsPublicListing } from "./googleSheetsPublicShare";
 import { buildListingShareUrl } from "@shared/inventory/listingViewUrl";
 import { isInventoryContactEligible } from "./inventoryContactEligibility";
@@ -32,7 +32,7 @@ import {
   summarizeExclusionCounts,
   type MatchListingInput,
 } from "@shared/inventory/inventoryMatchScoring";
-import { readBuyerPreferenceProfile, loadPersistedBuyerPreferenceProfile } from "../buyerPreferenceService";
+import { loadBuyerPreferenceProfileForSearch, readBuyerPreferenceProfile } from "../buyerPreferenceService";
 import { storage } from "../storage";
 import { canUseInventoryConnector } from "./inventoryGate";
 import { countActiveListingsForUser, createDirectShareLinkForUserListing, fetchMatchingPoolListings, getAgentShareExclusionCountsForUser, listInventorySources, resolveMatchingListingLimitForUser } from "./inventoryDb";
@@ -170,6 +170,7 @@ function meetsDeliveryRequirements(
   if (criteria.mustHaves.some(requirement =>
     !requirement.startsWith("sqft_") && !verifiedMustHaveReason(requirement, listing) &&
       !features.includes(normalizeLocation(requirement)))) return false;
+  if (criteria.excludedAmenities.includes("pool") && listingHasPoolAttribute(listing)) return false;
   return !criteria.dealBreakers.some(exclusion =>
     features.includes(normalizeLocation(exclusion)) ||
       (/^(?:no |without (?:a )?|sin |ללא )?(?:pool|piscina|בריכה)$/iu.test(exclusion.trim()) && listingHasPoolAttribute(listing)),
@@ -270,9 +271,9 @@ export async function findMatchingListingsForContact(
   }
   const includeMls = options?.agentInbox?.includeMls ?? true;
   const savedListingIds = includeMls ? await listSavedListingIdsForContact(userId, contactId) : [];
-  const profile =
-    (await loadPersistedBuyerPreferenceProfile(contactId)) ??
-    readBuyerPreferenceProfile(contact);
+  const refreshed = await storage.getContact(contactId);
+  if (refreshed?.userId !== userId) return { eligible: false, reason: "contact_not_found", matchCount: 0, matches: [] };
+  const profile = await loadBuyerPreferenceProfileForSearch(refreshed);
   const criteria = extractBuyerMatchCriteria(profile);
   if (options?.requireShareLinks) criteria.features.schoolPriority = false;
   const activeFilterSummary = describeActiveSearchFilters(profile, criteria);
@@ -436,7 +437,7 @@ export async function findMatchingListingsForContact(
       ranked.map(async (scored) => {
         const base = {
           ...toMatchResult(scored),
-          ...(options?.requireShareLinks && { verifiedPool: listingHasPoolAttribute(scored.listing) }),
+          ...(options?.requireShareLinks && { verifiedPool: listingHasVerifiedBuyerAmenity(scored.listing, "pool") }),
         };
         if (scored.listing.sheets) {
           const flyer = shareableSheets.get(base.listingId);
@@ -563,12 +564,7 @@ export async function getInventoryMatchSummaryForContact(
   if (!result.eligible) return "";
 
   const contact = await storage.getContact(contactId);
-  const persistedProfile = await loadPersistedBuyerPreferenceProfile(contactId);
-  const buyerAreas = persistedProfile
-    ? extractBuyerMatchCriteria(persistedProfile).areas
-    : contact
-      ? extractBuyerMatchCriteria(readBuyerPreferenceProfile(contact)).areas
-      : [];
+  const buyerAreas = contact?.userId === userId ? extractBuyerMatchCriteria(readBuyerPreferenceProfile(contact)).areas : [];
 
   const level = options?.qualificationLevel ?? "medium";
   if (level !== "high" && result.matchCount <= 0) return "";

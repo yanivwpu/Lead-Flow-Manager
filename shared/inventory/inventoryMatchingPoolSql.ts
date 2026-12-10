@@ -126,7 +126,7 @@ export function buildMatchingPoolProfileSqlConditions(criteria: BuyerMatchCriter
   }
 
   if (criteria.priceMax != null && !needsPeriodConversion) {
-    const maxCents = Math.ceil((criteria.poolBudgetMax ?? criteria.priceMax) * 100);
+    const maxCents = Math.ceil(Math.max(criteria.priceMax, ...Object.values(criteria.conditionalAmenityBudgets ?? {})) * 100);
     conditions.push(
       sql`(${pc} IS NULL OR ${pc} <= ${maxCents})`,
     );
@@ -173,6 +173,8 @@ export function buildMatchingPoolProfileSqlConditions(criteria: BuyerMatchCriter
       coalesce((${ld}->>'pool')::text, '') IN ('true', 't', '1', 'yes')
       OR lower(coalesce(${pt}, '')) ~* 'pool'
       OR lower(coalesce(${ps}, '')) ~* 'pool'
+      OR coalesce(${inventoryListings.features}::text, '') ~* '(pool|piscina|alberca|בריכ)'
+      OR coalesce(${inventoryListings.description}, '') ~* '(pool|swimming)'
     )`);
   }
 
@@ -181,6 +183,8 @@ export function buildMatchingPoolProfileSqlConditions(criteria: BuyerMatchCriter
       coalesce((${ld}->>'waterfront')::text, '') IN ('true', 't', '1', 'yes')
       OR lower(coalesce(${pt}, '')) ~* 'waterfront'
       OR lower(coalesce(${ps}, '')) ~* 'waterfront'
+      OR coalesce(${inventoryListings.features}::text, '') ~* '(water.front|ocean|bay|lake|river|canal|intracoastal|agua|המים)'
+      OR coalesce(${inventoryListings.description}, '') ~* '(waterfront|water view|ocean|bay|canal)'
     )`);
   }
 

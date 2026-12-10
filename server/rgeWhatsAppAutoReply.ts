@@ -33,7 +33,7 @@ import { z } from "zod";
 
 import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, housingRecallContext, renderHousingApprovalReply, renderHousingRecall, isCompoundHousingRecall, isHousingAvailabilityFollowUp, recoverHousingContinuation, recoverHousingRecall, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp, type HousingContext } from "./rgeWhatsAppConversation";
 import { resolveSavedHousingRequest, saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
-import { buyerPreferenceEventTime, readBuyerPreferenceProfile } from "./buyerPreferenceService";
+import { buyerPreferenceEventTime, loadBuyerPreferenceProfileForSearch, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
 import { previouslySharedPropertyIds, propertyDeliveryText, verifiedPropertyFirstName, propertyContinuationAnchor, propertyProfileFingerprint } from "./rgePropertyRecommendations";
 import { resolvePublicFlyerShowing } from "./inventory/publicFlyerShowing";
@@ -603,7 +603,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const needsContextualIntent = resolved.classification.kind === "unverified_intent" && !publicShowing && !anchor && contextualHousingEvidence(inboundText);
   const savedRequest = resolved.classification.kind === "unverified_intent" &&
     !nameReply && !publicShowing && !awaitingRequestId && !needsContextualIntent
-    ? resolveSavedHousingRequest(state.contact, state.inbound, inquiry, state.control.generationEpoch) : undefined;
+    ? resolveSavedHousingRequest(state.contact, state.inbound, inquiry, state.control.generationEpoch,
+      await loadBuyerPreferenceProfileForSearch(state.contact)) : undefined;
   const saved = savedRequest?.intent === "recall" && anchor ? undefined : savedRequest;
   const skipUnverified = (contextDecision: "no_eligible_anchor" | "classifier_declined") => {
     console.info("[RGE WhatsApp AI] Context held", {
@@ -801,7 +802,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     he: `תודה על ההתעניינות בביקור בנכס${showingLabel ? ` ${showingLabel}` : ""}. אעדכן את המתווך כדי שיוכל לתאם איתך את הצעדים הבאים.`,
   }[housingLanguage(inquiry)];
   const recallReply = recall && renderHousingRecall(recall.request,
-    useSavedHousingPreferences(recall.context, readBuyerPreferenceProfile(state.contact)),
+    useSavedHousingPreferences(recall.context, await loadBuyerPreferenceProfileForSearch(state.contact)),
     rapport?.name ?? preferredCustomerName(state.contact.customerNameMemory));
   let draft: string = safeRedirect ? fairHousingReplies[classification.locale] : saved?.draft ?? recallReply ?? nameReply ?? publicShowingReply ?? (ambiguousInterest ? {
     en: "Which property caught your eye? You can reply with its number from the list.",
@@ -952,7 +953,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   if (!draft && context) {
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
-    const savedPreferences = readBuyerPreferenceProfile(state.contact);
+    const savedPreferences = await loadBuyerPreferenceProfileForSearch(state.contact);
     const sellerPreferences = context.kind === "seller" ? readSellerPreferenceProfile(state.contact) : undefined;
     const draftContext = useSavedHousingPreferences(context, savedPreferences, sellerPreferences);
     const lastPreferenceAt = sellerPreferences?.lastInboundAt ?? [savedPreferences.lastMemoryAt,
@@ -1015,7 +1016,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     const live = await load(pendingOutboundMessageId);
     if (!live.inbound || live.inbound.content !== inboundText) throw new InboxCoordinationError(live.reason || "turn_superseded");
     if (saved) {
-      const current = resolveSavedHousingRequest(live.contact, live.inbound, inquiry, live.control.generationEpoch);
+      const current = resolveSavedHousingRequest(live.contact, live.inbound, inquiry, live.control.generationEpoch,
+        await loadBuyerPreferenceProfileForSearch(live.contact));
       if (live.control.generationEpoch !== state.control.generationEpoch || JSON.stringify(current) !== JSON.stringify(saved) ||
           fairHousingConcern(draft)) throw new InboxCoordinationError("reply_context_changed");
       return;
@@ -1065,7 +1067,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       if (!replay || current?.reply.id !== anchor?.reply.id ||
           live.control.generationEpoch !== state.control.generationEpoch ||
           JSON.stringify(replay.context) !== JSON.stringify(context) ||
-          renderHousingRecall(replay.request, useSavedHousingPreferences(replay.context, readBuyerPreferenceProfile(live.contact)),
+          renderHousingRecall(replay.request, useSavedHousingPreferences(replay.context, await loadBuyerPreferenceProfileForSearch(live.contact)),
             preferredCustomerName(live.contact.customerNameMemory)) !== draft ||
           fairHousingConcern(draft)) throw new InboxCoordinationError("reply_context_changed");
       return;

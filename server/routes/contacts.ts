@@ -206,21 +206,21 @@ export function registerContactRoutes(app: Express): void {
       if (contact.userId !== req.user.id) return res.status(404).json({ error: "Not found" });
 
       const {
-        readBuyerPreferenceProfile,
+        loadBuyerPreferenceProfileForSearch,
         readBuyerPreferenceProfileRaw,
         shouldRunBuyerPreferencePipeline,
       } = await import("../buyerPreferenceService");
       const { buildBuyerPreferenceSearchChips } = await import("@shared/buyerPreferenceDisplay");
 
       const rawProfile = readBuyerPreferenceProfileRaw(contact);
-      const profile = readBuyerPreferenceProfile(contact);
+      const profile = await loadBuyerPreferenceProfileForSearch(contact);
       const gate = await shouldRunBuyerPreferencePipeline(req.user.id, contact);
       const { readSellerPreferenceProfile } = await import("../sellerPreferenceService");
       const { sellerProfileHasData } = await import("@shared/sellerPreferenceSchema");
       const { isRgeInstalledForUser } = await import("../buyerPreferenceService");
       const seller = readSellerPreferenceProfile(contact);
       const sellerProfile = sellerProfileHasData(seller) && await isRgeInstalledForUser(req.user.id) ? seller : undefined;
-      const chips = buildBuyerPreferenceSearchChips(rawProfile);
+      const chips = buildBuyerPreferenceSearchChips(profile);
 
       res.json({
         eligible: gate.ok,
@@ -280,16 +280,17 @@ export function registerContactRoutes(app: Express): void {
       if (!profile) return res.status(404).json({ error: "Contact not found" });
 
       const refreshed = await storage.getContact(contact.id);
-      const { readBuyerPreferenceProfileRaw, readBuyerPreferenceProfile } = await import(
+      const { readBuyerPreferenceProfileRaw, loadBuyerPreferenceProfileForSearch } = await import(
         "../buyerPreferenceService"
       );
       const { buildBuyerPreferenceSearchChips } = await import("@shared/buyerPreferenceDisplay");
-      const rawProfile = refreshed ? readBuyerPreferenceProfileRaw(refreshed) : profile;
-      const normalized = refreshed ? readBuyerPreferenceProfile(refreshed) : profile;
+      const owned = refreshed?.userId === req.user.id ? refreshed : contact;
+      const rawProfile = owned === refreshed ? readBuyerPreferenceProfileRaw(owned) : profile;
+      const normalized = await loadBuyerPreferenceProfileForSearch(owned, profile);
       res.json({
         profile: normalized,
         rawProfile,
-        chips: buildBuyerPreferenceSearchChips(rawProfile),
+        chips: buildBuyerPreferenceSearchChips(normalized),
         buyerMatchingTraceId: (await import("../buyerMatchingTraceRegistry")).resolveBuyerMatchingTraceId(
           contact.id,
         ),
@@ -310,7 +311,7 @@ export function registerContactRoutes(app: Express): void {
       const {
         shouldRunBuyerPreferencePipeline,
         runBuyerPreferenceExtraction,
-        readBuyerPreferenceProfile,
+        loadBuyerPreferenceProfileForSearch,
         readBuyerPreferenceProfileRaw,
       } = await import("../buyerPreferenceService");
       const { buildBuyerPreferenceSearchChips } = await import("@shared/buyerPreferenceDisplay");
@@ -325,12 +326,13 @@ export function registerContactRoutes(app: Express): void {
         triggerSource: "api:buyer-preferences/extract",
       });
       const refreshed = await storage.getContact(contact.id);
-      const rawProfile = readBuyerPreferenceProfileRaw(refreshed || contact);
-      const profile = readBuyerPreferenceProfile(refreshed || contact);
+      const owned = refreshed?.userId === req.user.id ? refreshed : contact;
+      const rawProfile = readBuyerPreferenceProfileRaw(owned);
+      const profile = await loadBuyerPreferenceProfileForSearch(owned);
       res.json({
         profile,
         rawProfile,
-        chips: buildBuyerPreferenceSearchChips(rawProfile),
+        chips: buildBuyerPreferenceSearchChips(profile),
         buyerMatchingTraceId: (await import("../buyerMatchingTraceRegistry")).resolveBuyerMatchingTraceId(
           contact.id,
         ),

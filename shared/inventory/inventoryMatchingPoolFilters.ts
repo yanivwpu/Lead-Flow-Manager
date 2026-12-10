@@ -23,6 +23,8 @@ export function profileHasDbPoolHardFilters(criteria: BuyerMatchCriteria): boole
     criteria.sqftMax != null ||
     criteria.hardRequirePool ||
     criteria.hardRequireWaterfront ||
+    criteria.requiredAmenities.length > 0 ||
+    criteria.excludedAmenities.length > 0 ||
     criteria.geoConstraints.length > 0
   );
 }

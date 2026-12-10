@@ -16,7 +16,7 @@ import {
 import { isMatchableInventoryStatus, type InventoryListingStatus } from "@shared/inventory/inventoryListingSchema";
 import { normalizeListingCompliance } from "@shared/inventory/inventoryListingCompliance";
 import { isCopilotAgentShareListing } from "@shared/inventory/publicListingPublication";
-import { readBuyerPreferenceProfile } from "../buyerPreferenceService";
+import { loadBuyerPreferenceProfileForSearch } from "../buyerPreferenceService";
 import { storage } from "../storage";
 import { canUseInventoryConnector } from "./inventoryGate";
 import type { ListingUpsertResult } from "./inventoryDb";
@@ -68,10 +68,11 @@ async function processAlertResults(
   const contacts = await storage.getContacts(userId, 5000);
   const contactsWithCriteria = [];
   for (const contact of contacts) {
-    const profile = readBuyerPreferenceProfile(contact);
+    if (contact.userId !== userId) continue;
+    const profile = await loadBuyerPreferenceProfileForSearch(contact);
     const criteria = extractBuyerMatchCriteria(profile);
-    if (contact.userId === userId && profile.profileStatus !== "empty" && criteria.hasAnyCriteria &&
-        await isInventoryContactEligible(contact, profile)) contactsWithCriteria.push(contact);
+    if (profile.profileStatus !== "empty" && criteria.hasAnyCriteria &&
+        await isInventoryContactEligible(contact, profile)) contactsWithCriteria.push({ contact, criteria });
   }
 
   if (contactsWithCriteria.length === 0) return 0;
@@ -104,9 +105,7 @@ async function processAlertResults(
 
     const matchInput = inventoryListingToMatchInput(listing);
 
-    for (const contact of contactsWithCriteria) {
-      const profile = readBuyerPreferenceProfile(contact);
-      const criteria = extractBuyerMatchCriteria(profile);
+    for (const { contact, criteria } of contactsWithCriteria) {
       const scored = scoreListingAgainstCriteria(matchInput, criteria);
       if (!scored || scored.score < OPPORTUNITY_MIN_SCORE) continue;
 
@@ -290,7 +289,7 @@ export async function findInventoryOpportunitiesForContact(
     };
   }
 
-  const profile = readBuyerPreferenceProfile(contact);
+  const profile = await loadBuyerPreferenceProfileForSearch(contact);
   if (!(await isInventoryContactEligible(contact, profile))) {
     return { eligible: false, reason: "contact_intent_ineligible", opportunityCount: 0, opportunities: [] };
   }
