@@ -1,5 +1,6 @@
 import { AdminShopifyWebhookHealth } from "@/components/admin/AdminShopifyWebhookHealth";
 import { AdminPrivacyOperationsTab } from "@/components/admin/AdminPrivacyOperationsTab";
+import { AdminRgeProviderStatus } from "@/components/admin/AdminRgeProviderStatus";
 import { useMemo, useState, useEffect } from "react";
 
 const ADMIN_TOKEN_KEY = 'whachat_admin_token';
@@ -1064,6 +1065,7 @@ export function Admin() {
           />
         </div>
 
+        <AdminRgeProviderStatus request={adminFetch} />
         <Tabs defaultValue="salespeople" className="space-y-6">
           <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
             <TabsList className="inline-flex w-max sm:w-auto min-w-full sm:min-w-0">

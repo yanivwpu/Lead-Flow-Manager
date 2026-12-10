@@ -583,7 +583,7 @@ export interface IStorage {
   recoverStuckAutomationTimerJobs(): Promise<{ requeued: number; failedTerminal: number }>;
   claimPendingAutomationTimerJobs(limit?: number): Promise<AutomationTimerJob[]>;
   markAutomationTimerJobCompleted(id: string, outcome?: string): Promise<void>;
-  markAutomationTimerJobFailed(id: string, errorMessage: string): Promise<void>;
+  markAutomationTimerJobFailed(id: string, errorMessage: string, options?: { retryAfterMs?: number; terminal?: boolean }): Promise<void>;
   markAutomationTimerJobSkipped(id: string, reason: string): Promise<void>;
 
   // Automation outbound send idempotency
@@ -5050,12 +5050,12 @@ export class DbStorage implements IStorage {
       .where(eq(automationTimerJobs.id, id));
   }
 
-  async markAutomationTimerJobFailed(id: string, errorMessage: string): Promise<void> {
+  async markAutomationTimerJobFailed(id: string, errorMessage: string, options?: { retryAfterMs?: number; terminal?: boolean }): Promise<void> {
     const [row] = await db.select().from(automationTimerJobs).where(eq(automationTimerJobs.id, id));
     if (!row) return;
     const max = row.maxFailRetries ?? 3;
     const nextFail = (row.failCount ?? 0) + 1;
-    if (nextFail < max) {
+    if (!options?.terminal && nextFail < max) {
       await db
         .update(automationTimerJobs)
         .set({
@@ -5063,7 +5063,7 @@ export class DbStorage implements IStorage {
           failCount: nextFail,
           lastError: errorMessage,
           lockedAt: null,
-          runAt: new Date(Date.now() + 45_000),
+          runAt: new Date(Date.now() + (options?.retryAfterMs ?? 45_000)),
         })
         .where(eq(automationTimerJobs.id, id));
     } else {

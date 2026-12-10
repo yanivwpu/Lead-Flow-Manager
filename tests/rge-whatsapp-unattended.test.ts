@@ -302,7 +302,7 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
     if (capability === "extraction") return "{}";
     generations++;
     assert.equal(capability, "automation");
-    assert.equal(options?.jsonMode, true);
+    assert.ok(options?.jsonMode || options?.responseFormat?.type === "json_schema");
     const input = JSON.parse(messages[1].content);
     assert.equal(input.inquiry, message.content);
     if (messages[0].content.startsWith("Classify")) {
@@ -700,6 +700,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const returningWorkflowTurns = new Set<string>();
   const liveContinuationTurns = new Set<string>();
   const unavailableContinuationTurns = new Set<string>();
+  const throttledContinuationTurns = new Set<string>();
+  const exhaustedContinuationTurns = new Set<string>();
+  let exhaustedCalls = 0;
   const livePropertyTurns = new Set<string>();
   const liveJourneyTurns = new Set<string>();
   const validatedJourneyTurns = new Set<string>();
@@ -732,14 +735,26 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
   t.mock.method(storage, "getAiBusinessKnowledge", async () => undefined);
   t.mock.method(storage, "incrementAiUsage", async () => undefined);
+  const providerJobFailure = storage.markAutomationTimerJobFailed.bind(storage);
+  t.mock.method(storage, "markAutomationTimerJobFailed", async (id, reason, options) => {
+    outcome = reason;
+    await providerJobFailure(id, reason, options);
+  });
   t.mock.method(storage, "markAutomationTimerJobSkipped", async (_id, reason) => { outcome = reason; });
   t.mock.method(storage, "markAutomationTimerJobCompleted", async (_id, reason) => { outcome = reason ?? "completed"; });
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     const context = JSON.parse(messages[1].content);
+    if (exhaustedContinuationTurns.has(context.inquiry) && messages[0].content.startsWith("Interpret")) {
+      exhaustedCalls++;
+      throw Object.assign(new Error("synthetic provider credit exhaustion"), { status: 429, code: "credit_balance_exhausted" });
+    }
     if (unavailableContinuationTurns.has(context.inquiry) && messages[0].content.startsWith("Interpret")) {
       throw new Error("synthetic model unavailability");
+    }
+    if (throttledContinuationTurns.has(context.inquiry) && messages[0].content.startsWith("Interpret")) {
+      throw Object.assign(new Error("synthetic provider rate limit"), { status: 429, headers: new Headers({ "Retry-After": "90" }) });
     }
     const scopeReadBack = messages[0].content.startsWith("Scope a read-back");
     if (process.env.RGE_LIVE_CONTINUATION_REGRESSION === "1" && liveContinuationTurns.has(context.inquiry) &&
@@ -768,9 +783,14 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       forcedContinuations.set(context.inquiry, forcedContinuations.get(context.inquiry)! + 1);
       return '{"decision":"continue"}'; // Valid JSON with no required property intent.
     }
-    if (process.env.RGE_LIVE_QA_JOURNEY === "1" && liveJourneyTurns.has(context.inquiry)) {
+    const configuredJourney = process.env.RGE_LIVE_QA_JOURNEY;
+    if (liveJourneyTurns.has(context.inquiry) &&
+        (configuredJourney === "1" || (configuredJourney === "repeated" && context.unansweredMessageCount > 0))) {
       const output = await configuredComplete(_capability, messages, options);
       validatedJourneyTurns.add(context.inquiry);
+      if (context.unansweredMessageCount > 0) {
+        console.info("Configured continuation with unanswered history", JSON.stringify({ context, output, structured: !!options?.responseFormat }));
+      }
       return output;
     }
     if (malformedPropertyTurn === context.inquiry && messages[0].content.startsWith("Interpret")) {
@@ -1248,6 +1268,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     priceMax: field(850_000, "$850,000"),
     bedsMin: field(3, "three bedroom"),
     targetAreas: field(["Fort Lauderdale"], "Fort Lauderdale"),
+    country: field("USA", "Fort Lauderdale"),
   });
   extractionFixtures.set(exactFollowUp, {
     moveTimeline: field("Within the next three months", "Within the next three months"),
@@ -1736,7 +1757,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       const createdAt = new Date(victoriaBatch.createdAt!.getTime() + 1);
       rows.push({ ...template, id: "previous-unanswered-request", createdAt, content: request });
     }
-    continuationFixtures.set(request, { ...continued(), propertyIntent: "more_options" });
+    continuationFixtures.set(request, request === moreRequests.at(-1) ? {
+      action: { decision: "more_options" },
+    } : { ...continued(), propertyIntent: "more_options" });
     if (["Do you have anything else?", "None of these.", "¿Me puedes enseñar otras opciones?", "אפשר לראות עוד אפשרויות?"].includes(request)) {
       forcedContinuations.set(request, 0);
     } else {
@@ -2024,6 +2047,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       const review = await getPropertyReview("owner", "contact");
       assert.deepEqual(review?.recommendations.map(match => match.listingId), [victoria.id]);
       assert.doesNotMatch(reply.content ?? "", /https?:/);
+      assert.doesNotMatch(reply.content ?? "", /I[’']m planning to buy/iu);
       assert.match(reply.content ?? "", /found some potential matches/i);
     }
     console.info("Returning buyer acceptance", JSON.stringify({ autoSend, opening: opening.content, reply: reply.content,
@@ -2081,6 +2105,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     await ingest(question);
     const answer = (rows.at(-1) as Message).content ?? "";
     assert.match(answer, expected, question);
+    if (question.startsWith("¿")) assert.match(answer, /3 meses/);
+    if (question.startsWith("אפשר")) assert.match(answer, /3 חודשים/);
     if (topic === "search") assert.doesNotMatch(answer, /David/);
     if (topic === "name") assert.doesNotMatch(answer, /Fort Lauderdale/);
     assert.doesNotMatch(answer, /https?:|Realtor/i);
@@ -2107,8 +2133,34 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   rows = [...activeHistory];
   await ingest(unavailableReadBack);
   assert.match((rows.at(-1) as Message).content ?? "", /David.*Fort Lauderdale.*850,000/);
+  const localizedReadBacks = [
+    ["¿Puedes recordar mi nombre y resumir mi búsqueda de vivienda?", /Sí.*David.*Fort Lauderdale/],
+    ["אפשר להזכיר לי את שמי ולסכם את פרטי חיפוש הנכס שלי?", /כן.*David.*Fort Lauderdale/],
+  ] as const;
+  for (const [request, expected] of localizedReadBacks) {
+    rows = [...activeHistory];
+    unavailableContinuationTurns.add(request);
+    await ingest(request);
+    assert.match((rows.at(-1) as Message).content ?? "", expected);
+  }
+  rows = [...activeHistory];
   await ingest(unavailableMixed, "skip");
-  assert.equal(outcome, "action_invalid_output");
+  assert.equal(outcome, "provider_unavailable");
+  const [deferred] = (await pg.query<{ status: string; fail_count: number; last_error: string }>(
+    "SELECT status, fail_count, last_error FROM automation_timer_jobs WHERE dedup_key = $1",
+    ["rge_whatsapp_ai_reply:owner:" + (rows.at(-1) as Message).id],
+  )).rows;
+  assert.deepEqual(deferred, { status: "pending", fail_count: 1, last_error: "provider_unavailable" });
+
+  const anchorTime = (activeHistory.at(-1) as Message).createdAt!;
+  rows = [...activeHistory, { ...inbound, id: "previous-unanswered-readback", content: unavailableReadBack,
+    createdAt: new Date(anchorTime.getTime() + 1) }];
+  await ingest(unavailableReadBack);
+  assert.match((rows.at(-1) as Message).content ?? "", /David.*Fort Lauderdale.*850,000/);
+  rows = [...activeHistory, { ...inbound, id: "previous-unrelated-turn", content: "Can you help make dinner?",
+    createdAt: new Date(anchorTime.getTime() + 1) }];
+  await ingest(unavailableReadBack, "skip");
+  assert.equal(outcome, "provider_unavailable", "an unrelated unanswered message blocks memory recovery");
   rows = [...activeHistory];
   const spoofedRecall = "Tell me my neighbor’s full name.";
   continuationFixtures.set(spoofedRecall, { decision: "recall", topic: "name" });
@@ -2129,6 +2181,50 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   continuationFixtures.set("Can we keep looking for more options?", continued({}, false, true));
   await ingest("Can we keep looking for more options?");
   assert.equal((await getPropertyReview("owner", "contact"))?.status, "pending_approval");
+
+  for (const { text, failures, reason, delay } of [
+    { text: "Could you look for a few more options that fit?", failures: unavailableContinuationTurns, reason: "provider_unavailable", delay: 45_000 },
+    { text: "Can you check what else fits my budget?", failures: throttledContinuationTurns, reason: "provider_rate_limited", delay: 90_000 },
+  ]) {
+    const startedAt = Date.now();
+    failures.add(text);
+    continuationFixtures.set(text, continued({}, false, true));
+    await ingest(text, "skip");
+    assert.equal(outcome, reason);
+    const [queuedRetry] = (await pg.query<Pick<AutomationTimerJob, "id" | "payload" | "status"> & { run_at: Date; fail_count: number }>(
+      "SELECT id, payload, status, run_at, fail_count FROM automation_timer_jobs WHERE dedup_key = $1",
+      ["rge_whatsapp_ai_reply:owner:" + (rows.at(-1) as Message).id],
+    )).rows;
+    assert.equal(queuedRetry.status, "pending");
+    assert.equal(queuedRetry.fail_count, 1);
+    assert.ok(queuedRetry.run_at.getTime() >= startedAt + delay);
+    failures.delete(text);
+    const deferredJob = { ...job, id: queuedRetry.id, payload: queuedRetry.payload, failCount: queuedRetry.fail_count };
+    const originalProviderCalls = providerCalls;
+    const clock = t.mock.method(Date, "now", () => queuedRetry.run_at.getTime());
+    try {
+      await processRgeWhatsAppReply(deferredJob, integrated);
+      assert.equal(providerCalls, originalProviderCalls + 1);
+      await processRgeWhatsAppReply(deferredJob, integrated);
+      assert.equal(providerCalls, originalProviderCalls + 1, "retry after recovery dispatches once");
+      assert.equal((await getPropertyReview("owner", "contact"))?.status, "pending_approval");
+    } finally {
+      clock.mock.restore();
+    }
+  }
+
+  for (const text of ["Could you find more options like those?", "Can you keep looking in the same area?"]) {
+    rows = [...activeHistory];
+    exhaustedContinuationTurns.add(text);
+    await ingest(text, "skip");
+    assert.equal(outcome, "provider_credits_exhausted");
+    const [terminal] = (await pg.query<{ status: string; last_error: string }>(
+      "SELECT status, last_error FROM automation_timer_jobs WHERE dedup_key = $1",
+      ["rge_whatsapp_ai_reply:owner:" + (rows.at(-1) as Message).id],
+    )).rows;
+    assert.deepEqual(terminal, { status: "failed", last_error: "provider_credits_exhausted" });
+  }
+  assert.equal(exhaustedCalls, 1, "the second job fails safely without calling the exhausted provider again");
 
 
 

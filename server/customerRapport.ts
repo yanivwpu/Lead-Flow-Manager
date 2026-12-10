@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
-import { contacts, conversations, messages } from "@shared/schema";
+import { contacts, conversations, messages, type Contact, type Message } from "@shared/schema";
 import {
   containsCustomerNameQuestion, customerNameQuestions, extractCustomerName, preferredCustomerName,
   type CustomerNameMemory, type CustomerRapport,
@@ -24,20 +24,24 @@ export function rapportForName(name: string | null, recentReplies: (string | nul
  * never from the suggestion request, provider profile, or a neighboring contact. */
 export async function loadCustomerRapport(input: {
   userId: string; conversationId: string; inboundMessageId?: string; allowCapture?: boolean;
+  snapshot?: { contact: Contact; control: unknown; channel: string; rows: Message[] };
 }, database: Pick<typeof db, "select" | "update"> = db): Promise<CustomerRapport> {
   const { userId, conversationId, inboundMessageId, allowCapture } = input;
   const empty = rapportForName(null);
   try {
-    const [owned] = await database.select({ contact: contacts, control: conversations.aiControl, channel: conversations.channel }).from(conversations)
+    const owned = input.snapshot ?? (await database.select({ contact: contacts, control: conversations.aiControl, channel: conversations.channel }).from(conversations)
       .innerJoin(contacts, and(eq(conversations.contactId, contacts.id), eq(contacts.userId, userId)))
-      .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId))).limit(1);
-    if (!owned) return empty;
+      .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId))).limit(1))[0];
+    if (!owned || owned.contact.userId !== userId) return empty;
     const { contact, control } = owned;
     const memory = contact.customerNameMemory as Partial<CustomerNameMemory> | null;
     let name = preferredCustomerName(memory);
     const scoped = and(eq(messages.userId, userId), eq(messages.contactId, contact.id));
-    const rows = await database.select().from(messages).where(and(scoped, eq(messages.conversationId, conversationId)))
-      .orderBy(desc(messages.createdAt), desc(messages.id)).limit(12);
+    const rows = input.snapshot
+      ? input.snapshot.rows.filter(row => row.userId === userId && row.contactId === contact.id && row.conversationId === conversationId)
+        .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0) || b.id.localeCompare(a.id)).slice(0, 12)
+      : await database.select().from(messages).where(and(scoped, eq(messages.conversationId, conversationId)))
+        .orderBy(desc(messages.createdAt), desc(messages.id)).limit(12);
     const recentReplies = rows.filter(row => row.direction === "outbound" && acceptedStatuses.includes(row.status))
       .slice(0, 3).map(row => row.content);
     const inbound = rows[0];

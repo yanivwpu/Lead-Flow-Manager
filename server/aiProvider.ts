@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import type { ResponseFormatJSONSchema } from "openai/resources";
 import { resolveOpenAiApiKey } from "@shared/openaiApiKey";
 
 export type AIProviderType = "openai" | "anthropic" | "google";
@@ -73,6 +74,7 @@ export class AIProvider {
     messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
     options?: {
       jsonMode?: boolean;
+      responseFormat?: ResponseFormatJSONSchema;
       maxTokens?: number;
       returnUsage?: boolean;
       timeoutMs?: number;
@@ -92,14 +94,14 @@ export class AIProvider {
   private async openaiComplete(
     config: AIProviderConfig,
     messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-    options?: { jsonMode?: boolean; maxTokens?: number; returnUsage?: boolean; timeoutMs?: number; logErrors?: boolean }
+    options?: { jsonMode?: boolean; responseFormat?: ResponseFormatJSONSchema; maxTokens?: number; returnUsage?: boolean; timeoutMs?: number; logErrors?: boolean }
   ): Promise<string | { content: string; usage?: { promptTokens: number; completionTokens: number } }> {
     try {
       const response = await this.openaiClient.chat.completions.create({
         model: config.model,
         messages,
         max_completion_tokens: options?.maxTokens || config.maxTokens || 500,
-        ...(options?.jsonMode ? { response_format: { type: "json_object" as const } } : {}),
+        response_format: options?.responseFormat ?? (options?.jsonMode ? { type: "json_object" } : undefined),
       }, options?.timeoutMs ? { timeout: options.timeoutMs, maxRetries: 0 } : undefined);
 
       const content = response.choices[0]?.message?.content || "";

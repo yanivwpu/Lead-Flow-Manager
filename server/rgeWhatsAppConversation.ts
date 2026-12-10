@@ -168,14 +168,34 @@ export type HousingRecallTopic = "name" | "search" | "name_and_search";
 /** Recovery for clear read-back clauses when the model cannot be reached.
  * Every clause must ask for supported data; mixed requests still hold. */
 export function recoverHousingRecall(inquiry: string): HousingRecallTopic | undefined {
-  const text = inquiry.normalize("NFKC").trim().toLowerCase().replace(/[.?!]+$/u, "");
-  const clauses = text.split(/(?:[,;]|\band\b)\s*/u);
+  const text = inquiry.normalize("NFKC").trim().toLowerCase().replace(/^[¿¡]+|[.?!]+$/gu, "");
+  const locale = housingLanguage(text);
+  const grammar = {
+    en: {
+      separator: /(?:[,;]|\band\b)\s*/u,
+      prefix: /^(?:(?:can|could|would|will) you )?(?:please )?/u,
+      name: /^(?:(?:remind me(?: of)?|tell me|recall|remember|repeat) my (?:preferred |first |full )?name|what(?:['’]s| is) my (?:preferred |first |full )?name)$/u,
+      search: /^(?:where did we (?:leave off|stop)|(?:summari[sz]e|recap|restate|remind me (?:of|about)|tell me about) (?:(?:what we (?:discussed|covered|agreed on) (?:about|for) )?(?:my|our|the) (?:(?:home|house|property|housing|real estate) )?search(?: (?:criteria|preferences))?|(?:my|our|the) (?:property|housing|search) (?:criteria|preferences)))$/u,
+    },
+    es: {
+      separator: /(?:[,;]|\by\b)\s*/u,
+      prefix: /^(?:(?:por favor )?(?:puedes |podr[ií]as )?)/u,
+      name: /^(?:(?:me )?(?:recordar|recuerdas|dices|decir|rec[uú]erdame|dime)(?: me)? mi nombre|cu[aá]l es mi nombre|c[oó]mo me llamo)$/u,
+      search: /^(?:(?:en )?qu[eé] quedamos|(?:me )?(?:resume|resumes|resumir|recuerda|recuerdas|recordar|rec[uú]erdame|repasa|repasar)(?: me)? (?:(?:los criterios de |las preferencias de |lo que hablamos (?:sobre|de) )?(?:mi|nuestra|la) b[uú]squeda(?: de (?:casa|vivienda|propiedad))?|mis preferencias (?:de vivienda|inmobiliarias)))$/u,
+    },
+    he: {
+      separator: /(?:[,;]\s*|\s+ו(?=(?:תזכיר|להזכיר|תסכם|לסכם)\s))/u,
+      prefix: /^(?:בבקשה )?(?:אפשר |תוכל(?:י)? )?/u,
+      name: /^(?:(?:להזכיר|תזכיר(?:י)?|לומר|תגיד(?:י)?) לי (?:את )?(?:שמי|השם שלי)|איך קוראים לי)$/u,
+      search: /^(?:איפה עצרנו|(?:לסכם|תסכם(?:י)?|להזכיר|תזכיר(?:י)?) (?:לי )?(?:את )?(?:(?:מה (?:שסיכמנו|שדיברנו עליו) )?בחיפוש(?: הנכס| שלי)?|(?:פרטי |העדפות )?חיפוש הנכס(?: שלי)?|ההעדפות שלי בחיפוש))$/u,
+    },
+  }[locale];
   const topics = new Set<"name" | "search">();
-  for (const clause of clauses) {
-    const request = clause.trim().replace(/^(?:(?:can|could|would|will) you )?(?:please )?/u, "");
-    if (/^(?:(?:remind me(?: of)?|tell me|recall|remember|repeat) my (?:preferred |first |full )?name|what(?:['’]s| is) my (?:preferred |first |full )?name)$/u.test(request)) {
+  for (const clause of text.split(grammar.separator)) {
+    const request = clause.trim().replace(grammar.prefix, "");
+    if (grammar.name.test(request)) {
       topics.add("name");
-    } else if (/^(?:where did we (?:leave off|stop)|(?:summari[sz]e|recap|restate|remind me (?:of|about)|tell me about) (?:(?:what we (?:discussed|covered|agreed on) (?:about|for) )?(?:my|our|the) (?:(?:home|house|property|housing|real estate) )?search(?: (?:criteria|preferences))?|(?:my|our|the) (?:property|housing|search) (?:criteria|preferences)))$/u.test(request)) {
+    } else if (grammar.search.test(request)) {
       topics.add("search");
     } else {
       return;
@@ -184,13 +204,20 @@ export function recoverHousingRecall(inquiry: string): HousingRecallTopic | unde
   return topics.has("name") && topics.has("search") ? "name_and_search" : topics.has("name") ? "name" : "search";
 }
 
+function isRepeatedReadBack(anchor: NonNullable<ReturnType<typeof housingContinuationAnchor>>, inquiry: string) {
+  const normalized = (value: string) => value.normalize("NFKC").toLowerCase()
+    .replace(/[’‘]/gu, "'").trim().replace(/[.!?]+$/u, "").replace(/\s+/gu, " ");
+  return anchor.unansweredCount === anchor.unanswered.length &&
+    anchor.unanswered.every(turn => normalized(turn.content) === normalized(inquiry));
+}
+
 export function housingRecallContext(
   anchor: ReturnType<typeof housingContinuationAnchor>,
   inquiry: string,
   request: HousingRecallTopic,
 ) {
   const meta = anchor?.reply.generationMeta as { pendingRealtorRequestId?: string; realtorHandoff?: unknown } | null;
-  if (!anchor || anchor.unansweredCount || meta?.pendingRealtorRequestId || meta?.realtorHandoff ||
+  if (!anchor || (anchor.unansweredCount && !isRepeatedReadBack(anchor, inquiry)) || meta?.pendingRealtorRequestId || meta?.realtorHandoff ||
       !["buyer", "rental", "housing_search"].includes(anchor.context.kind) ||
       !canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
   // Read-back is scoped to the current verified conversation. For identity,
@@ -201,6 +228,17 @@ export function housingRecallContext(
     request,
     context: { ...anchor.context, locale: housingLanguage(inquiry) },
   };
+}
+
+function formatRecallTiming(timing: string | undefined, locale: Locale) {
+  if (!timing || locale === "en") return timing;
+  const duration = /^(?:(?:within|in) (?:the next )?)?(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten) (day|week|month)s?[.!]?$/iu.exec(timing.trim());
+  if (!duration) return timing;
+  const numbers = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+  const count = Number(duration[1]) || numbers.indexOf(duration[1].toLowerCase()) + 1;
+  return count > 0 ? new Intl.NumberFormat(locale, {
+    style: "unit", unit: duration[2].toLowerCase(), unitDisplay: "long",
+  }).format(count) : timing;
 }
 
 export function renderHousingRecall(request: HousingRecallTopic,
@@ -221,7 +259,8 @@ export function renderHousingRecall(request: HousingRecallTopic,
     land: { en: "land", es: "terreno", he: "מגרש" },
   } as const;
   const propertyType = typeNames[criteria.propertyType as keyof typeof typeNames]?.[locale];
-  const { geography, size, bathrooms, budget, pool, timing } = criteria;
+  const { geography, size, bathrooms, budget, pool } = criteria;
+  const timing = formatRecallTiming(criteria.timing, locale);
   const details = {
     en: [[propertyType, geography && `in ${geography}`].filter(Boolean).join(" "), size && `${size} bedrooms`, bathrooms && `${bathrooms} bathrooms`, pool === "required" && "a pool", pool === "preferred" && "preferably with a pool",
       pool === "excluded" && "no pool", budget && `a budget of ${budget}`, timing && `timing: ${timing}`],
@@ -262,12 +301,18 @@ export function renderHousingApprovalReply(
     he: "לא הצלחתי לאמת נכסים מתאימים במלאי המחובר. העברתי את החיפוש לבדיקה של המתווך.",
   }[locale];
   const poolPreference = !budgetIsConditional(inquiry) && statedPoolPreference(inquiry);
+  const acknowledgeTimeline = {
+    en: "I’ll keep your timeline in mind.",
+    es: "Tendré en cuenta tu plazo.",
+    he: "אקח בחשבון את המועד שמתאים לך.",
+  }[locale];
   const detail = poolPreference && criteria.pool !== "excluded" ? {
     en: "I’ll prioritize properties with a pool.",
     es: "Daré prioridad a las propiedades con piscina.",
     he: "אתן עדיפות לנכסים עם בריכה.",
   }[locale] : followUp && !followUp.alreadyKnown
-    ? housingFallback(context, followUp, [], inquiry).draft : undefined;
+    ? followUp.field === "timing" ? acknowledgeTimeline : housingFallback(context, followUp, [], inquiry).draft
+    : undefined;
   return detail ? `${addressCustomer(detail, rapport)} ${status}` : status;
 }
 

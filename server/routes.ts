@@ -8628,6 +8628,16 @@ export async function registerRoutes(
   const requireAdmin = requireSalesAdmin;
   registerShopifyPrivacyAdminRoutes(app, requireAdmin);
 
+  app.get("/api/admin/diagnostics/rge-provider", requireAdmin, async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const { readRgeProviderHealth } = await import("./rgeProviderHealth");
+      res.json(await readRgeProviderHealth());
+    } catch {
+      res.status(503).json({ error: "RGE provider diagnostics unavailable" });
+    }
+  });
+
   const { registerPortalPasswordResetRoutes } = await import("./routes/portalPasswordResetRoutes");
   registerPortalPasswordResetRoutes(app, requireAdmin);
 

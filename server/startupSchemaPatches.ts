@@ -1,4 +1,5 @@
 import { WHATSAPP_ACCOUNT_HEALTH_SCHEMA } from "./whatsappHealthSchema";
+import { RGE_PROVIDER_HEALTH_SCHEMA } from "./rgeProviderHealth";
 import { INBOUND_DEDUP_SCHEMA_SQL } from "./inboundDedupSchema";
 import { AI_TEST_CHAT_SCHEMA_SQL } from "./aiTestChat/schemaSql";
 import { SEO_SOCIAL_DRAFT_SCHEMA } from "./seo/socialDraftSchema";
@@ -31,6 +32,7 @@ const STARTUP_COLUMN_PATCHES: StartupPatch[] = [
   { tag: "rge_property_follow_up_delay", sql: "ALTER TABLE ai_settings ADD COLUMN IF NOT EXISTS rge_property_follow_up_minutes integer NOT NULL DEFAULT 5" },
   { tag: "rge_property_auto_send", sql: "ALTER TABLE ai_settings ADD COLUMN IF NOT EXISTS rge_property_auto_send boolean NOT NULL DEFAULT false" },
   { tag: "rge_whatsapp_auto_opt_in", sql: "ALTER TABLE ai_settings ADD COLUMN IF NOT EXISTS rge_whatsapp_auto_enabled boolean NOT NULL DEFAULT false" },
+  { tag: "rge_provider_health", sql: RGE_PROVIDER_HEALTH_SCHEMA },
   { tag: "whatsapp_account_health", sql: WHATSAPP_ACCOUNT_HEALTH_SCHEMA },
   { tag: "0113_inbound_receipt_keys", sql: INBOUND_DEDUP_SCHEMA_SQL },
   { tag: "0110_seo_backlink_opportunities", sql: BACKLINK_SCHEMA },
@@ -1687,6 +1689,7 @@ async function probePublicListingSchemaColumns(): Promise<boolean> {
 
 export async function applyStartupSchemaPatches(): Promise<{
   whatsappAccountHealthPatchOk: boolean;
+  rgeProviderHealthPatchOk: boolean;
   publicListingSchemaReady: boolean;
   trialExpirationEmailPatchOk: boolean;
   contactsAutomationsPausedPatchOk: boolean;
@@ -1762,6 +1765,7 @@ export async function applyStartupSchemaPatches(): Promise<{
 
   return {
     whatsappAccountHealthPatchOk: patchResults.get("whatsapp_account_health") === true,
+    rgeProviderHealthPatchOk: patchResults.get("rge_provider_health") === true,
     publicListingSchemaReady: ready,
     trialExpirationEmailPatchOk: patchResults.get("0080_trial_expiration_email") === true,
     contactsAutomationsPausedPatchOk: patchResults.get("0083_contacts_automations_paused") === true,
