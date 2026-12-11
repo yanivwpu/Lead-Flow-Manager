@@ -26,17 +26,24 @@ const originalBundle = storage.getContactWithConversations;
 const originalMessages = storage.getMessages;
 const contact = {id: "buyer", userId: "tenant", customFields: {leadType: "buyer"}, buyerPreferenceProfile: {schemaVersion: 1, profileStatus: "empty"}} as any;
 let pages = [["I want to buy", "A condo", "In Miami", "Under $500k", "Hi!"]];
-(storage as any).getContactWithConversations = async () => ({contact, conversations: [{id: "thread", userId: "tenant"}]});
-(storage as any).getMessages = async (_id: string, _limit: number, offset = 0) => (pages[offset / 100] || []).map(content => ({direction: "inbound", content}));
+const ownBundle = async () => ({contact, conversations: [{id: "thread", userId: "tenant", contactId: "buyer"}]});
+let messageContact = "buyer";
+(storage as any).getContactWithConversations = ownBundle;
+(storage as any).getMessages = async (_id: string, _limit: number, offset = 0) => (pages[offset / 100] || []).map(content => ({
+  direction: "inbound", content, conversationId: "thread", userId: "tenant", contactId: messageContact,
+}));
 try {
   assert.equal(await isInventoryContactEligible(contact), true, "buyer requirements spread across replies");
   pages = [["A condo", "In Miami", "Under $500k", ...Array(97).fill("Hello")], ["I want to buy"]];
   assert.equal(await isInventoryContactEligible(contact), true, "fragmented intent crosses pagination boundary");
   pages = [["I need to rent a car", "Near my apartment", "In Miami", "Under $500"]];
   assert.equal(await isInventoryContactEligible(contact), false, "fragmented vehicle intent stays ineligible");
-  (storage as any).getContactWithConversations = async () => ({contact, conversations: [{id: "foreign-thread", userId: "foreign"}]});
+  (storage as any).getContactWithConversations = async () => ({contact, conversations: [{id: "foreign-thread", userId: "foreign", contactId: "buyer"}]});
   pages = [["I want to buy", "A condo", "Under $500k"]];
   assert.equal(await isInventoryContactEligible(contact), false, "never combine foreign-tenant evidence");
+  (storage as any).getContactWithConversations = ownBundle;
+  messageContact = "other-buyer";
+  assert.equal(await isInventoryContactEligible(contact), false, "never combine a different contact's evidence");
 } finally {
   storage.getContactWithConversations = originalBundle;
   storage.getMessages = originalMessages;

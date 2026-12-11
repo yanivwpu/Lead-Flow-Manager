@@ -1,0 +1,22 @@
+# RGE QA conversation regression
+
+Run `npm run qa:rge:journeys` from the repository checkout. The runner uses a temporary PostgreSQL database through PGlite, a dummy database URL, a fixture workspace and inventory, and a synthetic WhatsApp adapter. It persists each inbound and its outbox job, claims due jobs through application storage, calls the normal timer handler, and exercises the production message writer and pre-send checks. It closes and reopens the same database partway through each journey. Settings, account entitlements, presence and provider receipts use fixture adapters. This database restart tests durable reconstruction across connections. The Railway startup and deploy lifecycle requires a separate environment check.
+
+Set `RGE_QA_CONFIGURED_MODEL=1` to use the runtime’s configured OpenAI model on the legacy re-entry and multilingual follow-through inquiries. This sends synthetic test content through the real application provider and structured output boundary. Other turns use fixtures for reproducibility. In Codex Cloud, set `NODE_USE_ENV_PROXY=1` when Node requires the environment’s outbound HTTPS proxy. The Railway runner uses the existing QA provider configuration.
+
+## Owner panel
+
+Open `/qa/rge-validation` on the existing Railway QA app while signed in as the verified QA workspace owner. The panel runs only when the deployed revision matches the revision pinned into the QA build. It starts a fixed child command, returns a run ID, and polls for the result. Only one check can run per application process at a time. The latest ten reports stay in memory until restart. Names, message text, listings, provider bodies, and secrets are excluded from browser reports and runner logs. Failed test reports identify the assertion by source location and include a stable label when available.
+
+The fixture and configured-model choices exercise both approval modes in a temporary local database, with real WhatsApp transport unavailable. The provider-health choice makes one non-customer request. The recorded preview uses PostgreSQL read-only mode, suppresses provider-health notifications for the test, and stops at the production pre-send decision without writing a review or sending a message. A preview with a closed or superseded current message window can also report the separate decision using the original stored rows as of the inbound. The report carries the actual current hold separately from that historical finding.
+
+## Recorded incident audit
+
+Choose **Recorded incident audit** and enter the RGE timer job ID. The audit checks the QA Railway IDs, database identity, tenant and job ownership, and PostgreSQL read-only mode. It returns a status, anchor rejection, bounded counts, and prior outbound metadata presence. An audit never calls the model. Archived records use stored rows as of the inbound and the current conversation epoch. The report marks that distinction because historical generation epochs and equal-timestamp ordering can limit reconstruction.
+
+## Release checks
+
+- Record an unmodified incident result before testing a proposed repair. Keep any prospective run that changes the data supplied to the worker labeled as a simulation.
+- Verify continuity from messages actually persisted by the candidate worker, repeated and interrupted turns, a reopened connection, approval and automatic workflows, five-minute follow-up, and safe dispatch decisions.
+- Require a configured-model run from the authorized QA provider runtime. A fixture pass and a configured-model pass from a different account provide separate evidence.
+- Run the recorded preview and the configured-model matrix from the owner panel. Use the run ID and pinned revision with the acceptance report.

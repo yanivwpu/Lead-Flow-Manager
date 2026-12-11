@@ -32,13 +32,15 @@ import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
 import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, housingRecallContext, housingSearchSummaryContext, renderHousingApprovalReply, renderHousingRecall, isCompoundHousingRecall, isHousingAvailabilityFollowUp, isUnpromptedHousingFragment, recoverHousingContinuation, recoverHousingRecall, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp, type HousingContext } from "./rgeWhatsAppConversation";
-import { resolveSavedHousingRequest, saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
+import { resolveSavedHousingRequest, saveVerifiedHousingPreferences, useSavedHousingPreferences, verifiedPropertySearchForReentry } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, loadBuyerPreferenceProfileForSearch, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
 import { previouslySharedPropertyIds, propertyDeliveryText, verifiedPropertyFirstName, propertyContinuationAnchor, propertyProfileFingerprint } from "./rgePropertyRecommendations";
 import { resolvePublicFlyerShowing } from "./inventory/publicFlyerShowing";
 import { isInventoryConnectorEnabled } from "./inventory/inventoryGate";
 import { findMatchingListingsForContact } from "./inventory/inventoryMatchingService";
+import { isInventoryContactEligible } from "./inventory/inventoryContactEligibility";
+import { interpretPropertyReentry, resolvePropertyReentrySnapshot } from "./rgeWhatsAppPropertyReentry";
 import { draftRgeWhatsAppReply } from "./rgeWhatsAppDraft";
 import { RGE_WHATSAPP_REPLY_JOB as KIND, releaseWhatsAppReply, type WhatsAppReplyTurn as TurnJob } from "./rgeWhatsAppOutbox";
 
@@ -341,15 +343,25 @@ function readRealtorHandoff(message: { generationMeta: unknown } | undefined): R
   return typeof data?.requestId === "string" && typeof data.generationEpoch === "number" ? data : undefined;
 }
 
-type RecallPreview = (result: { outcome: "ready"; draft: string; recovery?: string } | { outcome: "held"; reason: string }) => void;
+type ReplyPreviewResult = { outcome: "ready"; draft: string; recovery?: string;
+  propertyReview?: { status: string; listingCount: number } } | { outcome: "held"; reason: string };
+type ReplyPreview = { scope: "recall" | "property_reentry"; report: (result: ReplyPreviewResult) => void };
 
-export async function previewRgeWhatsAppRecall(job: AutomationTimerJob, preview: RecallPreview) {
-  const noDelivery = async (): Promise<never> => { throw new Error("recall_preview_cannot_deliver"); };
+async function previewRgeWhatsAppReply(job: AutomationTimerJob, preview: ReplyPreview) {
+  const noDelivery = async (): Promise<never> => { throw new Error("qa_preview_cannot_deliver"); };
   await replayWithoutProviderAlerts(() => processRgeWhatsAppReply(job, {
     readReplyState: replyState, humanTyping: hasInboxHumanTyping, loadRapport: loadCustomerRapport,
     rateLimit: async () => ({ allowed: true, count: 0 }),
     coordinate: noDelivery, guardSend: noDelivery, send: noDelivery,
   }, preview));
+}
+
+export function previewRgeWhatsAppRecall(job: AutomationTimerJob, report: ReplyPreview["report"]) {
+  return previewRgeWhatsAppReply(job, { scope: "recall", report });
+}
+
+export function previewRgeWhatsAppReentry(job: AutomationTimerJob, report: ReplyPreview["report"]) {
+  return previewRgeWhatsAppReply(job, { scope: "property_reentry", report });
 }
 
 export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependencies: ReplyDependencies = {
@@ -360,7 +372,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   rateLimit: consumeRateLimit,
   humanTyping: hasInboxHumanTyping,
   loadRapport: loadCustomerRapport,
-}, previewRecall?: RecallPreview) {
+}, preview?: ReplyPreview) {
   const turn = job.payload as TurnJob;
   const validationFailures: Array<{ stage: RgeModelStage; category: RgeModelFailure }> = [];
   const trackValidation = (stage: RgeModelStage, category: RgeModelFailure, outcome: "retry" | "recovered" | "held") => {
@@ -368,13 +380,13 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     console.info("[RGE WhatsApp AI] Model validation", { jobId: job.id, stage, category, outcome });
   };
   const skip = (reason: string) => {
-    if (previewRecall) return previewRecall({ outcome: "held", reason });
+    if (preview) return preview.report({ outcome: "held", reason });
     if (validationFailures.length) console.info("[RGE WhatsApp AI] Model recovery result", { jobId: job.id, outcome: "held" });
     return storage.markAutomationTimerJobSkipped(job.id, reason);
   };
   const hold = async (reason: string, gateReason?: string) => {
     await skip(reason);
-    if (previewRecall) return;
+    if (preview) return;
     console.info("[RGE WhatsApp AI] Reply held", {
       jobId: job.id, inboundMessageId: turn.messageId, conversationId: turn.conversationId, reason, gateReason,
     });
@@ -385,7 +397,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }).catch(() => undefined);
   };
   const providerFailed = (failure: RgeProviderFailure) => {
-    if (previewRecall) return skip(failure.reason);
+    if (preview) return skip(failure.reason);
     const retryAfterMs = Math.max(failure.retryAfterMs ?? 0, 45_000 * (2 ** Math.min(job.failCount ?? 0, 2)));
     const terminal = failure.reason === "provider_credits_exhausted" || failure.reason === "provider_configuration_error" ||
       Date.now() + retryAfterMs >= turn.receivedAtMs + 86_400_000 - 120_000;
@@ -525,7 +537,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   };
   const state = await load();
   if (!state.inbound) {
-    if (previewRecall) return skip(state.reason);
+    if (preview) return skip(state.reason);
     if (state.delivered) {
       const meta = state.delivered.generationMeta as { policy?: string; recovery?: string } | null;
       const showing = (state.delivered.generationMeta as { propertyShowing?: Parameters<typeof recordPropertyShowing>[0] } | null)?.propertyShowing;
@@ -537,7 +549,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     return skip(state.reason);
   }
   if (turn.awaitingArbitration) {
-    if (previewRecall) return skip("arbitration_pending");
+    if (preview) return skip("arbitration_pending");
     const { evaluateChatbotInboundArbitration } = await import("./chatbotEngine");
     const chatbot = await evaluateChatbotInboundArbitration({
       userId: job.userId, contactId: turn.contactId, conversationId: turn.conversationId,
@@ -555,7 +567,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const inboundText = state.inbound.content || "";
   const inquiry = customerAuthoredText(inboundText);
   const rapport = !fairHousingConcern(inquiry) ? await dependencies.loadRapport?.({
-    userId: job.userId, conversationId: turn.conversationId, inboundMessageId: turn.messageId, allowCapture: !previewRecall,
+    userId: job.userId, conversationId: turn.conversationId, inboundMessageId: turn.messageId, allowCapture: !preview,
     snapshot: { contact: state.contact, control: state.aiControl, channel: "whatsapp", rows: state.rows },
   }) : undefined;
   const resolved = resolveHousingConversation(state.rows, state.control.generationEpoch);
@@ -566,7 +578,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const nameReply = rapport?.nameOnly ? housingNameAcknowledgment(preceding, inquiry, rapport.name) : undefined;
   // An introduction outside our delivered name question can update memory, but
   // cannot authorize a reply or fill a housing qualification field.
-  if (rapport?.nameOnly && !nameReply && !previewRecall) return storage.markAutomationTimerJobCompleted(job.id, "customer_name_captured");
+  if (rapport?.nameOnly && !nameReply && !preview) return storage.markAutomationTimerJobCompleted(job.id, "customer_name_captured");
   const precedingMeta = preceding?.reply.generationMeta as { pendingRealtorRequestId?: string } | null;
   const awaitingRequestId = readRealtorHandoff(preceding?.reply)?.requestId ?? precedingMeta?.pendingRealtorRequestId;
   // Resume fences old questions and jobs. A confirmed delivery still establishes
@@ -613,6 +625,10 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     ? resolveSavedHousingRequest(state.contact, state.inbound, inquiry, state.control.generationEpoch,
       await loadBuyerPreferenceProfileForSearch(state.contact)) : undefined;
   const saved = savedRequest?.intent === "recall" && anchor ? undefined : savedRequest;
+  const reentrySnapshot = resolved.classification.kind === "unverified_intent" && !needsContextualIntent && !anchor &&
+    !saved && !publicShowing && !nameReply && isInventoryConnectorEnabled()
+    ? await resolvePropertyReentrySnapshot(state.contact, state.inbound, state.rows, state.control.generationEpoch) : undefined;
+  const reentry = reentrySnapshot?.context;
   const skipUnverified = (contextDecision: "no_eligible_anchor" | "classifier_declined" | "search_summary_requires_action") => {
     console.info("[RGE WhatsApp AI] Context held", {
       jobId: job.id, inboundMessageId: turn.messageId, contextDecision,
@@ -620,7 +636,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     });
     return skip("unverified_intent");
   };
-  if (resolved.classification.kind === "unverified_intent" && !needsContextualIntent && !anchor && !publicShowing && !saved) return skipUnverified("no_eligible_anchor");
+  if (resolved.classification.kind === "unverified_intent" && !needsContextualIntent && !anchor && !publicShowing && !saved && !reentry) return skipUnverified("no_eligible_anchor");
+  if (preview?.scope === "property_reentry" && !reentry) return skip("not_verified_property_reentry");
   if (anchor && fairHousingConcern(inquiry)) return hold("human_review", "fair_housing_in_context");
   const summaryAnchor = anchor?.context.scope === "search_summary" ? anchor : undefined;
   if (summaryAnchor && !saved) {
@@ -639,7 +656,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }
   }
   if (resolved.classification.kind === "human_review") {
-    if (previewRecall) return skip("human_review");
+    if (preview) return skip("human_review");
     await storage.createActivityEvent({
       userId: job.userId, contactId: turn.contactId, conversationId: turn.conversationId, actorType: "system",
       eventType: "note", eventData: { kind: "whatsapp_ai_held", title: "WhatsApp AI held for human review" },
@@ -653,7 +670,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
 
   let contextualKind: ContextualHousingKind | undefined;
   if (needsContextualIntent) {
-    if (previewRecall) return skip("no_eligible_anchor");
+    if (preview) return skip("no_eligible_anchor");
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
     const result = await classifyContextualHousingInquiry(inboundText, resolved.verifiedContext);
@@ -693,6 +710,19 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   let continuingContext: HousingContext | undefined;
   if (saved) {
     continuingContext = saved.context;
+  } else if (reentry) {
+    if (preview?.scope === "recall" || !await isInventoryContactEligible(state.contact, reentrySnapshot.profile)) return skipUnverified("no_eligible_anchor");
+    const usage = await storage.getCurrentAiUsage(job.userId);
+    if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
+    const action = await interpretPropertyReentry(inquiry);
+    if (action.provider) return providerFailed(action.provider);
+    if (action.failure) {
+      trackValidation("continuation", action.failure, "held");
+      return hold("action_invalid_output", "reentry_evidence_invalid");
+    }
+    if (!preview) await storage.incrementAiUsage(job.userId, "repliesSuggested");
+    if (!action.accepted) return skipUnverified("classifier_declined");
+    continuingContext = reentry;
   } else if (nameReply && preceding) {
     continuingContext = preceding.context;
   } else if (!publicShowing && anchor && anchor === propertyAnchor && flyerReference && (await resolvePropertyReference(flyerReference)).length === 1) {
@@ -752,7 +782,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       return hold(model.failure === "malformed_json" ? "model_malformed_output" :
         model.failure === "schema_mismatch" ? "model_schema_mismatch" : "action_invalid_output");
     }
-    if (!previewRecall && !model.provider) await storage.incrementAiUsage(job.userId, "repliesSuggested");
+    if (!preview && !model.provider) await storage.incrementAiUsage(job.userId, "repliesSuggested");
     if (interpreted.decision === "hold" || (interpreted.decision === "continue" &&
         (summaryAnchor || anchor.unansweredCount && interpreted.answersQuestion) &&
         !interpreted.handoffEvidence && !interpreted.preferredContactTime && !interpreted.availabilityRequest &&
@@ -771,7 +801,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }
   }
   // A preview may only proceed through the read-only recall action.
-  if (previewRecall && !recall && saved?.intent !== "recall") return skip("not_read_only_recall");
+  if (preview?.scope === "recall" && !recall && saved?.intent !== "recall") return skip("not_read_only_recall");
   let interpretedFollowUp: CriteriaFollowUp | undefined;
   if (continuation && continuingContext && anchor) {
     const fields = ["geography", "budget", "size", "timing"] as const;
@@ -905,15 +935,16 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
 
   const seeksInventory = !saved && !nameReply && !propertyResponse && !poolQuestion && !safeRedirect && !requestId && !fairHousingConcern(inquiry) &&
     isInventoryConnectorEnabled() && (context?.kind === "buyer" || context?.kind === "rental") &&
-    (propertyAnchor ? continuation?.propertyIntent === "more_options" :
-      continuation?.availabilityRequest || isHousingAvailabilityFollowUp(inquiry) || (continuation && requestsHousingOptions(inquiry)));
+    (!!reentry || (propertyAnchor ? continuation?.propertyIntent === "more_options" :
+      continuation?.availabilityRequest || isHousingAvailabilityFollowUp(inquiry) || (continuation && requestsHousingOptions(inquiry))));
   let reviewedProfile: string | undefined;
   let reviewedFingerprint: string | undefined;
   let propertyListingIds: string[] = [];
-  const existingCriteriaOnly = continuation
+  let plannedReview: { status: string; listingCount: number } | undefined;
+  const existingCriteriaOnly = !!reentry || (continuation
     ? (continuation.availabilityRequest || continuation.propertyIntent === "more_options") &&
       !Object.keys(continuation.updates).length && !(continuation.answersQuestion && anchor?.context.ask)
-    : isHousingAvailabilityFollowUp(inquiry);
+    : isHousingAvailabilityFollowUp(inquiry));
   const inventoryPreferences = seeksInventory
     ? existingCriteriaOnly ? { ok: true, superseded: undefined } as const : await persistPreferences()
     : undefined;
@@ -961,13 +992,15 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         const recommendations = matches?.matches.map(({ listingId, score, reasons, listing }) => ({
           listingId, score, reasons, city: listing.city, propertyType: listing.propertyType,
         })) ?? [];
-        await db.insert(activityEvents).values({
+        const reviewStatus = delivery ? "automatic_dispatch" : recommendations.length ? "pending_approval" : "needs_review";
+        plannedReview = { status: reviewStatus, listingCount: recommendations.length };
+        if (!preview) await db.insert(activityEvents).values({
           id: `${attemptId}:property-review`, userId: job.userId, contactId: turn.contactId,
           conversationId: turn.conversationId, actorType: "ai", eventType: "note",
           eventData: {
             kind: "rge_property_recommendation_review", inboundMessageId: turn.messageId,
             title: recommendations.length ? "Property matches ready for Realtor review" : "Property availability needs Realtor review",
-            status: delivery ? "automatic_dispatch" : recommendations.length ? "pending_approval" : "needs_review",
+            status: reviewStatus,
             locale: classification.locale, profileFingerprint: reviewedFingerprint,
             reason: matches?.reason ?? (matches ? "no_verified_matches" : "inventory_unavailable"),
             recommendations,
@@ -981,6 +1014,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }
   }
 
+  if (!draft && reentry) return skip("reentry_inventory_unavailable");
   if (!draft && context) {
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
@@ -1080,6 +1114,13 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         throw new InboxCoordinationError("property_inventory_changed");
       }
     }
+    if (reentry) {
+      const current = verifiedPropertySearchForReentry(live.contact, live.inbound, inquiry, live.control.generationEpoch,
+        await loadBuyerPreferenceProfileForSearch(live.contact));
+      if (JSON.stringify(current) !== JSON.stringify(reentry) || live.settings.rgePropertyAutoSend !== state.settings.rgePropertyAutoSend ||
+          fairHousingConcern(draft)) throw new InboxCoordinationError("reply_context_changed");
+      return;
+    }
     if (propertyResponse && JSON.stringify(await resolvePropertyReference(continuation?.propertyReference)) !== JSON.stringify(selectedPropertyIds)) {
       throw new InboxCoordinationError("reply_context_changed");
     }
@@ -1132,13 +1173,13 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     }
   };
   try {
-    if (previewRecall) {
+    if (preview) {
       await validateBeforeSend();
       const currentReplyState = await dependencies.readReplyState(target);
       if (currentReplyState.uncertain) return skip("delivery_unknown");
       if (currentReplyState.revision !== before.revision) return skip("reply_conflict");
       assertQaPhoneRecipient(state.contact.phone ?? "");
-      return previewRecall({ outcome: "ready", draft, recovery });
+      return preview.report({ outcome: "ready", draft, recovery, propertyReview: plannedReview });
     }
     const result = await dependencies.coordinate({
       ...target, ai: true, aiEpoch: state.control.generationEpoch, revision: before.revision,

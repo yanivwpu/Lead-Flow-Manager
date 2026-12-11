@@ -14,6 +14,7 @@
     "typecheck": "tsc",
     "db:push": "drizzle-kit push",
     "diagnose:messages": "tsx scripts/diagnose-conversation-messages.ts",
+    "qa:rge:journeys": "node scripts/test-rge-qa-journeys.mjs",
     "wa:template-media-matrix": "tsx scripts/wa-template-media-matrix.ts",
     "backfill:ghl-installs": "tsx scripts/backfill-ghl-marketplace-installs.ts",
     "build:staging": "npm run build && tsx script/generate-staging-schema.ts",

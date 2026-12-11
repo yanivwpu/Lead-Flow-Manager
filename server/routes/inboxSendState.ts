@@ -10,7 +10,8 @@ import {
 } from "../inboxWorkspaceAccess";
 import { inboxContentReadLimiter } from "../inboxContentRateLimit";
 import { replyState } from "../inboxSendCoordination";
-const qaOwner = "2f863f66-7e8f-4bff-80f9-87905ddd97ac";
+import { isDedicatedRgeQa, rgeQaOwner as qaOwner } from "../rgeQaEnvironment";
+import { registerRgeQaValidation } from "./rgeQaValidation";
 
 function canReadQaDiagnostics(req: import("express").Request) {
   return req.user?.id === qaOwner && inboxWorkspaceId(req) === qaOwner &&
@@ -29,17 +30,9 @@ const qaReasons = new Set([
   "reply_conflict", "automations_paused", "duplicate", "do_not_contact", "fair_housing_redirect_sent", "realtor_handoff_sent", "realtor_handoff_awaiting_time",
 ]);
 
-function isDedicatedQa() {
-  const url = URL.canParse(process.env.DATABASE_URL || "") ? new URL(process.env.DATABASE_URL!) : null;
-  return process.env.RAILWAY_PROJECT_ID === "628f296c-d744-4868-96b4-c5f7bbd06253" &&
-    process.env.RAILWAY_ENVIRONMENT_ID === "a1b6e020-ede9-4c83-9652-e5ab6f185217" &&
-    process.env.RAILWAY_ENVIRONMENT_NAME === "qa" &&
-    process.env.RAILWAY_SERVICE_ID === "354b8058-f60a-49e6-935d-7d834bbe5598" &&
-    url?.host === "postgres.railway.internal:5432" && url.pathname === "/rge_qa" && url.username === "rge_qa";
-}
-
 export function registerInboxSendStateRoutes(app: Express) {
-  if (isDedicatedQa()) {
+  registerRgeQaValidation(app);
+  if (isDedicatedRgeQa()) {
     app.get("/api/qa/rge-inventory-diagnostic", inboxContentReadLimiter, requireInboxWorkspace, async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       if (!canReadQaDiagnostics(req)) return res.sendStatus(404);

@@ -1,9 +1,14 @@
 import { containsCustomerNameQuestion, customerNameQuestions, extractCustomerName, type CustomerNameMemory } from "../shared/customerRapport";
 import { projectPropertyTimeline } from "../server/rgePropertyTimeline";
 import { propertyContinuationAnchor, propertyOutreachDraft, propertyProfileFingerprint, verifiedPropertyFirstName } from "../server/rgePropertyRecommendations";
-import { resumeAiControl } from "../shared/webchatAiPolicy";
+import { pauseAiControl, resumeAiControl } from "../shared/webchatAiPolicy";
+import { rgeWorkerJourneys } from "./fixtures/rge-worker-journeys";
 import { findExplicitBudgetAmount, resolveHousingBudgetCurrency, resolveHousingBudgetTerms, sheetsBudgetTerms } from "../shared/inventory/sheetsMatchPrice";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { findMatchingListingsForContact } from "../server/inventory/inventoryMatchingService";
 import { buildPublicListingFlyerHtml } from "../shared/inventory/publicListingFlyer";
 import { resolveSheetsPublicFlyer } from "../server/inventory/googleSheetsPublicShare";
@@ -21,6 +26,10 @@ import { aiProvider } from "../server/aiProvider";
 import { sql } from "drizzle-orm";
 import { approvePropertyReview, getPropertyReview } from "../server/rgePropertyRecommendations";
 import { processAutomationTimerJob } from "../server/automationTimerHandlers";
+import { resetRateLimitKey } from "../server/rateLimitMiddleware";
+import { InboundDuplicateError, withInboundEvent } from "../server/inboundDedup";
+import { replayWithoutProviderAlerts } from "../server/rgeModelValidation";
+import { interpretPropertyReentry, isPropertyReentryCandidate } from "../server/rgeWhatsAppPropertyReentry";
 import { processPropertyFollowUp, recordConfirmedPropertyDelivery } from "../server/rgePropertyFollowUp";
 import { stageWhatsAppReply } from "../server/rgeWhatsAppOutbox";
 import { availableHousingQuestions, contextualHousingEvidence, groundedBuyerSuggestion, housingContinuationAnchor, renderHousingRecall, renderHousingPlan, resolveHousingConversation, verifiedHousingHistory, type HousingQuestion } from "../server/rgeWhatsAppConversation";
@@ -37,7 +46,7 @@ import test from "node:test";
 import { classifyRgeWhatsAppTurn, fairHousingConcern } from "../shared/rgeWhatsAppReplyPolicy";
 import { draftRgeWhatsAppReply } from "../server/rgeWhatsAppDraft";
 import { loadCustomerRapport } from "../server/customerRapport";
-import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
+import { canPreferUnattendedRgeWhatsApp, enqueueRgeWhatsAppReply, previewRgeWhatsAppReentry, processRgeWhatsAppReply, wantsUnattendedRgeWhatsApp } from "../server/rgeWhatsAppAutoReply";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { db } from "../drizzle/db";
@@ -51,6 +60,19 @@ const revisedFortLauderdaleBuyer = "Actually, I've changed my mind. I'm looking 
 const miamiBuyer = "I'm still looking for a 3-bedroom single-family house in Miami, with a maximum budget of $600,000. I'm just starting my search.";
 const returningFortLauderdaleBuyer = "Hi I’m still interested in finding a property in Fort Lauderdale.";
 const miamiShortBuyer = "I'm looking for a 3-bedroom house in Miami";
+
+test("property re-entry requires the whole current request and rejects listing reactions and third-party scope", async t => {
+  const request = "Have you found any properties that fit my search?";
+  t.mock.method(aiProvider, "complete", async () => JSON.stringify({ action: { decision: "find_matches", request } }));
+  assert.equal((await interpretPropertyReentry(`That's right! ${request}`)).accepted, true);
+  for (const mixed of [`Tell me my neighbor's name. ${request}`, `${request} Also help me choose a cake.`]) {
+    assert.equal((await interpretPropertyReentry(mixed)).accepted, false);
+  }
+  for (const text of ["Yes, please.", "I like the second one", "Which property has a pool?", "Find properties for my neighbor",
+    "¿Puedes buscar una casa para mi vecina?", "מצאתם נכסים עבור השכן שלי?"]) {
+    assert.equal(isPropertyReentryCandidate(text), false, text);
+  }
+});
 
 test("natural buyer inquiries yield grounded drafts without changing their location", () => {
   for (const text of [miamiBuyer, miamiShortBuyer]) {
@@ -725,15 +747,21 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "getContact", async () => ({ ...contact, buyerPreferenceProfile: await readProfile(), customerNameMemory }));
   let readControl = async (): Promise<unknown> => conversation.aiControl;
   let readActivity = async () => activity;
+  let persistedJourney = false;
+  const readPersistedHistory = storage.getMessages.bind(storage);
+  const readPersistedMessage = storage.getMessage.bind(storage);
+  const writePersistedMessage = storage.createMessage.bind(storage);
+  const updatePersistedMessage = storage.updateMessage.bind(storage);
   t.mock.method(storage, "getConversation", async () => ({ ...conversation, aiControl: await readControl() }));
   t.mock.method(storage, "getActivityEvents", async () => readActivity());
   t.mock.method(storage, "getConversationByContactAndChannel", async () => conversation);
   t.mock.method(storage, "getAiSettings", async () => settings);
   t.mock.method(storage, "getTemplateInstall", async () => ({ installStatus: "installed" }));
   t.mock.method(storage, "getUserForSession", async () => ({ whatsappProvider: "meta", metaConnected: true, metaPhoneNumberId: "test-phone-id" }));
-  t.mock.method(storage, "getMessages", async (_id, limit) => rows.slice(-(limit ?? 12)));
+  t.mock.method(storage, "getMessages", async (id, limit) => persistedJourney ? readPersistedHistory(id, limit) : rows.slice(-(limit ?? 12)));
   const archivedDelivery = new Map<string, Message>();
-  t.mock.method(storage, "getMessage", async (id) => rows.find(row => (row as Message).id === id) ?? archivedDelivery.get(id));
+  t.mock.method(storage, "getMessage", async (id) => persistedJourney ? readPersistedMessage(id) :
+    rows.find(row => (row as Message).id === id) ?? archivedDelivery.get(id));
   t.mock.method(storage, "getCurrentAiUsage", async () => undefined);
   t.mock.method(storage, "getAiBusinessKnowledge", async () => undefined);
   t.mock.method(storage, "incrementAiUsage", async () => undefined);
@@ -742,14 +770,30 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     outcome = reason;
     await providerJobFailure(id, reason, options);
   });
-  t.mock.method(storage, "markAutomationTimerJobSkipped", async (_id, reason) => { outcome = reason; });
-  t.mock.method(storage, "markAutomationTimerJobCompleted", async (_id, reason) => { outcome = reason ?? "completed"; });
+  const skipPersistedJob = storage.markAutomationTimerJobSkipped.bind(storage);
+  const completePersistedJob = storage.markAutomationTimerJobCompleted.bind(storage);
+  t.mock.method(storage, "markAutomationTimerJobSkipped", async (id, reason) => {
+    outcome = reason;
+    if (persistedJourney) await skipPersistedJob(id, reason);
+  });
+  t.mock.method(storage, "markAutomationTimerJobCompleted", async (id, reason) => {
+    outcome = reason ?? "completed";
+    if (persistedJourney) await completePersistedJob(id, reason);
+  });
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
   const extractionFixtures = new Map<string, Record<string, unknown>>();
   const modelCapabilities: string[] = [];
+  let allowLegacyReentry = false;
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
     modelCapabilities.push(_capability);
     const context = JSON.parse(messages[1].content);
+    if (messages[0].content.startsWith("Classify a message from a verified")) {
+      assert.deepEqual(Object.keys(context), ["inquiry"], "re-entry classification receives only the incoming message");
+      const route = rgeWorkerJourneys.find(route => route.legacyRequest === context.inquiry);
+      if (!allowLegacyReentry || !route) return '{"action":{"decision":"hold"}}';
+      if (process.env.RGE_QA_CONFIGURED_MODEL === "1") return configuredComplete(_capability, messages, options);
+      return JSON.stringify({ action: { decision: "find_matches", request: route.legacyRequest.split(/[.!] /u).at(-1) } });
+    }
     if (exhaustedContinuationTurns.has(context.inquiry) && messages[0].content.startsWith("Interpret")) {
       exhaustedCalls++;
       throw Object.assign(new Error("synthetic provider credit exhaustion"), { status: 429, code: "credit_balance_exhausted" });
@@ -792,7 +836,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     }
     const configuredJourney = process.env.RGE_LIVE_QA_JOURNEY;
     if (liveJourneyTurns.has(context.inquiry) &&
-        (configuredJourney === "1" || (configuredJourney === "repeated" && context.unansweredMessageCount > 0))) {
+        ((persistedJourney && process.env.RGE_QA_CONFIGURED_MODEL === "1") ||
+          configuredJourney === "1" || (configuredJourney === "repeated" && context.unansweredMessageCount > 0))) {
       const output = await configuredComplete(_capability, messages, options);
       validatedJourneyTurns.add(context.inquiry);
       if (context.unansweredMessageCount > 0) {
@@ -888,17 +933,27 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     assert.equal(outcome, "turn_superseded", blocked);
     assert.equal(providerCalls, 0);
   }
-  const pg = new PGlite();
-  t.after(() => pg.close());
-  const fixtureDb = drizzle(pg);
+  const fixtureDir = await mkdtemp(join(tmpdir(), "rge-worker-"));
+  let pg = new PGlite(fixtureDir);
+  t.after(async () => {
+    await pg.close();
+    await rm(fixtureDir, { recursive: true, force: true });
+  });
+  let fixtureDb = drizzle(pg);
   await pg.exec(`
     SET TIME ZONE 'UTC';
     CREATE TABLE users (id text primary key, deletion_requested_at timestamp);
     INSERT INTO users VALUES ('owner', NULL);
     CREATE TABLE ai_settings (user_id text, ai_mode text, rge_whatsapp_auto_enabled boolean);
     INSERT INTO ai_settings VALUES ('owner', 'full_auto', true);
-    CREATE TABLE messages (id text PRIMARY KEY, created_at timestamp, generated_by text, user_id text,
-      contact_id text, direction text, status text, conversation_id text, content text, generation_meta jsonb, delivered_at timestamp, read_at timestamp);
+    CREATE TABLE messages (id text PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamp DEFAULT now(), generated_by text, user_id text,
+      contact_id text, direction text, status text, conversation_id text, content text, generation_meta jsonb, delivered_at timestamp,
+      read_at timestamp, sent_at timestamp, content_type text DEFAULT 'text', media_url text, media_type text, media_thumbnail text,
+      media_filename text, platform_media_id text, provider_media_url text, provider_media_id text, media_mime_type text, media_size integer,
+      media_storage_key text, media_stored_at timestamp, template_id text, template_variables jsonb, external_message_id text, error_code text,
+      error_message text, sent_by_user_id text, sent_via_fallback boolean DEFAULT false, fallback_channel text);
+    CREATE TABLE inbound_message_receipts (user_id text, channel text, external_message_id text, claim_token uuid,
+      lease_until timestamptz, message_id text, PRIMARY KEY (user_id, channel, external_message_id));
     CREATE TABLE contacts (id text PRIMARY KEY, user_id text, automations_paused boolean, buyer_preference_profile jsonb,
       lead_score integer, tag text NOT NULL DEFAULT 'New', pipeline_stage text NOT NULL DEFAULT 'Lead',
       pipeline_custom_stage_id text, source_details jsonb, updated_at timestamp);
@@ -939,9 +994,12 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       locked_at timestamp, last_error text, created_at timestamp DEFAULT now()
     );
   `);
-  for (const method of ["select", "update", "insert", "execute", "transaction"] as const) {
-    t.mock.method(db, method, fixtureDb[method].bind(fixtureDb));
-  }
+  const bindFixtureConnection = () => {
+    for (const method of ["select", "update", "insert", "execute", "transaction"] as const) {
+      t.mock.method(db, method, fixtureDb[method].bind(fixtureDb));
+    }
+  };
+  bindFixtureConnection();
   readProfile = async () => (await pg.query<{ buyer_preference_profile: BuyerPreferenceProfile | null }>(
     "SELECT buyer_preference_profile FROM contacts WHERE id = 'contact'",
   )).rows[0].buyer_preference_profile;
@@ -965,12 +1023,14 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(inboxSendRuntime, "withFence", async (_key, work) => work());
   t.mock.method(storage, "getActiveWorkflowsByTrigger", async () => []);
   t.mock.method(storage, "createActivityEvent", async (event) => { activity.unshift(event); });
-  t.mock.method(storage, "createMessage", async (message) => {
+  t.mock.method(storage, "createMessage", async (message, whatsapp) => {
+    if (persistedJourney) return writePersistedMessage(message, whatsapp);
     const record = { ...message, id: outboundId, createdAt: new Date() };
     rows.push(record);
     return record;
   });
   t.mock.method(storage, "updateMessage", async (id, patch) => {
+    if (persistedJourney) return updatePersistedMessage(id, patch);
     rows = rows.map(row => (row as Message).id === id ? { ...row, ...patch } : row);
   });
   t.mock.method(storage, "updateConversation", async (id, patch) => {
@@ -1155,6 +1215,212 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     rows = [];
     activity.length = 0;
     conversation.aiControl = {};
+  }
+
+  async function runPersistedJourneys(listingId: string) {
+    const useModel = process.env.RGE_QA_CONFIGURED_MODEL === "1";
+    if (useModel) assert.ok(process.env.OPENAI_API_KEY || process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+      "the configured-model lane requires an OpenAI credential in the test runtime");
+    persistedJourney = true;
+    integrated.loadRapport = loadCustomerRapport;
+    const settingsBefore = settings;
+    const timedHistory = () => readPersistedHistory(conversation.id, 40);
+    const processDue = async () => {
+      let jobs = await storage.claimPendingAutomationTimerJobs();
+      for (let waiting = 0; !jobs.length && waiting < 10; waiting++) {
+        await wait(10);
+        jobs = await storage.claimPendingAutomationTimerJobs();
+      }
+      const pending = jobs.length ? [] : (await pg.query("SELECT status, run_at, now() AS clock, payload->>'awaitingArbitration' AS awaiting FROM automation_timer_jobs ORDER BY run_at DESC LIMIT 1")).rows;
+      assert.equal(jobs.length, 1, `exactly one due job is claimed ${JSON.stringify(pending)}`);
+      await replayWithoutProviderAlerts(() => processAutomationTimerJob(jobs[0]));
+      const [record] = (await pg.query<{ status: string; last_error: string | null }>(
+        "SELECT status, last_error FROM automation_timer_jobs WHERE id = $1", [jobs[0].id],
+      )).rows;
+      return { job: jobs[0], ...record };
+    };
+    try {
+      for (const route of rgeWorkerJourneys) {
+        for (const auto of [false, true]) {
+          await resetJourney();
+          await pg.exec("DELETE FROM automation_timer_jobs; DELETE FROM inbound_message_receipts");
+          await resetRateLimitKey("rge-wa-ai:owner");
+          settings = { ...settingsBefore, rgePropertyAutoSend: auto };
+          conversation.windowExpiresAt = new Date(Date.now() + 86_400_000);
+          const original = new Date(Date.now() - 30 * 86_400_000);
+          const saved = (value: unknown, evidence: string) => ({
+            ...field(value, evidence), updatedAt: original.toISOString(), conversationId: conversation.id, messageId: "archived-0",
+          });
+          customerNameMemory = { preferredName: route.name, recordedAt: original.getTime(), channel: "whatsapp" };
+          await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify({
+            schemaVersion: 1, transactionIntent: saved("buy", "buy a house"), targetAreas: saved(["Fort Lauderdale"], "Fort Lauderdale"),
+            country: saved("United States", "United States"), priceMax: saved(850_000, "USD 850,000"),
+            budgetCurrency: saved("USD", "USD 850,000"), bedsMin: saved(3, "3 bedrooms"),
+            propertyTypes: saved(["house"], "house"), preferredAmenities: saved(["pool"], "preferably with a pool"),
+          })]);
+          for (let index = 0; index < 40; index++) {
+            await writePersistedMessage({ ...inbound, id: `archived-${index}`, content: index === 0 ? route.originalSearch : route.recall,
+              status: "received", createdAt: new Date(original.getTime() + index) });
+          }
+          const tagless = await writePersistedMessage({ ...inbound, id: "legacy-recap", direction: "outbound",
+            status: "delivered", generatedBy: "ai_brain", content: route.legacyReply,
+            createdAt: new Date(Date.now() - 70 * 60_000),
+            generationMeta: { source: "rge_whatsapp_ai_reply", inboundMessageId: "archived-39" } });
+          const checks: Array<{ step: string; status: string; reason: string | null; reply?: string }> = [];
+          let lastJob: AutomationTimerJob | undefined;
+          const message = async (step: string, content: string, expected: "send" | "hold") => {
+            const syntheticId = `persisted-in-${++sequence}`;
+            const receivedAt = new Date();
+            const receive = () => withInboundEvent("owner", "whatsapp", syntheticId, () => storage.createMessage({
+              ...inbound, id: syntheticId, externalMessageId: syntheticId, createdAt: receivedAt, status: "received", content,
+            }, { ...receipt, receivedAtMs: receivedAt.getTime(), first: false }));
+            const { id, createdAt } = await receive();
+            const calls = providerCalls;
+            outboundId = `transport-${sequence}`;
+            await enqueueRgeWhatsAppReply("owner", { ...turn, messageId: id, receivedAtMs: createdAt!.getTime() }, false, content);
+            if (step === "legacy-repeat-after-restart") {
+              const restartRows = await timedHistory();
+              await pg.close();
+              pg = new PGlite(fixtureDir);
+              fixtureDb = drizzle(pg);
+              bindFixtureConnection();
+              await pg.exec("SET TIME ZONE 'UTC'");
+              assert.deepEqual(await timedHistory(), restartRows, "the queued job will read the original history after reconnect");
+              await assert.rejects(receive, InboundDuplicateError);
+            }
+            await wait(3);
+            const result = await processDue();
+            lastJob = result.job;
+            assert.equal(result.status, expected === "send" ? "completed" : "skipped", `${route.locale} ${step} ${result.last_error}`);
+            assert.equal(providerCalls, calls + (expected === "send" ? 1 : 0), `${route.locale} ${step} ${result.last_error}`);
+            const reply = (await timedHistory()).at(-1)!;
+            if (expected === "send") {
+              assert.equal(reply.direction, "outbound", step);
+              assert.equal(reply.status, "sent", step);
+              await replayWithoutProviderAlerts(() => processAutomationTimerJob(result.job));
+              assert.equal(providerCalls, calls + 1, "replaying the claimed job never dispatches twice");
+            } else {
+              assert.equal(reply.id, id);
+            }
+            checks.push({ step, status: result.status, reason: result.last_error, reply: expected === "send" ? reply.content ?? undefined : undefined });
+            return reply;
+          };
+          for (const request of route.inquiries) continuationFixtures.set(request, { action: { decision: "find_matches" } });
+          for (const ambiguous of [...route.ambiguous, route.personal, route.thirdParty, route.mixed]) {
+            continuationFixtures.set(ambiguous, { action: { decision: "hold" } });
+          }
+          continuationFixtures.set(route.showing, { ...continued(), propertyIntent: "showing" });
+          continuationFixtures.set(route.correction, continued({ budget: "USD 810,000" }));
+          extractionFixtures.set(route.correction, { priceMax: field(810_000, "USD 810,000") });
+          await message("legacy-inquiry", route.inquiries[0], "hold");
+          await message("legacy-repeat-before-restart", route.legacyRequest, "hold");
+          await message("legacy-repeat-after-restart", route.legacyRequest, "hold");
+          const historyBeforeRecall = await timedHistory();
+          let rejection = "";
+          assert.equal(housingContinuationAnchor(historyBeforeRecall, 0, (reason, row) => {
+            rejection = reason;
+            assert.equal(row?.id, tagless.id);
+          }), undefined);
+          assert.equal(rejection, "missing_housing_context");
+          assert.ok(lastJob);
+          type ReentryPreview = Parameters<Parameters<typeof previewRgeWhatsAppReentry>[1]>[0];
+          const previewResults: ReentryPreview[] = [];
+          const profileBeforePreview = await readProfile();
+          const beforePreview = providerCalls;
+          allowLegacyReentry = true;
+          await previewRgeWhatsAppReentry(lastJob, result => previewResults.push(result));
+          allowLegacyReentry = false;
+          const [preview] = previewResults;
+          assert.equal(preview?.outcome, "ready", `legacy_reentry_reaches_delivery_fence:${route.locale}:${auto}:${preview?.outcome === "held" ? preview.reason : "unknown"}`);
+          if (preview.outcome !== "ready") throw new Error("legacy_reentry_preview_missing");
+          assert.deepEqual(preview.propertyReview, { status: auto ? "automatic_dispatch" : "pending_approval", listingCount: 1 }, "legacy_reentry_review_mode");
+          assert.equal(/https?:\/\//u.test(preview.draft), auto, "legacy_reentry_listing_disclosure");
+          if (!auto) assert.match(preview.draft, route.review, "legacy_reentry_truthful_pending_review");
+          assert.deepEqual(await timedHistory(), historyBeforeRecall, "legacy_reentry_keeps_persisted_history");
+          assert.deepEqual(await readProfile(), profileBeforePreview, "legacy_reentry_keeps_saved_preferences");
+          assert.equal(providerCalls, beforePreview, "legacy_reentry_never_dispatches_in_preview");
+          assert.equal(await getPropertyReview("owner", "contact"), undefined, "legacy_reentry_preview_never_stores_review");
+
+          const recap = await message("returning-memory-recall", route.recall, "send");
+          assert.match(recap.content ?? "", route.nameCheck);
+          assert.match(recap.content ?? "", /Fort Lauderdale.*850,000/u);
+          assert.equal((recap.generationMeta as { housingContext?: { scope: string } }).housingContext?.scope, "search_summary");
+          await storage.updateMessage(recap.id, { status: "delivered", deliveredAt: new Date() });
+          for (const ambiguous of route.ambiguous) await message("unanswered-ambiguous", ambiguous, "hold");
+          const requestAfterSilence = route.inquiries[0];
+          if (useModel) liveJourneyTurns.add(requestAfterSilence);
+          const confirmedBeforeSearch = await readProfile();
+          const expectedMatches = await findMatchingListingsForContact("contact", "owner", {
+            includeSheets: true, requireCurrentInventory: true, requireShareLinks: auto, limit: 3,
+          });
+          assert.ok(expectedMatches.matches.some(match => match.listingId === listingId), expectedMatches.reason);
+          const matchReply = await message("search-after-three-unanswered", requestAfterSilence, "send");
+          if (useModel) {
+            liveJourneyTurns.delete(requestAfterSilence);
+            assert.ok(validatedJourneyTurns.delete(requestAfterSilence));
+          } else {
+            assert.equal(continuationInputs.at(-1)?.unansweredMessageCount, 3);
+            assert.equal(continuationInputs.at(-1)?.deliveredReply, recap.content);
+          }
+          assert.deepEqual(await readProfile(), confirmedBeforeSearch);
+          let delivery = matchReply;
+          if (!auto) {
+            const pending = await getPropertyReview("owner", "contact");
+            assert.equal(pending?.status, "pending_approval");
+            assert.match(matchReply.content ?? "", route.review);
+            assert.doesNotMatch(matchReply.content ?? "", /https?:\/\//u);
+            await message("repeat-while-awaiting-approval", route.inquiries[1], "send");
+            const latestReview = await getPropertyReview("owner", "contact");
+            assert.equal(latestReview?.profileFingerprint, pending?.profileFingerprint);
+            assert.deepEqual(latestReview?.recommendations.map(match => match.listingId), pending?.recommendations.map(match => match.listingId));
+            if (pending?.id !== latestReview?.id) {
+              const beforeStaleApproval = providerCalls;
+              await assert.rejects(approvePropertyReview("owner", "owner", "contact", pending?.id, [listingId], approvalDependencies), /property_review_expired/);
+              assert.equal(providerCalls, beforeStaleApproval);
+            }
+            outboundId = `${route.locale}-approval`;
+            assert.ok((await approvePropertyReview("owner", "owner", "contact", latestReview?.id,
+              [listingId], approvalDependencies)).success);
+            delivery = (await timedHistory()).at(-1)!;
+          }
+          assert.equal((delivery.generationMeta as { propertyDeliveryMode: string }).propertyDeliveryMode, auto ? "auto" : "approved");
+          const scheduled = await confirmProperty(delivery);
+          outboundId = `${route.locale}-follow-up-${auto}`;
+          assert.equal((await processDue()).job.id, scheduled.id);
+          const followUp = (await timedHistory()).at(-1)!;
+          assert.equal((followUp.generationMeta as { deliveredMessageId?: string }).deliveredMessageId, delivery.id);
+          const beforeFollowUpRetry = providerCalls;
+          await processAutomationTimerJob(scheduled);
+          assert.equal(providerCalls, beforeFollowUpRetry);
+
+          await message("showing-interest", route.showing, "send");
+          assert.ok((await handoffEvents()).some(event => event.eventData.showingInterest === true));
+          await message("unrelated-personal", route.personal, "hold");
+          await message("third-party-memory", route.thirdParty, "hold");
+          await message("mixed-scope-recall", route.mixed, "hold");
+          await message("return-to-saved-search", route.resume, "send");
+          await message("change-budget", route.correction, "send");
+          assert.equal((await readProfile())?.priceMax?.value, 810_000);
+          const updated = await message("corrected-memory", route.recall, "send");
+          assert.match(updated.content ?? "", /810,000/u);
+          await storage.updateConversation(conversation.id, { aiControl: pauseAiControl({ reason: "human_reply", actor: "user", userId: "owner" }, await aiControl()) });
+          await message("human-takeover-name", route.pause, "hold");
+          await message("human-takeover-search", route.inquiries[0], "hold");
+          await storage.updateConversation(conversation.id, { aiControl: resumeAiControl(await aiControl()) });
+          await message("old-epoch-short-answer", route.ambiguous[0], "hold");
+          await message("reopened-name-recall", route.pause, "send");
+          await message("second-unrelated-interruption", route.personal, "hold");
+          await message("second-resume", route.resume, "send");
+          assert.ok(checks.length >= 20 && checks.length <= 30);
+          console.info("RGE persisted journey", JSON.stringify({ locale: route.locale, mode: auto ? "automatic" : "approval",
+            configuredModel: useModel ? aiProvider.getModelConfig("automation").model : null, turns: checks.length,
+            deliveryDisabled: true, reopenedDatabase: true, legacyReentry: preview.propertyReview, checks }));
+        }
+      }
+    } finally {
+      persistedJourney = false;
+      settings = settingsBefore;
+    }
   }
   // Seed the exact timing question recorded in QA after exercising the original buyer ingress.
   await resetJourney();
@@ -1435,11 +1701,11 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   });
   const confirmProperty = async (batch: Message) => {
     const deliveredAt = new Date(Date.now() - 5 * 60_000);
-    await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,generation_meta) VALUES ($1,now(),$2,$3,'outbound','sent',$4,$5::jsonb)",
+    if (!persistedJourney) await pg.query("INSERT INTO messages (id,created_at,user_id,contact_id,direction,status,conversation_id,generation_meta) VALUES ($1,now(),$2,$3,'outbound','sent',$4,$5::jsonb)",
       [batch.id, batch.userId, batch.contactId, batch.conversationId, JSON.stringify(batch.generationMeta)]);
     assert.equal(await recordConfirmedPropertyDelivery(batch, { status: "delivered", deliveredAt }), true);
     assert.equal(await recordConfirmedPropertyDelivery(batch, { status: "read", readAt: new Date() }), true);
-    rows[rows.length - 1] = { ...batch, status: "read", deliveredAt };
+    if (!persistedJourney) rows[rows.length - 1] = { ...batch, status: "read", deliveredAt };
     const jobs = (await pg.query<AutomationTimerJob & { runMs: string }>(
       `SELECT id, user_id AS "userId", kind, extract(epoch FROM run_at)*1000 AS "runMs", dedup_key AS "dedupKey", payload
        FROM automation_timer_jobs WHERE kind = 'rge_property_follow_up' AND payload->>'deliveredMessageId' = $1`, [batch.id],
@@ -2481,9 +2747,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
     assert.deepEqual(terminal, { status: "failed", last_error: "provider_credits_exhausted" });
   }
   assert.equal(exhaustedCalls, 1, "the second job fails safely without calling the exhausted provider again");
-
-
-
+  if (process.env.RGE_QA_PERSISTED_JOURNEYS === "1") await runPersistedJourneys(victoria.id);
 });
 
 test("Resume clears only an earlier handoff on the same conversation", () => {

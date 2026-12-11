@@ -3,7 +3,8 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile } from "fs/promises";
+import { cp, mkdir, rm, readFile } from "fs/promises";
+import { isRgeQaRailwayService, rgeQaRevision } from "../server/rgeQaEnvironment";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
@@ -50,6 +51,8 @@ async function buildAll() {
     ...Object.keys(pkg.devDependencies || {}),
   ];
   const externals = allDeps.filter((dep) => !allowlist.includes(dep));
+  const qa = rgeQaRevision(revision) && isRgeQaRailwayService();
+  const qaDefine = { "process.env.RGE_QA_RUNNER_REVISION": JSON.stringify(qa ? revision : "") };
 
   await esbuild({
     entryPoints: ["server/index.ts"],
@@ -59,11 +62,23 @@ async function buildAll() {
     outfile: "dist/index.cjs",
     define: {
       "process.env.NODE_ENV": '"production"',
+      ...qaDefine,
     },
     minify: true,
     external: externals,
     logLevel: "info",
   });
+
+  if (qa) {
+    await esbuild({ entryPoints: ["scripts/rge-qa-recorded-audit.ts"], platform: "node", bundle: true, format: "cjs",
+      outfile: "dist/rge-qa-recorded-audit.cjs", define: qaDefine, external: externals, logLevel: "info" });
+    await esbuild({ entryPoints: ["tests/rge-whatsapp-unattended.test.ts"], platform: "node", bundle: true, format: "esm",
+      outfile: "dist/rge-qa-journeys.mjs", sourcemap: "inline", define: qaDefine, external: externals,
+      banner: { js: 'import { createRequire as loadRequire } from "node:module"; const require = loadRequire(import.meta.url);' }, logLevel: "info" });
+    await mkdir("dist/node_modules/@electric-sql", { recursive: true });
+    await cp("node_modules/@electric-sql/pglite", "dist/node_modules/@electric-sql/pglite", { recursive: true });
+    await cp("scripts/rge-qa-reporter.mjs", "dist/rge-qa-reporter.mjs");
+  }
 
   // Read-only operator check, invoked manually from the Railway Console.
   await esbuild({

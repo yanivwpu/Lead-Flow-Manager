@@ -17,7 +17,8 @@ export async function isInventoryContactEligible(contact: Contact, profile?: unk
   ));
   for (const messageId of messageIds) {
     const message = await storage.getMessage(messageId);
-    if (!message || message.direction !== "inbound" || (message.generatedBy && message.generatedBy !== "human")) continue;
+    if (!message || message.userId !== contact.userId || message.contactId !== contact.id || message.direction !== "inbound" ||
+        (message.generatedBy && message.generatedBy !== "human")) continue;
     const conversation = await storage.getConversation(message.conversationId);
     if (conversation?.contactId === contact.id && conversation.userId === contact.userId &&
         inventoryContactEligibility({rgeInstalled: true, inboundText: message.content})) return true;
@@ -31,12 +32,13 @@ export async function isInventoryContactEligible(contact: Contact, profile?: unk
 async function contactHistoryHasEvidence(contact: Contact, accepts: (text: string) => boolean): Promise<boolean> {
   const bundle = await storage.getContactWithConversations(contact.id);
   for (const conversation of bundle?.conversations ?? []) {
-    if (conversation.userId !== contact.userId) continue;
+    if (conversation.userId !== contact.userId || conversation.contactId !== contact.id) continue;
     // Search older pages too, retaining context across adjacent inbound turns and page boundaries.
     let newerTurns: string[] = [];
     for (let offset = 0; ; offset += 100) {
       const page = await storage.getMessages(conversation.id, 100, offset);
-      const turns = page.filter((m) => m.direction === "inbound" && (!m.generatedBy || m.generatedBy === "human")).map((m) => customerAuthoredText(m.content));
+      const turns = page.filter(m => m.userId === contact.userId && m.contactId === contact.id && m.conversationId === conversation.id &&
+        m.direction === "inbound" && (!m.generatedBy || m.generatedBy === "human")).map(m => customerAuthoredText(m.content));
       if (turns.some(accepts)) return true;
       const adjacentTurns = [...turns, ...newerTurns];
       for (let i = 0; i < adjacentTurns.length; i++) {

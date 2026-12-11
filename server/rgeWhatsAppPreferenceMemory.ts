@@ -15,6 +15,7 @@ import { callRgeModel } from "./rgeModelValidation";
 import { aiProvider } from "./aiProvider";
 import { mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { supersedesBuyerSearch } from "@shared/buyerSearchCommand";
+import { extractBuyerMatchCriteria } from "@shared/inventory/inventoryMatchScoring";
 import { housingSearchSummaryContext, recoverHousingRecall, renderHousingRecall, requestsSavedHousingSearch, type HousingContext } from "./rgeWhatsAppConversation";
 
 export function useSavedHousingPreferences(
@@ -60,19 +61,10 @@ export function useSavedHousingPreferences(
   return { ...context, criteria };
 }
 
-export function resolveSavedHousingRequest(contact: Contact, inbound: Message, inquiry: string, epoch: number,
-  profile = readBuyerPreferenceProfile(contact)) {
+function verifiedSavedHousing(contact: Contact, inbound: Message, inquiry: string, epoch: number, profile: BuyerPreferenceProfile) {
   if (inbound.userId !== contact.userId || inbound.contactId !== contact.id || !inbound.createdAt ||
       !canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
-  const recall = recoverHousingRecall(inquiry, "saved_search");
-  const resume = !recall && requestsSavedHousingSearch(inquiry);
-  if (!recall && !resume) return;
-
   const at = inbound.createdAt.getTime();
-  const memory = contact.customerNameMemory as Partial<CustomerNameMemory> | null;
-  const recordedAt = memory?.recordedAt ?? 0;
-  const name = recall !== "search" && memory?.channel === "whatsapp" && recordedAt > 0 && recordedAt <= at
-    ? preferredCustomerName(memory) : null;
   const verified = emptyBuyerPreferenceProfile();
   for (const key of Object.keys(buyerPreferenceExtractionPatchSchema.shape) as (keyof BuyerPreferenceExtractionPatch)[]) {
     const field = profile[key];
@@ -86,6 +78,30 @@ export function resolveSavedHousingRequest(contact: Contact, inbound: Message, i
   const kind = intent === "buy" ? "buyer" : intent === "rent" ? "rental" : "housing_search";
   const locale = housingLanguage(inquiry);
   const context = useSavedHousingPreferences({ kind, locale, criteria: {}, ask: null, epoch }, verified);
+  return { context, verified, at };
+}
+
+/** Read-only re-entry may use the normal matcher only when its stored criteria agree with the verified snapshot. */
+export function verifiedPropertySearchForReentry(contact: Contact, inbound: Message, inquiry: string, epoch: number,
+  profile: BuyerPreferenceProfile) {
+  const snapshot = verifiedSavedHousing(contact, inbound, inquiry, epoch, profile);
+  if (!snapshot || !["buyer", "rental"].includes(snapshot.context.kind) || !snapshot.context.criteria.geography ||
+      JSON.stringify(extractBuyerMatchCriteria(profile)) !== JSON.stringify(extractBuyerMatchCriteria(snapshot.verified))) return;
+  return snapshot.context;
+}
+
+export function resolveSavedHousingRequest(contact: Contact, inbound: Message, inquiry: string, epoch: number,
+  profile = readBuyerPreferenceProfile(contact)) {
+  const recall = recoverHousingRecall(inquiry, "saved_search");
+  const resume = !recall && requestsSavedHousingSearch(inquiry);
+  if (!recall && !resume) return;
+  const snapshot = verifiedSavedHousing(contact, inbound, inquiry, epoch, profile);
+  if (!snapshot) return;
+  const { context, at } = snapshot;
+  const memory = contact.customerNameMemory as Partial<CustomerNameMemory> | null;
+  const recordedAt = memory?.recordedAt ?? 0;
+  const name = recall !== "search" && memory?.channel === "whatsapp" && recordedAt > 0 && recordedAt <= at
+    ? preferredCustomerName(memory) : null;
   const hasSearch = [context.criteria.geography, context.criteria.budget, context.criteria.size, context.criteria.bathrooms,
     context.criteria.propertyType, context.criteria.amenities?.length, context.criteria.amenityBudgets?.length, context.criteria.timing].some(Boolean);
   if (recall) {
@@ -100,7 +116,7 @@ export function resolveSavedHousingRequest(contact: Contact, inbound: Message, i
     en: "Are those still the preferences you’d like me to use to look for matches?",
     es: "¿Siguen siendo las preferencias que quieres que use para buscar opciones?",
     he: "ההעדפות האלה עדיין מתאימות לך לחיפוש נכסים?",
-  }[locale];
+  }[context.locale];
   return { intent: "resume", context, draft: `${renderHousingRecall("search", context, null, true)} ${prompt}` } as const;
 }
 
