@@ -368,9 +368,15 @@ export function renderHousingApprovalReply(
   hasMatches: boolean,
   rapport?: CustomerRapport,
   followUp?: CriteriaFollowUp,
+  usingSavedCriteria = false,
 ) {
   const { locale, criteria } = context;
-  const status = hasMatches ? {
+  const pending = {
+    en: "I found a few options for your search. They’re awaiting your Realtor’s review before I can share them.",
+    es: "Encontré algunas opciones para tu búsqueda. Tu agente inmobiliario las tiene pendientes de revisión antes de que pueda compartirlas.",
+    he: "מצאתי כמה אפשרויות שמתאימות לחיפוש שלך. הן ממתינות לבדיקת המתווך לפני שאוכל לשתף אותן.",
+  }[locale];
+  const status = hasMatches ? usingSavedCriteria ? pending : {
     en: "I found some potential matches and flagged them for your Realtor to review.",
     es: "Encontré algunas opciones que podrían encajar y las marqué para que tu agente inmobiliario las revise.",
     he: "מצאתי כמה נכסים שעשויים להתאים והעברתי אותם לבדיקת המתווך.",

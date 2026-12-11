@@ -746,7 +746,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   t.mock.method(storage, "markAutomationTimerJobCompleted", async (_id, reason) => { outcome = reason ?? "completed"; });
   t.mock.method(subscriptionService, "getUserLimits", async () => ({ plan: "pro", workflowsEnabled: true, effectiveHasAIBrain: true }));
   const extractionFixtures = new Map<string, Record<string, unknown>>();
+  const modelCapabilities: string[] = [];
   t.mock.method(aiProvider, "complete", async (_capability, messages, options) => {
+    modelCapabilities.push(_capability);
     const context = JSON.parse(messages[1].content);
     if (exhaustedContinuationTurns.has(context.inquiry) && messages[0].content.startsWith("Interpret")) {
       exhaustedCalls++;
@@ -1502,7 +1504,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   livePropertyTurns.add("Do you have anything available?");
   await ingest("Do you have anything available?");
   assert.equal(matchRequests, 1, "retry does not invoke matching again after acceptance");
-  assert.match((rows.at(-1) as Message).content ?? "", /flagged.*review|marqué.*revise|בדיקת/iu);
+  assert.match((rows.at(-1) as Message).content ?? "", /awaiting.*review|pendientes de revisión|בדיקת/iu);
   assert.ok(!(rows.at(-1) as Message).content?.includes(reviewedId));
   const reviews = await pg.query<{ event_data: { status: string } }>(
     "SELECT event_data FROM activity_events WHERE event_data->>'kind' = 'rge_property_recommendation_review'",
@@ -2313,8 +2315,26 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       if (gap === 48 * hourMs || gap === 30 * recentLimitMs) {
         const auto = gap === 30 * recentLimitMs;
         settings = { ...settings, rgePropertyAutoSend: auto };
-        continuationFixtures.set(journey.matchesAfterRecall, continued({}, false, true));
+        const previousProfile = normalizeBuyerPreferenceProfile(await readProfile());
+        if (!auto) {
+          await pg.query(`INSERT INTO activity_events (id, user_id, contact_id, conversation_id, created_at, event_data)
+            VALUES ('previous-search-review', 'owner', 'contact', 'conversation', $1, $2::jsonb)`, [
+            old.toISOString(),
+            JSON.stringify({ kind: "rge_property_recommendation_review", status: "pending_approval",
+              inboundMessageId: "earlier-0", profileFingerprint: propertyProfileFingerprint(previousProfile),
+              recommendations: [{ listingId: victoria.id }] }),
+          ]);
+          assert.equal((await getPropertyReview("owner", "contact"))?.id, "previous-search-review");
+        }
+        // If invoked, a permissive extractor would store a claim supported only by an acknowledgment.
+        extractionFixtures.set(journey.matchesAfterRecall, {
+          additionalRequirements: field(["confirmed search"], journey.matchesAfterRecall),
+        });
+        continuationFixtures.set(journey.matchesAfterRecall, { action: { decision: "find_matches" } });
+        const modelCallsBefore = modelCapabilities.length;
         await ingest(journey.matchesAfterRecall);
+        assert.deepEqual(modelCapabilities.slice(modelCallsBefore), ["automation"]);
+        assert.deepEqual(normalizeBuyerPreferenceProfile(await readProfile()), previousProfile);
         assert.equal(continuationInputs.at(-1)?.deliveredReply, recall.content,
           "the actual reply produced by the prior timer job is the interpreter's anchor");
         const result = rows.at(-1) as Message;
@@ -2335,8 +2355,18 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
         } else {
           const review = await getPropertyReview("owner", "contact");
           assert.equal(review?.status, "pending_approval");
+          assert.notEqual(review?.id, "previous-search-review");
+          assert.equal(review?.inboundMessageId, (rows.at(-2) as Message).id);
+          assert.equal(review?.profileFingerprint, propertyProfileFingerprint(previousProfile));
           assert.deepEqual(review?.recommendations.map(match => match.listingId), [victoria.id]);
+          await assert.rejects(approvePropertyReview("owner", "owner", "contact", "previous-search-review",
+            [victoria.id], approvalDependencies), /property_review_expired/);
           assert.doesNotMatch(result.content ?? "", /https?:/u);
+          assert.match(result.content ?? "", {
+            en: /awaiting your Realtor’s review before I can share/u,
+            es: /pendientes de revisión antes de que pueda compartir/u,
+            he: /ממתינות לבדיקת המתווך לפני שאוכל לשתף/u,
+          }[journey.locale]);
           continuationFixtures.set(journey.correction, continued({ budget: "USD 810,000" }));
           extractionFixtures.set(journey.correction, { priceMax: field(810_000, "USD 810,000") });
           await ingest(journey.correction);
