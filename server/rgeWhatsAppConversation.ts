@@ -25,8 +25,24 @@ type Criteria = Partial<Record<ObjectiveField, string>> & {
   conditionalBudget?: string;
   budgetCondition?: string;
 };
-export type HousingContext = { kind: Kind; locale: Locale; criteria: Criteria; ask: HousingQuestion | null; epoch: number };
+export type HousingContext = {
+  kind: Kind; locale: Locale; criteria: Criteria; ask: HousingQuestion | null; epoch: number;
+  scope?: "search_summary";
+};
 export type CriteriaFollowUp = { field: ObjectiveField; value: string; alreadyKnown: boolean };
+
+/** A summary establishes the search topic without reserving an answer or identifying a listing. */
+export function housingSearchSummaryContext(context: HousingContext): HousingContext {
+  return { ...context, ask: null, scope: "search_summary" };
+}
+
+export function isUnpromptedHousingFragment(text: string, context: HousingContext) {
+  const normalized = text.normalize("NFKC").trim().toLowerCase().replace(/[.!?。！？]+$/u, "").trim();
+  if (/^(?:yes|no|yeah|yep|ok(?:ay)?|sure|right|correct|that['’]s (?:right|correct)|thanks|thank you|exacto|correcto|s[ií]|claro|vale|gracias|כן|לא|בסדר|נכון|בדיוק|תודה|buy|rent|comprar|alquilar|לקנות|לשכור)$/u.test(normalized)) return true;
+  const criteria = criteriaIn(normalized, "budget", context.locale);
+  return Boolean(criteria.size || criteria.timing && criteria.timing === normalized ||
+    criteria.budget && (criteria.budget.toLowerCase() === normalized || numericBudget(normalized)));
+}
 
 function mergeHousingCriteria(previous: Criteria | undefined, captured: Criteria): Criteria {
   // A different property type starts a new set of property requirements.
@@ -597,7 +613,7 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
   if (classification.kind === "human_review" || classification.kind === "fair_housing") return { classification };
   const geographic = geographicAnswer(text.trim(), previous?.ask, previous?.criteria.geography);
   if (previous && (fairHousingConcern(text) || (geographic && isProtectedGeographicCriterion(geographic)))) return { classification: { kind: "fair_housing", locale: previous.locale } as const };
-  if (classification.kind === "unverified_intent" && previous &&
+  if (classification.kind === "unverified_intent" && previous && previous.scope !== "search_summary" &&
       ["housing_search", "buyer", "rental"].includes(previous.kind)) {
     const answer = text.trim().toLowerCase().replace(/[.!?]$/u, "");
     const rental = /^(?:rent|to rent|renting|alquilar|alquiler|לשכור|שכירות)$/u.test(answer);
@@ -613,6 +629,7 @@ export function resolveHousingConversation(rows: Message[], epoch: number, conte
         isHousingAvailabilityFollowUp(text)) {
       return { classification: { kind: previous.kind, locale: previous.locale }, context: previous, captured: {} };
     }
+    if (previous?.scope === "search_summary") return { classification, verifiedContext: previous };
     const answer = criteriaIn(text, previous?.ask, previous?.locale, previous?.criteria.geography);
     const field = fields.find(key => answer[key] !== undefined);
     const value = field && answer[field];

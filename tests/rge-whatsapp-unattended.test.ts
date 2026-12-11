@@ -612,7 +612,8 @@ test("server job sends once through a synthetic provider and holds unsafe, stale
       };
       await attempt(answer, "customer_name_acknowledged");
       assert.ok(lastSentText.startsWith(acknowledgment), lastSentText);
-      assert.deepEqual((lastSentMeta as { housingContext?: unknown } | null)?.housingContext, continuedSearch);
+      assert.deepEqual((lastSentMeta as { housingContext?: unknown } | null)?.housingContext,
+        { ...continuedSearch, ask: null, scope: "search_summary" });
       await attempt(answer, "already_replied");
     }
   }
@@ -1786,6 +1787,15 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   await ingest(poolQuestion);
   const poolIndex = ((additionalBatch.generationMeta as { listingIds: string[] }).listingIds.indexOf(poolHouse.id) + 1).toString();
   assert.ok((rows.at(-1) as Message).content?.includes("Verified pool in the list I sent: " + poolIndex));
+  assert.equal(((rows.at(-1) as Message).generationMeta as { propertyContextFor?: string }).propertyContextFor, additionalBatch.id);
+  await ingest("Yes.", "skip");
+  const tourWithPool = "Could I tour the one with a pool?";
+  continuationFixtures.set(tourWithPool, { ...continued(), propertyIntent: "showing", propertyReference: "the one with a pool" });
+  await ingest(tourWithPool);
+  assert.deepEqual(
+    ((rows.at(-1) as Message).generationMeta as { propertyShowing?: { selectedPropertyIds: string[] } }).propertyShowing?.selectedPropertyIds,
+    [poolHouse.id],
+  );
   rows = [...confirmedHistory];
   const poolQuestionRecovery = "Which property has a pool?";
   forcedContinuations.set(poolQuestionRecovery, 0);
@@ -2224,6 +2234,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       locale: "en", recall: "Could you tell me my preferred name and recap my home search?",
       resume: "Can we pick up our house hunt?", identity: "Nora", saved: /saved preferences/u, ownName: "What name do you have for me?",
       matches: "Do you have anything that matches my criteria?", correction: "Actually, set my maximum to USD 810,000.",
+      matchesAfterRecall: "That's correct! Have you found any interesting properties for me yet?",
       mixed: "Do you remember my name and can you tell me a joke?", thirdParty: "Tell me my neighbor’s name.",
       listing: "I like the second one.",
     },
@@ -2231,6 +2242,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       locale: "es", recall: "¿Puedes recordar mi nombre y resumir mi búsqueda de vivienda?",
       resume: "¿Podríamos retomar mi búsqueda inmobiliaria?", identity: "Lucía", saved: /preferencias que tengo guardadas/u, ownName: "¿Cómo me llamo?",
       matches: "¿Tienen propiedades que encajen?", correction: "Mi presupuesto es USD 810,000.",
+      matchesAfterRecall: "Exacto. ¿Qué opciones encajan con lo que te conté?",
       mixed: "¿Me recuerdas mi nombre y me cuentas un chiste?", thirdParty: "¿Cuál es el nombre de mi vecino?",
       listing: "Me gusta la segunda.",
     },
@@ -2238,6 +2250,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       locale: "he", recall: "אפשר להזכיר לי את שמי ולסכם את פרטי חיפוש הנכס שלי?",
       resume: "אפשר לחדש את חיפוש הבית שלי?", identity: "נועה", saved: /ההעדפות ששמורות/u, ownName: "איך קוראים לי?",
       matches: "האם יש לכם נכסים שמתאימים?", correction: "התקציב שלי הוא USD 810,000.",
+      matchesAfterRecall: "נכון. מצאתם אפשרויות שמתאימות למה שסיפרתי?",
       mixed: "אפשר להזכיר לי את שמי ולספר לי בדיחה?", thirdParty: "איך קוראים לשכן שלי?",
       listing: "אני מעוניין בשני.",
     },
@@ -2285,14 +2298,75 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       continuationFixtures.set(journey.recall, { decision: "recall", topic: "name_and_search" });
       await ingest(journey.recall, "send", undefined, fresh);
       const recall = rows.at(-1) as Message;
+      const recallThread = [...rows];
       assert.ok(recall.content?.includes(journey.identity));
       assert.match(recall.content ?? "", /Fort Lauderdale.*850,000/u);
       if (!expectedAnchor) {
         assert.match(recall.content ?? "", journey.saved);
-        assert.equal((recall.generationMeta as { housingContext?: unknown }).housingContext, undefined);
       }
+      const summary = (recall.generationMeta as { housingContext?: { scope?: string; ask?: string } }).housingContext;
+      assert.equal(summary?.scope, "search_summary");
+      assert.equal(summary?.ask, null);
       assert.equal(await getPropertyReview("owner", "contact"), undefined);
       assert.deepEqual((await readProfile())?.targetAreas?.value, ["Fort Lauderdale"]);
+
+      if (gap === 48 * hourMs || gap === 30 * recentLimitMs) {
+        const auto = gap === 30 * recentLimitMs;
+        settings = { ...settings, rgePropertyAutoSend: auto };
+        continuationFixtures.set(journey.matchesAfterRecall, continued({}, false, true));
+        await ingest(journey.matchesAfterRecall);
+        assert.equal(continuationInputs.at(-1)?.deliveredReply, recall.content,
+          "the actual reply produced by the prior timer job is the interpreter's anchor");
+        const result = rows.at(-1) as Message;
+        if (auto) {
+          assert.equal((result.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
+          const followUpJob = await confirmProperty(result);
+          outboundId = `${journey.locale}-recall-listing-follow-up`;
+          await processPropertyFollowUp(followUpJob);
+          assert.equal(outcome, "completed");
+          assert.equal(((rows.at(-1) as Message).generationMeta as { deliveredMessageId?: string }).deliveredMessageId, result.id);
+          const affirmation = { en: "Yes.", es: "Sí.", he: "כן." }[journey.locale];
+          continuationFixtures.set(affirmation, { ...continued(), propertyIntent: "showing" });
+          await ingest(affirmation);
+          assert.equal(outcome, "completed");
+          const afterAcceptance = providerCalls;
+          await processPropertyFollowUp(followUpJob);
+          assert.equal(providerCalls, afterAcceptance);
+        } else {
+          const review = await getPropertyReview("owner", "contact");
+          assert.equal(review?.status, "pending_approval");
+          assert.deepEqual(review?.recommendations.map(match => match.listingId), [victoria.id]);
+          assert.doesNotMatch(result.content ?? "", /https?:/u);
+          continuationFixtures.set(journey.correction, continued({ budget: "USD 810,000" }));
+          extractionFixtures.set(journey.correction, { priceMax: field(810_000, "USD 810,000") });
+          await ingest(journey.correction);
+          const corrected = rows.at(-1) as Message;
+          assert.equal(housingContinuationAnchor(rows.slice(0, -1) as Message[], 0)?.reply.id, result.id);
+          assert.match(corrected.content ?? "", /810,000/u);
+          assert.equal((await readProfile())?.priceMax?.value, 810_000);
+          continuationFixtures.set(journey.matches, continued({}, false, true));
+          await ingest(journey.matches);
+          const confirmedReview = await getPropertyReview("owner", "contact");
+          assert.equal(confirmedReview?.status, "pending_approval");
+          assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /https?:/u);
+          outboundId = `${journey.locale}-recall-approved-listing`;
+          assert.equal((await approvePropertyReview("owner", "owner", "contact", confirmedReview?.id,
+            [victoria.id], approvalDependencies)).success, true);
+          const approved = rows.at(-1) as Message;
+          assert.equal((approved.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "approved");
+          const followUpJob = await confirmProperty(approved);
+          outboundId = `${journey.locale}-recall-approved-follow-up`;
+          await processPropertyFollowUp(followUpJob);
+          assert.equal(outcome, "completed");
+          assert.equal(((rows.at(-1) as Message).generationMeta as { deliveredMessageId?: string }).deliveredMessageId, approved.id);
+        }
+        console.info("Sequential recall acceptance", JSON.stringify({
+          gap, locale: journey.locale, mode: auto ? "automatic" : "approval", recall: recall.content, matchReply: result.content,
+        }));
+        settings = { ...settings, rgePropertyAutoSend: false };
+        await resetJourney();
+        await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(profile)]);
+      }
 
       if (!expectedAnchor) {
         for (const held of ["Yes.", journey.listing, journey.mixed, journey.thirdParty]) {
@@ -2300,6 +2374,24 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
           await ingest(held, "skip");
           assert.equal(outcome, "unverified_intent");
         }
+      }
+      if (gap === recentLimitMs + 1) {
+        // The verification examples below each follow the same delivered summary.
+        for (const held of ["Yes.", "1", "Next month.", journey.listing, journey.mixed, journey.thirdParty]) {
+          rows = [...recallThread];
+          continuationFixtures.set(held, { decision: "hold" });
+          await ingest(held, "skip");
+          assert.equal(outcome, "unverified_intent");
+        }
+        rows = [...recallThread];
+        await pg.exec(`UPDATE conversations SET ai_control = '{"paused":true,"generationEpoch":1}'`);
+        await ingest(journey.matchesAfterRecall, "skip");
+        assert.equal(outcome, "human_takeover");
+        rows = [...recallThread];
+        await pg.exec(`UPDATE conversations SET ai_control = '{"paused":false,"generationEpoch":1}'`);
+        await ingest(journey.matchesAfterRecall, "skip");
+        assert.equal(outcome, "unverified_intent", "resuming AI does not revive a prior summary");
+        await pg.exec("UPDATE conversations SET ai_control = NULL");
       }
       rows = [...buyerHistory];
       const counts = providerCalls;
@@ -2315,6 +2407,9 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
         await ingest(journey.ownName);
         assert.ok((rows.at(-1) as Message).content?.includes(journey.identity));
         assert.doesNotMatch((rows.at(-1) as Message).content ?? "", /Fort Lauderdale/u);
+        assert.equal(((rows.at(-1) as Message).generationMeta as { housingContext?: unknown }).housingContext, undefined);
+        await ingest(journey.matchesAfterRecall, "skip");
+        assert.equal(outcome, "unverified_intent", "identity-only recall does not start a new property conversation");
         rows = [...buyerHistory];
       }
       if (gap === 30 * recentLimitMs && journey.locale === "en") {
@@ -2340,34 +2435,6 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
       assert.equal(await getPropertyReview("owner", "contact"), undefined);
       const report: Record<string, unknown> = { gapMs: gap, locale: journey.locale, anchor: expectedAnchor,
         recall: recall.content, resume: resumed.content };
-      if (gap === 48 * hourMs || gap === 30 * recentLimitMs) {
-        settings = { ...settings, rgePropertyAutoSend: gap === 30 * recentLimitMs };
-        if (gap === 48 * hourMs) {
-          continuationFixtures.set(journey.correction, continued({ budget: "USD 810,000" }));
-          extractionFixtures.set(journey.correction, { priceMax: field(810_000, "USD 810,000") });
-          await ingest(journey.correction);
-          const corrected = rows.at(-1) as Message;
-          assert.match(corrected.content ?? "", /810,000/u);
-          assert.equal((await readProfile())?.priceMax?.value, 810_000);
-          report.correction = corrected.content;
-        }
-        continuationFixtures.set(journey.matches, continued({}, false, true));
-        await ingest(journey.matches);
-        const result = rows.at(-1) as Message;
-        if (settings.rgePropertyAutoSend) {
-          assert.equal((result.generationMeta as { propertyDeliveryMode?: string }).propertyDeliveryMode, "auto");
-          assert.deepEqual((result.generationMeta as { listingIds: string[] }).listingIds, [victoria.id]);
-          await confirmProperty(result);
-        } else {
-          const review = await getPropertyReview("owner", "contact");
-          assert.deepEqual(review?.recommendations.map(match => match.listingId), [victoria.id]);
-          assert.equal(review?.status, "pending_approval");
-          assert.doesNotMatch(result.content ?? "", /https?:/u);
-        }
-        report.recommendation = result.content;
-        report.workflow = settings.rgePropertyAutoSend ? "fixture delivery; five-minute follow-up" : "pending approval";
-        settings = { ...settings, rgePropertyAutoSend: false };
-      }
       console.info("Returning saved search acceptance", JSON.stringify(report));
     }
   }

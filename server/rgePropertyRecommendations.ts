@@ -138,10 +138,13 @@ async function propertyResponseAnchor(rows: Message[], inbound: Message, precedi
   if (!preceding || preceding.userId !== inbound.userId || preceding.contactId !== inbound.contactId ||
       preceding.conversationId !== inbound.conversationId || preceding.direction !== "outbound" || !["sent", "delivered", "read"].includes(preceding.status)) return;
   const precedingMeta = preceding.generationMeta as {
-    source?: string; deliveredMessageId?: string; propertyClarificationFor?: string;
+    source?: string; deliveredMessageId?: string; propertyClarificationFor?: string; propertyContextFor?: string;
   } | null;
+  const factualReply = preceding.generatedBy === "ai_brain" && precedingMeta?.source === "rge_whatsapp_ai_reply" &&
+    !!precedingMeta.propertyContextFor;
   const referenced = preceding.generatedBy === "ai_brain"
-    ? precedingMeta?.source === "rge_property_follow_up" ? precedingMeta.deliveredMessageId : precedingMeta?.propertyClarificationFor
+    ? precedingMeta?.source === "rge_property_follow_up" ? precedingMeta.deliveredMessageId :
+      factualReply ? precedingMeta?.propertyContextFor : precedingMeta?.propertyClarificationFor
     : undefined;
   // The pending question carries the confirmed batch ID. A recent-message limit
   // must not discard that batch while the pending question is still in scope.
@@ -154,7 +157,8 @@ async function propertyResponseAnchor(rows: Message[], inbound: Message, precedi
     listingIds: string[]; propertyEpoch?: number; propertyLocale?: PropertyLocale; propertySearchKind?: "buyer" | "rental";
   };
   return {
-    messageId: batch.id, epoch: meta.propertyEpoch, reply: preceding, batch, listingIds: meta.listingIds, locale: meta.propertyLocale ?? "en", kind: meta.propertySearchKind,
+    messageId: batch.id, epoch: meta.propertyEpoch, reply: preceding, batch, listingIds: meta.listingIds,
+    locale: meta.propertyLocale ?? "en", kind: meta.propertySearchKind, factualReply,
   };
 }
 

@@ -2,7 +2,7 @@ import { zodResponseFormat } from "openai/helpers/zod";
 import { addCustomerNameQuestion, preferredCustomerName } from "@shared/customerRapport";
 import { loadCustomerRapport } from "./customerRapport";
 import { persistVerifiedShowingQualification } from "./verifiedShowingQualification";
-import { hasPropertyShowingIntent } from "@shared/conversationTextSignals";
+import { hasPropertyShowingIntent, looksLikeGreetingOnly } from "@shared/conversationTextSignals";
 import { deliveredPropertyCard, flyerShowingReference, isStructuredPropertyReference, recoverDeliveredPropertyReaction, resolveDeliveredPropertyReference } from "./rgePropertyReaction";
 import { callRgeModel, replayWithoutProviderAlerts, validateRgeModelOutput, type RgeProviderFailure, type RgeModelFailure, type RgeModelStage } from "./rgeModelValidation";
 import { resolveHousingBudgetTerms } from "@shared/inventory/sheetsMatchPrice";
@@ -31,7 +31,7 @@ import { channelService } from "./channelService";
 import { aiProvider } from "./aiProvider";
 import { z } from "zod";
 
-import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, housingRecallContext, renderHousingApprovalReply, renderHousingRecall, isCompoundHousingRecall, isHousingAvailabilityFollowUp, recoverHousingContinuation, recoverHousingRecall, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp, type HousingContext } from "./rgeWhatsAppConversation";
+import { HOUSING_CONTINUATION_HISTORY_LIMIT, applyHousingContinuation, availableHousingQuestions, contextualHousingEvidence, housingContinuationAnchor, housingNameAcknowledgment, housingRecallContext, housingSearchSummaryContext, renderHousingApprovalReply, renderHousingRecall, isCompoundHousingRecall, isHousingAvailabilityFollowUp, isUnpromptedHousingFragment, recoverHousingContinuation, recoverHousingRecall, requestsHousingOptions, resolveHousingConversation, verifiedHousingHistory, type ContextualHousingKind, type CriteriaFollowUp, type HousingContext } from "./rgeWhatsAppConversation";
 import { resolveSavedHousingRequest, saveVerifiedHousingPreferences, useSavedHousingPreferences } from "./rgeWhatsAppPreferenceMemory";
 import { buyerPreferenceEventTime, loadBuyerPreferenceProfileForSearch, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { readSellerPreferenceProfile } from "./sellerPreferenceService";
@@ -262,6 +262,9 @@ async function interpretHousingContinuation(inquiry: string, anchor: NonNullable
       "For a read-back of the customer’s own name or verified search, use {decision:'recall',topic:'name'|'search'|'name_and_search'}. Select only the subjects requested now. Never supply remembered values; the server reads them.",
       "Use continue for general real estate actions. Only answer a short fragment against a specific delivered question. When there are unanswered turns, a bare affirmation is ambiguous and a new turn must clearly return to the search. Never infer preference updates from an affirmation.",
       "Use availabilityRequest for requests to find suitable or additional options, even without property keywords. Use journey for general guidance: market, showing, financing, process, documents, concern or closing.",
+      ...(anchor.context.scope === "search_summary" ? [
+        "The last reply summarized a verified search. It did not ask a qualification question or send a shortlist. Continue a new request to find matches, change criteria, or get guidance about this search. A confirmation before a new question does not change the criteria. Hold a standalone confirmation, small talk, or a reaction to a specific listing we did not send.",
+      ] : []),
       ...(propertyBatch ? [
         "For the delivered shortlist, choose decision more_options for additional listings using the same search criteria, including a repeated request. Choose decision pool for a question about pools in the shortlist or decision showing for interest in a visit. A showing reference is the customer's exact selection, otherwise null. Use continue for actual changes to the search, direct Realtor callback requests, and other real estate topics. Do not carry a showing affirmation across a topic change.",
       ] : []),
@@ -606,7 +609,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     ? resolveSavedHousingRequest(state.contact, state.inbound, inquiry, state.control.generationEpoch,
       await loadBuyerPreferenceProfileForSearch(state.contact)) : undefined;
   const saved = savedRequest?.intent === "recall" && anchor ? undefined : savedRequest;
-  const skipUnverified = (contextDecision: "no_eligible_anchor" | "classifier_declined") => {
+  const skipUnverified = (contextDecision: "no_eligible_anchor" | "classifier_declined" | "search_summary_requires_action") => {
     console.info("[RGE WhatsApp AI] Context held", {
       jobId: job.id, inboundMessageId: turn.messageId, contextDecision,
       anchorMessageId: anchor?.reply.id, unansweredCount: anchor?.unansweredCount, historyCount: state.rows.length,
@@ -615,6 +618,22 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   };
   if (resolved.classification.kind === "unverified_intent" && !needsContextualIntent && !anchor && !publicShowing && !saved) return skipUnverified("no_eligible_anchor");
   if (anchor && fairHousingConcern(inquiry)) return hold("human_review", "fair_housing_in_context");
+  const summaryAnchor = anchor?.context.scope === "search_summary" ? anchor : undefined;
+  if (summaryAnchor && !saved) {
+    const reaction = recoverDeliveredPropertyReaction(inquiry);
+    if (looksLikeGreetingOnly(inquiry) || isUnpromptedHousingFragment(inquiry, summaryAnchor.context) ||
+        reaction?.kind === "pool" || reaction?.kind === "showing" &&
+        (!reaction.reference || isStructuredPropertyReference(reaction.reference))) {
+      return skipUnverified("search_summary_requires_action");
+    }
+  }
+  if (!publicShowing && propertyHistory?.factualReply && propertyContext) {
+    const reaction = recoverDeliveredPropertyReaction(inquiry);
+    if (looksLikeGreetingOnly(inquiry) || (reaction?.kind !== "showing" && isUnpromptedHousingFragment(inquiry, propertyContext)) ||
+        (reaction?.kind === "showing" && !reaction.reference && !hasPropertyShowingIntent(inquiry))) {
+      return skipUnverified("classifier_declined");
+    }
+  }
   if (resolved.classification.kind === "human_review") {
     if (previewRecall) return skip("human_review");
     await storage.createActivityEvent({
@@ -730,7 +749,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         model.failure === "schema_mismatch" ? "model_schema_mismatch" : "action_invalid_output");
     }
     if (!previewRecall && !model.provider) await storage.incrementAiUsage(job.userId, "repliesSuggested");
-    if (interpreted.decision === "hold" || (interpreted.decision === "continue" && anchor.unansweredCount && interpreted.answersQuestion &&
+    if (interpreted.decision === "hold" || (interpreted.decision === "continue" &&
+        (summaryAnchor || anchor.unansweredCount && interpreted.answersQuestion) &&
         !interpreted.handoffEvidence && !interpreted.preferredContactTime && !interpreted.availabilityRequest &&
         (!interpreted.propertyIntent || interpreted.propertyIntent === "other") &&
         !interpreted.journey && Object.keys(interpreted.updates).length === 0)) {
@@ -768,6 +788,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   // An accepted callback question already establishes the contact request.
   // For its answer, ground only the newly supplied preference in this turn.
   const propertyResponse = !!publicShowing || (!!propertyAnchor && continuation?.propertyIntent === "showing");
+  if (propertyResponse && !publicShowing && propertyHistory?.factualReply &&
+      !continuation?.propertyReference && !hasPropertyShowingIntent(inquiry)) return skipUnverified("classifier_declined");
   if (!publicShowing && propertyResponse && (!continuation?.propertyReference &&
       (propertyHistory?.epoch !== state.control.generationEpoch || !unansweredPropertyReactions))) {
     return skip("reply_context_changed");
@@ -816,7 +838,9 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     he: selection ? `תודה, רשמתי את ההתעניינות שלך בביקור בנכס ${selection}. המתווך יוכל לאשר את הצעדים הבאים.`
       : "תודה, רשמתי את ההתעניינות שלך בביקור. המתווך יוכל לאשר את הצעדים הבאים לביקור.",
   }[classification.locale] : "");
-  let nextContext = publicShowing || saved?.intent === "recall" ? undefined : context;
+  const replyContext = context && { ...context, ask: null, ...(context.scope && { scope: undefined }) };
+  let nextContext = publicShowing || safeRedirect ? undefined : saved?.intent === "recall" ? saved.continuationContext :
+    (recall || nameReply) && context ? housingSearchSummaryContext(context) : replyContext;
   let recovery = recallProviderRecovery ? `reply_fallback_${recallProviderRecovery.reason}` : undefined;
   let confidence = 1;
   const history = anchor?.history ?? (context ? verifiedHousingHistory(state.rows, context) : []);
@@ -909,7 +933,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
           he: "באיזה מטבע התקציב שלך לנכס?",
         }[classification.locale];
         reviewedProfile = JSON.stringify(profile);
-        nextContext = { ...context, ask: "budget" };
+        nextContext = { ...replyContext!, ask: "budget" };
       } else {
         const auto = live.settings.rgePropertyAutoSend === true;
         const excludeListingIds = await previouslySharedPropertyIds(job.userId, turn.contactId);
@@ -943,7 +967,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
           },
         }).onConflictDoNothing({ target: activityEvents.id });
         draft = delivery ?? renderHousingApprovalReply(context, inquiry, recommendations.length > 0, rapport, followUp);
-        nextContext = { ...context, ask: null };
+        nextContext = { ...replyContext!, ask: null };
         recovery = undefined;
         confidence = 1;
       }
@@ -977,7 +1001,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (result.reason !== "generation_unavailable") await storage.incrementAiUsage(job.userId, "repliesSuggested");
     if (result.draft === undefined) return result.provider ? providerFailed(result.provider) : hold(result.reason);
     const unansweredQuestion = continuation || (followUp && context.ask !== followUp.field) ? context.ask : null;
-    nextContext = { ...context, ask: result.question ?? unansweredQuestion };
+    nextContext = { ...replyContext!, ask: result.question ?? unansweredQuestion };
     draft = result.draft;
     recovery = result.recovery;
     confidence = result.confidence;
@@ -1127,6 +1151,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
           listingIds: propertyListingIds,
           ...(validationFailures.length && { validationFailures, validationOutcome: "recovered" }),
           ...(ambiguousInterest && { propertyClarificationFor: propertyHistory?.messageId }),
+          ...(poolQuestion && { propertyContextFor: poolQuestion.messageId }),
           ...(showingEvidence && { propertyShowing: showingEvidence }),
           ...(propertyListingIds.length && { propertyDeliveryMode: "auto", propertyReviewId: `${attemptId}:property-review`, propertyLocale: classification.locale,
             propertyProfile: reviewedFingerprint, propertyEpoch: state.control.generationEpoch, propertySearchKind: context?.kind }),

@@ -15,7 +15,7 @@ import { callRgeModel } from "./rgeModelValidation";
 import { aiProvider } from "./aiProvider";
 import { mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { supersedesBuyerSearch } from "@shared/buyerSearchCommand";
-import { recoverHousingRecall, renderHousingRecall, requestsSavedHousingSearch, type HousingContext } from "./rgeWhatsAppConversation";
+import { housingSearchSummaryContext, recoverHousingRecall, renderHousingRecall, requestsSavedHousingSearch, type HousingContext } from "./rgeWhatsAppConversation";
 
 export function useSavedHousingPreferences(
   context: HousingContext, profile: BuyerPreferenceProfile, seller?: SellerPreferenceProfile,
@@ -90,7 +90,10 @@ export function resolveSavedHousingRequest(contact: Contact, inbound: Message, i
     context.criteria.propertyType, context.criteria.amenities?.length, context.criteria.amenityBudgets?.length, context.criteria.timing].some(Boolean);
   if (recall) {
     if (!(recall !== "search" && name) && !(recall !== "name" && hasSearch)) return;
-    return { intent: "recall", context, draft: renderHousingRecall(recall, context, name, true) } as const;
+    return {
+      intent: "recall", context, draft: renderHousingRecall(recall, context, name, true),
+      continuationContext: recall !== "name" && hasSearch ? housingSearchSummaryContext(context) : undefined,
+    } as const;
   }
   if (!hasSearch) return;
   const prompt = {
