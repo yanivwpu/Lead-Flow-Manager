@@ -103,8 +103,14 @@ workers, and startup integration audits are held. Keep provider credentials
 isolated, and remove only the QA application deployment after testing.
 
 Use a separate acceptance window and isolated configuration for live Gmail.
-The compiled smoke profile cannot enable marketing or run Gmail background
-workers. Before requesting a recipient, verify a dedicated test Gmail sender,
+Pin the exact current marketing release candidate and record its full Git SHA
+in the acceptance evidence. The older Marketing Phase 1 branch covers
+infrastructure smoke testing only. Verify the current-candidate schema in the
+isolated database before running Gmail acceptance, using the reviewed bootstrap
+and migration procedure for that QA target. Use the existing single-recipient
+`staging-only` mode under a non-production Node runtime. The compiled smoke
+profile cannot enable marketing or run Gmail background workers. Before
+requesting a recipient, verify a dedicated test Gmail sender,
 the QA OAuth client and registered callback, the QA credential encryption key,
 and the test Gmail watch and push configuration. Confirm that the test
 recipient and any controlled bounce address have been explicitly authorized
