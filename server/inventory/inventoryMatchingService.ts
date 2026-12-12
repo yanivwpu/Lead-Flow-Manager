@@ -33,6 +33,7 @@ import {
   type MatchListingInput,
 } from "@shared/inventory/inventoryMatchScoring";
 import { loadBuyerPreferenceProfileForSearch, readBuyerPreferenceProfile } from "../buyerPreferenceService";
+import { loadScopedVerifiedBuyerSearch, type VerifiedSearchScope } from "../rgeVerifiedBuyerSearch";
 import { storage } from "../storage";
 import { canUseInventoryConnector } from "./inventoryGate";
 import { countActiveListingsForUser, createDirectShareLinkForUserListing, fetchMatchingPoolListings, getAgentShareExclusionCountsForUser, listInventorySources, resolveMatchingListingLimitForUser } from "./inventoryDb";
@@ -231,6 +232,7 @@ export async function findMatchingListingsForContact(
     listingIds?: string[];
     excludeListingIds?: string[];
     requireShareLinks?: boolean;
+    verifiedSearch?: VerifiedSearchScope;
   },
 ): Promise<InventoryMatchesResponse & { httpStatus?: number; buyerMatchingTraceId?: string }> {
   const buyerMatchingTraceId =
@@ -273,7 +275,9 @@ export async function findMatchingListingsForContact(
   const savedListingIds = includeMls ? await listSavedListingIdsForContact(userId, contactId) : [];
   const refreshed = await storage.getContact(contactId);
   if (refreshed?.userId !== userId) return { eligible: false, reason: "contact_not_found", matchCount: 0, matches: [] };
-  const profile = await loadBuyerPreferenceProfileForSearch(refreshed);
+  const profile = options?.verifiedSearch ? await loadScopedVerifiedBuyerSearch(refreshed, options.verifiedSearch) :
+    await loadBuyerPreferenceProfileForSearch(refreshed);
+  if (!profile) return { eligible: false, reason: "verified_search_unavailable", matchCount: 0, matches: [] };
   const criteria = extractBuyerMatchCriteria(profile);
   if (options?.requireShareLinks) criteria.features.schoolPriority = false;
   const activeFilterSummary = describeActiveSearchFilters(profile, criteria);

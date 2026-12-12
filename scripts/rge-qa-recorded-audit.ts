@@ -68,6 +68,26 @@ async function audit(jobId: string, requestedRevision: string, mode: string) {
   const unanswered = history.slice(lastOutbound ? history.indexOf(lastOutbound) + 1 : 0, -1);
   const normalized = (row: Message) => customerAuthoredText(row.content).normalize("NFKC").toLowerCase().trim();
   const meta = lastOutbound?.generationMeta as { source?: string; housingContext?: unknown } | undefined;
+  const { readBuyerPreferenceProfile } = await import("../server/buyerPreferenceService");
+  const { extractPropertyTypesFromText, heuristicPatchFromInboundText } = await import("../shared/buyerPreferenceExtractionNormalize");
+  const profile = readBuyerPreferenceProfile(contact);
+  const provenance = await Promise.all((["propertyTypes", "financingStatus"] as const).map(async field => {
+    const saved = profile[field];
+    if (!saved) return { field, state: "absent" };
+    const origin = saved.messageId && (!saved.conversationId || saved.conversationId === turn.conversationId)
+      ? await storage.getMessage(saved.messageId) : undefined;
+    const linked = origin && scoped(origin) && origin.direction === "inbound" && (!origin.generatedBy || origin.generatedBy === "human")
+      && origin.createdAt! <= inbound.createdAt! ? origin : undefined;
+    const text = linked ? normalized(linked) : "";
+    const evidence = saved.evidence?.normalize("NFKC").trim().toLowerCase();
+    const matches = (content: string) => field === "propertyTypes"
+      ? (profile.propertyTypes?.value.length ?? 0) > 0 && profile.propertyTypes!.value.every(type => extractPropertyTypesFromText(content).includes(type))
+      : heuristicPatchFromInboundText(content).financingStatus?.value === profile.financingStatus?.value;
+    return { field, state: saved.source, hasMessageReference: !!saved.messageId, verifiedLinkedInbound: !!linked,
+      storedEvidenceAppearsInLinkedInbound: !!evidence && text.includes(evidence), linkedInboundContainsMatchingSignal: !!text && matches(text),
+      earlierInboundContainsMatchingSignal: history.slice(0, -1).some(row => row.direction === "inbound" &&
+        (!row.generatedBy || row.generatedBy === "human") && matches(normalized(row))) };
+  }));
   type TraceEvent = Parameters<PropertyReentryTrace>[0];
   type Replay = { outcome: string; reason?: string; propertyReview?: { status: string; listingCount: number };
     modelCalls: number; trace: TraceEvent[] };
@@ -83,7 +103,7 @@ async function audit(jobId: string, requestedRevision: string, mode: string) {
           { outcome: report.outcome, propertyReview: report.propertyReview };
       }, { historicalRows, trace: event => trace.push(event) });
       return { ...(result ?? { outcome: "held", reason: "preview_report_missing" }), trace,
-        modelCalls: trace.filter(event => event.stage === "reentry_intent").length };
+        modelCalls: trace.reduce((count, event) => count + (event.stage === "reentry_intent" ? event.attempts : 0), 0) };
     };
     replay = await run();
     if (!anchor && replay?.outcome === "held" && ["whatsapp_window_closed", "turn_superseded"].includes(replay.reason ?? "")) {
@@ -99,7 +119,7 @@ async function audit(jobId: string, requestedRevision: string, mode: string) {
     identicalUnanswered: unanswered.filter(row => row.direction === "inbound" && normalized(row) === normalized(inbound)).length,
     lastOutbound: lastOutbound && { id: lastOutbound.id, status: lastOutbound.status, origin: lastOutbound.generatedBy,
       source: safeReason(meta?.source), hasHousingContext: Boolean(meta?.housingContext),
-      ageMsAtInbound: inbound.createdAt!.getTime() - lastOutbound.createdAt!.getTime() }, replay, historicalReplay,
+      ageMsAtInbound: inbound.createdAt!.getTime() - lastOutbound.createdAt!.getTime() }, provenance, replay, historicalReplay,
   };
 }
 

@@ -4,7 +4,6 @@ import { preferredCustomerName, type CustomerNameMemory } from "@shared/customer
 import { buyerAmenityFromLabel, buyerAmenityListFields, buyerAmenityModeFromEvidence, buyerAmenityLabels, resolveBuyerAmenities, resolveBuyerAmenityBudgets, type BuyerAmenity } from "@shared/buyerAmenities";
 import {
   buyerPreferenceExtractionPatchSchema,
-  emptyBuyerPreferenceProfile,
   type BuyerPreferenceExtractionPatch,
   type BuyerPreferenceProfile,
 } from "@shared/buyerPreferenceSchema";
@@ -16,6 +15,7 @@ import { aiProvider } from "./aiProvider";
 import { mergeAndPersistBuyerPreferences, readBuyerPreferenceProfile } from "./buyerPreferenceService";
 import { supersedesBuyerSearch } from "@shared/buyerSearchCommand";
 import { extractBuyerMatchCriteria } from "@shared/inventory/inventoryMatchScoring";
+import { projectVerifiedBuyerSearch, type SavedSearchFieldRejection } from "./rgeVerifiedBuyerSearch";
 import { housingSearchSummaryContext, recoverHousingRecall, renderHousingRecall, requestsSavedHousingSearch, type HousingContext } from "./rgeWhatsAppConversation";
 
 export function useSavedHousingPreferences(
@@ -61,23 +61,12 @@ export function useSavedHousingPreferences(
   return { ...context, criteria };
 }
 
-type SavedSearchFieldRejection = "inferred" | "newer_than_inbound" | "other_conversation" | "fair_housing";
-
 function verifiedSavedHousing(contact: Contact, inbound: Message, inquiry: string, epoch: number, profile: BuyerPreferenceProfile,
-  onExcluded?: (key: string, reason: SavedSearchFieldRejection) => void) {
-  if (inbound.userId !== contact.userId || inbound.contactId !== contact.id || !inbound.createdAt ||
-      !canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
+  onExcluded?: (key: keyof BuyerPreferenceExtractionPatch, reason: SavedSearchFieldRejection) => void) {
+  if (!inbound.createdAt || !canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
+  const verified = projectVerifiedBuyerSearch(contact, inbound, profile, onExcluded);
+  if (!verified) return;
   const at = inbound.createdAt.getTime();
-  const verified = emptyBuyerPreferenceProfile();
-  for (const key of Object.keys(buyerPreferenceExtractionPatchSchema.shape) as (keyof BuyerPreferenceExtractionPatch)[]) {
-    const field = profile[key];
-    if (!field) continue;
-    const reason = field.source === "inferred" ? "inferred" : !(Date.parse(field.updatedAt) <= at) ? "newer_than_inbound" :
-      field.conversationId && field.conversationId !== inbound.conversationId ? "other_conversation" :
-      fairHousingConcern(JSON.stringify(field.value)) ? "fair_housing" : undefined;
-    if (reason) onExcluded?.(key, reason);
-    else Object.assign(verified, { [key]: field });
-  }
   const intent = verified.transactionIntent?.value;
   const kind = intent === "buy" ? "buyer" : intent === "rent" ? "rental" : "housing_search";
   const locale = housingLanguage(inquiry);
@@ -85,10 +74,9 @@ function verifiedSavedHousing(contact: Contact, inbound: Message, inquiry: strin
   return { context, verified, at };
 }
 
-/** Read-only re-entry may use the normal matcher only when its stored criteria agree with the verified snapshot. */
 export type ReentrySearchCheck = {
-  outcome: "eligible" | "invalid_scope" | "missing_verified_transaction" | "missing_verified_geography" | "matching_criteria_differ";
-  excludedFields: { field: string; reason: SavedSearchFieldRejection }[];
+  outcome: "eligible" | "invalid_scope" | "missing_verified_transaction" | "missing_verified_geography";
+  excludedFields: { field: keyof BuyerPreferenceExtractionPatch; reason: SavedSearchFieldRejection }[];
   differingMatchFields: string[];
 };
 
@@ -96,7 +84,7 @@ export function verifiedPropertySearchForReentry(contact: Contact, inbound: Mess
   profile: BuyerPreferenceProfile, report?: (check: ReentrySearchCheck) => void) {
   const excludedFields: ReentrySearchCheck["excludedFields"] = [];
   const snapshot = verifiedSavedHousing(contact, inbound, inquiry, epoch, profile,
-    report && ((field, reason) => excludedFields.push({ field, reason })));
+    (field, reason) => excludedFields.push({ field, reason }));
   const finish = (outcome: ReentrySearchCheck["outcome"], differingMatchFields: string[] = []) => {
     report?.({ outcome, excludedFields, differingMatchFields });
   };
@@ -105,10 +93,23 @@ export function verifiedPropertySearchForReentry(contact: Contact, inbound: Mess
   if (!snapshot.context.criteria.geography) return finish("missing_verified_geography");
   const stored = extractBuyerMatchCriteria(profile);
   const verified = extractBuyerMatchCriteria(snapshot.verified);
-  if (JSON.stringify(stored) !== JSON.stringify(verified)) return finish("matching_criteria_differ",
-    report ? (Object.keys(stored) as (keyof typeof stored)[]).filter(field => JSON.stringify(stored[field]) !== JSON.stringify(verified[field])) : []);
-  finish("eligible");
-  return snapshot.context;
+  finish("eligible", report ? (Object.keys(stored) as (keyof typeof stored)[])
+    .filter(field => JSON.stringify(stored[field]) !== JSON.stringify(verified[field])) : []);
+  const conflicting = { ...snapshot.verified };
+  for (const { field, reason } of excludedFields) {
+    if (reason === "other_conversation" || reason === "newer_than_inbound") {
+      Object.assign(conflicting, { [field]: profile[field] });
+    }
+  }
+  const otherSearch = extractBuyerMatchCriteria(conflicting);
+  const constraints = ["areas", "transactionIntent", "priceMin", "priceMax", "bedsMin", "bedsMax", "bathsMin", "propertyTypes",
+    "sheetsBudget", "mustHaves", "dealBreakers", "geoConstraints", "requiredAmenities", "excludedAmenities", "conditionalAmenityBudgets",
+    "sqftMin", "sqftMax", "hardRequirePool", "hardRequireWaterfront", "lowHoa"] as const;
+  const needsConfirmation = constraints.some(key => JSON.stringify(otherSearch[key]) !== JSON.stringify(verified[key])) ||
+    (verified.bedsMin != null && verified.bedsMax != null && verified.bedsMin > verified.bedsMax) ||
+    (snapshot.verified.priceMin && snapshot.verified.priceMax && snapshot.verified.priceMin.value > snapshot.verified.priceMax.value);
+  const needsBudget = !snapshot.verified.priceMax && !!profile.priceMax;
+  return { ...snapshot, clarification: needsConfirmation ? "criteria" as const : needsBudget ? "budget" as const : undefined };
 }
 
 export function resolveSavedHousingRequest(contact: Contact, inbound: Message, inquiry: string, epoch: number,

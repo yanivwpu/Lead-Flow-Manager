@@ -128,6 +128,7 @@ export async function getPropertyReview(userId: string, contactId: string) {
   if (!review?.conversationId) return;
   const data = review.eventData as {
     status: string; inboundMessageId: string; profileFingerprint?: string; locale?: PropertyLocale;
+    verifiedSearch?: boolean;
     recommendations: { listingId: string }[];
   };
   if (data.status !== "pending_approval" || !data.profileFingerprint) return;
@@ -155,10 +156,13 @@ async function propertyResponseAnchor(rows: Message[], inbound: Message, precedi
       inbound.createdAt.getTime() - batch.createdAt.getTime() > 86_400_000) return;
   const meta = batch.generationMeta as {
     listingIds: string[]; propertyEpoch?: number; propertyLocale?: PropertyLocale; propertySearchKind?: "buyer" | "rental";
+    propertyVerifiedSearchInboundId?: string;
   };
   return {
     messageId: batch.id, epoch: meta.propertyEpoch, reply: preceding, batch, listingIds: meta.listingIds,
     locale: meta.propertyLocale ?? "en", kind: meta.propertySearchKind, factualReply,
+    verifiedSearch: typeof meta.propertyVerifiedSearchInboundId === "string"
+      ? { inboundId: meta.propertyVerifiedSearchInboundId, conversationId: batch.conversationId } : undefined,
   };
 }
 
@@ -227,6 +231,7 @@ export async function approvePropertyReview(
     throw new InboxCoordinationError("property_outreach_invalid");
   }
   const target = { workspaceId: workspace, contactId, conversationId, channel: "whatsapp" } as const;
+  const verifiedSearch = review?.verifiedSearch === true ? { inboundId: review.inboundMessageId, conversationId } : undefined;
   const resolveDelivery = async (pendingId?: string) => {
     const [contact, conversation, canonical, recent, latestReview] = await Promise.all([
       storage.getContact(target.contactId), storage.getConversation(target.conversationId),
@@ -246,7 +251,7 @@ export async function approvePropertyReview(
       throw new InboxCoordinationError("property_review_expired");
     }
     const current = await (dependencies.match ?? findMatchingListingsForContact)(contact.id, workspace, {
-      includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds, limit: 3,
+      includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds, limit: 3, verifiedSearch,
     });
     const ordered = listingIds.flatMap(id => current.matches.filter(match => match.listingId === id));
     const locale = review?.locale ?? housingLanguage(inbound.content ?? "");
@@ -283,6 +288,7 @@ export async function approvePropertyReview(
       enforceWhatsAppCustomerServiceWindow: true, sentByUserId: actorId, generatedBy: "human", content,
       generationMeta: { listingIds, propertyDeliveryMode: "approved", propertyLocale: locale, propertyReviewId: review?.id,
         propertyProfile: fingerprint, propertyEpoch: control.generationEpoch,
+        ...(verifiedSearch && { propertyVerifiedSearchInboundId: verifiedSearch.inboundId }),
         propertySearchKind: rental ? "rental" : "buyer" },
     }));
     return guarded.ok ? guarded.result : { success: false };

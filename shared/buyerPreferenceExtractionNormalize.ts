@@ -121,7 +121,7 @@ function normalizePropertyTypes(values: string[]): Array<"condo" | "house" | "to
   return [...new Set(out)];
 }
 
-function extractPropertyTypesFromText(lower: string): Array<"condo" | "house" | "townhouse" | "multi_family" | "land"> {
+export function extractPropertyTypesFromText(lower: string): Array<"condo" | "house" | "townhouse" | "multi_family" | "land"> {
   const types: Array<"condo" | "house" | "townhouse" | "multi_family" | "land"> = [];
   if (/\bcondo(?:minium)?s?\b/i.test(lower)) types.push("condo");
   if (/\bapartments?\b/i.test(lower)) types.push("condo");

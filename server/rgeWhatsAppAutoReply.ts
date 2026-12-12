@@ -712,6 +712,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (selected.length || !reference) return selected;
     const current = await matchProperties(turn.contactId, job.userId, {
       includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds, limit: 3,
+      verifiedSearch: propertyHistory.verifiedSearch,
     }).catch(() => undefined);
     return resolveDeliveredPropertyReference(reference, listingIds, current?.matches ?? [], batch.content ?? "");
   };
@@ -727,7 +728,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     const usage = await storage.getCurrentAiUsage(job.userId);
     if (usage?.usageLimitReached || countInboxAiReplyGenerations(usage) >= INBOX_AI_REPLY_GENERATIONS_MONTHLY.pro + AI_BRAIN_PRO_CREDIT_BONUS) return skip("usage_limit");
     const action = await interpretPropertyReentry(inquiry);
-    trace?.({ stage: "reentry_intent", model: aiProvider.getModelConfig("automation").model,
+    trace?.({ stage: "reentry_intent", model: aiProvider.getModelConfig("automation").model, attempts: action.attempts,
       outcome: action.provider ? "provider_error" : action.failure ? "invalid_output" : action.accepted ? "accepted" : "declined",
       reason: action.provider?.reason ?? action.failure });
     if (action.provider) return providerFailed(action.provider);
@@ -932,6 +933,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
   const answerPoolQuestion = async (listingIds: string[]) => {
     const current = await matchProperties(turn.contactId, job.userId, {
       includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, listingIds, limit: 3,
+      verifiedSearch: poolQuestion?.verifiedSearch,
     });
     const withPool = listingIds.flatMap((id, index) =>
       current.matches.some(match => match.listingId === id && match.verifiedPool === true) ? [index + 1] : []);
@@ -952,6 +954,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     isInventoryConnectorEnabled() && (context?.kind === "buyer" || context?.kind === "rental") &&
     (!!reentry || (propertyAnchor ? continuation?.propertyIntent === "more_options" :
       continuation?.availabilityRequest || isHousingAvailabilityFollowUp(inquiry) || (continuation && requestsHousingOptions(inquiry))));
+  const verifiedSearch = reentrySnapshot && { inboundId: turn.messageId, conversationId: turn.conversationId };
   let reviewedProfile: string | undefined;
   let reviewedFingerprint: string | undefined;
   let propertyListingIds: string[] = [];
@@ -969,13 +972,27 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     const live = await load();
     if (!live.inbound || live.inbound.content !== inboundText ||
         live.control.generationEpoch !== state.control.generationEpoch) return skip("turn_superseded");
-    const profile = readBuyerPreferenceProfile(live.contact);
+    const storedProfile = readBuyerPreferenceProfile(live.contact);
+    const profile = reentrySnapshot?.verified ?? storedProfile;
     const intent = context.kind === "buyer" ? "buy" : "rent";
     if (profile.transactionIntent?.source !== "inferred" && profile.transactionIntent?.value === intent &&
         profile.targetAreas?.source !== "inferred" && profile.targetAreas?.value.length &&
         !fairHousingConcern(JSON.stringify(profile))) {
       const budgetTerms = resolveHousingBudgetTerms(profile);
-      if ((profile.priceMax || profile.priceMin) && (!budgetTerms.currency || (intent === "rent" && !budgetTerms.period))) {
+      if (reentrySnapshot?.clarification) {
+        const reason = reentrySnapshot.clarification;
+        draft = reason === "budget" ? {
+          en: "What budget would you like me to use for this search?",
+          es: "¿Qué presupuesto quieres que use para esta búsqueda?",
+          he: "באיזה תקציב תרצה שאשתמש לחיפוש הזה?",
+        }[classification.locale] : {
+          en: "Before I narrow down the options, which requirements should I prioritize for this search?",
+          es: "Antes de acotar las opciones, ¿qué requisitos quieres que priorice para esta búsqueda?",
+          he: "לפני שאצמצם את האפשרויות, אילו דרישות חשוב לך שאעדיף בחיפוש הזה?",
+        }[classification.locale];
+        reviewedProfile = JSON.stringify(storedProfile);
+        nextContext = { ...replyContext!, ask: reason === "budget" ? "budget" : null };
+      } else if ((profile.priceMax || profile.priceMin) && (!budgetTerms.currency || (intent === "rent" && !budgetTerms.period))) {
         draft = budgetTerms.currency ? {
           en: "What rental period does your budget cover?",
           es: "¿Qué período de alquiler cubre tu presupuesto?",
@@ -985,21 +1002,21 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
           es: "¿En qué moneda está tu presupuesto para la propiedad?",
           he: "באיזה מטבע התקציב שלך לנכס?",
         }[classification.locale];
-        reviewedProfile = JSON.stringify(profile);
+        reviewedProfile = JSON.stringify(storedProfile);
         nextContext = { ...replyContext!, ask: "budget" };
       } else {
         const auto = live.settings.rgePropertyAutoSend === true;
         const excludeListingIds = await previouslySharedPropertyIds(job.userId, turn.contactId);
         const matchOptions = { includeSheets: true, requireCurrentInventory: true, limit: 3, excludeListingIds };
         const matches = await matchProperties(turn.contactId, job.userId, {
-          ...matchOptions, requireShareLinks: auto,
+          ...matchOptions, requireShareLinks: auto, verifiedSearch,
         }).catch(() => undefined);
         const latest = await load();
         if (!latest.inbound || latest.inbound.content !== inboundText ||
             latest.control.generationEpoch !== state.control.generationEpoch ||
-            JSON.stringify(readBuyerPreferenceProfile(latest.contact)) !== JSON.stringify(profile)) return skip("turn_superseded");
-        reviewedProfile = JSON.stringify(profile);
-        reviewedFingerprint = propertyProfileFingerprint(profile);
+            JSON.stringify(readBuyerPreferenceProfile(latest.contact)) !== JSON.stringify(storedProfile)) return skip("turn_superseded");
+        reviewedProfile = JSON.stringify(storedProfile);
+        reviewedFingerprint = propertyProfileFingerprint(storedProfile);
         const delivery = auto && matches?.matches.length
           ? propertyDeliveryText(matches.matches, classification.locale, intent === "rent",
               excludeListingIds.length ? undefined : verifiedPropertyFirstName(latest.contact, latest.rows, turn.conversationId), excludeListingIds.length > 0) : undefined;
@@ -1021,6 +1038,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
             title: recommendations.length ? "Property matches ready for Realtor review" : "Property availability needs Realtor review",
             status: reviewStatus,
             locale: classification.locale, profileFingerprint: reviewedFingerprint,
+            ...(verifiedSearch && { verifiedSearch: true }),
             reason: matches?.reason ?? (matches ? "no_verified_matches" : "inventory_unavailable"),
             recommendations,
           },
@@ -1130,7 +1148,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       const previous = await previouslySharedPropertyIds(job.userId, turn.contactId, pendingOutboundMessageId);
       if (propertyListingIds.some(id => previous.includes(id))) throw new InboxCoordinationError("properties_already_shared");
       const matches = await (dependencies.matchProperties ?? findMatchingListingsForContact)(turn.contactId, job.userId, {
-        includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, limit: 3, listingIds: propertyListingIds,
+        includeSheets: true, requireCurrentInventory: true, requireShareLinks: true, limit: 3, listingIds: propertyListingIds, verifiedSearch,
       });
       const list = propertyListingIds.flatMap(id => matches.matches.filter(match => match.listingId === id));
       if (list.length !== propertyListingIds.length ||
@@ -1142,7 +1160,9 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
     if (reentry) {
       const current = verifiedPropertySearchForReentry(live.contact, live.inbound, inquiry, live.control.generationEpoch,
         await loadBuyerPreferenceProfileForSearch(live.contact));
-      if (JSON.stringify(current) !== JSON.stringify(reentry) || live.settings.rgePropertyAutoSend !== state.settings.rgePropertyAutoSend ||
+      if (JSON.stringify(current?.context) !== JSON.stringify(reentry) ||
+          JSON.stringify(current?.verified) !== JSON.stringify(reentrySnapshot?.verified) || current?.clarification !== reentrySnapshot?.clarification ||
+          live.settings.rgePropertyAutoSend !== state.settings.rgePropertyAutoSend ||
           fairHousingConcern(draft)) throw new InboxCoordinationError("reply_context_changed");
       return;
     }
@@ -1232,7 +1252,8 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
           ...(poolQuestion && { propertyContextFor: poolQuestion.messageId }),
           ...(showingEvidence && { propertyShowing: showingEvidence }),
           ...(propertyListingIds.length && { propertyDeliveryMode: "auto", propertyReviewId: `${attemptId}:property-review`, propertyLocale: classification.locale,
-            propertyProfile: reviewedFingerprint, propertyEpoch: state.control.generationEpoch, propertySearchKind: context?.kind }),
+            propertyProfile: reviewedFingerprint, propertyEpoch: state.control.generationEpoch, propertySearchKind: context?.kind,
+            ...(verifiedSearch && { propertyVerifiedSearchInboundId: verifiedSearch.inboundId }) }),
         },
       }));
       return guarded.ok ? { ...guarded.result, reason: guarded.result.providerRejected ? "provider_auth_rejected" : "provider_hold" } : { success: false, reason: guarded.reason };

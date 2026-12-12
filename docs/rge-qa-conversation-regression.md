@@ -16,6 +16,12 @@ The fixture and configured-model choices exercise both approval modes in a tempo
 
 Choose **Recorded incident audit** and enter the RGE timer job ID. The audit checks the QA Railway IDs, database identity, tenant and job ownership, and PostgreSQL read-only mode. It returns a status, anchor rejection, bounded counts, and prior outbound metadata presence. An audit never calls the model. Archived records use stored rows as of the inbound and the current conversation epoch. The report marks that distinction because historical generation epochs and equal-timestamp ordering can limit reconstruction.
 
+For inferred property type and financing, the audit reports whether each field has a source message, whether the source is a tenant- and conversation-scoped customer inbound, and whether the stored evidence or a corresponding language signal appears. These are provenance checks only. A textual signal can be a mention, a correction, a rejected option, or a generic reference and does not verify a preference by itself.
+
+## Verified re-entry matching
+
+Conversation recall and re-entry use the same projection across all buyer preference fields. The projection excludes inferred values, fields tied to another conversation, values newer than the replayed inbound, and Fair Housing exclusions. Inventory search consumes this projection for re-entry, including MLS and Sheets. It retains verified budget terms, hard limits, required and excluded amenities, preferred amenities, geographic constraints and conditional budgets. Differences in inferred ranking or filtering fields are diagnostic information. They do not veto searching with verified criteria. Missing material budget information or conflicting constraints prompt confirmation. Approval, automatic send revalidation and subsequent listing checks use the same persisted inbound scope. Stored preferences and mortgage qualification remain under their existing workflows.
+
 ## Release checks
 
 - Record an unmodified incident result before testing a proposed repair. Keep any prospective run that changes the data supplied to the worker labeled as a simulation.

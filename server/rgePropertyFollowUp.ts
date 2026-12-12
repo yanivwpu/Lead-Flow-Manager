@@ -87,6 +87,7 @@ export async function processPropertyFollowUp(job: AutomationTimerJob) {
     }
     const meta = delivered.generationMeta as {
       propertyLocale?: PropertyLocale; propertyProfile?: string; propertyEpoch?: number; listingIds: string[];
+      propertyVerifiedSearchInboundId?: string;
     };
     const control = readConversationAiControl(conversation.aiControl);
     if (!user || deriveWhatsappConnectedReason(user) !== "meta" || !status.available ||
@@ -101,6 +102,8 @@ export async function processPropertyFollowUp(job: AutomationTimerJob) {
     }
     const current = await findMatchingListingsForContact(contactId, job.userId, {
       listingIds: meta.listingIds, requireCurrentInventory: true, includeSheets: true, requireShareLinks: true, limit: 3,
+      verifiedSearch: typeof meta.propertyVerifiedSearchInboundId === "string"
+        ? { inboundId: meta.propertyVerifiedSearchInboundId, conversationId } : undefined,
     });
     if (!current.matches.length) throw new InboxCoordinationError("property_inventory_changed");
     const rapport = rapportForName(preferredCustomerName(contact.customerNameMemory), [delivered.content]);

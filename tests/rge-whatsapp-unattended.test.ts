@@ -74,6 +74,18 @@ test("property re-entry requires the whole current request and rejects listing r
   }
 });
 
+test("re-entry retries a clipped quotation without accepting a partial request", async t => {
+  const full = "Have you found properties that fit my search?";
+  const clipped = "properties that fit my search";
+  let calls = 0;
+  t.mock.method(aiProvider, "complete", async () => JSON.stringify({
+    action: { decision: "find_matches", request: ++calls === 1 ? clipped : full },
+  }));
+  const action = await interpretPropertyReentry(full);
+  assert.equal(action.accepted, true);
+  assert.equal(action.attempts, 2);
+});
+
 test("natural buyer inquiries yield grounded drafts without changing their location", () => {
   for (const text of [miamiBuyer, miamiShortBuyer]) {
     assert.equal(fairHousingConcern(text), false);
@@ -1341,17 +1353,26 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
             assert.ok(trace.some(event => event.stage === "reentry_intent" && event.outcome === "declined"));
             assert.ok(!trace.some(event => event.stage === "matching"));
 
-            // A stored profile can contain ranking signals deliberately excluded from verified memory.
-            const inferred = { ...profileBeforePreview, parking: { ...saved(true, ""), source: "inferred" } };
-            await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(inferred)]);
+            const conflicting = { ...profileBeforePreview, mustHaves: { ...saved(["garage"], "garage required"),
+              conversationId: "other-search" } };
+            await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(conflicting)]);
+            allowLegacyReentry = true;
             await runPreview();
-            assert.deepEqual(previewResults[0], { outcome: "held", reason: "unverified_intent" });
-            const check = trace.find(event => event.stage === "saved_search");
-            assert.equal(check?.outcome, "matching_criteria_differ");
-            assert.ok(check?.excludedFields.some(field => field.field === "parking" && field.reason === "inferred"));
-            assert.ok(!trace.some(event => event.stage === "reentry_intent" || event.stage === "matching"));
-            await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(profileBeforePreview)]);
+            assert.equal(previewResults[0]?.outcome, "ready");
+            assert.ok(trace.some(event => event.stage === "proposed_response" && event.outcome === "clarification"));
+            assert.ok(!trace.some(event => event.stage === "matching"));
           }
+          // These values affect the ordinary matcher. Legacy re-entry must search without them.
+          const partialProfile = { ...profileBeforePreview,
+            propertyTypes: { ...saved(["land"], ""), source: "inferred" },
+            financingStatus: { ...saved("cash", ""), source: "inferred" },
+            parking: { ...saved(true, ""), source: "inferred" } };
+          await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(partialProfile)]);
+          const savedPartial = await readProfile();
+          const ordinary = await findMatchingListingsForContact("contact", "owner", {
+            includeSheets: true, requireCurrentInventory: true, requireShareLinks: auto, limit: 3,
+          });
+          assert.equal(ordinary.matches.length, 0, "the control search is narrowed by the inferred land filter");
           allowLegacyReentry = true;
           await runPreview();
           allowLegacyReentry = false;
@@ -1363,6 +1384,11 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
           if (!auto) assert.match(preview.draft, route.review, "legacy_reentry_truthful_pending_review");
           assert.ok(trace.some(event => event.stage === "reentry_intent" && event.outcome === "accepted"));
           assert.ok(trace.some(event => event.stage === "matching" && event.recommendationCount === 1));
+          const check = trace.find(event => event.stage === "saved_search");
+          assert.equal(check?.outcome, "eligible");
+          assert.deepEqual(check?.excludedFields.map(field => [field.field, field.reason]).sort(),
+            [["financingStatus", "inferred"], ["parking", "inferred"], ["propertyTypes", "inferred"]]);
+          assert.ok(check?.differingMatchFields.includes("propertyTypes") && check.differingMatchFields.includes("financingStatus"));
           const proposed = trace.find(event => event.stage === "proposed_response");
           assert.equal(proposed?.safeCopy, auto ? undefined : preview.draft, "only the unpersonalized approval copy can leave the runner");
           assert.ok(trace.some(event => event.stage === "send_fence" && event.outcome === "passed"));
@@ -1380,7 +1406,8 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
             conversation.windowExpiresAt = originalWindow;
           }
           assert.deepEqual(await timedHistory(), historyBeforeRecall, "legacy_reentry_keeps_persisted_history");
-          assert.deepEqual(await readProfile(), profileBeforePreview, "legacy_reentry_keeps_saved_preferences");
+          assert.deepEqual(await readProfile(), savedPartial, "legacy_reentry_keeps_saved_preferences");
+          await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(profileBeforePreview)]);
           assert.equal(providerCalls, beforePreview, "legacy_reentry_never_dispatches_in_preview");
           assert.equal(await getPropertyReview("owner", "contact"), undefined, "legacy_reentry_preview_never_stores_review");
 
