@@ -160,6 +160,7 @@ export type VerifiedMatchEvidence = {
     budget: ReturnType<typeof describeVerifiedListingBudget>;
     passesVerifiedSearchGates: boolean;
     verifiedDeliveryFacts: boolean;
+    deliveryFactBlocker: ReturnType<typeof deliveryFactBlocker>;
   }[];
 };
 
@@ -171,34 +172,35 @@ function suitabilityPropertyType(listing: MatchListingInput): VerifiedMatchEvide
   }
 }
 
-function meetsDeliveryRequirements(
+function deliveryFactBlocker(
   listing: MatchListingInput,
   criteria: ReturnType<typeof extractBuyerMatchCriteria>,
   country: string | undefined,
 ) {
   const transaction = listing.listingDetails?.listingTransactionType;
-  if (transaction !== (criteria.transactionIntent === "rent" ? "rent" : "sale") ||
-      !["buy", "rent"].includes(criteria.transactionIntent)) return false;
-  if ((criteria.bedsMin != null || criteria.bedsMax != null) && listing.beds == null ||
-      criteria.bathsMin != null && listing.baths == null ||
-      (criteria.sqftMin != null || criteria.sqftMax != null) && listing.squareFeet == null) return false;
+  if (criteria.transactionIntent !== "buy" && criteria.transactionIntent !== "rent") return "search_transaction_unverified";
+  if (transaction !== "sale" && transaction !== "rent") return "listing_transaction_unverified";
+  if (transaction !== (criteria.transactionIntent === "rent" ? "rent" : "sale")) return "listing_transaction_mismatch";
+  if ((criteria.bedsMin != null || criteria.bedsMax != null) && listing.beds == null) return "bedrooms_unverified";
+  if (criteria.bathsMin != null && listing.baths == null) return "bathrooms_unverified";
+  if ((criteria.sqftMin != null || criteria.sqftMax != null) && listing.squareFeet == null) return "floor_area_unverified";
 
   if (country) {
     const region = listing.country?.trim() ?? "";
     const names = [region, ...(/^[A-Z]{2}$/i.test(region) ? countryNames.map(names => names.of(region.toUpperCase()) ?? "") : [])];
     if (region.toUpperCase() === "US") names.push("USA", "United States of America");
-    if (!names.some(name => normalizeLocation(name) === normalizeLocation(country))) return false;
+    if (!names.some(name => normalizeLocation(name) === normalizeLocation(country))) return "listing_country_unverified_or_mismatched";
   }
 
   const features = listing.features.map(normalizeLocation);
   if (criteria.mustHaves.some(requirement =>
     !requirement.startsWith("sqft_") && !verifiedMustHaveReason(requirement, listing) &&
-      !features.includes(normalizeLocation(requirement)))) return false;
-  if (criteria.excludedAmenities.includes("pool") && listingHasPoolAttribute(listing)) return false;
-  return !criteria.dealBreakers.some(exclusion =>
+      !features.includes(normalizeLocation(requirement)))) return "required_feature_unverified";
+  if (criteria.excludedAmenities.includes("pool") && listingHasPoolAttribute(listing)) return "excluded_amenity";
+  if (criteria.dealBreakers.some(exclusion =>
     features.includes(normalizeLocation(exclusion)) ||
-      (/^(?:no |without (?:a )?|sin |ללא )?(?:pool|piscina|בריכה)$/iu.test(exclusion.trim()) && listingHasPoolAttribute(listing)),
-  );
+      (/^(?:no |without (?:a )?|sin |ללא )?(?:pool|piscina|בריכה)$/iu.test(exclusion.trim()) && listingHasPoolAttribute(listing)))) return "deal_breaker";
+  return null;
 }
 
 function toMatchResult(
@@ -303,6 +305,7 @@ export async function findMatchingListingsForContact(
     await loadBuyerPreferenceProfileForSearch(refreshed);
   if (!profile) return { eligible: false, reason: "verified_search_unavailable", matchCount: 0, matches: [] };
   const criteria = extractBuyerMatchCriteria(profile);
+  const verifiedCountry = profile.country?.source !== "inferred" ? profile.country?.value : undefined;
   if (options?.requireShareLinks) criteria.features.schoolPriority = false;
   const activeFilterSummary = describeActiveSearchFilters(profile, criteria);
 
@@ -446,9 +449,7 @@ export async function findMatchingListingsForContact(
   const matchingInputs = inputs.filter(listing =>
     (!options?.listingIds || options.listingIds.includes(listing.id)) &&
     !options?.excludeListingIds?.includes(listing.id) &&
-    (!options?.requireShareLinks || meetsDeliveryRequirements(
-      listing, criteria, profile.country?.source !== "inferred" ? profile.country?.value : undefined,
-    )) &&
+    (!options?.requireShareLinks || deliveryFactBlocker(listing, criteria, verifiedCountry) === null) &&
     (!listing.sheets || ((!options?.requireShareLinks || shareableSheets.has(listing.id)) && !mlsAddresses.has(listingAddressKey(listing) ?? ""))),
   );
   const totalMatchCount = countQualifyingInventoryMatches(matchingInputs, criteria);
@@ -507,10 +508,11 @@ export async function findMatchingListingsForContact(
       listings: matches.flatMap((match, index) => {
         const listing = rankedById.get(match.listingId);
         if (!listing) return [];
+        const blocker = deliveryFactBlocker(listing, criteria, verifiedCountry);
         return [{ position: index + 1, propertyType: suitabilityPropertyType(listing),
           verifiedPool: listingHasVerifiedBuyerAmenity(listing, "pool"), budget: describeVerifiedListingBudget(listing, criteria),
           passesVerifiedSearchGates: passesMatchingPoolHardGates(listing, criteria),
-          verifiedDeliveryFacts: meetsDeliveryRequirements(listing, criteria, profile.country?.value ?? undefined) }];
+          verifiedDeliveryFacts: blocker === null, deliveryFactBlocker: blocker }];
       }),
     });
   }

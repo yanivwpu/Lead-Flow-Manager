@@ -1388,7 +1388,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
           assert.deepEqual(trace.find(event => event.stage === "listing_suitability"), {
             stage: "listing_suitability", poolPreference: "preferred", poolConditionalBudgetAppliedToSearch: true,
             listings: [{ position: 1, propertyType: "house", verifiedPool: false, budget: "standard_budget",
-              passesVerifiedSearchGates: true, verifiedDeliveryFacts: true }],
+              passesVerifiedSearchGates: true, verifiedDeliveryFacts: true, deliveryFactBlocker: null }],
           });
           const check = trace.find(event => event.stage === "saved_search");
           assert.equal(check?.outcome, "eligible");
@@ -1863,6 +1863,10 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
   const beforeApproval = providerCalls;
   outboundId = "approved-batch";
   const approvalDependencies = { match: matchProperties, send: integrated.send };
+  await pg.query("UPDATE inventory_listings SET listing_details = listing_details - 'listingTransactionType' WHERE id = $1", [reviewedId]);
+  await assert.rejects(approvePropertyReview("owner", "owner", "contact", review.id, [reviewedId], approvalDependencies), /property_inventory_changed/u);
+  assert.equal(providerCalls, beforeApproval, "a pending Realtor review cannot override missing transaction facts");
+  await pg.query("UPDATE inventory_listings SET listing_details = listing_details || '{\"listingTransactionType\":\"rent\"}'::jsonb WHERE id = $1", [reviewedId]);
   assert.equal((await approvePropertyReview("owner", "owner", "contact", review.id, [reviewedId], approvalDependencies)).success, true);
   assert.equal((await approvePropertyReview("owner", "owner", "contact", review.id, [reviewedId], approvalDependencies)).success, true);
   assert.equal(providerCalls, beforeApproval + 1, "review retry never sends a second batch");
