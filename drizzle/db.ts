@@ -12,4 +12,9 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
 
+// pg removes failed idle clients before emitting this event.
+pool.on("error", (error: Error & { code?: string }) => {
+  console.warn("[Database] Idle connection lost", { code: error.code });
+});
+
 export const db = drizzle(pool, { schema });
