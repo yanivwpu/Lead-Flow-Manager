@@ -1,4 +1,5 @@
 import path from "node:path";
+import { isCompiledQaStartup } from "./compiledQaStartup";
 import { getTrustedLanguageCountry } from "./languageCountry";
 import { drainHttpGate, trackHttpHandlers, installDrainSignals, runtimeDrain, runScheduledWork } from "./runtimeDrain";
 import { ensureInboundDedupSchema } from "./inboundDedup";
@@ -37,6 +38,8 @@ import { formatHttpAccessLog } from "@shared/safeLogRedaction";
 import { requireAdmin as requireSalesAdmin } from "./adminAuth";
 import { logGhlOAuthRecoveryAllowlistAtStartup } from "./ghlOAuthRecoveryStartup";
 import { logMetaCredentialEncryptionBootDiag } from "./metaCredentialCrypto";
+
+const compiledQaStartup = isCompiledQaStartup();
 
 /** SaaS routes must run on APP_URL host (e.g. app.whachatcrm.com), not www marketing. */
 function isSaaSPathname(pathname: string): boolean {
@@ -414,7 +417,7 @@ app.use((req, res, next) => {
 
   // Initialize BullMQ queue and Bull Board monitoring
   try {
-    if (!isRedisUrlConfigured()) {
+    if (compiledQaStartup || !isRedisUrlConfigured()) {
       throw new Error("REDIS_URL not configured");
     }
     const queue = getQueue();
@@ -480,7 +483,7 @@ app.use((req, res, next) => {
 
     console.log("[Queue] Admin endpoints registered");
   } catch (queueErr) {
-    console.error("[Queue] Failed to initialize queue (Redis may be unavailable):", queueErr);
+    if (!compiledQaStartup) console.error("[Queue] Failed to initialize queue (Redis may be unavailable):", queueErr);
   }
   
   await registerRoutes(httpServer, app);
@@ -519,7 +522,7 @@ app.use((req, res, next) => {
 
   await ensureInboundDedupSchema(); // Fail closed before any worker can consume messages.
   // Background BullMQ worker — only when REDIS_URL is configured (local may omit Redis).
-  if (isRedisUrlConfigured()) {
+  if (!compiledQaStartup && isRedisUrlConfigured()) {
     void runScheduledWork('startup-import', () => import("./worker")
       .then((m) => m.startInboxWorker())
       .catch((err) => {
@@ -528,11 +531,11 @@ app.use((req, res, next) => {
           err instanceof Error ? err.message : String(err),
         );
       }));
-  } else if (process.env.NODE_ENV === "production") {
+  } else if (!compiledQaStartup && process.env.NODE_ENV === "production") {
     console.error(
       "[Worker] REDIS_URL not configured — background worker disabled (unexpected in production)",
     );
-  } else {
+  } else if (!compiledQaStartup) {
     console.warn("[Worker] REDIS_URL not configured — background worker disabled");
   }
 
@@ -541,8 +544,8 @@ app.use((req, res, next) => {
   // Production always starts them. Local Inbox debugging skips unless opted in —
   // REDIS_URL= does not gate these workers.
   const enableOptionalDbWorkers =
-    process.env.NODE_ENV === "production" ||
-    String(process.env.ENABLE_OPTIONAL_DB_WORKERS || "").trim() === "1";
+    !compiledQaStartup && (process.env.NODE_ENV === "production" ||
+    String(process.env.ENABLE_OPTIONAL_DB_WORKERS || "").trim() === "1");
   if (enableOptionalDbWorkers) {
     const { startProspectBulkAnalysisWorker } = await import(
       "./prospectImport/prospectBulkAnalysisWorker"
@@ -553,7 +556,7 @@ app.use((req, res, next) => {
     // so it runs as a leased job rather than inside the scan request.
     const { startKnowledgeScanWorker } = await import("./websiteKnowledge/scanJobWorker");
     startKnowledgeScanWorker();
-  } else {
+  } else if (!compiledQaStartup) {
     console.log(
       "[Workers] Skipping ProspectBulkAnalysis + KnowledgeScan in development (set ENABLE_OPTIONAL_DB_WORKERS=1 to enable).",
     );
@@ -634,65 +637,67 @@ app.use((req, res, next) => {
     console.error('[Dedup] Contact deduplication error (non-fatal):', dedupErr.message);
   }
 
-  // Start notification scheduler
-  startNotificationScheduler();
-  
-  // Start cron jobs (trial check-in emails, Search Console sync, and post-sync SEO analysis).
-  startCronJobs();
+  if (!compiledQaStartup) {
+    // Start notification scheduler
+    startNotificationScheduler();
 
-  // Legacy pilot switches remain independent. Public work requires explicit
-  // merchant enrollment and fresh per-delivery authorization.
-  { // Template worker also reconciles explicit public merchant enrollments.
-    const { startShopifyTemplateReconciliation } = await import("./ecommerce/shopifyTemplateProvisioningRuntime");
-    { const stop = startShopifyTemplateReconciliation(); if (stop) runtimeDrain.register("startShopifyTemplateReconciliation", stop); }
+    // Start cron jobs (trial check-in emails, Search Console sync, and post-sync SEO analysis).
+    startCronJobs();
+
+    // Legacy pilot switches remain independent. Public work requires explicit
+    // merchant enrollment and fresh per-delivery authorization.
+    { // Template worker also reconciles explicit public merchant enrollments.
+      const { startShopifyTemplateReconciliation } = await import("./ecommerce/shopifyTemplateProvisioningRuntime");
+      { const stop = startShopifyTemplateReconciliation(); if (stop) runtimeDrain.register("startShopifyTemplateReconciliation", stop); }
+    }
+    if (process.env.ECOMMERCE_POST_PURCHASE_PREP_ENABLED === 'true') {
+      const { startPostPurchasePreparation } = await import("./ecommerce/postPurchaseRuntime");
+      { const stop = startPostPurchasePreparation(); if (stop) runtimeDrain.register("startPostPurchasePreparation", stop); }
+      const { startPostPurchaseDelivery } = await import("./ecommerce/postPurchaseDeliveryRuntime");
+      { const stop = startPostPurchaseDelivery(); if (stop) runtimeDrain.register("startPostPurchaseDelivery", stop); }
+    }
+    if (process.env.ECOMMERCE_RECOVERY_AUTOPREP_ENABLED === 'true') {
+      const { startCheckoutRecoveryAutoPreparation } = await import("./ecommerce/checkoutRecoveryAutoPreparationRuntime");
+      { const stop = startCheckoutRecoveryAutoPreparation(); if (stop) runtimeDrain.register("startCheckoutRecoveryAutoPreparation", stop); }
+    }
+    if (process.env.ECOMMERCE_RECOVERY_WORKER_ENABLED === 'true') {
+      const { startCheckoutRecoveryRuntime } = await import("./ecommerce/checkoutRecoveryWorkerRuntime");
+      { const stop = startCheckoutRecoveryRuntime(); if (stop) runtimeDrain.register("startCheckoutRecoveryRuntime", stop); }
+    }
+
+    const { startMerchantAutomations } = await import("./ecommerce/merchantRuntime");
+    { const stop = startMerchantAutomations(); if (stop) runtimeDrain.register("startMerchantAutomations", stop); }
+
+    // Approved SEO proposals are claimed durably and can only create review-only GitHub PRs.
+    const { startSeoGithubExecutionWorker } = await import("./seo/githubExecutionService");
+    startSeoGithubExecutionWorker();
+
+    // Dev-only fallback polling for Instagram DMs (when webhooks aren't delivering)
+    startInstagramDevPolling();
+
+    // Start durable flow job worker (handles Wait/delay steps that survive restarts)
+    const { startFlowJobWorker } = await import("./flowJobWorker");
+    startFlowJobWorker();
+
+    // Controlled Prospect Intelligence bulk outreach queue worker
+    try {
+      const { logEmailCryptoBootDiag } = await import("./emailChannel/credentials");
+      logEmailCryptoBootDiag();
+    } catch (err) {
+      console.error("[EmailCryptoBoot] diagnostic failed (non-fatal):", err);
+    }
+
+    const { startProspectOutreachQueueWorker } = await import(
+      "./prospectImport/prospectOutreachQueueWorker"
+    );
+    startProspectOutreachQueueWorker();
+
+    // Prospect website enrichment (Phase 2 — post-approval only)
+    const { startProspectEnrichmentWorker } = await import(
+      "./prospectImport/prospectEnrichmentWorker"
+    );
+    startProspectEnrichmentWorker();
   }
-  if (process.env.ECOMMERCE_POST_PURCHASE_PREP_ENABLED === 'true') {
-    const { startPostPurchasePreparation } = await import("./ecommerce/postPurchaseRuntime");
-    { const stop = startPostPurchasePreparation(); if (stop) runtimeDrain.register("startPostPurchasePreparation", stop); }
-    const { startPostPurchaseDelivery } = await import("./ecommerce/postPurchaseDeliveryRuntime");
-    { const stop = startPostPurchaseDelivery(); if (stop) runtimeDrain.register("startPostPurchaseDelivery", stop); }
-  }
-  if (process.env.ECOMMERCE_RECOVERY_AUTOPREP_ENABLED === 'true') {
-    const { startCheckoutRecoveryAutoPreparation } = await import("./ecommerce/checkoutRecoveryAutoPreparationRuntime");
-    { const stop = startCheckoutRecoveryAutoPreparation(); if (stop) runtimeDrain.register("startCheckoutRecoveryAutoPreparation", stop); }
-  }
-  if (process.env.ECOMMERCE_RECOVERY_WORKER_ENABLED === 'true') {
-    const { startCheckoutRecoveryRuntime } = await import("./ecommerce/checkoutRecoveryWorkerRuntime");
-    { const stop = startCheckoutRecoveryRuntime(); if (stop) runtimeDrain.register("startCheckoutRecoveryRuntime", stop); }
-  }
-
-  const { startMerchantAutomations } = await import("./ecommerce/merchantRuntime");
-  { const stop = startMerchantAutomations(); if (stop) runtimeDrain.register("startMerchantAutomations", stop); }
-
-  // Approved SEO proposals are claimed durably and can only create review-only GitHub PRs.
-  const { startSeoGithubExecutionWorker } = await import("./seo/githubExecutionService");
-  startSeoGithubExecutionWorker();
-
-  // Dev-only fallback polling for Instagram DMs (when webhooks aren't delivering)
-  startInstagramDevPolling();
-
-  // Start durable flow job worker (handles Wait/delay steps that survive restarts)
-  const { startFlowJobWorker } = await import("./flowJobWorker");
-  startFlowJobWorker();
-
-  // Controlled Prospect Intelligence bulk outreach queue worker
-  try {
-    const { logEmailCryptoBootDiag } = await import("./emailChannel/credentials");
-    logEmailCryptoBootDiag();
-  } catch (err) {
-    console.error("[EmailCryptoBoot] diagnostic failed (non-fatal):", err);
-  }
-
-  const { startProspectOutreachQueueWorker } = await import(
-    "./prospectImport/prospectOutreachQueueWorker"
-  );
-  startProspectOutreachQueueWorker();
-
-  // Prospect website enrichment (Phase 2 — post-approval only)
-  const { startProspectEnrichmentWorker } = await import(
-    "./prospectImport/prospectEnrichmentWorker"
-  );
-  startProspectEnrichmentWorker();
 
   // IndexNow: detect new/changed content and submit to search engines on startup.
   // Uses a persisted state snapshot to submit only newly added blog posts and
@@ -700,7 +705,7 @@ app.use((req, res, next) => {
   // (first deploy or ephemeral production filesystem after re-deploy).
   // Runs only in production; in dev the state file persists so only genuine
   // new additions trigger submissions.
-  if (process.env.NODE_ENV === "production") {
+  if (!compiledQaStartup && process.env.NODE_ENV === "production") {
     setTimeout(() => {
       void runScheduledWork("startup-indexnow", async () => {
       try {
@@ -765,6 +770,8 @@ app.use((req, res, next) => {
         "[MarketingDemoCalendly] Register Calendly webhook (invitee.created) on the SAME account/org that owns each sales demo event:",
         `${appUrl || "(set APP_URL env)"}/api/webhooks/calendly/marketing-demo`,
       );
+      if (compiledQaStartup) return;
+
       runStartupGhlCleanup().catch(err => console.error('[GHL Startup Cleanup] Unhandled error:', err));
       void runScheduledWork('startup-import', () => import("./inventory/inventoryDevSeedAudit")
         .then(({ runInventoryDevSeedProductionAudit }) => runInventoryDevSeedProductionAudit())

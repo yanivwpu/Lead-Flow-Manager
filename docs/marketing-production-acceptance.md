@@ -92,6 +92,24 @@ record and proof of the provider outcome.
   If checks disagree, stop before changing the runtime release mode or opening
   the switch.
 
+## Compiled QA smoke testing
+
+Build with `npm run build:staging` and start the reviewed artifact with
+`npm run start:qa`. Verify the isolated database and callback bindings before
+deployment. The command requires `APP_ENV=staging` and
+`MARKETING_SENDS_ENABLED=disabled`. It uses the same compiled assets and HTTP
+security configuration as the normal build. IndexNow, scheduled jobs, outbound
+workers, and startup integration audits are held. Keep provider credentials
+isolated, and remove only the QA application deployment after testing.
+
+Use a separate acceptance window and isolated configuration for live Gmail.
+The compiled smoke profile cannot enable marketing or run Gmail background
+workers. Before requesting a recipient, verify a dedicated test Gmail sender,
+the QA OAuth client and registered callback, the QA credential encryption key,
+and the test Gmail watch and push configuration. Confirm that the test
+recipient and any controlled bounce address have been explicitly authorized
+before enabling the single-recipient acceptance mode in that separate window.
+
 ## Authorized internal Gmail acceptance
 
 Use an isolated production-shaped test environment, a dedicated test sender and
