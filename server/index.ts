@@ -1,3 +1,4 @@
+import { isCompiledQaStartup } from "./compiledQaStartup";
 import { registerShopifyWebhookBodyParser } from "./shopifyWebhookBodyParser";
 import { registerShopifyPrivacyAlertReceiver } from "./shopifyPrivacyAlertEmail";
 import express, { type Request, Response, NextFunction } from "express";
@@ -134,6 +135,8 @@ async function runStartupGhlCleanup() {
     console.error('[GHL Startup Cleanup] Error:', err);
   }
 }
+
+const compiledQaStartup = isCompiledQaStartup();
 
 const app = express();
 const httpServer = createServer(app);
@@ -378,7 +381,7 @@ app.use((req, res, next) => {
   registerChannelAdapters();
 
   // Background BullMQ worker — only when REDIS_URL is configured (local may omit Redis).
-  if (isRedisUrlConfigured()) {
+  if (!compiledQaStartup && isRedisUrlConfigured()) {
     void import("./worker")
       .then((m) => m.startInboxWorker())
       .catch((err) => {
@@ -387,17 +390,17 @@ app.use((req, res, next) => {
           err instanceof Error ? err.message : String(err),
         );
       });
-  } else if (process.env.NODE_ENV === "production") {
+  } else if (!compiledQaStartup && process.env.NODE_ENV === "production") {
     console.error(
       "[Worker] REDIS_URL not configured — background worker disabled (unexpected in production)",
     );
-  } else {
+  } else if (!compiledQaStartup) {
     console.warn("[Worker] REDIS_URL not configured — background worker disabled");
   }
 
   // Initialize BullMQ queue and Bull Board monitoring
   try {
-    if (!isRedisUrlConfigured()) {
+    if (compiledQaStartup || !isRedisUrlConfigured()) {
       throw new Error("REDIS_URL not configured");
     }
     const queue = getQueue();
@@ -463,7 +466,7 @@ app.use((req, res, next) => {
 
     console.log("[Queue] Admin endpoints registered");
   } catch (queueErr) {
-    console.error("[Queue] Failed to initialize queue (Redis may be unavailable):", queueErr);
+    if (!compiledQaStartup) console.error("[Queue] Failed to initialize queue (Redis may be unavailable):", queueErr);
   }
   
   await registerRoutes(httpServer, app);
@@ -498,8 +501,8 @@ app.use((req, res, next) => {
   // Production always starts them. Local Inbox debugging skips unless opted in —
   // REDIS_URL= does not gate these workers.
   const enableOptionalDbWorkers =
-    process.env.NODE_ENV === "production" ||
-    String(process.env.ENABLE_OPTIONAL_DB_WORKERS || "").trim() === "1";
+    !compiledQaStartup && (process.env.NODE_ENV === "production" ||
+    String(process.env.ENABLE_OPTIONAL_DB_WORKERS || "").trim() === "1");
   if (enableOptionalDbWorkers) {
     const { startProspectBulkAnalysisWorker } = await import(
       "./prospectImport/prospectBulkAnalysisWorker"
@@ -510,7 +513,7 @@ app.use((req, res, next) => {
     // so it runs as a leased job rather than inside the scan request.
     const { startKnowledgeScanWorker } = await import("./websiteKnowledge/scanJobWorker");
     startKnowledgeScanWorker();
-  } else {
+  } else if (!compiledQaStartup) {
     console.log(
       "[Workers] Skipping ProspectBulkAnalysis + KnowledgeScan in development (set ENABLE_OPTIONAL_DB_WORKERS=1 to enable).",
     );
@@ -591,41 +594,43 @@ app.use((req, res, next) => {
     console.error('[Dedup] Contact deduplication error (non-fatal):', dedupErr.message);
   }
 
-  // Start notification scheduler
-  startNotificationScheduler();
-  
-  // Start cron jobs (trial check-in emails, Search Console sync, and post-sync SEO analysis).
-  startCronJobs();
+  if (!compiledQaStartup) {
+    // Start notification scheduler
+    startNotificationScheduler();
 
-  // Approved SEO proposals are claimed durably and can only create review-only GitHub PRs.
-  const { startSeoGithubExecutionWorker } = await import("./seo/githubExecutionService");
-  startSeoGithubExecutionWorker();
+    // Start cron jobs (trial check-in emails, Search Console sync, and post-sync SEO analysis).
+    startCronJobs();
 
-  // Dev-only fallback polling for Instagram DMs (when webhooks aren't delivering)
-  startInstagramDevPolling();
+    // Approved SEO proposals are claimed durably and can only create review-only GitHub PRs.
+    const { startSeoGithubExecutionWorker } = await import("./seo/githubExecutionService");
+    startSeoGithubExecutionWorker();
 
-  // Start durable flow job worker (handles Wait/delay steps that survive restarts)
-  const { startFlowJobWorker } = await import("./flowJobWorker");
-  startFlowJobWorker();
+    // Dev-only fallback polling for Instagram DMs (when webhooks aren't delivering)
+    startInstagramDevPolling();
 
-  // Controlled Prospect Intelligence bulk outreach queue worker
-  try {
-    const { logEmailCryptoBootDiag } = await import("./emailChannel/credentials");
-    logEmailCryptoBootDiag();
-  } catch (err) {
-    console.error("[EmailCryptoBoot] diagnostic failed (non-fatal):", err);
+    // Start durable flow job worker (handles Wait/delay steps that survive restarts)
+    const { startFlowJobWorker } = await import("./flowJobWorker");
+    startFlowJobWorker();
+
+    // Controlled Prospect Intelligence bulk outreach queue worker
+    try {
+      const { logEmailCryptoBootDiag } = await import("./emailChannel/credentials");
+      logEmailCryptoBootDiag();
+    } catch (err) {
+      console.error("[EmailCryptoBoot] diagnostic failed (non-fatal):", err);
+    }
+
+    const { startProspectOutreachQueueWorker } = await import(
+      "./prospectImport/prospectOutreachQueueWorker"
+    );
+    startProspectOutreachQueueWorker();
+
+    // Prospect website enrichment (Phase 2 — post-approval only)
+    const { startProspectEnrichmentWorker } = await import(
+      "./prospectImport/prospectEnrichmentWorker"
+    );
+    startProspectEnrichmentWorker();
   }
-
-  const { startProspectOutreachQueueWorker } = await import(
-    "./prospectImport/prospectOutreachQueueWorker"
-  );
-  startProspectOutreachQueueWorker();
-
-  // Prospect website enrichment (Phase 2 — post-approval only)
-  const { startProspectEnrichmentWorker } = await import(
-    "./prospectImport/prospectEnrichmentWorker"
-  );
-  startProspectEnrichmentWorker();
 
   // IndexNow: detect new/changed content and submit to search engines on startup.
   // Uses a persisted state snapshot to submit only newly added blog posts and
@@ -633,7 +638,7 @@ app.use((req, res, next) => {
   // (first deploy or ephemeral production filesystem after re-deploy).
   // Runs only in production; in dev the state file persists so only genuine
   // new additions trigger submissions.
-  if (process.env.NODE_ENV === "production") {
+  if (!compiledQaStartup && process.env.NODE_ENV === "production") {
     setTimeout(async () => {
       try {
         const { detectAndSubmitNewContent } = await import("./indexNow");
@@ -695,6 +700,8 @@ app.use((req, res, next) => {
         "[MarketingDemoCalendly] Register Calendly webhook (invitee.created) on the SAME account/org that owns each sales demo event:",
         `${appUrl || "(set APP_URL env)"}/api/webhooks/calendly/marketing-demo`,
       );
+      if (compiledQaStartup) return;
+
       runStartupGhlCleanup().catch(err => console.error('[GHL Startup Cleanup] Unhandled error:', err));
       import("./inventory/inventoryDevSeedAudit")
         .then(({ runInventoryDevSeedProductionAudit }) => runInventoryDevSeedProductionAudit())
