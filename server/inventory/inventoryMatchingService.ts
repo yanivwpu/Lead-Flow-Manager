@@ -1,6 +1,7 @@
 import { listingHasPoolAttribute, listingHasVerifiedBuyerAmenity, verifiedMustHaveReason } from "@shared/inventory/listingVerifiedMatchReasons";
 import { projectSheetsPublicListing } from "./googleSheetsPublicShare";
 import { buildListingShareUrl } from "@shared/inventory/listingViewUrl";
+import { resolveBuyerAmenities } from "@shared/buyerAmenities";
 import { isInventoryContactEligible } from "./inventoryContactEligibility";
 import type { InventoryListing } from "@shared/schema";
 import type { InventoryMatchesResponse, InventoryMatchResult } from "@shared/inventory/inventoryMatchTypes";
@@ -31,6 +32,7 @@ import {
   auditBuySearchMatchFunnel,
   summarizeExclusionCounts,
   type MatchListingInput,
+  describeVerifiedListingBudget,
 } from "@shared/inventory/inventoryMatchScoring";
 import { loadBuyerPreferenceProfileForSearch, readBuyerPreferenceProfile } from "../buyerPreferenceService";
 import { loadScopedVerifiedBuyerSearch, type VerifiedSearchScope } from "../rgeVerifiedBuyerSearch";
@@ -148,6 +150,27 @@ function listingAddressKey(listing: MatchListingInput): string | null {
 const countryNames = ["en", "es", "he"].map(locale => new Intl.DisplayNames(locale, { type: "region", fallback: "none" }));
 const normalizeLocation = (text: string) => text.normalize("NFKC").trim().toLowerCase();
 
+export type VerifiedMatchEvidence = {
+  poolPreference: "preferred" | "required" | "excluded" | null;
+  poolConditionalBudgetAppliedToSearch: boolean;
+  listings: {
+    position: number;
+    propertyType: "condo" | "house" | "townhouse" | "multi_family" | "land" | null;
+    verifiedPool: boolean;
+    budget: ReturnType<typeof describeVerifiedListingBudget>;
+    passesVerifiedSearchGates: boolean;
+    verifiedDeliveryFacts: boolean;
+  }[];
+};
+
+function suitabilityPropertyType(listing: MatchListingInput): VerifiedMatchEvidence["listings"][number]["propertyType"] {
+  const propertyType = resolveListingPropertyType(listing);
+  switch (propertyType) {
+    case "condo": case "house": case "townhouse": case "multi_family": case "land": return propertyType;
+    default: return null;
+  }
+}
+
 function meetsDeliveryRequirements(
   listing: MatchListingInput,
   criteria: ReturnType<typeof extractBuyerMatchCriteria>,
@@ -233,6 +256,7 @@ export async function findMatchingListingsForContact(
     excludeListingIds?: string[];
     requireShareLinks?: boolean;
     verifiedSearch?: VerifiedSearchScope;
+    onVerifiedMatchEvidence?: (evidence: VerifiedMatchEvidence) => void;
   },
 ): Promise<InventoryMatchesResponse & { httpStatus?: number; buyerMatchingTraceId?: string }> {
   const buyerMatchingTraceId =
@@ -475,6 +499,21 @@ export async function findMatchingListingsForContact(
       }),
     )
   ).filter((m): m is NonNullable<typeof m> => m != null);
+  if (options?.verifiedSearch && options.onVerifiedMatchEvidence) {
+    const rankedById = new Map(ranked.map(match => [match.listingId, match.listing]));
+    options.onVerifiedMatchEvidence({
+      poolPreference: resolveBuyerAmenities(profile).find(amenity => amenity.amenity === "pool")?.mode ?? null,
+      poolConditionalBudgetAppliedToSearch: criteria.conditionalAmenityBudgets?.pool != null,
+      listings: matches.flatMap((match, index) => {
+        const listing = rankedById.get(match.listingId);
+        if (!listing) return [];
+        return [{ position: index + 1, propertyType: suitabilityPropertyType(listing),
+          verifiedPool: listingHasVerifiedBuyerAmenity(listing, "pool"), budget: describeVerifiedListingBudget(listing, criteria),
+          passesVerifiedSearchGates: passesMatchingPoolHardGates(listing, criteria),
+          verifiedDeliveryFacts: meetsDeliveryRequirements(listing, criteria, profile.country?.value ?? undefined) }];
+      }),
+    });
+  }
   const funnel = auditBuySearchMatchFunnel(matchingInputs, criteria, { rankLimit: pageLimit, sampleLimit: 20 });
   const profileSnapshot = buildPersistedProfileSnapshotForDiagnostics(profile, criteria);
 

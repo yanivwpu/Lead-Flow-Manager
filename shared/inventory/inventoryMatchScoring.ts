@@ -436,6 +436,17 @@ function listingBudgetMax(listing: MatchListingInput, criteria: BuyerMatchCriter
   return listingConditionalBudget(listing, criteria)?.[1] ?? criteria.priceMax;
 }
 
+export function describeVerifiedListingBudget(listing: MatchListingInput, criteria: BuyerMatchCriteria) {
+  const price = priceForMatching(listing, criteria);
+  if (price == null) return "unverified";
+  if (criteria.priceMin != null && price < criteria.priceMin) return "outside_verified_budget";
+  if (criteria.priceMax == null) return "no_verified_ceiling";
+  if (price <= criteria.priceMax) return "standard_budget";
+  const conditional = listingConditionalBudget(listing, criteria);
+  if (!conditional || price > conditional[1]) return "outside_verified_budget";
+  return conditional[0] === "pool" ? "pool_conditional_budget" : "other_conditional_budget";
+}
+
 function listingAmenityExclusion(listing: MatchListingInput, criteria: BuyerMatchCriteria) {
   const missing = criteria.requiredAmenities.find(amenity => !listingHasVerifiedBuyerAmenity(listing, amenity));
   if (missing) return `missing ${buyerAmenityLabels[missing].en}`;

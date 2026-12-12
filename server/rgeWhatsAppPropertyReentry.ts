@@ -9,6 +9,7 @@ import { aiProvider } from "./aiProvider";
 import { callRgeModel, validateRgeModelOutput } from "./rgeModelValidation";
 import { loadBuyerPreferenceProfileForSearch } from "./buyerPreferenceService";
 import { verifiedPropertySearchForReentry, type ReentrySearchCheck } from "./rgeWhatsAppPreferenceMemory";
+import type { VerifiedMatchEvidence } from "./inventory/inventoryMatchingService";
 
 export type PropertyReentryTrace = (event:
   | { stage: "routing"; classification: string; route: "ordinary" | "reentry" | "no_anchor" | "inventory_disabled"; anchor: boolean; propertyAutoSend: boolean }
@@ -17,6 +18,7 @@ export type PropertyReentryTrace = (event:
   | { stage: "contact_eligibility"; outcome: "eligible" | "held" }
   | { stage: "reentry_intent"; model: string; attempts: number; outcome: "accepted" | "declined" | "invalid_output" | "provider_error"; reason?: string }
   | { stage: "matching"; outcome: "completed" | "unavailable"; eligible?: boolean; reason?: string | null; matchCount: number; recommendationCount: number; propertyAutoSend: boolean }
+  | ({ stage: "listing_suitability" } & VerifiedMatchEvidence)
   | { stage: "proposed_response"; outcome: "approval_status" | "automatic_recommendation" | "clarification"; safeCopy?: string }
   | { stage: "send_fence"; outcome: "passed" | "held" | "historical_only"; reason?: string }
 ) => void;

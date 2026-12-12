@@ -14,6 +14,8 @@ The fixture and configured-model choices exercise both approval modes in a tempo
 
 ## Recorded incident audit
 
+For a re-entry preview, the `listing_suitability` trace reports pool preference mode, whether the verified search includes a conditional pool budget, and one row per proposed result. Each row reports the normalized property type, verified pool status, budget band, matching gate result and delivery fact checks. The trace omits listing IDs, addresses, prices and links. A result within the standard budget may still lack a preferred pool. A result relying on the higher pool budget must have a verified pool.
+
 Choose **Recorded incident audit** and enter the RGE timer job ID. The audit checks the QA Railway IDs, database identity, tenant and job ownership, and PostgreSQL read-only mode. It returns a status, anchor rejection, bounded counts, and prior outbound metadata presence. An audit never calls the model. Archived records use stored rows as of the inbound and the current conversation epoch. The report marks that distinction because historical generation epochs and equal-timestamp ordering can limit reconstruction.
 
 For inferred property type and financing, the audit reports whether each field has a source message, whether the source is a tenant- and conversation-scoped customer inbound, and whether the stored evidence or a corresponding language signal appears. These are provenance checks only. A textual signal can be a mention, a correction, a rejected option, or a generic reference and does not verify a preference by itself.

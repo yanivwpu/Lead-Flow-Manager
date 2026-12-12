@@ -1269,6 +1269,7 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
             country: saved("United States", "United States"), priceMax: saved(850_000, "USD 850,000"),
             budgetCurrency: saved("USD", "USD 850,000"), bedsMin: saved(3, "3 bedrooms"),
             propertyTypes: saved(["house"], "house"), preferredAmenities: saved(["pool"], "preferably with a pool"),
+            conditionalBudgets: saved([{ maximum: 900_000, currency: "USD", period: null, condition: "if it has a pool" }], "if it has a pool"),
           })]);
           for (let index = 0; index < 40; index++) {
             await writePersistedMessage({ ...inbound, id: `archived-${index}`, content: index === 0 ? route.originalSearch : route.recall,
@@ -1384,6 +1385,11 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
           if (!auto) assert.match(preview.draft, route.review, "legacy_reentry_truthful_pending_review");
           assert.ok(trace.some(event => event.stage === "reentry_intent" && event.outcome === "accepted"));
           assert.ok(trace.some(event => event.stage === "matching" && event.recommendationCount === 1));
+          assert.deepEqual(trace.find(event => event.stage === "listing_suitability"), {
+            stage: "listing_suitability", poolPreference: "preferred", poolConditionalBudgetAppliedToSearch: true,
+            listings: [{ position: 1, propertyType: "house", verifiedPool: false, budget: "standard_budget",
+              passesVerifiedSearchGates: true, verifiedDeliveryFacts: true }],
+          });
           const check = trace.find(event => event.stage === "saved_search");
           assert.equal(check?.outcome, "eligible");
           assert.deepEqual(check?.excludedFields.map(field => [field.field, field.reason]).sort(),
@@ -1451,6 +1457,10 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
             outboundId = `${route.locale}-approval`;
             assert.ok((await approvePropertyReview("owner", "owner", "contact", latestReview?.id,
               [listingId], approvalDependencies)).success);
+            const afterApproval = providerCalls;
+            await approvePropertyReview("owner", "owner", "contact", latestReview?.id, [listingId], approvalDependencies)
+              .catch(error => assert.match(String(error), /property_review_expired|properties_already_shared|idempotency_mismatch/u));
+            assert.equal(providerCalls, afterApproval, "approving the same review twice dispatches at most once");
             delivery = (await timedHistory()).at(-1)!;
           }
           assert.equal((delivery.generationMeta as { propertyDeliveryMode: string }).propertyDeliveryMode, auto ? "auto" : "approved");

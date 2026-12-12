@@ -1010,6 +1010,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
         const matchOptions = { includeSheets: true, requireCurrentInventory: true, limit: 3, excludeListingIds };
         const matches = await matchProperties(turn.contactId, job.userId, {
           ...matchOptions, requireShareLinks: auto, verifiedSearch,
+          onVerifiedMatchEvidence: trace && (evidence => trace({ stage: "listing_suitability", ...evidence })),
         }).catch(() => undefined);
         const latest = await load();
         if (!latest.inbound || latest.inbound.content !== inboundText ||

@@ -6,7 +6,7 @@ import { storage } from "../server/storage";
 import { resolveBuyerAmenities, resolveBuyerAmenityBudgets } from "../shared/buyerAmenities";
 import { buildBuyerPreferenceAiContext } from "../shared/buyerPreferenceDisplay";
 import { emptyBuyerPreferenceProfile } from "../shared/buyerPreferenceSchema";
-import { extractBuyerMatchCriteria, getListingExclusionReason, scoreListingAgainstCriteria, type MatchListingInput } from "../shared/inventory/inventoryMatchScoring";
+import { describeVerifiedListingBudget, extractBuyerMatchCriteria, getListingExclusionReason, scoreListingAgainstCriteria, type MatchListingInput } from "../shared/inventory/inventoryMatchScoring";
 import type { Contact, Message } from "../shared/schema";
 
 const old = new Date("2026-11-01T12:00:00Z");
@@ -84,6 +84,9 @@ for (const language of languages) {
     assert.equal(getListingExclusionReason({ ...wet, listingDetails: { waterfront: true } }, criteria), "deal-breaker: waterfront");
     assert.ok(scoreListingAgainstCriteria({ ...wet, priceCents: 89_000_000 }, criteria)?.reasons.includes("Within conditional budget with a verified pool"));
     assert.equal(getListingExclusionReason({ ...dry, priceCents: 89_000_000, description: "Room for a future pool" }, criteria), "over budget");
+    assert.equal(describeVerifiedListingBudget({ ...dry, priceCents: 84_000_000 }, criteria), "standard_budget");
+    assert.equal(describeVerifiedListingBudget({ ...wet, priceCents: 89_000_000 }, criteria), "pool_conditional_budget");
+    assert.equal(describeVerifiedListingBudget({ ...dry, priceCents: 89_000_000, description: "Room for a future pool" }, criteria), "outside_verified_budget");
   });
 }
 
