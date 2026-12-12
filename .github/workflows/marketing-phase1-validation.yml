@@ -20,6 +20,7 @@ jobs:
       - run: npm ci --include=dev
       - run: |
           if [ -f tests/marketing-compliance-locales.test.ts ]; then node --import tsx tests/marketing-compliance-locales.test.ts; fi
+          node --import tsx --test tests/compiled-qa-startup.test.ts
           node --import tsx tests/marketing-compliance.test.ts
           node --import tsx tests/marketing-compliance-db.test.ts
           node --import tsx tests/marketing-send-boundary.test.ts
