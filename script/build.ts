@@ -52,7 +52,11 @@ async function buildAll() {
   ];
   const externals = allDeps.filter((dep) => !allowlist.includes(dep));
   const qa = rgeQaRevision(revision) && isRgeQaRailwayService();
-  const qaDefine = { "process.env.RGE_QA_RUNNER_REVISION": JSON.stringify(qa ? revision : "") };
+  const qaDefine = {
+    "process.env.RGE_QA_RUNNER_REVISION": JSON.stringify(qa ? revision : ""),
+    // This QA build can install the runner before live re-entry is approved.
+    "process.env.RGE_QA_REENTRY_PREVIEW_ONLY": JSON.stringify(qa ? "1" : ""),
+  };
 
   await esbuild({
     entryPoints: ["server/index.ts"],
@@ -146,6 +150,7 @@ async function buildAll() {
     outfile: "dist/worker.cjs",
     define: {
       "process.env.NODE_ENV": '"production"',
+      ...qaDefine,
     },
     minify: true,
     external: externals,

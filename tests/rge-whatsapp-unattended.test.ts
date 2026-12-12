@@ -1324,11 +1324,36 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
           assert.equal(rejection, "missing_housing_context");
           assert.ok(lastJob);
           type ReentryPreview = Parameters<Parameters<typeof previewRgeWhatsAppReentry>[1]>[0];
+          type ReentryTrace = Parameters<NonNullable<NonNullable<Parameters<typeof previewRgeWhatsAppReentry>[2]>["trace"]>>[0];
           const previewResults: ReentryPreview[] = [];
+          const trace: ReentryTrace[] = [];
           const profileBeforePreview = await readProfile();
           const beforePreview = providerCalls;
+          const runPreview = async (historicalRows?: Message[]) => {
+            trace.length = 0;
+            previewResults.length = 0;
+            await previewRgeWhatsAppReentry(lastJob!, result => previewResults.push(result),
+              { historicalRows, trace: event => trace.push(event) });
+          };
+          if (route.locale === "en" && !auto) {
+            await runPreview();
+            assert.deepEqual(previewResults[0], { outcome: "held", reason: "unverified_intent" });
+            assert.ok(trace.some(event => event.stage === "reentry_intent" && event.outcome === "declined"));
+            assert.ok(!trace.some(event => event.stage === "matching"));
+
+            // A stored profile can contain ranking signals deliberately excluded from verified memory.
+            const inferred = { ...profileBeforePreview, parking: { ...saved(true, ""), source: "inferred" } };
+            await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(inferred)]);
+            await runPreview();
+            assert.deepEqual(previewResults[0], { outcome: "held", reason: "unverified_intent" });
+            const check = trace.find(event => event.stage === "saved_search");
+            assert.equal(check?.outcome, "matching_criteria_differ");
+            assert.ok(check?.excludedFields.some(field => field.field === "parking" && field.reason === "inferred"));
+            assert.ok(!trace.some(event => event.stage === "reentry_intent" || event.stage === "matching"));
+            await pg.query("UPDATE contacts SET buyer_preference_profile = $1::jsonb", [JSON.stringify(profileBeforePreview)]);
+          }
           allowLegacyReentry = true;
-          await previewRgeWhatsAppReentry(lastJob, result => previewResults.push(result));
+          await runPreview();
           allowLegacyReentry = false;
           const [preview] = previewResults;
           assert.equal(preview?.outcome, "ready", `legacy_reentry_reaches_delivery_fence:${route.locale}:${auto}:${preview?.outcome === "held" ? preview.reason : "unknown"}`);
@@ -1336,6 +1361,24 @@ test("the provider fence ignores only the current RGE attempt's own pending row"
           assert.deepEqual(preview.propertyReview, { status: auto ? "automatic_dispatch" : "pending_approval", listingCount: 1 }, "legacy_reentry_review_mode");
           assert.equal(/https?:\/\//u.test(preview.draft), auto, "legacy_reentry_listing_disclosure");
           if (!auto) assert.match(preview.draft, route.review, "legacy_reentry_truthful_pending_review");
+          assert.ok(trace.some(event => event.stage === "reentry_intent" && event.outcome === "accepted"));
+          assert.ok(trace.some(event => event.stage === "matching" && event.recommendationCount === 1));
+          const proposed = trace.find(event => event.stage === "proposed_response");
+          assert.equal(proposed?.safeCopy, auto ? undefined : preview.draft, "only the unpersonalized approval copy can leave the runner");
+          assert.ok(trace.some(event => event.stage === "send_fence" && event.outcome === "passed"));
+          if (route.locale === "en" && !auto) {
+            const originalWindow = conversation.windowExpiresAt;
+            conversation.windowExpiresAt = new Date(Date.now() - 60_000);
+            await runPreview();
+            assert.deepEqual(previewResults[0], { outcome: "held", reason: "whatsapp_window_closed" });
+            allowLegacyReentry = true;
+            await runPreview(historyBeforeRecall);
+            allowLegacyReentry = false;
+            assert.equal(previewResults[0]?.outcome, "historical_plan");
+            assert.ok(trace.some(event => event.stage === "send_fence" && event.outcome === "historical_only"));
+            assert.ok(!trace.some(event => event.stage === "send_fence" && event.outcome === "passed"));
+            conversation.windowExpiresAt = originalWindow;
+          }
           assert.deepEqual(await timedHistory(), historyBeforeRecall, "legacy_reentry_keeps_persisted_history");
           assert.deepEqual(await readProfile(), profileBeforePreview, "legacy_reentry_keeps_saved_preferences");
           assert.equal(providerCalls, beforePreview, "legacy_reentry_never_dispatches_in_preview");

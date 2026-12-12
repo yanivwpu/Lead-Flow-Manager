@@ -61,18 +61,22 @@ export function useSavedHousingPreferences(
   return { ...context, criteria };
 }
 
-function verifiedSavedHousing(contact: Contact, inbound: Message, inquiry: string, epoch: number, profile: BuyerPreferenceProfile) {
+type SavedSearchFieldRejection = "inferred" | "newer_than_inbound" | "other_conversation" | "fair_housing";
+
+function verifiedSavedHousing(contact: Contact, inbound: Message, inquiry: string, epoch: number, profile: BuyerPreferenceProfile,
+  onExcluded?: (key: string, reason: SavedSearchFieldRejection) => void) {
   if (inbound.userId !== contact.userId || inbound.contactId !== contact.id || !inbound.createdAt ||
       !canInterpretHousingContinuation(inquiry) || fairHousingConcern(inquiry)) return;
   const at = inbound.createdAt.getTime();
   const verified = emptyBuyerPreferenceProfile();
   for (const key of Object.keys(buyerPreferenceExtractionPatchSchema.shape) as (keyof BuyerPreferenceExtractionPatch)[]) {
     const field = profile[key];
-    if (field && field.source !== "inferred" && Date.parse(field.updatedAt) <= at &&
-        (!field.conversationId || field.conversationId === inbound.conversationId) &&
-        !fairHousingConcern(JSON.stringify(field.value))) {
-      Object.assign(verified, { [key]: field });
-    }
+    if (!field) continue;
+    const reason = field.source === "inferred" ? "inferred" : !(Date.parse(field.updatedAt) <= at) ? "newer_than_inbound" :
+      field.conversationId && field.conversationId !== inbound.conversationId ? "other_conversation" :
+      fairHousingConcern(JSON.stringify(field.value)) ? "fair_housing" : undefined;
+    if (reason) onExcluded?.(key, reason);
+    else Object.assign(verified, { [key]: field });
   }
   const intent = verified.transactionIntent?.value;
   const kind = intent === "buy" ? "buyer" : intent === "rent" ? "rental" : "housing_search";
@@ -82,11 +86,28 @@ function verifiedSavedHousing(contact: Contact, inbound: Message, inquiry: strin
 }
 
 /** Read-only re-entry may use the normal matcher only when its stored criteria agree with the verified snapshot. */
+export type ReentrySearchCheck = {
+  outcome: "eligible" | "invalid_scope" | "missing_verified_transaction" | "missing_verified_geography" | "matching_criteria_differ";
+  excludedFields: { field: string; reason: SavedSearchFieldRejection }[];
+  differingMatchFields: string[];
+};
+
 export function verifiedPropertySearchForReentry(contact: Contact, inbound: Message, inquiry: string, epoch: number,
-  profile: BuyerPreferenceProfile) {
-  const snapshot = verifiedSavedHousing(contact, inbound, inquiry, epoch, profile);
-  if (!snapshot || !["buyer", "rental"].includes(snapshot.context.kind) || !snapshot.context.criteria.geography ||
-      JSON.stringify(extractBuyerMatchCriteria(profile)) !== JSON.stringify(extractBuyerMatchCriteria(snapshot.verified))) return;
+  profile: BuyerPreferenceProfile, report?: (check: ReentrySearchCheck) => void) {
+  const excludedFields: ReentrySearchCheck["excludedFields"] = [];
+  const snapshot = verifiedSavedHousing(contact, inbound, inquiry, epoch, profile,
+    report && ((field, reason) => excludedFields.push({ field, reason })));
+  const finish = (outcome: ReentrySearchCheck["outcome"], differingMatchFields: string[] = []) => {
+    report?.({ outcome, excludedFields, differingMatchFields });
+  };
+  if (!snapshot) return finish("invalid_scope");
+  if (!["buyer", "rental"].includes(snapshot.context.kind)) return finish("missing_verified_transaction");
+  if (!snapshot.context.criteria.geography) return finish("missing_verified_geography");
+  const stored = extractBuyerMatchCriteria(profile);
+  const verified = extractBuyerMatchCriteria(snapshot.verified);
+  if (JSON.stringify(stored) !== JSON.stringify(verified)) return finish("matching_criteria_differ",
+    report ? (Object.keys(stored) as (keyof typeof stored)[]).filter(field => JSON.stringify(stored[field]) !== JSON.stringify(verified[field])) : []);
+  finish("eligible");
   return snapshot.context;
 }
 

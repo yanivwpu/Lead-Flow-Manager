@@ -15,24 +15,31 @@ const config = z.object({ revision: z.string().refine(rgeQaRevision),
   jobId: z.string().refine(rgeQaJobId).optional() }).strict();
 const buildRevision = process.env.RGE_QA_RUNNER_REVISION;
 
-function ownerOnly(req: Request, res: Response, next: () => void) {
+function authorizedOwner(req: Request, res: Response, next: () => void) {
   res.setHeader("Cache-Control", "no-store");
-  if (!req.user || req.user.id !== rgeQaOwner || inboxWorkspaceId(req) !== rgeQaOwner ||
-      !isEmailVerified(req.user) || req.user.deletionRequestedAt) return res.sendStatus(404);
+  if (!req.user) return res.sendStatus(401);
+  if (req.user.id !== rgeQaOwner || !isEmailVerified(req.user) || req.user.deletionRequestedAt) return res.sendStatus(404);
+  next();
+}
+
+function ownerWorkspace(req: Request, res: Response, next: () => void) {
+  if (inboxWorkspaceId(req) !== rgeQaOwner || req.inboxWorkspace?.role !== "owner") return res.sendStatus(404);
   next();
 }
 
 export function registerRgeQaValidation(app: Express) {
   if (!isDedicatedRgeQa() || !rgeQaRevision(buildRevision) || buildRevision !== process.env.RAILWAY_GIT_COMMIT_SHA) return;
-  const guards = [inboxContentReadLimiter, requireInboxWorkspace, ownerOnly];
+  const guards = [inboxContentReadLimiter, authorizedOwner, requireInboxWorkspace, ownerWorkspace];
   const runs = new Map<string, { id: string; revision: string; kind: string; status: string; report?: object }>();
   const dist = resolve("dist");
 
   app.get("/qa/rge-validation", ...guards, (_req, res) => {
+    const previewOnly = process.env.RGE_QA_REENTRY_PREVIEW_ONLY === "1";
     res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
     res.type("html").send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RGE QA validation</title>
       <style>body{font:16px system-ui;max-width:56rem;margin:3rem auto;padding:0 1rem}form,label{display:grid;gap:.8rem;margin-bottom:1rem}input,select,button{font:inherit;padding:.55rem}button{justify-self:start}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f5f6;padding:1rem}</style>
-      <h1>RGE QA validation</h1><p>WhatsApp delivery is disabled. Each run uses the revision shown below.</p>
+      <h1>RGE QA validation</h1><p>WhatsApp delivery is disabled in this runner. Each run uses the revision shown below.</p>
+      ${previewOnly ? "<p>Verified re-entry is available for previews only in this build.</p>" : ""}
       <form><label>Revision<input name="revision" value="${buildRevision}" readonly></label><label>Check<select name="kind">
       <option value="audit">Recorded incident audit</option><option value="preview">Recorded incident worker preview</option>
       <option value="journeys">Multilingual journeys with fixture model</option><option value="configured_journeys">Multilingual journeys with configured model</option>

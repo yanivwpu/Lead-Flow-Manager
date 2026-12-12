@@ -8,7 +8,18 @@ import { recoverDeliveredPropertyReaction } from "./rgePropertyReaction";
 import { aiProvider } from "./aiProvider";
 import { callRgeModel, validateRgeModelOutput } from "./rgeModelValidation";
 import { loadBuyerPreferenceProfileForSearch } from "./buyerPreferenceService";
-import { verifiedPropertySearchForReentry } from "./rgeWhatsAppPreferenceMemory";
+import { verifiedPropertySearchForReentry, type ReentrySearchCheck } from "./rgeWhatsAppPreferenceMemory";
+
+export type PropertyReentryTrace = (event:
+  | { stage: "routing"; classification: string; route: "ordinary" | "reentry" | "no_anchor" | "inventory_disabled"; anchor: boolean; propertyAutoSend: boolean }
+  | { stage: "request"; outcome: "eligible" | "non_ai_outbound" | "request_scope_rejected" }
+  | ({ stage: "saved_search" } & ReentrySearchCheck)
+  | { stage: "contact_eligibility"; outcome: "eligible" | "held" }
+  | { stage: "reentry_intent"; model: string; outcome: "accepted" | "declined" | "invalid_output" | "provider_error"; reason?: string }
+  | { stage: "matching"; outcome: "completed" | "unavailable"; eligible?: boolean; reason?: string | null; matchCount: number; recommendationCount: number; propertyAutoSend: boolean }
+  | { stage: "proposed_response"; outcome: "approval_status" | "automatic_recommendation" | "clarification"; safeCopy?: string }
+  | { stage: "send_fence"; outcome: "passed" | "held" | "historical_only"; reason?: string }
+) => void;
 
 // Admit explicit subject words and references to an established search for interpretation.
 // These signals alone grant no authority to access preferences or send a reply.
@@ -27,12 +38,17 @@ export function isPropertyReentryCandidate(inquiry: string) {
   return searchSubject.test(inquiry) || (options.test(inquiry) && relevance.test(inquiry));
 }
 
-export async function resolvePropertyReentrySnapshot(contact: Contact, inbound: Message, rows: Message[], epoch: number) {
+export async function resolvePropertyReentrySnapshot(contact: Contact, inbound: Message, rows: Message[], epoch: number,
+  trace?: PropertyReentryTrace) {
   const latestOutbound = [...rows].reverse().find(row => row.direction === "outbound" && row.status !== "failed");
   const inquiry = customerAuthoredText(inbound.content);
-  if ((latestOutbound && latestOutbound.generatedBy !== "ai_brain") || !isPropertyReentryCandidate(inquiry)) return;
+  const outcome = latestOutbound && latestOutbound.generatedBy !== "ai_brain" ? "non_ai_outbound" :
+    !isPropertyReentryCandidate(inquiry) ? "request_scope_rejected" : "eligible";
+  trace?.({ stage: "request", outcome });
+  if (outcome !== "eligible") return;
   const profile = await loadBuyerPreferenceProfileForSearch(contact);
-  const context = verifiedPropertySearchForReentry(contact, inbound, inquiry, epoch, profile);
+  const context = verifiedPropertySearchForReentry(contact, inbound, inquiry, epoch, profile,
+    trace && (result => trace({ stage: "saved_search", ...result })));
   if (context) return { context, profile };
 }
 

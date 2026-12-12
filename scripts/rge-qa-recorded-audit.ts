@@ -1,5 +1,6 @@
 // Run with the existing QA service identity. Keep recorded customer text in QA.
 import type { Message } from "../shared/schema";
+import type { PropertyReentryTrace } from "../server/rgeWhatsAppPropertyReentry";
 import { isDedicatedRgeQa, rgeQaJobId, rgeQaOwner as workspace, rgeQaRevision } from "../server/rgeQaEnvironment";
 
 const print = console.log.bind(console);
@@ -10,6 +11,7 @@ async function audit(jobId: string, requestedRevision: string, mode: string) {
   if (!isDedicatedRgeQa(env)) return { result: "blocked", reason: "wrong_qa_runtime" };
   const candidate = process.env.RGE_QA_RUNNER_REVISION;
   if (!rgeQaRevision(candidate) || requestedRevision !== candidate) return { result: "blocked", reason: "revision_mismatch" };
+  if (!["audit", "preview", "provider"].includes(mode)) return { result: "blocked", reason: "unknown_mode" };
   if (mode === "provider") {
     const { resolveOpenAiApiKey } = await import("../shared/openaiApiKey");
     const { aiProvider } = await import("../server/aiProvider");
@@ -66,45 +68,38 @@ async function audit(jobId: string, requestedRevision: string, mode: string) {
   const unanswered = history.slice(lastOutbound ? history.indexOf(lastOutbound) + 1 : 0, -1);
   const normalized = (row: Message) => customerAuthoredText(row.content).normalize("NFKC").toLowerCase().trim();
   const meta = lastOutbound?.generationMeta as { source?: string; housingContext?: unknown } | undefined;
-  let replay: { outcome: string; reason?: string; propertyReview?: { status: string; listingCount: number } } | undefined;
-  let recordedEligibility: { result: string; reason?: string; currentMatchCount?: number } | undefined;
+  type TraceEvent = Parameters<PropertyReentryTrace>[0];
+  type Replay = { outcome: string; reason?: string; propertyReview?: { status: string; listingCount: number };
+    modelCalls: number; trace: TraceEvent[] };
+  let replay: Replay | undefined;
+  let historicalReplay: Replay | undefined;
   if (mode === "preview") {
     const { previewRgeWhatsAppReentry } = await import("../server/rgeWhatsAppAutoReply");
-    const currentReports: NonNullable<typeof replay>[] = [];
-    await previewRgeWhatsAppReentry(job, report => {
-      currentReports.push(report.outcome === "ready" ? { outcome: report.outcome, propertyReview: report.propertyReview } : report);
-    });
-    replay = currentReports[0];
+    const run = async (historicalRows?: Message[]): Promise<Replay> => {
+      const trace: TraceEvent[] = [];
+      let result: Omit<Replay, "modelCalls" | "trace"> | undefined;
+      await previewRgeWhatsAppReentry(job, report => {
+        result = report.outcome === "held" ? { outcome: report.outcome, reason: safeReason(report.reason) ?? "preview_held" } :
+          { outcome: report.outcome, propertyReview: report.propertyReview };
+      }, { historicalRows, trace: event => trace.push(event) });
+      return { ...(result ?? { outcome: "held", reason: "preview_report_missing" }), trace,
+        modelCalls: trace.filter(event => event.stage === "reentry_intent").length };
+    };
+    replay = await run();
     if (!anchor && replay?.outcome === "held" && ["whatsapp_window_closed", "turn_superseded"].includes(replay.reason ?? "")) {
-      // Keep the real, current send fence intact. Separately inspect the older turn with its own persisted history.
-      const { resolveHousingConversation } = await import("../server/rgeWhatsAppConversation");
-      const { resolvePropertyReentrySnapshot, interpretPropertyReentry } = await import("../server/rgeWhatsAppPropertyReentry");
-      const { isInventoryContactEligible } = await import("../server/inventory/inventoryContactEligibility");
-      const { replayWithoutProviderAlerts } = await import("../server/rgeModelValidation");
-      const { findMatchingListingsForContact } = await import("../server/inventory/inventoryMatchingService");
-      const snapshot = resolveHousingConversation(history, epoch).classification.kind === "unverified_intent" &&
-        await resolvePropertyReentrySnapshot(contact, inbound, history, epoch);
-      if (snapshot && await isInventoryContactEligible(contact, snapshot.profile)) {
-        const action = await replayWithoutProviderAlerts(() => interpretPropertyReentry(customerAuthoredText(inbound.content)));
-        if (action.accepted) {
-          const matches = await findMatchingListingsForContact(contact.id, workspace, { includeSheets: true, requireCurrentInventory: true, limit: 3 });
-          recordedEligibility = { result: "eligible", currentMatchCount: matches.matches.length };
-        } else {
-          recordedEligibility = { result: "held", reason: action.provider?.reason ?? action.failure ?? "classifier_declined" };
-        }
-      } else {
-        recordedEligibility = { result: "held", reason: "verified_search_unavailable" };
-      }
+      // The current result preserves the live window. A separate read-only plan uses the stored rows as of the inbound.
+      historicalReplay = await run(history);
     }
   }
-  return { result: "inspected", candidate, activeRevision: env.RAILWAY_GIT_COMMIT_SHA ?? null, readOnly: true, deliveryDisabled: true,
+  const result = mode === "preview" ? replay?.outcome === "ready" ? "passed" : "held" : "inspected";
+  return { result, candidate, activeRevision: env.RAILWAY_GIT_COMMIT_SHA ?? null, readOnly: true, deliveryDisabled: true,
     jobId, inboundId: inbound.id, job: { status: safeReason(job.status), reason: safeReason(job.lastError) }, historyCount: history.length,
     historySource: currentTurn ? "current_worker_query" : "stored_as_of_inbound", epochSource: "current_conversation",
     anchorId: anchor?.reply.id ?? null, rejection, unansweredBeforeInbound: unanswered.length,
     identicalUnanswered: unanswered.filter(row => row.direction === "inbound" && normalized(row) === normalized(inbound)).length,
     lastOutbound: lastOutbound && { id: lastOutbound.id, status: lastOutbound.status, origin: lastOutbound.generatedBy,
       source: safeReason(meta?.source), hasHousingContext: Boolean(meta?.housingContext),
-      ageMsAtInbound: inbound.createdAt!.getTime() - lastOutbound.createdAt!.getTime() }, replay, recordedEligibility,
+      ageMsAtInbound: inbound.createdAt!.getTime() - lastOutbound.createdAt!.getTime() }, replay, historicalReplay,
   };
 }
 
