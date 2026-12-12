@@ -4,12 +4,17 @@ import { Pool } from "pg";
 
 let locks: Pool | undefined;
 function lockPool() {
-  return (locks ||= new Pool({
+  if (locks) return locks;
+  locks = new Pool({
     connectionString: inboxSessionDatabaseUrl(),
     max: 4,
     connectionTimeoutMillis: 3000,
     idleTimeoutMillis: 10000,
-  }));
+  });
+  locks.on("error", (error: Error & { code?: string }) => {
+    console.warn("[Inbox] Idle dispatch lock connection lost", { code: error.code });
+  });
+  return locks;
 }
 const held = new AsyncLocalStorage<{ key: string; alive: boolean }>();
 export class InboxCoordinationError extends Error {
