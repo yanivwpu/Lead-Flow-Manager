@@ -174,9 +174,14 @@ export function addMarketingFooter(input: { text: string; html?: string | null; 
   const u = new URL(input.url);
   if (u.protocol !== "https:" || u.username || u.password) throw new Error("Unsafe unsubscribe URL");
   const e = escapeMarketingHtml;
+  const footerTextStyle = "font-family:Arial,sans-serif;font-size:12px;font-weight:normal;line-height:18px;";
+  const footer = `<footer><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+<tr><td dir="auto" style="${footerTextStyle}color:#475569;padding:12px 0 0;">${e(input.brand)}<br>${e(input.address).replace(/\n/g, "<br>")}</td></tr>
+<tr><td dir="auto" style="${footerTextStyle}padding:4px 0 0;"><a href="${e(input.url)}" style="${footerTextStyle}color:#1d4ed8;text-decoration:underline;">Unsubscribe from marketing emails</a></td></tr>
+</table></footer>`;
   return {
     text: `${input.text}\n\n${input.brand}\n${input.address}\nUnsubscribe: ${input.url}`,
-    html: `${input.html || `<div>${e(input.text).replace(/\n/g, "<br>")}</div>`}<footer><p dir="auto" style="font-size:13px;line-height:1.5;color:#475569">${e(input.brand)}<br>${e(input.address).replace(/\n/g, "<br>")}</p><p><a href="${e(input.url)}">Unsubscribe from marketing emails</a></p></footer>`,
+    html: `${input.html || `<div>${e(input.text).replace(/\n/g, "<br>")}</div>`}${footer}`,
   };
 }
 
