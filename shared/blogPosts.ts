@@ -28,6 +28,16 @@ export interface BlogPostMeta {
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    slug: "conversational-crm-small-business-2027",
+    title: "Conversational CRM in 2027: A Practical Guide for Small Businesses",
+    excerpt: "Learn how to connect customer conversations, AI assistance, shared ownership and follow-up in a practical 30-day CRM plan for small teams.",
+    category: "Guides",
+    readTime: "7 min read",
+    date: "2026-12-13",
+    seoTitle: "Conversational CRM for Small Businesses in 2027",
+    keywords: "conversational CRM, small business CRM, unified inbox, AI CRM, customer messaging, CRM automation, lead follow-up",
+  },
+  {
     slug: "shopify-whatsapp-conversational-commerce",
     title: "Beyond Abandoned Carts: How Shopify Merchants Can Turn Conversations Into Sales",
     excerpt: "A practical Shopify WhatsApp guide to product questions, abandoned checkout recovery, order updates, consent and customer retention.",
