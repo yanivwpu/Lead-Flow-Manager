@@ -1,6 +1,7 @@
 import { workspaceMarketingConfigured } from "./platformRelease";
 import { requireProspectImportAccess } from "../routes/prospectImportAccess";
 import express, { type Express, type Request } from "express";
+import multer from "multer";
 import { sql } from "drizzle-orm";
 import { db } from "../../drizzle/db";
 import { readOptOutToken, normalizeMarketingEmail, normalizeMarketingPhone, normalizeStoredMarketingPhone, issueOptOutToken, addMarketingFooter, marketingPublicOrigin } from "./policy";
@@ -31,6 +32,10 @@ async function getOwnerMarketingEligibility(req: Request) {
   }
 }
 
+const unsubscribeMultipartForm = multer({
+  limits: { fields: 1, files: 0, fieldNameSize: 32, fieldSize: 64, parts: 2 },
+}).none();
+
 export function registerMarketingComplianceRoutes(app: Express) {
   const path = "/api/marketing/unsubscribe/:token";
   // Token authentication replaces cookies. GET never mutates; scanners are safe.
@@ -43,7 +48,14 @@ export function registerMarketingComplianceRoutes(app: Express) {
       res.type("html").send(page.html);
     } catch { res.status(400).type("text").send("This unsubscribe link is invalid. Reply to the sender to request an opt-out."); }
   });
-  app.post(path, express.urlencoded({ extended: false, limit: "2kb" }), async (req, res) => {
+  app.post(path, express.urlencoded({ extended: false, limit: "2kb" }), (req, res, next) => {
+    // RFC 8058 permits both URL-encoded and multipart one-click requests.
+    if (!req.is("multipart/form-data")) return next();
+    unsubscribeMultipartForm(req, res, (error) => {
+      if (error) return res.status(400).json({ error: "Invalid unsubscribe form" });
+      next();
+    });
+  }, async (req, res) => {
     res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex, nofollow" });
     let identity;
     try { identity = readOptOutToken(req.params.token); }
