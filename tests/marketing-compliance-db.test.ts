@@ -1,6 +1,10 @@
 /** Real PostgreSQL semantics in PGlite; no external database or provider calls.
  * Advisory locking is stubbed: concurrent real-worker acceptance is a release gate. */
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import express from "express";
+import cookieParser from "cookie-parser";
+import { csrfProtection } from "../server/csrfProtection";
 import { sql } from "drizzle-orm";
 import { readFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -207,20 +211,56 @@ try {
   await registered.get("post/api/marketing/contacts/:contactId/dnc")!.at(-1)!({user:{id:"a"},params:{contactId:"empty"}},identityRes);
   assert.equal(identityStatus,400);
   delete (globalThis as any).__marketingTest.contact;
-  const invoke = async (method: string, token: string, body: Record<string,string> = {}) => {
-    let status = 200; let output: unknown;
-    const res = { set() { return this; }, status(n: number) { status=n; return this; }, type() { return this; }, send(v: unknown) { output=v; return this; }, json(v: unknown) { output=v; return this; } };
-    await registered.get(method + "/api/marketing/unsubscribe/:token")!.at(-1)!({ params: { token }, path: "/api/marketing/unsubscribe/" + token, body, query: { workspace: "b" }, user: { id: "b" } }, res);
-    return { status, output };
-  };
+  const unsubscribeApp = express();
+  unsubscribeApp.use(cookieParser(), csrfProtection);
+  routes.registerMarketingComplianceRoutes(unsubscribeApp);
+  unsubscribeApp.post("/api/marketing/unsubscribe/:token/neighbor", (_req, res) => res.sendStatus(204));
+  const unsubscribeServer = unsubscribeApp.listen(0, "127.0.0.1");
+  await once(unsubscribeServer, "listening");
+  const address = unsubscribeServer.address();
+  assert(address && typeof address !== "string");
+  const unsubscribeOrigin = `http://127.0.0.1:${address.port}`;
+  const confirmation = () => new URLSearchParams({ "List-Unsubscribe": "One-Click" });
+  const routeFor = (token: string) => `${unsubscribeOrigin}/api/marketing/unsubscribe/${token}`;
+  const browserHeaders = { Origin: "null", "Sec-Fetch-Site": "same-origin" };
+  const cookie = "connect.sid=fixture-session-for-another-workspace";
   const routeToken = issueOptOutToken({ workspace: "a", email: "fresh@example.com" });
-  assert.equal((await invoke("get", routeToken)).status, 200);
-  assert(!await store.isMarketingSuppressed("a", "fresh@example.com"), "GET scanner must not suppress");
-  assert.equal((await invoke("post", routeToken)).status, 400);
-  assert.equal((await invoke("post", "invalid", { "List-Unsubscribe": "One-Click" })).status, 400);
-  for (let i=0;i<2;i++) assert.equal((await invoke("post", routeToken, { "List-Unsubscribe": "One-Click" })).status, 200);
-  assert(await store.isMarketingSuppressed("a", "fresh@example.com"));
-  assert(!await store.isMarketingSuppressed("b", "fresh@example.com"), "session/query tenant cannot retarget token");
+
+  try {
+    const page = await fetch(routeFor(routeToken));
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+    assert.match(await page.text(), /Confirm unsubscribe/);
+    assert(!await store.isMarketingSuppressed("a", "fresh@example.com"), "GET scanner must not suppress");
+    const malformed = await fetch(routeFor(routeToken), { method: "POST", body: new URLSearchParams(), headers: { ...browserHeaders, Cookie: cookie } });
+    assert.equal(malformed.status, 400);
+    const tampered = (routeToken[0] === "A" ? "B" : "A") + routeToken.slice(1);
+    assert.equal((await fetch(routeFor(tampered), { method: "POST", body: confirmation(), headers: { ...browserHeaders, Cookie: cookie } })).status, 400);
+    assert(!await store.isMarketingSuppressed("a", "fresh@example.com"));
+
+    for (const carriesSession of [true, false]) {
+      const email = carriesSession ? "fresh@example.com" : "cookie-free@example.com";
+      const token = issueOptOutToken({ workspace: "a", email });
+      const headers = carriesSession ? { ...browserHeaders, Cookie: cookie } : browserHeaders;
+      const response = await fetch(routeFor(token) + "?workspace=b", { method: "POST", body: confirmation(), headers });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type") || "", /^text\/html/);
+      assert.match(await response.text(), /Your preference has been saved/);
+      assert(await store.isMarketingSuppressed("a", email));
+      assert(!await store.isMarketingSuppressed("b", email), "session/query cannot retarget token");
+    }
+    const providerForm = new FormData();
+    providerForm.set("List-Unsubscribe", "One-Click");
+    const providerToken = issueOptOutToken({ workspace: "a", email: "provider@example.com" });
+    assert.equal((await fetch(routeFor(providerToken), { method: "POST", body: providerForm })).status, 200);
+    assert(await store.isMarketingSuppressed("a", "provider@example.com"));
+    assert.equal((await fetch(routeFor(routeToken), { method: "POST", body: confirmation() })).status, 200);
+    const repeated = await pg.query<{ count: number }>("SELECT count(*)::int AS count FROM marketing_suppressions WHERE workspace_user_id='a' AND email_normalized='fresh@example.com' AND scope='email' AND reason='unsubscribe' AND source='one_click'");
+    assert.equal(repeated.rows[0].count, 1);
+    assert.equal((await fetch(routeFor(routeToken) + "/neighbor", { method: "POST", body: confirmation(), headers: { ...browserHeaders, Cookie: cookie } })).status, 403);
+  } finally {
+    await new Promise<void>((resolve) => unsubscribeServer.close(() => resolve()));
+  }
   process.env.NODE_ENV="test"; process.env.APP_ENV="staging";
   process.env.MARKETING_SENDS_ENABLED="staging-only"; process.env.MARKETING_TEST_RECIPIENT="allowed@example.com";
   process.env.MARKETING_PUBLIC_ORIGIN="https://staging.example.com";
@@ -231,6 +271,10 @@ try {
   assert.equal(sent,0);
   await pg.exec("INSERT INTO email_mailboxes(id,workspace_user_id) VALUES ('m1','a'); INSERT INTO marketing_sender_profiles VALUES ('a','m1','Sender','123 Test Road',now(),'a')");
   assert.deepEqual(await routes.getMarketingEligibility("a"), {status:"active",mode:"test"});
+  process.env.MARKETING_TEST_RECIPIENT = "fresh@example.com";
+  await assert.rejects(routes.withCompliantMarketingEmail({ ...marketing, recipients: ["fresh@example.com"] }, send), /suppressed/);
+  assert.equal(sent, 0, "browser-confirmed opt-out must block future provider dispatch");
+  process.env.MARKETING_TEST_RECIPIENT = "allowed@example.com";
   await assert.rejects(routes.withCompliantMarketingEmail(marketing, message => routes.gmailEmailProvider.sendNewEmail({accessToken:"fake",from:"sender@example.com",payload:{mailboxId:"m1",to:["allowed@example.com"],subject:"Bad\nHeader"},textBody:message.text,htmlBody:message.html,onDispatch:message.onDispatch})), /Unsafe email header/);
   await routes.withCompliantMarketingEmail(marketing, send);
   assert.equal(sent,1);
