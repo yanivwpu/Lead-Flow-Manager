@@ -114,7 +114,14 @@ function extractPermanentDeliveryFailure(
     const mime = String(part?.mimeType || "").toLowerCase();
     if (isDeliveryStatusMime(mime)) {
       hasStatusPart = true;
-      for (const block of decodeBase64Url(part.body?.data).split(/\r?\n\s*\r?\n/)) {
+      // Gmail format=full can wrap internationalized status fields in a text/plain child.
+      const statusText = part.body?.data
+        ? decodeBase64Url(part.body.data)
+        : (part.parts || [])
+          .filter((child: any) => child.mimeType?.toLowerCase() === "text/plain")
+          .map((child: any) => decodeBase64Url(child.body?.data))
+          .join("\r\n\r\n");
+      for (const block of statusText.split(/\r?\n\s*\r?\n/)) {
         if (!/^Action:[ \t]*failed[ \t]*\r?$/im.test(block) ||
             !/^Status:[ \t]*5\.1\.[136][ \t]*\r?$/im.test(block)) continue;
         const recipient = /^Final-Recipient:[ \t]*rfc822;[ \t]*([^\s<>]+)[ \t]*\r?$/im.exec(block)?.[1];

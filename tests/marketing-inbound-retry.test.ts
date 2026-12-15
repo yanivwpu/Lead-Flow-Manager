@@ -98,6 +98,13 @@ try {
   assert.deepEqual(state.identities.at(-1), {
     workspace:"workspace-a", email:failedRecipient, reason:"bounce", scope:"email",
   });
+  const gmailFull = structuredClone(gmailDsn);
+  const statusPart = gmailFull.payload.parts[1] as typeof gmailFull.payload.parts[number] & {
+    parts: Array<{mimeType: string; body: {data: string}}>;
+  };
+  statusPart.parts = [{mimeType:"text/plain", body:statusPart.body}];
+  statusPart.body = body("");
+  assert.deepEqual(normalizeGmailApiMessage(gmailFull).permanentDeliveryFailure, normalizedDsn.permanentDeliveryFailure);
   const temporary = structuredClone(gmailDsn);
   temporary.payload.parts[1].body = body(
     `Final-Recipient: rfc822; ${failedRecipient}\r\nAction: delayed\r\nStatus: 4.2.0\r\n`,
