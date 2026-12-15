@@ -273,3 +273,90 @@ For more about setup, see the [WhachatCRM user guide](https://www.whachatcrm.com
 
 If you run a Shopify store and want your product questions, order support and customer follow-ups to work together, explore [WhachatCRM in the Shopify App Store](https://apps.shopify.com/whachatcrm). Start with one customer journey and expand only when it works reliably.
 `;
+
+export const CONVERSATIONAL_CRM_2027_CONTENT = `
+A customer asks for a quote on Instagram while you are on a job. Another sends a WhatsApp message about an appointment. By the time you open your spreadsheet or CRM, someone on your team may have already answered one of them — but nobody knows who is responsible for the next step.
+
+For many small businesses, the problem is not a shortage of leads or even a shortage of software. It is the gap between where conversations happen and where customer information is managed.
+
+A conversational CRM closes that gap by making the conversation part of the sales and service process. Here is how to evaluate this approach for 2027, without throwing away systems that already work.
+
+## Why messaging and AI belong in the same discussion
+
+On June 3, 2026, [Meta introduced its Business Agent at Conversations 2026](https://en-gb.facebook.com/business/news/conversations-2026-introducing-meta-business-agent). In the announcement, Meta reported over one billion active business-related message threads per day across WhatsApp, Messenger and Instagram. This is a platform-reported figure, not a count of unique customers or completed sales, but it illustrates the scale of messaging as a business touchpoint.
+
+AI adoption is also uneven. A [May 26, 2026 U.S. Census Bureau analysis](https://www.census.gov/library/stories/2026/05/ai-use-businesses.html) found that roughly 17% to 20% of businesses reported using AI over the December 2025 to May 2026 study period. Adoption was lower among the smallest firms. The survey measured AI use across business functions, not specifically CRM usage.
+
+Neither source proves that businesses are abandoning traditional CRMs. The useful takeaway is that messaging and AI are becoming important parts of daily operations, while many smaller companies still need a practical starting point. You do not need a fully autonomous sales team to benefit.
+
+## Traditional CRM vs. conversational CRM
+
+A conventional CRM often starts with a contact record, a deal and a pipeline. Staff enter notes, track opportunities and schedule tasks. That structure is valuable for forecasting, reporting and long sales cycles.
+
+A conversational CRM starts with the exchange itself. A team member sees the customer's question, relevant history, ownership and next action together. A contact record and pipeline still matter; the difference is how naturally the team can update them while talking to the customer.
+
+The two approaches are complementary. If your existing CRM is your reliable system of record, keep it. Decide which system owns contact identity, opportunity stage and follow-up tasks. Where integrations support it, synchronize only the fields you need. Do not create two independent pipelines that require staff to enter the same information twice.
+
+## Build your workflow around four everyday moments
+
+### 1. Capture the inquiry and give it an owner
+
+Start with the two channels that actually generate customer inquiries. Connect them to a shared inbox, and test a real inbound message on each.
+
+For example, a home improvement company receives a message asking about a kitchen renovation. The team acknowledges it, assigns an owner and records the location and requested service once the customer provides them. A new message should not automatically become a qualified opportunity: a supplier's message, a wrong number and a serious buyer require different treatment.
+
+Set a simple rule for ownership. If a conversation has no assignee, one designated employee checks it. If the owner is unavailable, another person can take over with the relevant context.
+
+### 2. Use AI to prepare a useful reply
+
+AI can summarize a long thread, draft a response or suggest a question that helps clarify what the customer needs. Start with employee-reviewed suggestions rather than automatic sending.
+
+Imagine a customer asking whether a contractor can finish a renovation before a holiday. An AI draft can acknowledge the request and ask for the project location and scope. It should not promise a completion date, a price or the availability of a crew unless those details are confirmed.
+
+[NIST's Generative AI risk management profile](https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence) offers a useful framework for evaluating AI reliability and oversight. For a small team, translate that into a short list of approved facts, clear escalation rules and periodic checks of actual responses. An employee should remain responsible for commitments, sensitive requests and exceptions.
+
+### 3. Set the next action before closing the conversation
+
+A reply is not the same thing as progress. If a customer is waiting for a quote, assign the quote to someone and set a due date. If they are considering an appointment, record the requested timeframe. If no further action is needed, close the conversation.
+
+Use automation to handle predictable internal steps: tag a new inquiry, assign it to the right team, or create a follow-up reminder when a stage changes. For more ideas, see our [workflow and automation overview](https://www.whachatcrm.com/automations).
+
+When the next step involves sending a message, check eligibility before sending. A reminder for your employee and an automated message to the customer are different actions.
+
+### 4. Follow up without becoming a nuisance
+
+A customer who requested a quote may appreciate a relevant update, but that does not automatically authorize an unrelated promotion. Keep service communication separate from marketing, record consent and stop future outreach when someone opts out.
+
+The [WhatsApp Business Messaging Policy](https://business.whatsapp.com/policy), updated September 23, 2026, sets requirements for permission, approved templates and customer-service messaging. Review the current rules, regional limitations and costs before enabling outbound workflows. Apply the relevant rules to other channels as well.
+
+Create cancellation conditions for follow-ups: a customer has replied, booked, declined, opted out or been handed to an employee. Test these cases before turning on any unattended messaging.
+
+## A 30-day plan for a small team
+
+In week one, connect the main inquiry channels, confirm inbound and outbound delivery with test accounts, and agree on ownership rules. Record a baseline for response times and open inquiries.
+
+In week two, introduce a small set of tags and pipeline stages. A service company might use New Inquiry, Qualified, Quote Sent, Booked and Closed. Assign a next action only when appropriate.
+
+In week three, enable AI assistance in a review-first mode if your account supports it. Compare suggested replies against your actual prices, hours, policies and service area. Fix missing business information rather than expecting the model to guess.
+
+In week four, automate one internal follow-up action. Review the results, then introduce a permission-based customer reminder only if the channel and account allow it. Keep a manual fallback and make sure the team knows how to pause the workflow.
+
+## How to measure whether it is working
+
+Track four measures each week:
+
+- Median time from a new inquiry to a useful first response, excluding empty acknowledgments.
+- Unassigned or overdue inquiries at the end of each working day.
+- The share of qualified inquiries that reach the next meaningful stage, such as a quote or confirmed appointment.
+- Follow-up errors, opt-outs and customer complaints.
+
+For example, if 40 qualified inquiries produced 10 confirmed appointments one week, the booking rate was 25%. If 40 comparable inquiries later produce 12 appointments, it becomes 30%. That is a five-percentage-point increase, not proof that AI caused it. Compare like-for-like leads over several weeks and consider seasonality, staffing and campaign changes.
+
+## Where WhachatCRM fits
+
+[WhachatCRM Unified Inbox](https://www.whachatcrm.com/unified-inbox) brings supported messaging channels, contact information, ownership and follow-up into a shared workspace. [AI Copilot](https://www.whachatcrm.com/ai-copilot) offers conversation-aware assistance, including suggested replies and lead context. Workflows can respond to supported events such as new chats, tags and stage changes.
+
+Features depend on your plan, connected channels, account permissions and applicable release settings. Do not assume that every AI mode or outbound automation is available by default. See the [user guide](https://www.whachatcrm.com/user-guide) for setup and current plan details.
+
+If you are preparing your business for 2027, start with the customer conversations you already have. Explore WhachatCRM and build one reliable workflow before adding more complexity. The goal is not more software or more messages. It is fewer missed opportunities and a more consistent experience for the people who contact you.
+`;
