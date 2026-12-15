@@ -1432,7 +1432,7 @@ function ActivityTab() {
   );
 }
 
-type UnreadProspectConversation = {
+type ProspectInboxConversation = {
   conversationId: string;
   contactId: string;
   name: string;
@@ -1442,7 +1442,7 @@ type UnreadProspectConversation = {
   lastMessageAt: string | null;
 };
 
-function InboxTab({ unread }: { unread: UnreadProspectConversation[] }) {
+function InboxTab({ unread }: { unread: ProspectInboxConversation[] }) {
   const { t, i18n } = useTranslation();
   const listQuery = useQuery({
     queryKey: ["/api/growth-tools/prospect-intelligence", "inbox-tab"],
@@ -1673,7 +1673,7 @@ function Workspace({
     won: t("prospectAiDiscovery.won"),
   };
   const tabIcons = { discover: Radar, review: CheckSquare, campaign: Send, inbox: Inbox, won: Trophy };
-  const unreadQuery = useQuery<{ conversations: UnreadProspectConversation[] }>({
+  const unreadQuery = useQuery<{ conversations: ProspectInboxConversation[] }>({
     queryKey: ["/api/growth-tools/prospect-intelligence/inbox-unread"],
     queryFn: async () => {
       const response = await fetch("/api/growth-tools/prospect-intelligence/inbox-unread", { credentials: "include" });

@@ -1231,6 +1231,9 @@
     "signedInAs": "מחובר כ"
   },
   "prospectAiUx": {
+    "assistantTitle": "עוזר צמיחה עם AI",
+    "noCampaignActivity": "אין פעילות בקמפיין",
+    "emailChannel": "דואר אלקטרוני",
     "noExistingMatch": "ללא התאמה קיימת",
     "addedToReview": "נוספו לסקירה",
     "importContacts": "ייבוא אנשי קשר מ-CRM או מקובץ CSV",

@@ -1230,6 +1230,9 @@
     "signedInAs": "Signed in as"
   },
   "prospectAiUx": {
+    "assistantTitle": "AI Growth Assistant",
+    "noCampaignActivity": "No campaign activity",
+    "emailChannel": "Email",
     "noExistingMatch": "No existing match",
     "addedToReview": "Added to Review",
     "importContacts": "Import contacts from CRM or CSV",
