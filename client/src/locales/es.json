@@ -1231,6 +1231,8 @@
     "signedInAs": "Conectado como"
   },
   "prospectAiUx": {
+    "noExistingMatch": "Sin coincidencia existente",
+    "addedToReview": "Añadidos a Revisión",
     "importContacts": "Importar contactos desde CRM o CSV",
     "openReview": "Abrir Revisión",
     "bouncedCount": "{{count}} con rebote",
