@@ -1230,6 +1230,20 @@
     "and": "y",
     "signedInAs": "Conectado como"
   },
+  "prospectAiUx": {
+    "addDrafts": "Añadir {{count}} a la campaña",
+    "readyDrafts": "{{count}} listos para añadir",
+    "skippedDrafts": "{{count}} omitidos",
+    "reviewBeforeSending": "Revisa o edita los borradores en Campaña antes de iniciar el envío.",
+    "unreadCount": "{{count}} mensajes sin leer",
+    "unreadCount_one": "{{count}} mensaje sin leer",
+    "retryInbox": "Volver a cargar la bandeja",
+    "campaignQueued": "Borradores añadidos a la campaña",
+    "bounced": "Rebotado",
+    "suppressed": "Suprimido",
+    "bounceDetail": "Rechazo permanente del destinatario",
+    "sendingSettings": "Configuración de envío"
+  },
   "prospectAiOutreach": {
     "batchOther": "Otros",
     "thisMonth": "Este mes",

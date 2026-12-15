@@ -580,6 +580,7 @@ try {
   assert(!await store.isMarketingSuppressed("b",bounceRecipient));
   assert.equal((await get("prospect_outreach_queue_items","bounce-sent")).queue_status,"sent");
   assert.equal((await get("prospect_outreach_queue_items","bounce-sent")).attempts,1);
+  assert.equal((await get("prospect_outreach_queue_items","bounce-sent")).last_error,"gmail_permanent_bounce");
   assert.equal((await get("prospect_outreach_queue_items","bounce-queued")).queue_status,"skipped");
   (globalThis as any).__marketingTest.contact = {id:"qa-bounce",userId:"a",email:bounceRecipient,customFields:{}};
   assert.equal((await retryFailedQueueItem({queueItemId:"bounce-failed",workspaceUserId:"a"})).reason,"contact_suppressed");

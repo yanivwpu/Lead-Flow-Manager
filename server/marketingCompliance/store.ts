@@ -16,7 +16,7 @@ export async function isMarketingSuppressed(workspace: string, email: string, ex
   const result = await executor.execute(sql`SELECT 1 FROM marketing_suppressions WHERE workspace_user_id=${workspace} AND email_normalized=${normalized} LIMIT 1`);
   return result.rows.length > 0;
 }
-export async function suppressMarketingIdentity(input: { workspace: string; email?: string; phone?: string; reason: string; source: string; scope?: "email" | "all" }) {
+export async function suppressMarketingIdentity(input: { workspace: string; email?: string; phone?: string; reason: string; source: string; scope?: "email" | "all"; bouncedQueueItemId?: string }) {
   const email = input.email ? normalizeMarketingEmail(input.email) : null;
   const phone = input.phone ? normalizeMarketingPhone(input.phone) : null;
   if (!email && !phone) throw new Error("Suppression identity required");
@@ -56,6 +56,13 @@ export async function suppressMarketingIdentity(input: { workspace: string; emai
     await tx.execute(sql`UPDATE prospect_outreach_queue_items SET queue_status='skipped',last_error='marketing_suppressed',updated_at=now()
       WHERE workspace_user_id=${input.workspace} AND queue_status IN ('queued','pending','paused','sending','processing','retry') AND
       (${scope}='all' OR selected_channel='email') AND (recipient_identity_normalized=${email} OR recipient_identity_normalized=${phone} OR contact_id IN (SELECT id FROM contacts WHERE ${matches}))`);
+    if (input.reason === "bounce" && input.bouncedQueueItemId && email) {
+      await tx.execute(sql`UPDATE prospect_outreach_queue_items
+        SET last_error='gmail_permanent_bounce',updated_at=now()
+        WHERE workspace_user_id=${input.workspace} AND id=${input.bouncedQueueItemId}
+          AND queue_status='sent' AND selected_channel='email' AND recipient_identity_normalized=${email}
+          AND last_error IS DISTINCT FROM 'gmail_permanent_bounce'`);
+    }
     // Existing workflow/follow-up jobs have no trustworthy marketing purpose
     // classification. Cancel those attached to the identity; new transactional
     // sends remain available through the ordinary manual/transactional path.

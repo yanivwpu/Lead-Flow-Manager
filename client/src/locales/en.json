@@ -1229,6 +1229,20 @@
     "and": "and",
     "signedInAs": "Signed in as"
   },
+  "prospectAiUx": {
+    "addDrafts": "Add {{count}} to Campaign",
+    "readyDrafts": "{{count}} ready to add",
+    "skippedDrafts": "{{count}} skipped",
+    "reviewBeforeSending": "Review or edit the saved drafts in Campaign before starting sending.",
+    "unreadCount": "{{count}} unread messages",
+    "unreadCount_one": "{{count}} unread message",
+    "retryInbox": "Retry loading Inbox",
+    "campaignQueued": "Drafts added to Campaign",
+    "bounced": "Bounced",
+    "suppressed": "Suppressed",
+    "bounceDetail": "Permanent recipient rejection",
+    "sendingSettings": "Sending settings"
+  },
   "prospectAiOutreach": {
     "batchOther": "Other",
     "thisMonth": "This month",

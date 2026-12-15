@@ -7,6 +7,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
   ChevronRight,
+  AlertTriangle,
+  Ban,
+  Check,
+  History,
+  SlidersHorizontal,
   Loader2,
   Pause,
   Play,
@@ -35,6 +40,7 @@ import type { ProspectMessageCreationSettings } from "@shared/prospectMessageCre
 import {
   groupProspectCampaignBatches,
   partitionProspectCampaignItems,
+  prospectCampaignDisplayStatus,
 } from "@shared/prospectCampaignBatches";
 import {
   PROSPECT_CAMPAIGN_CONTROL_LABELS,
@@ -99,9 +105,13 @@ function statusBadge(
     case "sending":
       return <Badge className="bg-blue-600">{label}</Badge>;
     case "sent":
-      return <Badge className="bg-emerald-600">{label}</Badge>;
+      return <Badge className="gap-1 bg-emerald-100 text-emerald-900"><Check className="size-3" aria-hidden />{label}</Badge>;
+    case "bounced":
+      return <Badge className="gap-1 bg-amber-100 text-amber-950"><AlertTriangle className="size-3" aria-hidden />{t("prospectAiUx.bounced")}</Badge>;
+    case "suppressed":
+      return <Badge className="gap-1 bg-slate-200 text-slate-900"><Ban className="size-3" aria-hidden />{t("prospectAiUx.suppressed")}</Badge>;
     case "failed":
-      return <Badge variant="destructive">{label}</Badge>;
+      return <Badge className="gap-1 bg-rose-100 text-rose-900"><AlertTriangle className="size-3" aria-hidden />{label}</Badge>;
     case "paused":
       return <Badge className="bg-amber-500">{label}</Badge>;
     case "skipped":
@@ -362,6 +372,7 @@ export function ProspectOutreachQueuePanel({
   const queueRowErrorLabel = (lastError: string | null | undefined): string => {
     // Live mailbox health wins over sticky infra lastError until Resume clears it.
     if (mailboxUiConnected && isSenderNotConnectedFailure(lastError)) return "";
+    if (lastError === "gmail_permanent_bounce") return t("prospectAiUx.bounceDetail");
     return formatProspectQueueItemError(lastError) || "";
   };
 
@@ -378,8 +389,8 @@ export function ProspectOutreachQueuePanel({
   }, [allActiveItems, statusFilter]);
 
   const historyVisibleItems = useMemo(() => {
-    if (statusFilter === "all" || statusFilter === "sent") return allHistoryItems;
-    return [];
+    if (statusFilter === "all") return allHistoryItems;
+    return allHistoryItems.filter((row) => prospectCampaignDisplayStatus(row) === statusFilter);
   }, [allHistoryItems, statusFilter]);
 
   const batches = useMemo(
@@ -391,8 +402,8 @@ export function ProspectOutreachQueuePanel({
     [historyVisibleItems, allHistoryItems],
   );
 
-  const showActiveSection = statusFilter !== "sent";
-  const showHistorySection = statusFilter === "all" || statusFilter === "sent";
+  const showHistorySection = ["all", "sent", "bounced", "suppressed"].includes(statusFilter);
+  const showActiveSection = statusFilter === "all" || !showHistorySection;
 
   const [expandedBatchIds, setExpandedBatchIds] = useState<Set<string>>(new Set());
   const [expandedInitialized, setExpandedInitialized] = useState(false);
@@ -511,7 +522,7 @@ export function ProspectOutreachQueuePanel({
         ) : null}
         <TableCell className="font-medium">
           {row.prospectName || row.contactId.slice(0, 8)}
-          <p className="text-xs text-gray-500">{row.recipientIdentity}</p>
+          <bdi className="block text-xs text-gray-500">{row.recipientIdentity}</bdi>
         </TableCell>
         <TableCell className="capitalize">{row.selectedChannel}</TableCell>
         <TableCell className="max-w-[160px] truncate text-xs">
@@ -527,7 +538,7 @@ export function ProspectOutreachQueuePanel({
           {row.scheduledAt ? formatRegionalDate(new Date(row.scheduledAt), i18n.language, { dateStyle: "medium", timeStyle: "short" }) : "—"}
         </TableCell>
         <TableCell>
-          {statusBadge(t, row.queueStatus, {
+          {statusBadge(t, prospectCampaignDisplayStatus(row), {
             isNextQueued: row.id === nextQueuedId,
             scheduledAt: row.scheduledAt,
           })}
@@ -625,9 +636,12 @@ export function ProspectOutreachQueuePanel({
   const statusFilterCounts = useMemo(() => {
     const ready = allActiveItems.filter((r) => r.queueStatus === "queued").length;
     const failed = allActiveItems.filter((r) => r.queueStatus === "failed").length;
-    const sent = allHistoryItems.length;
-    const all = allActiveItems.length + allHistoryItems.length;
-    return { all, queued: ready, sent, failed } as Record<string, number>;
+    const counts: Record<string, number> = { all: allActiveItems.length + allHistoryItems.length, queued: ready, failed };
+    for (const row of allHistoryItems) {
+      const status = prospectCampaignDisplayStatus(row);
+      counts[status] = (counts[status] ?? 0) + 1;
+    }
+    return counts;
   }, [allActiveItems, allHistoryItems]);
 
   const assistantModel = useMemo(
@@ -653,8 +667,7 @@ export function ProspectOutreachQueuePanel({
     >
       {embedded ? (
         <div className="space-y-0">
-          <h2 className="text-base font-semibold tracking-tight text-gray-900">{t("prospectAiOutreach.campaigns")}</h2>
-          <p className="text-xs text-gray-600">{t("prospectAiOutreach.campaignDescription")}</p>
+          <h2 className="text-lg font-semibold tracking-tight text-slate-950">{t("prospectAiOutreach.campaigns")}</h2>
         </div>
       ) : (
         <h3 className="text-base font-semibold text-gray-900">{t("prospectAiOutreach.campaigns")}</h3>
@@ -714,18 +727,24 @@ export function ProspectOutreachQueuePanel({
         onSave={(next) => saveInstructionsMutation.mutate(next)}
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {cards.map((card) => (
-          <div key={prospectOutreachLabel(t, card.label)} className="rounded-xl border border-gray-100 bg-gray-50 p-3 text-center">
+          <div key={prospectOutreachLabel(t, card.label)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-start">
             <p className="text-xl font-bold text-gray-900 tabular-nums">{formatRegionalNumber(card.value, i18n.language)}</p>
             <p className="text-xs text-gray-500">{prospectOutreachLabel(t, card.label)}</p>
           </div>
         ))}
       </div>
 
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
+      <details className="group rounded-xl border border-slate-200 bg-white">
+        <summary className="flex cursor-pointer list-none items-center gap-2 p-3 text-sm font-semibold text-slate-900 [&::-webkit-details-marker]:hidden">
+          <SlidersHorizontal className="size-4 text-slate-600" aria-hidden />
+          {t("prospectAiUx.sendingSettings")}
+          <ChevronDown className="ms-auto size-4 group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="flex flex-wrap items-end gap-3 border-t border-slate-100 p-3">
         <div>
-          <label className="text-xs text-gray-500">{t("prospectAiOutreach.dailySendLimit")}</label>
+          <label htmlFor="po-daily-limit" className="text-xs text-gray-500">{t("prospectAiOutreach.dailySendLimit")}</label>
           <Input
             type="number"
             className="mt-1 w-28"
@@ -737,7 +756,7 @@ export function ProspectOutreachQueuePanel({
           />
         </div>
         <div>
-          <label className="text-xs text-gray-500">{t("prospectAiOutreach.minDelaySec")}</label>
+          <label htmlFor="po-min-delay" className="text-xs text-gray-500">{t("prospectAiOutreach.minDelaySec")}</label>
           <Input
             type="number"
             className="mt-1 w-28"
@@ -748,7 +767,7 @@ export function ProspectOutreachQueuePanel({
           />
         </div>
         <div>
-          <label className="text-xs text-gray-500">{t("prospectAiOutreach.maxDelaySec")}</label>
+          <label htmlFor="po-max-delay" className="text-xs text-gray-500">{t("prospectAiOutreach.maxDelaySec")}</label>
           <Input
             type="number"
             className="mt-1 w-28"
@@ -775,7 +794,10 @@ export function ProspectOutreachQueuePanel({
         >
           {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_CONTROL_LABELS.saveLimits)}
         </Button>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        </div>
+      </details>
+      <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span
             className="inline-flex h-6 items-center rounded-md bg-gray-100 px-2 text-[11px] font-medium text-gray-800"
             data-testid="po-campaign-lifecycle"
@@ -805,9 +827,9 @@ export function ProspectOutreachQueuePanel({
               }
             >
               {startMutation.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Loader2 className="me-2 h-4 w-4 animate-spin" />
               ) : (
-                <Play className="mr-2 h-4 w-4" />
+                <Play className="me-2 h-4 w-4" />
               )}
               {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_CONTROL_LABELS.startSending)}
             </Button>
@@ -820,7 +842,7 @@ export function ProspectOutreachQueuePanel({
               onClick={() => pauseMutation.mutate()}
               data-testid="po-queue-pause"
             >
-              <Pause className="mr-2 h-4 w-4" /> {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_CONTROL_LABELS.pauseSending)}
+              <Pause className="me-2 h-4 w-4" /> {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_CONTROL_LABELS.pauseSending)}
             </Button>
           ) : null}
           {primaryControl === "resume" ? (
@@ -837,9 +859,9 @@ export function ProspectOutreachQueuePanel({
               }
             >
               {resumeMutation.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Loader2 className="me-2 h-4 w-4 animate-spin" />
               ) : (
-                <RefreshCw className="mr-2 h-4 w-4" />
+                <RefreshCw className="me-2 h-4 w-4" />
               )}
               {prospectOutreachLabel(t, PROSPECT_CAMPAIGN_CONTROL_LABELS.resumeSending)}
             </Button>
@@ -906,14 +928,14 @@ export function ProspectOutreachQueuePanel({
               onClick={() => setStatusFilter(id)}
               data-testid={`po-filter-${id}`}
             >
-              {prospectOutreachLabel(t, label)}
+              {id === "bounced" ? t("prospectAiUx.bounced") : id === "suppressed" ? t("prospectAiUx.suppressed") : prospectOutreachLabel(t, label)}
               <span
                 className={cn(
                   "ms-1 tabular-nums",
                   active ? "text-white/75" : "text-gray-400",
                 )}
               >
-                ({count})
+                ({formatRegionalNumber(count, i18n.language)})
               </span>
             </button>
           );
@@ -997,12 +1019,14 @@ export function ProspectOutreachQueuePanel({
           ) : null}
 
           {showHistorySection ? (
-            <div className="space-y-2" data-testid="po-campaign-history">
-              <div>
-                <h3 className="text-sm font-semibold text-gray-900">{t("prospectAiOutreach.campaignHistory")}</h3>
-                <p className="text-xs text-gray-500">{t("prospectAiOutreach.sentOutreachGroupedByCampaignRun")}
-                </p>
-              </div>
+            <details key={statusFilter} open={statusFilter !== "all"} className="group rounded-xl border border-slate-200 bg-white" data-testid="po-campaign-history">
+              <summary className="flex cursor-pointer list-none items-center gap-2 p-3 text-sm font-semibold text-slate-900 [&::-webkit-details-marker]:hidden">
+                <History className="size-4 text-slate-600" aria-hidden />
+                {t("prospectAiOutreach.campaignHistory")}
+                <span className="tabular-nums text-slate-500">{formatRegionalNumber(historyVisibleItems.length, i18n.language)}</span>
+                <ChevronDown className="ms-auto size-4 group-open:rotate-180" aria-hidden />
+              </summary>
+              <div className="space-y-2 border-t border-slate-100 p-2">
               {batches.length === 0 ? (
                 <p className="text-sm text-gray-500">{t("prospectAiOutreach.noSentCampaignsYet")}</p>
               ) : (
@@ -1024,7 +1048,7 @@ export function ProspectOutreachQueuePanel({
                           {expanded ? (
                             <ChevronDown className="h-4 w-4 shrink-0 text-gray-500" />
                           ) : (
-                            <ChevronRight className="h-4 w-4 shrink-0 text-gray-500" />
+                            <ChevronRight className="h-4 w-4 shrink-0 text-gray-500 rtl:rotate-180" />
                           )}
                           <div className="min-w-0 flex-1">
                             <div className="text-sm font-medium text-gray-900">
@@ -1038,6 +1062,8 @@ export function ProspectOutreachQueuePanel({
                             <div className="text-xs text-gray-500">
                               {[
                                 [t("prospectAiOutreach.sent"), batch.counts.sent],
+                                [t("prospectAiUx.bounced"), batch.counts.bounced],
+                                [t("prospectAiUx.suppressed"), batch.counts.suppressed],
                                 [t("prospectAiOutreach.failed"), batch.counts.failed],
                                 [t("prospectAiOutreach.batchOther"), batch.counts.other],
                                 [t("prospectAiOutreach.readyToSend"), batch.counts.ready],
@@ -1085,7 +1111,8 @@ export function ProspectOutreachQueuePanel({
                   })}
                 </div>
               )}
-            </div>
+              </div>
+            </details>
           ) : null}
         </div>
       )}

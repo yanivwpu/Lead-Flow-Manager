@@ -1,6 +1,8 @@
 import { and, desc, eq, gt, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import type { Contact } from "@shared/schema";
 import {
+  contacts,
+  conversations,
   prospectAiDiscoveryResults,
   prospectAiDiscoverySearches,
   prospectBulkAnalysisJobs,
@@ -1441,6 +1443,32 @@ function prioritySortValue(priority?: string | null): number {
     default:
       return 0;
   }
+}
+
+export async function listUnreadProspectConversations(workspaceUserId: string) {
+  return db.select({
+    conversationId: conversations.id,
+    contactId: contacts.id,
+    name: contacts.name,
+    company: prospectIntelligence.companyName,
+    unreadCount: conversations.unreadCount,
+    lastMessageAt: conversations.lastMessageAt,
+  })
+    .from(prospectIntelligence)
+    .innerJoin(conversations, and(
+      eq(conversations.id, prospectIntelligence.outreachConversationId),
+      eq(conversations.contactId, prospectIntelligence.contactId),
+      eq(conversations.userId, workspaceUserId),
+    ))
+    .innerJoin(contacts, and(
+      eq(contacts.id, prospectIntelligence.contactId),
+      eq(contacts.userId, workspaceUserId),
+    ))
+    .where(and(
+      gt(conversations.unreadCount, 0),
+      sql`coalesce(${prospectIntelligence.lifecycleStatus}, 'active') = 'active'`,
+    ))
+    .orderBy(desc(conversations.lastMessageAt));
 }
 
 export async function listProspectIntelligence(

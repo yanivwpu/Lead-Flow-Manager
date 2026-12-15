@@ -8,6 +8,10 @@ import { Link, useLocation, useSearch } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
+  CheckSquare,
+  Inbox,
+  Send,
+  Trophy,
   Brain,
   Check,
   ChevronDown,
@@ -722,7 +726,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
   };
 
   return (
-    <ProspectAiTabBody className="space-y-10" data-testid="prospect-discover-tab">
+    <ProspectAiTabBody className="space-y-5" data-testid="prospect-discover-tab">
       <QuotaMeter
         status={status}
         onUpgrade={canUpgradeQuota ? () => setUpgradeOpen(true) : undefined}
@@ -734,8 +738,8 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
         currentPlan={status.plan}
       />
 
-      <div className="rounded-2xl border border-emerald-200/70 bg-white p-6 shadow-md shadow-emerald-900/[0.04] ring-1 ring-emerald-100/80 sm:p-7">
-        <div className="mb-6 flex items-start gap-3">
+      <div className="rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50/60 via-white to-white p-4 shadow-sm sm:p-5">
+        <div className="mb-4 flex items-start gap-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-green/10 text-brand-green">
             <Radar className="h-5 w-5" />
           </div>
@@ -743,7 +747,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
             <h2 className="text-lg font-semibold tracking-tight text-gray-900 text-pretty sm:text-xl sm:font-bold">
               {t("prospectAiDiscovery.businesses")}
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-gray-600 text-pretty">
+            <p className="mt-0.5 text-xs text-gray-600 text-pretty">
               {t("prospectAiDiscovery.discoveryHelp")}
             </p>
           </div>
@@ -1020,7 +1024,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
                 {sendToReview.isPending ? (
                   <Loader2 className="me-2 h-4 w-4 animate-spin" />
                 ) : null}
-                Send to Review
+                {t("prospectAiDiscovery.sendReview")}
               </Button>
             </div>
           </div>
@@ -1444,28 +1448,34 @@ function ActivityTab() {
   );
 }
 
-function InboxTab() {
+type UnreadProspectConversation = {
+  conversationId: string;
+  contactId: string;
+  name: string;
+  company: string | null;
+  unreadCount: number;
+  lastMessageAt: string | null;
+};
+
+function InboxTab({ unread }: { unread: UnreadProspectConversation[] }) {
   const { t, i18n } = useTranslation();
   const listQuery = useQuery({
     queryKey: ["/api/growth-tools/prospect-intelligence", "inbox-tab"],
     queryFn: async () => {
-      const params = new URLSearchParams({ limit: "100", sortBy: "createdAt", sortDir: "desc" });
-      const res = await fetch(`/api/growth-tools/prospect-intelligence?${params.toString()}`, {
+      const res = await fetch("/api/growth-tools/prospect-intelligence?limit=100&sortBy=createdAt&sortDir=desc", {
         credentials: "include",
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error || "Failed to load inbox conversations");
-      }
+      if (!res.ok) throw new Error("Failed to load prospect conversations");
       return res.json() as Promise<{ items: ProspectIntelligenceListItem[] }>;
     },
     staleTime: 30_000,
   });
 
   const conversations = useMemo(() => {
-    const items = listQuery.data?.items ?? [];
-    return items.filter((row) =>
-      isProspectInInboxJourney({
+    const seen = new Set(unread.map((row) => row.conversationId));
+    const recent = (listQuery.data?.items ?? []).flatMap((row) => {
+      const conversationId = row.intelligence.outreachConversationId;
+      if ((conversationId && seen.has(conversationId)) || !isProspectInInboxJourney({
         analysisStatus: row.intelligence.analysisStatus,
         reviewStatus: row.intelligence.reviewStatus,
         needsReview: row.intelligence.needsReview,
@@ -1474,52 +1484,59 @@ function InboxTab() {
         outreachSentAt: row.intelligence.outreachSentAt,
         repliedAt: row.intelligence.repliedAt,
         outreachMessageId: row.intelligence.outreachMessageId,
-        outreachConversationId: row.intelligence.outreachConversationId,
+        outreachConversationId: conversationId,
         queueStatus: row.queueStatus,
         outcome: row.prospectOutcome,
-      }),
-    );
-  }, [listQuery.data?.items]);
+      })) return [];
+      return [{
+        contactId: row.contactId, name: row.name,
+        company: row.company || row.intelligence.companyName,
+        conversationId, unreadCount: 0, lastMessageAt: row.intelligence.repliedAt ?? null,
+      }];
+    });
+    return [...unread, ...recent];
+  }, [listQuery.data?.items, unread]);
 
   return (
-    <ProspectAiTabBody className="space-y-6" data-testid="prospect-inbox-tab">
-      <div className="space-y-0">
-        <h2 className="text-base font-semibold tracking-tight text-gray-900">{t("prospectAiOutreach.inbox")}</h2>
-        <p className="text-xs text-gray-600">{t("prospectAiOutreach.inboxSubtitle")}</p>
-      </div>
-
-      {listQuery.isLoading ? (
-        <div className="flex w-full flex-col items-center justify-center gap-2 py-10">
-          <Loader2 className="h-6 w-6 animate-spin text-brand-green" />
-          <p className="text-sm text-gray-500">{t("prospectAiOutreach.loadingReplies")}</p>
+    <ProspectAiTabBody className="space-y-3" data-testid="prospect-inbox-tab">
+      <h2 className="text-lg font-semibold tracking-tight text-slate-950">{t("prospectAiOutreach.inbox")}</h2>
+      {listQuery.isLoading && conversations.length === 0 ? (
+        <div className="flex items-center gap-2 py-5 text-sm text-slate-600">
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          {t("prospectAiOutreach.loadingReplies")}
         </div>
+      ) : listQuery.isError && conversations.length === 0 ? (
+        <Button variant="outline" onClick={() => void listQuery.refetch()}>{t("prospectAiUx.retryInbox")}</Button>
       ) : conversations.length === 0 ? (
         <ProspectAiEmptyState data-testid="prospect-inbox-empty">
-          <p className="text-sm text-gray-600">{t("prospectAiOutreach.noRepliesYet")}</p>
+          <Inbox className="mx-auto mb-2 size-5 text-slate-400" aria-hidden />
+          <p className="text-sm text-slate-600">{t("prospectAiOutreach.noRepliesYet")}</p>
         </ProspectAiEmptyState>
       ) : (
-        <ul className="w-full divide-y divide-gray-100 rounded-xl border border-gray-200/90 bg-white">
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
           {conversations.map((row) => {
-            const conversationId = row.intelligence.outreachConversationId;
-            const href = conversationId
-              ? `/app/inbox/${encodeURIComponent(row.contactId)}?conversation=${encodeURIComponent(conversationId)}`
-              : `/app/inbox/${encodeURIComponent(row.contactId)}`;
+            const href = `/app/inbox/${encodeURIComponent(row.contactId)}${row.conversationId
+              ? `?conversation=${encodeURIComponent(row.conversationId)}` : ""}`;
             return (
-              <li
-                key={row.contactId}
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-gray-900">{row.name || "Untitled"}</p>
-                  <p className="truncate text-xs text-gray-500">
-                    {row.company || row.intelligence.companyName || "—"}
-                  </p>
-                </div>
-                <Link
-                  href={href}
-                  className="shrink-0 text-sm font-medium text-brand-green hover:underline"
-                  data-testid={`prospect-inbox-open-${row.contactId}`}
-                >{t("prospectAiOutreach.openConversation")}
+              <li key={row.conversationId || row.contactId}>
+                <Link href={href} className={cn(
+                  "flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-emerald-600",
+                  row.unreadCount > 0 && "bg-emerald-50/55",
+                )} data-testid={`prospect-inbox-open-${row.contactId}`}>
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
+                    <Inbox className="size-4" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <bdi className="block truncate text-sm font-semibold text-slate-950">{row.name || t("prospectAiDiscovery.untitled")}</bdi>
+                    {row.company ? <bdi className="block truncate text-xs text-slate-600">{row.company}</bdi> : null}
+                  </span>
+                  {row.lastMessageAt ? <time dateTime={row.lastMessageAt} className="hidden text-xs text-slate-500 sm:block">{formatRegionalDate(new Date(row.lastMessageAt), i18n.language, { dateStyle: "medium" })}</time> : null}
+                  {row.unreadCount > 0 ? (
+                    <Badge className="bg-emerald-100 text-emerald-900" aria-label={t("prospectAiUx.unreadCount", { count: row.unreadCount })}>
+                      {formatRegionalNumber(row.unreadCount, i18n.language)}
+                    </Badge>
+                  ) : null}
+                  <ArrowRight className="size-4 shrink-0 text-slate-500 rtl:rotate-180" aria-hidden />
                 </Link>
               </li>
             );
@@ -1543,19 +1560,20 @@ function WonTab() {
   const customers = customersQuery.data?.customers ?? [];
 
   return (
-    <ProspectAiTabBody className="space-y-8" data-testid="prospect-ai-won-tab">
-      <div className="grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <ProspectAiTabBody className="space-y-4" data-testid="prospect-ai-won-tab">
+      <div className="grid w-full grid-cols-2 gap-2 lg:grid-cols-4">
         {[
-          { label: t("prospectAiOutreach.outreachSent"), value: stats?.outreachSent ?? 0 },
-          { label: t("prospectAiOutreach.replied"), value: stats?.replied ?? 0 },
-          { label: t("prospectAiOutreach.qualified"), value: stats?.qualified ?? 0 },
-          { label: t("prospectAiOutreach.won"), value: stats?.won ?? 0 },
+          { label: t("prospectAiOutreach.outreachSent"), value: stats?.outreachSent ?? 0, icon: Send },
+          { label: t("prospectAiOutreach.replied"), value: stats?.replied ?? 0, icon: Inbox },
+          { label: t("prospectAiOutreach.qualified"), value: stats?.qualified ?? 0, icon: CheckSquare },
+          { label: t("prospectAiOutreach.won"), value: stats?.won ?? 0, icon: Trophy, highlighted: true },
         ].map((c) => (
           <div
             key={c.label}
-            className="rounded-xl border border-emerald-100 bg-emerald-50/40 px-4 py-3 text-center"
+            className={cn("rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-start", c.highlighted && "border-emerald-200 bg-emerald-50")}
           >
-            <p className="text-2xl font-semibold text-gray-900">{formatRegionalNumber(c.value, i18n.language)}</p>
+            <c.icon className="mb-1 size-4 text-emerald-700" aria-hidden />
+            <p className="text-xl font-semibold tabular-nums text-slate-950">{statsQuery.isSuccess ? formatRegionalNumber(c.value, i18n.language) : "—"}</p>
             <p className="text-xs font-medium text-gray-600">{c.label}</p>
           </div>
         ))}
@@ -1668,6 +1686,19 @@ function Workspace({
     activity: t("prospectAiDiscovery.activity"),
     won: t("prospectAiDiscovery.won"),
   };
+  const tabIcons = { discover: Radar, review: CheckSquare, campaign: Send, inbox: Inbox, won: Trophy };
+  const unreadQuery = useQuery<{ conversations: UnreadProspectConversation[] }>({
+    queryKey: ["/api/growth-tools/prospect-intelligence/inbox-unread"],
+    queryFn: async () => {
+      const response = await fetch("/api/growth-tools/prospect-intelligence/inbox-unread", { credentials: "include" });
+      if (!response.ok) throw new Error("Failed to load unread conversations");
+      return response.json();
+    },
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
+  const unread = Array.isArray(unreadQuery.data?.conversations) ? unreadQuery.data.conversations : [];
+  const unreadCount = unread.reduce((total, row) => total + row.unreadCount, 0);
   const searchString = useSearch();
   const activeTab = useMemo(
     () => parseTab(new URLSearchParams(searchString).get("tab")),
@@ -1703,19 +1734,12 @@ function Workspace({
 
   return (
     <ProspectAiPageLayout>
-      <header className="w-full space-y-0">
-        <div className="inline-flex items-center gap-1 text-brand-green">
-          <Star className="h-3 w-3 fill-current" aria-hidden />
-          <span className="text-[10px] font-semibold uppercase tracking-wide">{t("prospectAiDiscovery.growthEngine")}</span>
-        </div>
+      <header className="w-full rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-emerald-50/60 p-3.5 sm:p-4">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <div className="min-w-0">
-            <h1 className="font-display text-xl font-semibold tracking-tight text-gray-900 text-pretty sm:text-[1.35rem]">
+            <h1 className="font-display text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">
               Prospect AI
             </h1>
-            <p className="max-w-xl text-xs text-gray-600 text-pretty">
-              {t("prospectAiDiscovery.workspaceIntro")}
-            </p>
           </div>
           <div className="flex shrink-0 items-center gap-4 pt-1">
             <button
@@ -1742,16 +1766,21 @@ function Workspace({
       </header>
 
       <Tabs dir={i18n.dir()} value={activeTab} onValueChange={handleTabChange} className="w-full min-w-0 space-y-2">
-        <TabsList className="h-auto w-full flex-nowrap justify-start gap-x-4 overflow-x-auto border-b border-gray-200 bg-transparent p-0 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {PROSPECT_AI_PRIMARY_TABS.map((value) => (
-            <TabsTrigger
-              key={value}
-              value={value}
-              className="h-8 shrink-0 rounded-none border-b-2 border-transparent px-0 pb-1.5 text-sm whitespace-nowrap data-[state=active]:border-brand-green data-[state=active]:bg-transparent data-[state=active]:shadow-none"
-            >
-              {tabLabels[value]}
-            </TabsTrigger>
-          ))}
+        <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100/75 p-1.5 [scrollbar-width:none]">
+          {PROSPECT_AI_PRIMARY_TABS.map((value) => {
+            const Icon = tabIcons[value];
+            return (
+              <TabsTrigger key={value} value={value} className="h-9 shrink-0 gap-1.5 rounded-lg px-2.5 text-sm text-slate-600 data-[state=active]:bg-white data-[state=active]:text-emerald-900 data-[state=active]:shadow-sm sm:px-3">
+                <Icon className="size-4" aria-hidden />
+                {tabLabels[value]}
+                {value === "inbox" && unreadCount > 0 ? (
+                  <span className="rounded-full bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-900" aria-label={t("prospectAiUx.unreadCount", { count: unreadCount })}>
+                    {formatRegionalNumber(unreadCount, i18n.language)}
+                  </span>
+                ) : null}
+              </TabsTrigger>
+            );
+          })}
         </TabsList>
 
         <TabsContent value="discover" className={PROSPECT_AI_TAB_PANEL_CLASS}>
@@ -1761,6 +1790,7 @@ function Workspace({
           <ProspectIntelligencePanel
             activeAnalysisJob={analysisJob}
             onAnalysisJobUpdate={setAnalysisJob}
+            onCampaignQueued={() => handleTabChange("campaign")}
             embedded
           />
         </TabsContent>
@@ -1768,7 +1798,7 @@ function Workspace({
           <ProspectOutreachQueuePanel embedded />
         </TabsContent>
         <TabsContent value="inbox" className={PROSPECT_AI_TAB_PANEL_CLASS}>
-          <InboxTab />
+          <InboxTab unread={unread} />
         </TabsContent>
         <TabsContent value="activity" className={PROSPECT_AI_TAB_PANEL_CLASS}>
           <ActivityTab />

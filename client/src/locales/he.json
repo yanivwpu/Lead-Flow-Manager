@@ -1230,6 +1230,20 @@
     "and": "ו",
     "signedInAs": "מחובר כ"
   },
+  "prospectAiUx": {
+    "addDrafts": "הוספת {{count}} לקמפיין",
+    "readyDrafts": "{{count}} מוכנים להוספה",
+    "skippedDrafts": "{{count}} דולגו",
+    "reviewBeforeSending": "אפשר לבדוק או לערוך את הטיוטות בקמפיין לפני התחלת השליחה.",
+    "unreadCount": "{{count}} הודעות שלא נקראו",
+    "unreadCount_one": "הודעה אחת שלא נקראה",
+    "retryInbox": "טעינה מחדש של תיבת הדואר",
+    "campaignQueued": "הטיוטות נוספו לקמפיין",
+    "bounced": "חזר לשולח",
+    "suppressed": "חסום לשליחה",
+    "bounceDetail": "דחייה קבועה של כתובת הנמען",
+    "sendingSettings": "הגדרות שליחה"
+  },
   "prospectAiOutreach": {
     "batchOther": "אחר",
     "thisMonth": "החודש",

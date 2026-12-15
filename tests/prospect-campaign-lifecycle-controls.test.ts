@@ -153,7 +153,7 @@ function item(
 {
   assert.deepEqual(
     PROSPECT_CAMPAIGN_STATUS_FILTERS.map((f) => f.id),
-    ["all", "queued", "sent", "failed"],
+    ["all", "queued", "sent", "bounced", "failed", "suppressed"],
   );
   assert.ok(!PROSPECT_CAMPAIGN_STATUS_FILTERS.some((f) => f.id === "paused"));
   assert.equal(PROSPECT_CAMPAIGN_METRIC_LABELS.queued, "Ready to Send");

@@ -77,9 +77,10 @@ export async function suppressContactByEmailInWorkspace(params: {
   reason: ProspectEmailSuppressionReason;
   detail?: string;
   source?: string;
+  bouncedQueueItemId?: string;
 }): Promise<{ updated: number }> {
   const { suppressMarketingIdentity } = await import("../marketingCompliance/store");
-  await suppressMarketingIdentity({workspace:params.workspaceUserId,email:params.email,reason:params.reason,source:params.source || "inbound",scope:["bounce","invalid_recipient"].includes(params.reason) ? "email" : "all"});
+  await suppressMarketingIdentity({workspace:params.workspaceUserId,email:params.email,reason:params.reason,source:params.source || "inbound",bouncedQueueItemId:params.bouncedQueueItemId,scope:["bounce","invalid_recipient"].includes(params.reason) ? "email" : "all"});
   const { findContactsByEmail } = await import("../emailChannel/contactMatch");
   const contacts = await findContactsByEmail(params.workspaceUserId, params.email);
   let updated = 0;
@@ -122,7 +123,7 @@ export async function suppressCorrelatedGmailBounce(mailbox: EmailMailbox, messa
     LIMIT 2
   `);
   const [first, second] = match.rows;
-  if (!first || (second && (!first.exact || second.exact))) {
+  if (!first || typeof first.id !== "string" || (second && (!first.exact || second.exact))) {
     console.info("[GmailBounce] No unique Prospect AI send matched permanent delivery failure");
     return;
   }
@@ -131,6 +132,7 @@ export async function suppressCorrelatedGmailBounce(mailbox: EmailMailbox, messa
     email: failure.recipient,
     reason: "bounce",
     detail: "gmail_permanent_delivery_failure",
+    bouncedQueueItemId: first.id,
     source: "persist_inbound_dsn",
   });
   console.info("[GmailBounce] Correlated permanent delivery failure and persisted suppression", {
