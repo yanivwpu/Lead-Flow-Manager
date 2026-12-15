@@ -31,7 +31,7 @@ export type ProspectCampaignBatchGroup = {
 const ACTIVE_STATUSES = new Set(["queued", "sending", "failed", "paused"]);
 
 export function prospectCampaignDisplayStatus(
-  item: Pick<ProspectOutreachQueueItemSummary, "queueStatus" | "lastError">,
+  item: { queueStatus: string; lastError?: string | null },
 ): string {
   const status = String(item.queueStatus || "").toLowerCase();
   if (status === "sent" && item.lastError === "gmail_permanent_bounce") return "bounced";
