@@ -83,10 +83,10 @@ try {
       ],
       parts: [
         {mimeType:"text/plain",body:body("Your message was rejected.")},
-        {mimeType:"message/delivery-status",body:body(
+        {mimeType:"message/global-delivery-status",body:body(
           `Reporting-MTA: dns; googlemail.com\r\n\r\nFinal-Recipient: rfc822; ${failedRecipient}\r\nAction: failed\r\nStatus: 5.1.1\r\nDiagnostic-Code: smtp; 550 5.1.1 Recipient address rejected: undeliverable address\r\n`,
         )},
-        {mimeType:"text/rfc822-headers",body:body("Message-ID: <qa-fixture@example.com>\r\n")},
+        {mimeType:"message/global-headers",body:body("Message-ID: <qa-fixture@example.com>\r\n")},
       ],
     },
   };
