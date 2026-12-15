@@ -1453,6 +1453,16 @@ export async function listUnreadProspectConversations(workspaceUserId: string) {
     company: prospectIntelligence.companyName,
     unreadCount: conversations.unreadCount,
     lastMessagePreview: conversations.lastMessagePreview,
+    lastMessageDirection: conversations.lastMessageDirection,
+    bounced: sql<boolean>`EXISTS (
+      SELECT 1 FROM prospect_outreach_queue_items queue
+      WHERE queue.workspace_user_id = ${workspaceUserId}
+        AND queue.contact_id = ${contacts.id}
+        AND queue.selected_channel = 'email' AND queue.queue_status = 'sent'
+        AND queue.last_error = 'gmail_permanent_bounce'
+        AND (queue.conversation_id = ${conversations.id}
+          OR (queue.conversation_id IS NULL AND queue.message_id = ${prospectIntelligence.outreachMessageId}))
+    )`,
     lastMessageAt: conversations.lastMessageAt,
   })
     .from(prospectIntelligence)

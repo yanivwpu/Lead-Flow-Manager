@@ -1439,6 +1439,8 @@ type ProspectInboxConversation = {
   company: string | null;
   unreadCount: number | null;
   lastMessagePreview: string | null;
+  lastMessageDirection?: string | null;
+  bounced?: boolean;
   lastMessageAt: string | null;
 };
 
@@ -1476,7 +1478,8 @@ function InboxTab({ unread }: { unread: ProspectInboxConversation[] }) {
       return [{
         contactId: row.contactId, name: row.name,
         company: row.company || row.intelligence.companyName,
-        conversationId, unreadCount: 0, lastMessagePreview: null, lastMessageAt: row.intelligence.repliedAt ?? null,
+        conversationId, unreadCount: 0, lastMessagePreview: null, lastMessageDirection: null, bounced: false,
+        lastMessageAt: row.intelligence.repliedAt ?? null,
       }];
     });
     return [...unread, ...recent].sort((a,b) => Number((b.unreadCount ?? 0) > 0) - Number((a.unreadCount ?? 0) > 0) || String(b.lastMessageAt ?? "").localeCompare(String(a.lastMessageAt ?? "")));
@@ -1484,7 +1487,6 @@ function InboxTab({ unread }: { unread: ProspectInboxConversation[] }) {
 
   return (
     <ProspectAiTabBody className="space-y-3" data-testid="prospect-inbox-tab">
-      <h2 className="text-lg font-semibold tracking-tight text-slate-950">{t("prospectAiOutreach.inbox")}</h2>
       {listQuery.isLoading && conversations.length === 0 ? (
         <div className="flex items-center gap-2 py-5 text-sm text-slate-600">
           <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -1502,6 +1504,9 @@ function InboxTab({ unread }: { unread: ProspectInboxConversation[] }) {
           {conversations.map((row) => {
             const href = `/app/inbox/${encodeURIComponent(row.contactId)}${row.conversationId
               ? `?conversation=${encodeURIComponent(row.conversationId)}` : ""}`;
+            const outgoing = row.lastMessageDirection === "outbound";
+            const incoming = row.lastMessageDirection === "inbound";
+            const DirectionIcon = outgoing ? Send : Inbox;
             return (
               <li key={row.conversationId || row.contactId}>
                 <Link href={href} className={cn(
@@ -1509,11 +1514,23 @@ function InboxTab({ unread }: { unread: ProspectInboxConversation[] }) {
                   (row.unreadCount ?? 0) > 0 && "bg-emerald-50/55",
                 )} data-testid={`prospect-inbox-open-${row.contactId}`}>
                   <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
-                    <Inbox className="size-4" aria-hidden />
+                    <DirectionIcon className={cn("size-4", incoming && "text-emerald-700")} aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <bdi className="block truncate text-sm font-semibold text-slate-950">{row.name || t("prospectAiDiscovery.untitled")}</bdi>
-                    {row.lastMessagePreview || row.company ? <bdi className="block truncate text-xs text-slate-600">{row.lastMessagePreview || row.company}</bdi> : null}
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <bdi className="truncate text-sm font-semibold text-slate-950">{row.name || t("prospectAiDiscovery.untitled")}</bdi>
+                      {row.bounced ? <Badge className="bg-amber-100 text-amber-950" data-testid="prospect-inbox-bounced">{t("prospectAiUx.bounced")}</Badge> : null}
+                    </span>
+                    {row.lastMessagePreview ? (
+                      <span className="flex min-w-0 items-baseline gap-1.5 text-xs text-slate-600">
+                        {outgoing || incoming ? (
+                          <span className={cn("shrink-0 font-medium", incoming && "text-emerald-800")}>
+                            {outgoing ? t("prospectAiUx.outgoingPreview") : t("prospectAiUx.incomingPreview")}
+                          </span>
+                        ) : null}
+                        <bdi className="truncate">{row.lastMessagePreview}</bdi>
+                      </span>
+                    ) : row.company ? <bdi className="block truncate text-xs text-slate-600">{row.company}</bdi> : null}
                   </span>
                   {row.lastMessageAt ? <time dateTime={row.lastMessageAt} className="text-end text-[11px] text-slate-500">{formatRegionalDate(new Date(row.lastMessageAt), i18n.language, { dateStyle: "medium" })}</time> : null}
                   {(row.unreadCount ?? 0) > 0 ? (

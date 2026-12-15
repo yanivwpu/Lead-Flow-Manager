@@ -3009,15 +3009,11 @@ export function ProspectIntelligencePanel(props: {
       data-testid="pi-review-panel"
       data-prospect-ai-layout="tab-body"
     >
-      {props.embedded ? (
-        <div className="space-y-0">
-          <h2 className="text-lg font-semibold tracking-tight text-slate-950">{t("prospectAiManagement.review")}</h2>
-        </div>
-      ) : (
+      {!props.embedded ? (
         <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
           <Sparkles className="h-4 w-4 text-brand-green" />{t("prospectAiManagement.prospectAiIntelligence")}
         </h3>
-      )}
+      ) : null}
 
       {props.activeAnalysisJob?.status === "running" ? (
         <div className="rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-1.5 text-xs text-blue-900">

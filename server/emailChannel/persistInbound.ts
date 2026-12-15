@@ -80,6 +80,8 @@ export async function persistNormalizedEmailMessage(params: {
     if (normalized.permanentDeliveryFailure) {
       const { suppressCorrelatedGmailBounce } = await import("../prospectImport/prospectEmailSuppressionService");
       await suppressCorrelatedGmailBounce(mailbox, normalized);
+      // A delivery report updates campaign history, without adding an incoming chat message.
+      return null;
     }
   } else if (normalized.direction === "inbound" && bounceLocal) {
     const { extractBouncedRecipientFromDsn } = await import(
@@ -421,7 +423,7 @@ export async function persistNormalizedEmailMessage(params: {
       const { markProspectOutreachReplied } = await import(
         "../prospectImport/prospectIntelligenceService"
       );
-      if (!normalized.permanentDeliveryFailure) await markProspectOutreachReplied({
+      await markProspectOutreachReplied({
         conversationId: conversation.id,
         contactId: contact.id,
         fromEmail: normalized.from.email,
