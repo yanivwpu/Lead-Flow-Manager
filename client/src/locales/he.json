@@ -1236,7 +1236,7 @@
     "skippedDrafts": "{{count}} דולגו",
     "reviewBeforeSending": "אפשר לבדוק או לערוך את הטיוטות בקמפיין לפני התחלת השליחה.",
     "unreadCount": "{{count}} הודעות שלא נקראו",
-    "unreadCount_one": "הודעה אחת שלא נקראה",
+    "unreadCount_one": "{{count}} הודעה שלא נקראה",
     "retryInbox": "טעינה מחדש של תיבת הדואר",
     "campaignQueued": "הטיוטות נוספו לקמפיין",
     "bounced": "חזר לשולח",
