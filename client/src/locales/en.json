@@ -1230,6 +1230,17 @@
     "signedInAs": "Signed in as"
   },
   "prospectAiUx": {
+    "outgoingPreview": "Outgoing",
+    "incomingPreview": "Reply",
+    "quickDiscover": "Find businesses or import CRM and CSV contacts.",
+    "quickTransfer": "Move selected prospects to Review.",
+    "quickReview": "Check AI recommendations and confirm fit.",
+    "quickConnect": "Connect Gmail and check campaign eligibility.",
+    "quickDraft": "Personalize and approve your campaign drafts.",
+    "quickSend": "Check limits and schedule. Use Start, Pause, or Resume.",
+    "quickInbox": "Read replies in Inbox and check bounces in Campaign History.",
+    "quickConsent": "Send marketing email only with documented consent. A public or imported address does not establish permission.",
+    "quickBrain": "AI Brain is optional. It adds business context to recommendations.",
     "assistantTitle": "AI Growth Assistant",
     "noCampaignActivity": "No campaign activity",
     "emailChannel": "Email",

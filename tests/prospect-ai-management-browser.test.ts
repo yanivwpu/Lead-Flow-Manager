@@ -122,6 +122,14 @@ test("Prospect activation, Review and CSV imports keep their canonical actions a
       await page.getByRole("button", { name: labels.activate, exact: true }).click();
       const guide = page.getByTestId("prospect-ai-onboarding");
       await guide.getByRole("heading", { name: labels.meetYourAiSalesTeam }).waitFor();
+      const workflow = guide.getByTestId("prospect-ai-workflow-illustration");
+      assert.equal(await workflow.getByRole("listitem").count(), 7);
+      assert.notEqual(dict.prospectAiUx.quickTransfer, dict.prospectAiUx.quickReview);
+      await workflow.getByText(dict.prospectAiUx.quickTransfer, { exact: true }).waitFor();
+      await workflow.getByText(dict.prospectAiUx.quickReview, { exact: true }).waitFor();
+      await guide.getByTestId("prospect-ai-guide-see-how").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await page.locator("#pai-onboarding-how").evaluate(node => node === document.activeElement), true);
       assert.equal(await guide.getAttribute("dir"), locale === "he" ? "rtl" : "ltr");
       const next = locale === "he" ? "es" : "he";
       await switchTo(next);

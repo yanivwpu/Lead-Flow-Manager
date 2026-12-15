@@ -1231,6 +1231,17 @@
     "signedInAs": "Conectado como"
   },
   "prospectAiUx": {
+    "outgoingPreview": "Enviado por ti",
+    "incomingPreview": "Respuesta",
+    "quickDiscover": "Busca empresas o importa contactos desde CRM o CSV.",
+    "quickTransfer": "Pasa los contactos elegidos a Revisión.",
+    "quickReview": "Revisa las recomendaciones de IA y confirma el encaje.",
+    "quickConnect": "Conecta Gmail y comprueba la elegibilidad de la campaña.",
+    "quickDraft": "Personaliza y aprueba los borradores.",
+    "quickSend": "Comprueba límites y horarios. Usa Iniciar, Pausar o Reanudar.",
+    "quickInbox": "Lee respuestas en la bandeja y consulta rebotes en el historial.",
+    "quickConsent": "Envía correo de marketing solo con consentimiento documentado. Una dirección pública o importada no constituye permiso.",
+    "quickBrain": "AI Brain es opcional y aporta contexto a las recomendaciones.",
     "assistantTitle": "Asistente de crecimiento con IA",
     "noCampaignActivity": "Sin actividad de campaña",
     "emailChannel": "Correo",

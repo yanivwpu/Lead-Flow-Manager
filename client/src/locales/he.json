@@ -1231,6 +1231,17 @@
     "signedInAs": "מחובר כ"
   },
   "prospectAiUx": {
+    "outgoingPreview": "יוצא",
+    "incomingPreview": "תשובה",
+    "quickDiscover": "חפשו עסקים או ייבאו אנשי קשר מ-CRM או CSV.",
+    "quickTransfer": "העבירו את אנשי הקשר שנבחרו לסקירה.",
+    "quickReview": "בדקו המלצות AI ואשרו התאמה.",
+    "quickConnect": "חברו Gmail ובדקו זכאות לקמפיין.",
+    "quickDraft": "התאימו ואשרו את טיוטות הקמפיין.",
+    "quickSend": "בדקו מגבלות וזמנים. בחרו התחלה, השהיה או חידוש.",
+    "quickInbox": "קראו תשובות בתיבה ובדקו דחיות בהיסטוריית הקמפיין.",
+    "quickConsent": "שלחו דואר שיווקי בהסכמה מתועדת בלבד. כתובת פומבית או מיובאת אינה הרשאה לשליחה.",
+    "quickBrain": "AI Brain הוא תוסף אופציונלי שמוסיף הקשר עסקי להמלצות.",
     "assistantTitle": "עוזר צמיחה עם AI",
     "noCampaignActivity": "אין פעילות בקמפיין",
     "emailChannel": "דואר אלקטרוני",

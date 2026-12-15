@@ -20,7 +20,7 @@ permissions:
   contents: read
 jobs:
   preparation:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17
@@ -63,6 +63,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Browser reload, media durability, English/Spanish/Hebrew and responsive widget
         run: node --import tsx --test tests/webchat-outbox-browser.test.ts tests/inbox-draft-claim-browser.test.ts
+      - name: Prospect AI localized workspace and keyboard navigation
+        env:
+          PROSPECT_LOCALE_BROWSER_TEST: '1'
+        run: >-
+          node --import tsx --test
+          tests/prospect-ai-management-browser.test.ts tests/prospect-ai-outreach-browser.test.ts
       - name: Downloadable read-only Windows inventory
         run: python3 scripts/build-queue-inventory-package.py
       - uses: actions/upload-artifact@v4

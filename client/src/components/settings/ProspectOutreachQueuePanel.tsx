@@ -1,3 +1,4 @@
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { TFunction } from "i18next";
 import { prospectOutreachLabel } from "@/lib/prospectOutreachPresentation";
 import { formatRegionalDate, formatRegionalNumber } from "@/lib/regionalFormatting";
@@ -121,6 +122,25 @@ function statusBadge(
     default:
       return <Badge variant="outline">{label}</Badge>;
   }
+}
+
+function CampaignCellDetails({ text, label, dir }: {text: string | null | undefined; label: string; dir: "ltr" | "rtl"}) {
+  if (!text) return <span>—</span>;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" title={text} aria-label={`${label} - ${text}`}
+          className="block min-h-6 w-full truncate rounded-sm text-start focus-visible:outline focus-visible:outline-emerald-600"
+          onClick={(event) => event.stopPropagation()}>
+          <bdi>{text}</bdi>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent aria-label={label} dir={dir} className="max-w-[calc(100vw-2rem)] text-start text-sm"
+        onClick={(event) => event.stopPropagation()}>
+        <bdi className="whitespace-pre-wrap break-words">{text}</bdi>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 export function ProspectOutreachQueuePanel({
@@ -532,7 +552,7 @@ export function ProspectOutreachQueuePanel({
           ) : null}
         </TableCell>
         <TableCell className="max-w-[180px] truncate text-xs">
-          {row.subjectSnapshot || "—"}
+          <CampaignCellDetails text={row.subjectSnapshot} label={t("prospectAiOutreach.subject")} dir={i18n.dir()} />
         </TableCell>
         <TableCell className="text-xs whitespace-nowrap">
           {row.scheduledAt ? formatRegionalDate(new Date(row.scheduledAt), i18n.language, { dateStyle: "medium", timeStyle: "short" }) : "—"}
@@ -545,7 +565,9 @@ export function ProspectOutreachQueuePanel({
         </TableCell>
         <TableCell className="text-center tabular-nums">{formatRegionalNumber(row.attempts, i18n.language)}</TableCell>
         <TableCell className="max-w-[140px] truncate text-xs text-red-600">
-          {prospectCampaignDisplayStatus(row) !== "suppressed" ? queueRowErrorLabel(row.lastError) : "—"}
+          <CampaignCellDetails
+            text={prospectCampaignDisplayStatus(row) !== "suppressed" ? queueRowErrorLabel(row.lastError) : null}
+            label={t("prospectAiOutreach.error")} dir={i18n.dir()} />
         </TableCell>
         <TableCell className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
           {row.historySource === "inbox_outreach" ? (
@@ -687,13 +709,9 @@ export function ProspectOutreachQueuePanel({
       data-testid="prospect-outreach-queue"
       data-prospect-ai-layout="tab-body"
     >
-      {embedded ? (
-        <div className="space-y-0">
-          <h2 className="text-lg font-semibold tracking-tight text-slate-950">{t("prospectAiOutreach.campaigns")}</h2>
-        </div>
-      ) : (
+      {!embedded ? (
         <h3 className="text-base font-semibold text-gray-900">{t("prospectAiOutreach.campaigns")}</h3>
-      )}
+      ) : null}
 
       <AiGrowthAssistantCard
         model={assistantModel}

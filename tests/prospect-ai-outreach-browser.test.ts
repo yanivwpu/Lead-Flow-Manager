@@ -105,7 +105,11 @@ test("Prospect qualification, campaign preview and reporting preserve dashboard-
       if (url.pathname.endsWith("/prospect-ai/status")) return route.fulfill({ json: { activated: true, plan: "pro", remaining: 500, monthlyQuota: 500, used: 0 } });
       if (url.pathname.endsWith("/inbox-unread")) return route.fulfill({ json: { conversations: [{
         conversationId: "fixture-thread", contactId: row.contactId, name: row.name, company: row.company,
-        unreadCount: 2, lastMessageAt: scheduledAt,
+        unreadCount: 2, lastMessageAt: scheduledAt, lastMessageDirection: "inbound", lastMessagePreview: "Thanks for reaching out.",
+      }, {
+        conversationId: "fixture-bounce-thread", contactId: "fixture-bounce", name: "Bounce fixture",
+        unreadCount: 0, lastMessageAt: scheduledAt, lastMessageDirection: "outbound",
+        lastMessagePreview: "Original outgoing message", bounced: true,
       }] } });
       if (url.pathname.endsWith("/prospect-intelligence")) return route.fulfill({ json: { items: [allowQueueFixture
         ? { ...row, campaignReady: true, intelligence: { ...row.intelligence, reviewStatus: "approved" } }
@@ -120,7 +124,7 @@ test("Prospect qualification, campaign preview and reporting preserve dashboard-
       ].map(([queueStatus, lastError], index) => ({
         id: `history-${index}`, batchId: "fixture-history", contactId: row.contactId, prospectName: row.name,
         selectedChannel: "email", recipientIdentity: row.email, queueStatus, lastError,
-        attempts: 1, sentAt: scheduledAt, createdAt: scheduledAt,
+        attempts: 1, sentAt: scheduledAt, createdAt: scheduledAt, subjectSnapshot: "A long original campaign subject available in row details",
       }))] } });
       if (url.pathname.endsWith("/prospect-outreach/dashboard")) return route.fulfill({ json: { queued: 0, settings: { dailySendLimit: 40 } } });
       if (url.pathname.endsWith("/prospect-ai/activity")) return route.fulfill({ json: {
@@ -159,6 +163,11 @@ test("Prospect qualification, campaign preview and reporting preserve dashboard-
       await load("inbox", locale);
       await page.getByTestId("prospect-inbox-open-fixture-prospect").getByText(row.name).waitFor();
       assert.equal(await page.getByTestId("prospect-inbox-open-fixture-prospect").getAttribute("href"), "/app/inbox/fixture-prospect?conversation=fixture-thread");
+      const bounced = page.getByTestId("prospect-inbox-open-fixture-bounce");
+      await bounced.getByTestId("prospect-inbox-bounced").getByText(dict.prospectAiUx.bounced).waitFor();
+      await bounced.getByText(dict.prospectAiUx.outgoingPreview, { exact: true }).waitFor();
+      assert.equal(await bounced.getByText(dict.prospectAiUx.incomingPreview, { exact: true }).count(), 0);
+      await page.getByTestId("prospect-inbox-open-fixture-prospect").getByText(dict.prospectAiUx.incomingPreview, { exact: true }).waitFor();
       assert.equal(await page.locator('[role="tab"][data-state="active"]').getByText("2", { exact: true }).count(), 1);
       await layout(locale);
 
@@ -182,6 +191,15 @@ test("Prospect qualification, campaign preview and reporting preserve dashboard-
       await history.locator("summary").click();
       await history.getByText(dict.prospectAiUx.bounced, { exact: true }).waitFor();
       await history.getByText(dict.prospectAiUx.suppressed, { exact: true }).waitFor();
+      const bouncedRow = history.getByTestId("po-queue-row-history-1");
+      for (const text of ["A long original campaign subject available in row details", dict.prospectAiUx.bounceDetail]) {
+        const trigger = bouncedRow.getByRole("button", { name: new RegExp(text) });
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("dialog").getByText(text, { exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        await trigger.and(page.locator(":focus")).waitFor();
+      }
       await history.locator("summary").click();
       const limits = page.getByText(dict.prospectAiUx.sendingSettings, { exact: true });
       await limits.click();
