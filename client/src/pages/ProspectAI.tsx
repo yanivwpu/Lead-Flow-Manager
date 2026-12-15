@@ -438,7 +438,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
   >("ready");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [ghlOpen, setGhlOpen] = useState(false);
+  const [ghlOpen, setGhlOpen] = useState(() => new URLSearchParams(window.location.search).get("import") === "1");
   const [confirmSendOpen, setConfirmSendOpen] = useState(false);
   const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -759,7 +759,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
             <Input
               id="pai-business-type"
               className="mt-1.5 h-10"
-              placeholder={t("prospectAiDiscovery.businessTypePlaceholder")}
+              placeholder={t("prospectAiUx.businessExample")}
               value={businessType}
               onChange={(e) => setBusinessType(e.target.value)}
             />
@@ -769,7 +769,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
             <Input
               id="pai-location"
               className="mt-1.5 h-10"
-              placeholder={t("prospectAiDiscovery.locationExample")}
+              placeholder={t("prospectAiUx.locationExample")}
               value={location}
               onChange={(e) => setLocation(e.target.value)}
             />
@@ -782,7 +782,7 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
               min={1}
               step="any"
               className="mt-1.5 h-10"
-              placeholder={t("prospectAiDiscovery.radiusExample")}
+              placeholder={t("prospectAiUx.radiusExample")}
               value={radiusMiles}
               onChange={(e) => setRadiusMiles(e.target.value)}
               data-testid="prospect-ai-search-radius-miles"
@@ -1249,37 +1249,21 @@ function DiscoverTab({ status: initialStatus }: { status: ProspectAiStatus }) {
       ) : null}
 
       <div className="rounded-xl border border-gray-200/70 bg-gray-50/40 p-4 sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-medium text-gray-800">{t("prospectAiDiscovery.importCrm")}</p>
-              <Badge
-                variant="outline"
-                className="border-gray-200 bg-white px-1.5 py-0 text-[10px] font-medium uppercase tracking-wide text-gray-500 shadow-none"
-              >
-                {t("prospectAiDiscovery.optional")}
-              </Badge>
-            </div>
-            <p className="mt-1 text-sm text-gray-500">
-              {t("prospectAiDiscovery.alreadyContacts")}
-              <br />
-              {t("prospectAiDiscovery.importDescription")}
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0 text-gray-600 hover:text-gray-900"
-            onClick={() => setGhlOpen((v) => !v)}
-            data-testid="prospect-ai-toggle-ghl"
-          >
-            {ghlOpen ? t("prospectAiDiscovery.hideImport") : t("prospectAiDiscovery.importCrm")}
-          </Button>
-        </div>
+        <Button type="button" variant="ghost" size="sm"
+          aria-expanded={ghlOpen} onClick={() => setGhlOpen((open) => !open)}
+          data-testid="prospect-ai-toggle-ghl">
+          <ChevronDown className={cn("size-4", ghlOpen && "rotate-180")} aria-hidden />
+          {t("prospectAiUx.importContacts")}
+        </Button>
         {ghlOpen ? (
           <div className="mt-4 border-t border-gray-200/70 pt-4">
-            <GhlProspectImport view="embedded" />
+            <GhlProspectImport view="embedded" onReviewImport={(jobId) => {
+              const params = new URLSearchParams(searchString);
+              params.set("tab", "review");
+              params.set("batch", `import:${jobId}`);
+              params.delete("import");
+              setNavLocation(`${PROSPECT_AI_PATH}?${params.toString()}`);
+            }} />
           </div>
         ) : null}
       </div>
@@ -1453,7 +1437,8 @@ type UnreadProspectConversation = {
   contactId: string;
   name: string;
   company: string | null;
-  unreadCount: number;
+  unreadCount: number | null;
+  lastMessagePreview: string | null;
   lastMessageAt: string | null;
 };
 
@@ -1491,10 +1476,10 @@ function InboxTab({ unread }: { unread: UnreadProspectConversation[] }) {
       return [{
         contactId: row.contactId, name: row.name,
         company: row.company || row.intelligence.companyName,
-        conversationId, unreadCount: 0, lastMessageAt: row.intelligence.repliedAt ?? null,
+        conversationId, unreadCount: 0, lastMessagePreview: null, lastMessageAt: row.intelligence.repliedAt ?? null,
       }];
     });
-    return [...unread, ...recent];
+    return [...unread, ...recent].sort((a,b) => Number((b.unreadCount ?? 0) > 0) - Number((a.unreadCount ?? 0) > 0) || String(b.lastMessageAt ?? "").localeCompare(String(a.lastMessageAt ?? "")));
   }, [listQuery.data?.items, unread]);
 
   return (
@@ -1521,19 +1506,19 @@ function InboxTab({ unread }: { unread: UnreadProspectConversation[] }) {
               <li key={row.conversationId || row.contactId}>
                 <Link href={href} className={cn(
                   "flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-emerald-600",
-                  row.unreadCount > 0 && "bg-emerald-50/55",
+                  (row.unreadCount ?? 0) > 0 && "bg-emerald-50/55",
                 )} data-testid={`prospect-inbox-open-${row.contactId}`}>
                   <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
                     <Inbox className="size-4" aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
                     <bdi className="block truncate text-sm font-semibold text-slate-950">{row.name || t("prospectAiDiscovery.untitled")}</bdi>
-                    {row.company ? <bdi className="block truncate text-xs text-slate-600">{row.company}</bdi> : null}
+                    {row.lastMessagePreview || row.company ? <bdi className="block truncate text-xs text-slate-600">{row.lastMessagePreview || row.company}</bdi> : null}
                   </span>
-                  {row.lastMessageAt ? <time dateTime={row.lastMessageAt} className="hidden text-xs text-slate-500 sm:block">{formatRegionalDate(new Date(row.lastMessageAt), i18n.language, { dateStyle: "medium" })}</time> : null}
-                  {row.unreadCount > 0 ? (
-                    <Badge className="bg-emerald-100 text-emerald-900" aria-label={t("prospectAiUx.unreadCount", { count: row.unreadCount })}>
-                      {formatRegionalNumber(row.unreadCount, i18n.language)}
+                  {row.lastMessageAt ? <time dateTime={row.lastMessageAt} className="text-end text-[11px] text-slate-500">{formatRegionalDate(new Date(row.lastMessageAt), i18n.language, { dateStyle: "medium" })}</time> : null}
+                  {(row.unreadCount ?? 0) > 0 ? (
+                    <Badge className="bg-emerald-100 text-emerald-900" aria-label={t("prospectAiUx.unreadCount", { count: row.unreadCount ?? 0 })}>
+                      {formatRegionalNumber(row.unreadCount ?? 0, i18n.language)}
                     </Badge>
                   ) : null}
                   <ArrowRight className="size-4 shrink-0 text-slate-500 rtl:rotate-180" aria-hidden />
@@ -1579,6 +1564,7 @@ function WonTab() {
         ))}
       </div>
 
+      <p className="text-xs text-slate-600">{t("prospectAiUx.wonDefinitions")}</p>
       <div className="flex w-full flex-wrap gap-4 text-sm text-gray-600">
         <p>{t("prospectAiOutreach.replyRate")}{" "}
           <span className="font-medium text-gray-900">
@@ -1698,7 +1684,7 @@ function Workspace({
     staleTime: 15_000,
   });
   const unread = Array.isArray(unreadQuery.data?.conversations) ? unreadQuery.data.conversations : [];
-  const unreadCount = unread.reduce((total, row) => total + row.unreadCount, 0);
+  const unreadCount = unread.reduce((total, row) => total + (row.unreadCount ?? 0), 0);
   const searchString = useSearch();
   const activeTab = useMemo(
     () => parseTab(new URLSearchParams(searchString).get("tab")),
@@ -1710,6 +1696,7 @@ function Workspace({
 
   const handleTabChange = (next: string) => {
     const params = new URLSearchParams(searchString);
+    params.delete("import");
     if (next === "discover") params.delete("tab");
     else params.set("tab", next);
     const q = params.toString();
@@ -1791,6 +1778,8 @@ function Workspace({
             activeAnalysisJob={analysisJob}
             onAnalysisJobUpdate={setAnalysisJob}
             onCampaignQueued={() => handleTabChange("campaign")}
+            onDiscover={() => handleTabChange("discover")}
+            onImport={() => setLocation(`${PROSPECT_AI_PATH}?import=1`)}
             embedded
           />
         </TabsContent>

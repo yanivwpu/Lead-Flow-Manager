@@ -1231,6 +1231,48 @@
     "signedInAs": "Conectado como"
   },
   "prospectAiUx": {
+    "importContacts": "Importar contactos desde CRM o CSV",
+    "openReview": "Abrir Revisión",
+    "bouncedCount": "{{count}} con rebote",
+    "suppressedCount": "{{count}} suprimidos",
+    "businessExample": "Plomeros",
+    "locationExample": "Ciudad de México",
+    "radiusExample": "Ejemplo: 10",
+    "wonDefinitions": "Enviados cuenta contactos con un envío registrado, incluidos los que rebotaron después. Respuestas cuenta respuestas reales. Calificados y Ganados se basan en resultados comerciales registrados.",
+    "guide": {
+      "gmail": {
+        "title": "Conectar Gmail",
+        "body": "Abre Configuración → Canales → Gmail. Conecta tu cuenta y confirma que el buzón esté conectado. Si la conexión caducó, vuelve a conectarla antes de enviar."
+      },
+      "discover": {
+        "title": "Descubrir o importar",
+        "body": "Descubrir busca información pública de empresas por tipo, ubicación y radio. Para usar tus contactos, abre Importar contactos desde CRM o CSV, revisa las coincidencias y los duplicados y abre Revisión al terminar."
+      },
+      "eligibility": {
+        "title": "Comprobar la elegibilidad",
+        "body": "Activa Prospect AI y verifica el remitente en Configuración de marketing. El espacio de trabajo debe tener habilitado el envío. Usa destinatarios elegibles con consentimiento de marketing documentado y respeta las bajas. Una dirección pública, agregada manualmente o autorizada para importar en un CSV no constituye permiso de envío."
+      },
+      "drafts": {
+        "title": "Crear y aprobar borradores",
+        "body": "Revisa las recomendaciones y los datos de contacto. En Campaña, usa Creación de mensajes para redactar con IA, usar una plantilla o personalizar con IA. Añade los contactos elegibles y revisa el asunto, el mensaje y la personalización antes de iniciar el envío."
+      },
+      "sending": {
+        "title": "Programar y controlar el envío",
+        "body": "Abre Configuración de envío para revisar el límite diario y los intervalos. Comprueba el horario e inicia el envío cuando esté autorizado. Pausar detiene nuevos envíos. Reanudar continúa con los contactos elegibles y vuelve a aplicar los controles."
+      },
+      "inbox": {
+        "title": "Leer y responder",
+        "body": "La bandeja de Prospect AI muestra conversaciones y mensajes sin leer del buzón unificado. Abre una conversación para leer o responder. Los avisos de entrega fallida son mensajes del sistema y no cuentan como respuestas."
+      },
+      "outcomes": {
+        "title": "Consultar resultados",
+        "body": "Enviado indica que Gmail aceptó el envío. Rebotado indica un rechazo permanente vinculado al envío original. Fallido indica que el intento no se completó. Suprimido indica que las reglas bloquearon el envío. Las bajas y los rebotes permanentes confirmados bloquean automáticamente futuros envíos a esa dirección en el espacio de trabajo."
+      },
+      "troubleshoot": {
+        "title": "Solucionar problemas",
+        "body": "Si el envío está bloqueado, revisa Gmail, la disponibilidad en el espacio de trabajo, el consentimiento, las supresiones y los límites. Consulta el historial de campañas. No reintentes un rebote permanente ni escribas a quien solicitó la baja."
+      }
+    },
     "addDrafts": "Añadir {{count}} a la campaña",
     "readyDrafts": "{{count}} listos para añadir",
     "skippedDrafts": "{{count}} omitidos",
