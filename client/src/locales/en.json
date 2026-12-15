@@ -1230,6 +1230,8 @@
     "signedInAs": "Signed in as"
   },
   "prospectAiUx": {
+    "noExistingMatch": "No existing match",
+    "addedToReview": "Added to Review",
     "importContacts": "Import contacts from CRM or CSV",
     "openReview": "Open Review",
     "bouncedCount": "{{count}} bounced",

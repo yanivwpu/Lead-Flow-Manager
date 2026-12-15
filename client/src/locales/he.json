@@ -1231,6 +1231,8 @@
     "signedInAs": "מחובר כ"
   },
   "prospectAiUx": {
+    "noExistingMatch": "ללא התאמה קיימת",
+    "addedToReview": "נוספו לסקירה",
     "importContacts": "ייבוא אנשי קשר מ-CRM או מקובץ CSV",
     "openReview": "פתיחת סקירה",
     "bouncedCount": "{{count}} חזרו לשולח",

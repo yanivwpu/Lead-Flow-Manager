@@ -943,7 +943,7 @@ export function GhlProspectImport({
               {[
                 { label: t("prospectAiManagement.contactsScanned"), value: preview.stats.totalContactsScanned },
                 { label: t("prospectAiManagement.matchingFilters"), value: preview.stats.totalMatching },
-                { label: t("prospectAiManagement.willImportNew"), value: preview.stats.willImportNew },
+                { label: t("prospectAiUx.noExistingMatch"), value: preview.stats.willImportNew },
                 { label: t("prospectAiManagement.alreadyExists"), value: preview.stats.alreadyExists },
                 { label: t("prospectAiManagement.dupByCrmId"), value: preview.stats.duplicatesByGhlId },
                 { label: t("prospectAiManagement.dupByEmail"), value: preview.stats.duplicatesByEmail },
@@ -1201,7 +1201,7 @@ export function GhlProspectImport({
             <>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {[
-                  { label: t("prospectAiManagement.imported"), value: activeJob.imported },
+                  { label: t("prospectAiUx.addedToReview"), value: activeJob.imported },
                   { label: t("prospectAiManagement.skipped"), value: activeJob.skipped },
                   { label: t("prospectAiManagement.duplicates"), value: activeJob.duplicates },
                   { label: t("prospectAiManagement.errors"), value: activeJob.errors },
