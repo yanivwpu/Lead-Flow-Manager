@@ -35,7 +35,10 @@ export function prospectCampaignDisplayStatus(
 ): string {
   const status = String(item.queueStatus || "").toLowerCase();
   if (status === "sent" && item.lastError === "gmail_permanent_bounce") return "bounced";
-  if (status === "skipped" && /^(?:marketing|email|contact|recipient)_suppressed$/.test(item.lastError || "")) return "suppressed";
+  if ((status === "skipped" || status === "failed") &&
+      /^(?:(?:(?:marketing|email|contact|recipient)_)?suppressed|opted_out)$/.test(item.lastError || "")) {
+    return "suppressed";
+  }
   return status;
 }
 
