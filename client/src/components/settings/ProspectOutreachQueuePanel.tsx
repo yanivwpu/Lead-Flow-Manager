@@ -524,7 +524,7 @@ export function ProspectOutreachQueuePanel({
           {row.prospectName || row.contactId.slice(0, 8)}
           <bdi className="block text-xs text-gray-500">{row.recipientIdentity}</bdi>
         </TableCell>
-        <TableCell className="capitalize">{row.selectedChannel}</TableCell>
+        <TableCell className="capitalize">{row.selectedChannel === "email" ? t("prospectAiUx.emailChannel") : row.selectedChannel}</TableCell>
         <TableCell className="max-w-[160px] truncate text-xs">
           {row.recommendedOffer || "—"}
           {row.outreachAngle ? (
@@ -660,12 +660,25 @@ export function ProspectOutreachQueuePanel({
         queueRunning: dash?.queueRunning,
         queuePaused: dash?.queuePaused,
       });
-      const outcomes = [
-        { emoji: "⚠️", text: t("prospectAiUx.bouncedCount", { count: dash?.bounced ?? 0 }), count: dash?.bounced },
-        { emoji: "⛔", text: t("prospectAiUx.suppressedCount", { count: dash?.suppressed ?? 0 }), count: dash?.suppressed },
-      ].filter((outcome) => outcome.count);
-      return outcomes.length ? { ...model, idle: false, lines: [...outcomes, ...model.lines.filter(line => line.emoji !== "😊")] } : model;
-    }, [dash, t]);
+      const metrics = [
+        ["📬", t("prospectAiOutreach.readyToSend"), dash?.queued],
+        ["📤", t("prospectAiOutreach.sending"), dash?.sending],
+        ["✅", prospectOutreachLabel(t, PROSPECT_CAMPAIGN_METRIC_LABELS.sentToday), dash?.sentToday],
+        ["⚠️", t("prospectAiUx.bounced"), dash?.bounced],
+        ["❗", t("prospectAiOutreach.failed"), dash?.failed],
+        ["⛔", t("prospectAiUx.suppressed"), dash?.suppressed],
+        ["⏸️", t("prospectAiOutreach.paused"), dash?.paused],
+      ] as const;
+      const lines = metrics.flatMap(([emoji, label, count]) => count
+        ? [{emoji, text: `${label} · ${formatRegionalNumber(count, i18n.language)}`}] : []);
+      return {
+        ...model,
+        title: t("prospectAiUx.assistantTitle"),
+        idle: lines.length === 0,
+        lines: lines.length ? lines : [{emoji:"😊", text:t("prospectAiUx.noCampaignActivity")}],
+        nextAction: null,
+      };
+    }, [dash, t, i18n.language]);
 
   return (
     <section

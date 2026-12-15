@@ -1231,6 +1231,9 @@
     "signedInAs": "Conectado como"
   },
   "prospectAiUx": {
+    "assistantTitle": "Asistente de crecimiento con IA",
+    "noCampaignActivity": "Sin actividad de campaña",
+    "emailChannel": "Correo",
     "noExistingMatch": "Sin coincidencia existente",
     "addedToReview": "Añadidos a Revisión",
     "importContacts": "Importar contactos desde CRM o CSV",
