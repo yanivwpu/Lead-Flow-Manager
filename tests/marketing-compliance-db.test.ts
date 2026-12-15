@@ -97,7 +97,7 @@ try {
   const suppressionFunction = eligibilitySource.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "contactSuppressionState")!;
   const pureSuppressionSource = suppressionFunction.getText(eligibilitySource);
   const routeOutput = join(scratch, "routes.mjs");
-  await build({ stdin: { contents: 'export * from "./server/marketingCompliance/routes"; export * from "./server/marketingCompliance/workspaceActivation"; export * from "./server/marketingCompliance/workspaceRoutes"; export * from "./server/marketingCompliance/service"; export {registerChannelAdapters} from "./server/channelAdapters"; export {contactSuppressionState} from "./server/prospectImport/prospectOutreachEligibilityService"; export {applyProspectEmailSuppression,suppressContactByEmailInWorkspace} from "./server/prospectImport/prospectEmailSuppressionService"; export {evaluateAutomationSendGuard} from "./server/automationSendGuard"; export {gmailEmailProvider} from "./server/emailChannel/gmailProvider"; export {sendUserWhatsAppMessage,sendUserWhatsAppMedia} from "./server/userTwilio"; export {sendMetaWhatsAppMessage,sendMetaWhatsAppMedia,sendMetaWhatsAppTemplate,sendMetaInteractiveMessage} from "./server/userMeta";', resolveDir: process.cwd(), loader: "ts" }, outfile: routeOutput, bundle: true, platform: "node", format: "esm", packages: "external", plugins: [{ name: "isolated-services", setup(b) {
+  await build({ stdin: { contents: 'export * from "./server/marketingCompliance/routes"; export * from "./server/marketingCompliance/workspaceActivation"; export * from "./server/marketingCompliance/workspaceRoutes"; export * from "./server/marketingCompliance/service"; export {registerChannelAdapters} from "./server/channelAdapters"; export {contactSuppressionState} from "./server/prospectImport/prospectOutreachEligibilityService"; export {applyProspectEmailSuppression,suppressContactByEmailInWorkspace,suppressCorrelatedGmailBounce} from "./server/prospectImport/prospectEmailSuppressionService"; export {evaluateAutomationSendGuard} from "./server/automationSendGuard"; export {gmailEmailProvider} from "./server/emailChannel/gmailProvider"; export {sendUserWhatsAppMessage,sendUserWhatsAppMedia} from "./server/userTwilio"; export {sendMetaWhatsAppMessage,sendMetaWhatsAppMedia,sendMetaWhatsAppTemplate,sendMetaInteractiveMessage} from "./server/userMeta";', resolveDir: process.cwd(), loader: "ts" }, outfile: routeOutput, bundle: true, platform: "node", format: "esm", packages: "external", plugins: [{ name: "isolated-services", setup(b) {
     b.onLoad({filter:/prospectOutreachEligibilityService\.ts$/},()=>({contents:'import {contactHasDoNotContact} from "../automationSendGuard";\n'+pureSuppressionSource,loader:"ts"}));
     b.onLoad({ filter: /[/\\]drizzle[/\\]db\.ts$/ }, () => ({ contents: "export const db=globalThis.__marketingTest.db;", loader: "ts" }));
     b.onLoad({ filter: /[/\\]emailChannel[/\\]mailboxStore\.ts$/ }, () => ({ contents: "export async function getEmailMailboxById(id) { return {id,workspaceUserId:'a'}; } export async function listEmailMailboxes() { return []; } export async function getPrimaryEmailMailbox(){return null}", loader: "ts" }));
@@ -557,6 +557,50 @@ try {
     b.onLoad({filter:/[/\\]drizzle[/\\]db\.ts$/},()=>({contents:"export const db=globalThis.__marketingTest.db",loader:"ts"}));
   }}]});
   const {retryFailedQueueItem} = await import(pathToFileURL(retryOutput).href);
+  const bounceRecipient = "prospect-qa-bounce-01@whachatcrm.com";
+  await pg.exec(`CREATE TABLE email_message_details(message_id varchar PRIMARY KEY, rfc_message_id text, provider_thread_id text);
+    INSERT INTO email_message_details VALUES ('bounce-message','<qa-fixture@example.com>','sent-thread');
+    INSERT INTO contacts(id,user_id,email) VALUES ('qa-bounce','a','${bounceRecipient}');
+    INSERT INTO prospect_outreach_queue_items
+      (id,workspace_user_id,contact_id,selected_channel,sender_mailbox_id,recipient_identity_normalized,queue_status,attempts,max_attempts,sent_at,message_id)
+      VALUES ('bounce-sent','a','qa-bounce','email','mb','${bounceRecipient}','sent',1,3,'2026-12-15 06:23:49','bounce-message'),
+             ('bounce-queued','a','qa-bounce','email','mb','${bounceRecipient}','queued',0,3,NULL,NULL),
+             ('bounce-failed','a','qa-bounce','email','mb','${bounceRecipient}','failed',1,3,NULL,NULL);`);
+  const bounce = {
+    providerThreadId:"dsn-thread", sentAt:new Date("2026-12-15T06:24:14Z"),
+    permanentDeliveryFailure:{recipient:bounceRecipient,originalMessageId:"<qa-fixture@example.com>"},
+  };
+  await routes.suppressCorrelatedGmailBounce({id:"wrong-mailbox",workspaceUserId:"a"},bounce);
+  assert(!await store.isMarketingSuppressed("a",bounceRecipient));
+  await routes.suppressCorrelatedGmailBounce({id:"mb",workspaceUserId:"a"},bounce);
+  await routes.suppressCorrelatedGmailBounce({id:"mb",workspaceUserId:"a"},bounce);
+  assert.deepEqual((await pg.query(
+    "SELECT scope,reason,source FROM marketing_suppressions WHERE email_normalized=$1",[bounceRecipient],
+  )).rows,[{scope:"email",reason:"bounce",source:"persist_inbound_dsn"}]);
+  assert(!await store.isMarketingSuppressed("b",bounceRecipient));
+  assert.equal((await get("prospect_outreach_queue_items","bounce-sent")).queue_status,"sent");
+  assert.equal((await get("prospect_outreach_queue_items","bounce-sent")).attempts,1);
+  assert.equal((await get("prospect_outreach_queue_items","bounce-queued")).queue_status,"skipped");
+  (globalThis as any).__marketingTest.contact = {id:"qa-bounce",userId:"a",email:bounceRecipient,customFields:{}};
+  assert.equal((await retryFailedQueueItem({queueItemId:"bounce-failed",workspaceUserId:"a"})).reason,"contact_suppressed");
+  const mode = process.env.MARKETING_SENDS_ENABLED;
+  const testRecipient = process.env.MARKETING_TEST_RECIPIENT;
+  const appEnv = process.env.APP_ENV;
+  const nodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "test";
+  process.env.APP_ENV = "staging";
+  process.env.MARKETING_SENDS_ENABLED = "staging-only";
+  process.env.MARKETING_TEST_RECIPIENT = bounceRecipient;
+  try {
+    await assert.rejects(routes.withCompliantMarketingEmail(
+      {workspace:"a",mailbox:"mb",contactId:"qa-bounce",recipients:[bounceRecipient],text:"QA"},
+      async () => assert.fail("suppressed recipient reached provider"),
+    ),/suppressed/i);
+  } finally {
+    for (const [key,value] of Object.entries({APP_ENV:appEnv,NODE_ENV:nodeEnv,MARKETING_SENDS_ENABLED:mode,MARKETING_TEST_RECIPIENT:testRecipient})) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
   await pg.exec("INSERT INTO contacts(id,user_id,email,phone,custom_fields) VALUES ('retry-scope','a','retry-scope@example.com','+12025550777','{}')");
   await store.suppressMarketingIdentity({workspace:"a",email:"retry-scope@example.com",scope:"email",reason:"unsubscribe",source:"fixture"});
   (globalThis as any).__marketingTest.contact={id:"retry-scope",userId:"a",email:"retry-scope@example.com",phone:"+12025550777",customFields:{suppressed:true,suppressionScope:"email",emailUnsubscribed:true}};

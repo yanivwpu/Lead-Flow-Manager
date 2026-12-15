@@ -95,6 +95,53 @@ function extractBodies(payload: any): { text: string | null; html: string | null
   return { text, html };
 }
 
+function extractPermanentDeliveryFailure(
+  payload: any,
+  headers: Record<string, string>,
+  text: string,
+): NormalizedEmailMessage["permanentDeliveryFailure"] {
+  const from = parseEmailHeader(headers.from)?.email || "";
+  if (!/^(?:mailer-daemon|postmaster)@/i.test(from)) return undefined;
+
+  const failures = new Set<string>();
+  let hasStatusPart = false;
+  let originalMessageId = headers["in-reply-to"] || null;
+  const walk = (part: any) => {
+    const mime = String(part?.mimeType || "").toLowerCase();
+    if (mime === "message/delivery-status") {
+      hasStatusPart = true;
+      for (const block of decodeBase64Url(part.body?.data).split(/\r?\n\s*\r?\n/)) {
+        if (!/^Action:[ \t]*failed[ \t]*\r?$/im.test(block) ||
+            !/^Status:[ \t]*5\.1\.[136][ \t]*\r?$/im.test(block)) continue;
+        const recipient = /^Final-Recipient:[ \t]*rfc822;[ \t]*([^\s<>]+)[ \t]*\r?$/im.exec(block)?.[1];
+        const parsed = recipient && parseEmailHeader(recipient)?.email;
+        if (parsed) failures.add(parsed.toLowerCase());
+      }
+      return;
+    }
+    if (mime === "message/rfc822" || mime === "text/rfc822-headers") {
+      originalMessageId = headerMap(part.headers)["message-id"] ||
+        /^Message-ID:[ \t]*(<[^>]+>)/im.exec(decodeBase64Url(part.body?.data))?.[1] ||
+        originalMessageId;
+      return;
+    }
+    for (const child of part?.parts || []) walk(child);
+  };
+  walk(payload);
+  if (!hasStatusPart && from.toLowerCase() === "mailer-daemon@googlemail.com" &&
+      /\b550[ \t-]+5\.1\.1\b/.test(text)) {
+    const recipients = parseAddressList(headers["x-failed-recipients"]);
+    if (recipients.length === 1) failures.add(recipients[0].email.toLowerCase());
+    if (recipients.length === 0) {
+      const address = /(?:wasn['’]t|was not|could not be) delivered to\s+([^\s<>]+@[^\s<>]+)\s+because/i.exec(text)?.[1];
+      const parsed = address && parseEmailHeader(address)?.email;
+      if (parsed) failures.add(parsed.toLowerCase());
+    }
+  }
+  if (failures.size !== 1) return undefined;
+  return { recipient: [...failures][0], originalMessageId };
+}
+
 function extractAttachments(payload: any): NormalizedEmailMessage["attachments"] {
   const out: NormalizedEmailMessage["attachments"] = [];
   const walk = (part: any) => {
@@ -256,6 +303,9 @@ export function normalizeGmailApiMessage(raw: any): NormalizedEmailMessage | nul
     textBody,
     textBodySource: bodies.text?.trim() ? "plain" : bodies.html ? "html" : "snippet",
     htmlBody: bodies.html,
+    permanentDeliveryFailure: direction === "inbound"
+      ? extractPermanentDeliveryFailure(raw.payload, headers, textBody || "")
+      : undefined,
     from,
     to,
     cc,
@@ -579,7 +629,20 @@ export class GmailEmailProvider implements EmailProvider {
     // Gmail replaces the underlying message ID on draft edits and on send.
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Gmail messages.get failed (${res.status})`);
-    return normalizeGmailApiMessage(await res.json());
+    const raw = await res.json();
+    const sender = parseEmailHeader(headerMap(raw.payload?.headers).from)?.email || "";
+    if (!raw.labelIds?.includes("SENT") && /^(?:mailer-daemon|postmaster)@/i.test(sender)) {
+      for (const part of raw.payload?.parts || []) {
+        if (part.mimeType?.toLowerCase() !== "message/delivery-status" ||
+            part.body?.data || !part.body?.attachmentId) continue;
+        const attachment = await this.getAttachment({
+          accessToken, providerMessageId, providerAttachmentId: part.body.attachmentId,
+        });
+        if (!attachment) throw new Error("Gmail delivery status attachment unavailable");
+        part.body.data = attachment.data.toString("base64url");
+      }
+    }
+    return normalizeGmailApiMessage(raw);
   }
 
   async getAttachment(params: {
