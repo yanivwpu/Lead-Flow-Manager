@@ -2,7 +2,7 @@ import type { Express } from "express";
 import type { ProspectIntelligenceListFilters } from "@shared/prospectImport";
 import { prospectIntelligenceService } from "../prospectImport/prospectIntelligenceService";
 import { getProspectImportJob } from "../prospectImport/prospectImportService";
-import { getImportJobContactIds } from "../prospectImport/prospectIntelligenceService";
+import { getImportJobContactIds, listUnreadProspectConversations } from "../prospectImport/prospectIntelligenceService";
 import { requireProspectImportAccess } from "./prospectImportAccess";
 import { resolveProspectWorkspaceUserId } from "../prospectImport/prospectWorkspaceScope";
 
@@ -109,6 +109,21 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
       } catch (err) {
         console.error("[ProspectIntelligence] list error:", err);
         res.status(500).json({ error: "Failed to list prospect intelligence" });
+      }
+    },
+  );
+
+  app.get(
+    "/api/growth-tools/prospect-intelligence/inbox-unread",
+    requireProspectImportAccess,
+    async (req, res) => {
+      try {
+        const workspace = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        res.set("Cache-Control", "private, no-store");
+        res.json({ conversations: await listUnreadProspectConversations(workspace) });
+      } catch (err) {
+        console.error("[ProspectIntelligence] inbox unread error:", err);
+        res.status(500).json({ error: "Failed to load unread conversations" });
       }
     },
   );

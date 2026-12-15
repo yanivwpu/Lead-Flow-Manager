@@ -46,7 +46,7 @@ run("Campaigns filters and metrics avoid bare Ready", () => {
   assert.equal(PROSPECT_CAMPAIGN_METRIC_LABELS.queued, "Ready to Send");
   assert.deepEqual(
     PROSPECT_CAMPAIGN_STATUS_FILTERS.map((f) => f.label),
-    ["All", "Ready to Send", "Sent", "Failed"],
+    ["All", "Ready to Send", "Sent", "Bounced", "Failed", "Suppressed"],
   );
   assert.equal(PROSPECT_CAMPAIGN_CONTROL_LABELS.saveLimits, "Save Limits");
 });

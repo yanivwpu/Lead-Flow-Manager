@@ -66,7 +66,6 @@ import {
 } from "@shared/prospectReviewBatch";
 import { PROSPECT_AI_PATH } from "@/lib/prospectAi";
 import {
-  formatSendToCampaignConfirmCopy,
   groupCampaignSkipReasons,
 } from "@shared/prospectBulkOutreach";
 import {
@@ -1851,6 +1850,7 @@ function ProspectIntelligenceDetailDialog({
 export function ProspectIntelligencePanel(props: {
   activeAnalysisJob: ProspectIntelligenceJobSummary | null;
   onAnalysisJobUpdate: (job: ProspectIntelligenceJobSummary | null) => void;
+  onCampaignQueued?: () => void;
   /** When true, omit outer top border (Prospect AI workspace tabs). */
   embedded?: boolean;
 }) {
@@ -2838,6 +2838,10 @@ export function ProspectIntelligencePanel(props: {
       // Quiet refresh for queue counts — stable order preserves row positions.
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-outreach"] });
       void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-intelligence"] });
+      if (ids.length && props.onCampaignQueued) {
+        toast({ title: t("prospectAiUx.campaignQueued") });
+        props.onCampaignQueued();
+      }
     },
     onError: (err: Error) => {
       setBulkResultBanner(
@@ -3005,8 +3009,7 @@ export function ProspectIntelligencePanel(props: {
     >
       {props.embedded ? (
         <div className="space-y-0">
-          <h2 className="text-base font-semibold tracking-tight text-gray-900">{t("prospectAiManagement.review")}</h2>
-          <p className="text-xs text-gray-600">{t("prospectAiOutreach.reviewSubtitle")}</p>
+          <h2 className="text-lg font-semibold tracking-tight text-slate-950">{t("prospectAiManagement.review")}</h2>
         </div>
       ) : (
         <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
@@ -3044,7 +3047,7 @@ export function ProspectIntelligencePanel(props: {
       <AiGrowthAssistantCard
         model={assistantModel}
         prefersReducedMotion={prefersReducedMotion}
-        className="max-w-xl"
+        className="w-full max-w-xl"
       />
 
       {/* Dataset filters first — then status tabs within that dataset */}
@@ -3262,7 +3265,7 @@ export function ProspectIntelligencePanel(props: {
               </>
             ) : (
               <>
-                <RefreshCw className="mr-1 h-3.5 w-3.5" />{" "}
+                <RefreshCw className="me-1 h-3.5 w-3.5" />{" "}
                 {selectionEligibility.failedAiReview > 0
                   ? `Retry AI Review ${selectionEligibility.failedAiReview}`
                   : "Retry AI Review"}
@@ -3299,7 +3302,7 @@ export function ProspectIntelligencePanel(props: {
               </>
             ) : (
               <>
-                <Check className="mr-1 h-3.5 w-3.5" />{" "}
+                <Check className="me-1 h-3.5 w-3.5" />{" "}
                 {selectionEligibility.retryCount > 0 &&
                 selectionEligibility.retryCount === selectionEligibility.canEnrich
                   ? selectionEligibility.canEnrich > 0
@@ -3333,9 +3336,9 @@ export function ProspectIntelligencePanel(props: {
                 : undefined
             }
           >
-            <Mail className="mr-1 h-3.5 w-3.5" />{" "}
+            <Mail className="me-1 h-3.5 w-3.5" />{" "}
             {selectionEligibility.qualified > 0
-              ? `Send ${selectionEligibility.qualified} to Campaign`
+              ? t("prospectAiUx.addDrafts", { count: selectionEligibility.qualified })
               : t("prospectAiManagement.sendToCampaign")}
           </Button>
             </>
@@ -3535,7 +3538,7 @@ export function ProspectIntelligencePanel(props: {
                   <TableRow
                     key={row.contactId}
                     className={cn(
-                      "cursor-pointer transition-all duration-500 hover:bg-gray-50/90",
+                      "cursor-pointer transition-colors odd:bg-slate-50/35 hover:bg-emerald-50/60",
                       flashMsg && "pi-row-complete-glow",
                     )}
                     onClick={() => {
@@ -3744,20 +3747,20 @@ export function ProspectIntelligencePanel(props: {
           {queuePreview ? (
             <div className="space-y-3 text-sm" data-testid="pi-send-campaign-summary">
               <p>
-                <strong>{queuePreview.selectedCount}</strong> selected
+                {t("prospectAiDiscovery.selected", { total: queuePreview.selectedCount })}
               </p>
               {queuePreview.willQueue > 0 ? (
                 <p className="text-emerald-800" data-testid="pi-send-campaign-ready">
-                  ✓ {queuePreview.willQueue}{t("prospectAiManagement.campaignReady")}
+                  ✓ {t("prospectAiUx.readyDrafts", { count: queuePreview.willQueue })}
                 </p>
               ) : null}
               {queuePreview.skips.length > 0 ? (
                 <div className="space-y-1.5" data-testid="pi-send-campaign-skips">
                   <p className="text-amber-800">
-                    ⚠ {queuePreview.skips.length} won&apos;t be sent
+                    ⚠ {t("prospectAiUx.skippedDrafts", { count: queuePreview.skips.length })}
                   </p>
                   <p className="text-xs font-medium text-gray-600">{t("finalProspectUi.notSending")}</p>
-                  <ul className="list-disc space-y-0.5 pl-5 text-gray-700">
+                  <ul className="list-disc space-y-0.5 ps-5 text-gray-700">
                     {groupCampaignSkipReasons(queuePreview.skips).map((g) => (
                       <li key={g.label}>
                         {g.count} {g.label}
@@ -3768,7 +3771,7 @@ export function ProspectIntelligencePanel(props: {
               ) : null}
               {queuePreview.willQueue > 0 ? (
                 <p className="text-xs text-gray-600" data-testid="pi-send-campaign-confirm-copy">
-                  {formatSendToCampaignConfirmCopy(queuePreview.willQueue)}
+                  {t("prospectAiUx.reviewBeforeSending")}
                 </p>
               ) : null}
             </div>
@@ -3786,7 +3789,7 @@ export function ProspectIntelligencePanel(props: {
               {confirmQueueMutation.isPending ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : null}
-              Send {queuePreview?.willQueue ?? 0} to Campaign
+              {t("prospectAiUx.addDrafts", { count: queuePreview?.willQueue ?? 0 })}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -91,7 +91,9 @@ export const PROSPECT_CAMPAIGN_STATUS_FILTERS: Array<{ id: string; label: string
   { id: "all", label: "All" },
   { id: "queued", label: "Ready to Send" },
   { id: "sent", label: "Sent" },
+  { id: "bounced", label: "Bounced" },
   { id: "failed", label: "Failed" },
+  { id: "suppressed", label: "Suppressed" },
 ];
 
 export const PROSPECT_CAMPAIGN_CONTROL_LABELS = {
