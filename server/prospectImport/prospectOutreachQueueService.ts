@@ -1,3 +1,4 @@
+import { prospectCampaignDisplayStatus } from "@shared/prospectCampaignBatches";
 import { PLATFORM_MARKETING_PAUSED } from "@shared/marketingEligibility";
 import { runtimeDrain } from "../runtimeDrain";
 import { queueDraftPreviewRevision } from "@shared/prospectBulkOutreach";
@@ -710,18 +711,24 @@ export async function getQueueDashboard(
   let sending = 0;
   let failed = 0;
   let paused = 0;
+  let bounced = 0;
+  let suppressed = 0;
 
   for (const item of items) {
-    const st = item.queueStatus;
-    if (st === "queued") queued += 1;
+    const st = prospectCampaignDisplayStatus(item);
+    if (st === "bounced") bounced += 1;
+    else if (st === "suppressed") suppressed += 1;
+    else if (st === "queued") queued += 1;
     else if (st === "sending") sending += 1;
     else if (st === "failed") failed += 1;
     else if (st === "paused") paused += 1;
   }
   // Workspace calendar day — never server/UTC midnight (Railway runs UTC).
-  const sentToday = countProspectSentToday({ items, timeZone });
+  const sentToday = countProspectSentToday({ items: items.filter(item => prospectCampaignDisplayStatus(item) === "sent"), timeZone });
 
-  const piRows = await db.select().from(prospectIntelligence);
+  const piRows = await db.select({outreachStatus: prospectIntelligence.outreachStatus})
+    .from(prospectIntelligence)
+    .innerJoin(contacts, and(eq(contacts.id, prospectIntelligence.contactId), eq(contacts.userId, wid)));
   let outreachSentTotal = 0;
   let replied = 0;
   for (const row of piRows) {
@@ -749,6 +756,8 @@ export async function getQueueDashboard(
     queued,
     sending,
     sentToday,
+    bounced,
+    suppressed,
     outreachSentTotal,
     replied,
     failed,

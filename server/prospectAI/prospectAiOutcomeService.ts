@@ -6,6 +6,9 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import {
   contacts,
+  messages,
+  emailMessageDetails,
+  prospectOutreachQueueItems,
   prospectAiDiscoveryResults,
   prospectAiOutcomes,
   prospectIntelligence,
@@ -26,6 +29,9 @@ import {
   type ProspectAiWonStats,
   type ProspectAiWonTimeRange,
 } from "@shared/prospectAI";
+import { isSystemOrBounceEmail } from "@shared/prospectOutreachLifecycle";
+import { isShopifyCustomerContact } from "@shared/shopifyProspectCustomerGuard";
+import { isInternalImportedProspect } from "../prospectImport/prospectIntelligenceEligibility";
 import { db } from "../../drizzle/db";
 import { storage } from "../storage";
 import { channelService } from "../channelService";
@@ -99,13 +105,13 @@ async function loadAttributedContactIds(workspaceUserId: string): Promise<Set<st
         sql`${prospectAiDiscoveryResults.contactId} IS NOT NULL`,
       ),
     );
-  for (const row of discoveryLinked) {
-    if (row.contactId) ids.add(row.contactId);
-  }
-
   const workspaceContacts = await storage.getContacts(workspaceUserId, 50000);
+  const ownedIds = new Set(workspaceContacts.map(contact => contact.id));
+  for (const row of discoveryLinked) {
+    if (row.contactId && ownedIds.has(row.contactId)) ids.add(row.contactId);
+  }
   for (const c of workspaceContacts) {
-    if (isProspectAiAttributed(c)) ids.add(c.id);
+    if (isProspectAiAttributed(c) || (isInternalImportedProspect(c) && !isShopifyCustomerContact(c))) ids.add(c.id);
   }
 
   return ids;
@@ -315,24 +321,47 @@ export async function getProspectAiWonStats(
       outreachStatus: prospectIntelligence.outreachStatus,
       outreachSentAt: prospectIntelligence.outreachSentAt,
       repliedAt: prospectIntelligence.repliedAt,
+      conversationId: prospectIntelligence.outreachConversationId,
     })
     .from(prospectIntelligence)
     .where(inArray(prospectIntelligence.contactId, attributedList));
 
-  let outreachSent = 0;
-  let replied = 0;
-  for (const row of piRows) {
-    const flags = computeProspectAiOutreachFlags(row);
-    if (flags.isSent) {
-      if (!since) outreachSent += 1;
-      else if (row.outreachSentAt && new Date(row.outreachSentAt) >= since) outreachSent += 1;
-    }
-    if (flags.isReplied) {
-      if (!since) replied += 1;
-      else if (row.repliedAt && new Date(row.repliedAt) >= since) replied += 1;
+  const submissions = await db.select({
+    contactId: prospectOutreachQueueItems.contactId,
+    sentAt: prospectOutreachQueueItems.sentAt,
+    conversationId: prospectOutreachQueueItems.conversationId,
+  }).from(prospectOutreachQueueItems).where(and(
+    eq(prospectOutreachQueueItems.workspaceUserId, workspaceUserId),
+    eq(prospectOutreachQueueItems.queueStatus, "sent"),
+    inArray(prospectOutreachQueueItems.contactId, attributedList),
+  ));
+  const sentContacts = new Set<string>();
+  const byThread = new Map<string, { contactId: string; sentAt: Date }>();
+  for (const row of [...piRows.filter(row => computeProspectAiOutreachFlags(row).isSent)
+    .map(row => ({ ...row, sentAt: row.outreachSentAt })), ...submissions]) {
+    if (!since || (row.sentAt && row.sentAt >= since)) sentContacts.add(row.contactId);
+    if (row.conversationId && row.sentAt) {
+      const previous = byThread.get(row.conversationId);
+      if (!previous || row.sentAt < previous.sentAt) {
+        byThread.set(row.conversationId, {contactId: row.contactId, sentAt: row.sentAt});
+      }
     }
   }
-
+  const repliedContacts = new Set<string>();
+  if (byThread.size) {
+    const inbound = await db.select({
+      conversationId: messages.conversationId, contactId: messages.contactId,
+      at: messages.createdAt, fromEmail: emailMessageDetails.fromAddress, subject: emailMessageDetails.subject,
+    }).from(messages).leftJoin(emailMessageDetails, eq(emailMessageDetails.messageId, messages.id))
+      .where(and(eq(messages.userId, workspaceUserId), eq(messages.direction, "inbound"),
+        inArray(messages.conversationId, [...byThread.keys()]), since ? gte(messages.createdAt, since) : undefined));
+    for (const row of inbound) {
+      const thread = byThread.get(row.conversationId);
+      if (!thread || thread.contactId !== row.contactId || !row.at || row.at < thread.sentAt ||
+          isSystemOrBounceEmail({fromEmail: row.fromEmail, subject: row.subject})) continue;
+      repliedContacts.add(row.contactId);
+    }
+  }
   const outcomeRows = await db
     .select({
       contactId: prospectAiOutcomes.contactId,
@@ -401,7 +430,18 @@ export async function getProspectAiWonStats(
     }
   }
 
-  return buildProspectAiWonStats({ outreachSent, replied, qualified, won });
+  const outcomesByContact = new Map(outcomeRows.map(row => [row.contactId, row]));
+  const include = (contactId: string) => {
+    const outcome = outcomesByContact.get(contactId);
+    return (!campaignId || outcome?.campaignEnrollmentId === campaignId) &&
+      (!teamMember || assigneeByContact?.get(contactId) === teamMember || outcome?.wonByUserId === teamMember);
+  };
+  return buildProspectAiWonStats({
+    outreachSent: [...sentContacts].filter(include).length,
+    replied: [...repliedContacts].filter(include).length,
+    qualified,
+    won,
+  });
 }
 
 /** Alias */

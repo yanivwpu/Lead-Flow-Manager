@@ -1851,6 +1851,8 @@ export function ProspectIntelligencePanel(props: {
   activeAnalysisJob: ProspectIntelligenceJobSummary | null;
   onAnalysisJobUpdate: (job: ProspectIntelligenceJobSummary | null) => void;
   onCampaignQueued?: () => void;
+  onDiscover?: () => void;
+  onImport?: () => void;
   /** When true, omit outer top border (Prospect AI workspace tabs). */
   embedded?: boolean;
 }) {
@@ -3450,6 +3452,12 @@ export function ProspectIntelligencePanel(props: {
             } as Record<string, string>)[workFilter] ?? t("prospectAiManagement.emptyActive")
               : t("prospectAiManagement.emptyAll")}
           </p>
+        {workFilter === "all" && props.onDiscover ? (
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <Button size="sm" onClick={props.onDiscover}>{t("prospectAiDiscovery.discover")}</Button>
+              {props.onImport ? <Button size="sm" variant="outline" onClick={props.onImport}>{t("prospectAiUx.importContacts")}</Button> : null}
+            </div>
+          ) : null}
         </ProspectAiEmptyState>
       ) : (
         <div className="w-full min-w-0 overflow-x-auto rounded-xl border border-gray-200/80 shadow-sm shadow-gray-900/[0.02]">

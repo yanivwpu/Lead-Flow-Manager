@@ -365,13 +365,13 @@ export const USER_GUIDE_SECTIONS: HelpSection[] = [
       {
         title: "Manual Prospect Updates",
         paragraphs: [
-          "Before discarding a strong prospect with a missing email, update the record manually. Check the business website, contact page, Facebook, Instagram, Google Business Profile, or LinkedIn. One verified email can move a prospect to Campaign Ready.",
+          "Before discarding a strong prospect with a missing email, update the record manually. Check the business website, contact page, Facebook, Instagram, Google Business Profile, or LinkedIn. A verified address still requires documented consent and workspace sending eligibility.",
         ],
       },
       {
         title: "Campaigns",
         paragraphs: [
-          "Review & Accept fits (mark Qualified), send Campaign Ready prospects to Campaign, then use Message Creation. Start Sending when ready. Replies land in Inbox.",
+          "Connect Gmail in Settings → Channels and verify your sender in Marketing settings. In Review, queue eligible contacts with documented marketing consent. Campaign opens for draft review. Check your limits and schedule before starting. Use Pause and Resume to manage sending.",
         ],
       },
       {
@@ -383,7 +383,7 @@ export const USER_GUIDE_SECTIONS: HelpSection[] = [
       {
         title: "Unified Inbox",
         paragraphs: [
-          "When prospects reply, conversations appear in the Unified Inbox. AI Copilot can help draft responses and suggest next actions so you keep momentum after the first outreach.",
+          "Open a thread from Prospect AI Inbox to read and reply in Unified Inbox. Unread counts use the same conversation state. Automatic delivery failures do not count as replies.",
         ],
       },
       {
@@ -398,7 +398,7 @@ export const USER_GUIDE_SECTIONS: HelpSection[] = [
           "Start with one city or niche",
           "Begin with a smaller batch",
           "Review AI recommendations before accepting",
-          "Manually add verified emails for promising prospects",
+          "Record marketing consent before adding recipients to Campaign",
           "Personalize outreach before sending",
           "Archive prospects you will not pursue",
           "Watch replies in the Unified Inbox",
@@ -469,7 +469,7 @@ export const USER_GUIDE_FAQS: SeoFaqItem[] = [
   {
     question: "Why is email missing?",
     answer:
-      "Many local businesses do not publish a clear public email. Prospect AI does not invent contact details. You can add a verified email manually from the website, social profiles, or Google Business Profile to make the prospect Campaign Ready.",
+      "Many local businesses do not publish a clear public email. Prospect AI does not invent contact details. Verify the address and record marketing consent before attempting campaign outreach.",
   },
   {
     question: "Why does Enrichment Unavailable happen?",

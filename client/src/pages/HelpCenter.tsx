@@ -1,6 +1,8 @@
+import { ProspectAiGuideScreenshots } from "@/components/prospectAi/ProspectAiGuideScreenshots";
+import { getProspectAiWorkflow } from "@/content/help/prospectAiWorkflow";
 import { useState, useRef, ReactNode, useMemo } from "react";
 import { Helmet } from "react-helmet";
-import { Search, ChevronRight, HelpCircle, Heart, X } from "lucide-react";
+import { Search, ChevronRight, HelpCircle, Heart, Mail, X } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -148,12 +150,19 @@ export function HelpCenter() {
   const contentRef = useRef<HTMLDivElement>(null);
   
   // Get current language for translations
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const currentLang: HelpLanguage = normalizeUserLanguage(i18n.language) || "en";
   const isRTL = currentLang === "he";
   
   // Get translated content
-  const HELP_ARTICLES = useMemo(() => getHelpArticles(currentLang), [currentLang]);
+  const HELP_ARTICLES = useMemo(() => [{
+    id: "prospect-ai-workflow",
+    title: t("prospectAiDiscovery.guide"),
+    category: getHelpCategories(currentLang).find(category => category.id === "messaging")?.name ?? "Messaging",
+    icon: Mail,
+    keywords: ["Prospect AI", "Gmail", "CSV", "CRM"],
+    content: getProspectAiWorkflow(t).map(({title, body}) => `## ${title}\n${body}`).join("\n\n"),
+  }, ...getHelpArticles(currentLang)], [currentLang, t]);
   const visibleArticle = selectedArticle ? HELP_ARTICLES.find(article => article.id === selectedArticle.id) ?? selectedArticle : null;
   const CATEGORIES = useMemo(() => getHelpCategories(currentLang), [currentLang]);
   const categoryName = CATEGORIES.find(category => category.id === selectedCategory)?.name;
@@ -380,6 +389,7 @@ export function HelpCenter() {
 
               <article className="prose prose-gray max-w-none">
                 {renderMarkdown(visibleArticle?.content ?? selectedArticle.content)}
+                {selectedArticle.id === "prospect-ai-workflow" ? <ProspectAiGuideScreenshots /> : null}
               </article>
 
               <FeedbackSection articleId={selectedArticle.id} articleTitle={selectedArticle.title} />

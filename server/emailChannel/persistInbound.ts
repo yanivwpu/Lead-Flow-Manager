@@ -421,7 +421,7 @@ export async function persistNormalizedEmailMessage(params: {
       const { markProspectOutreachReplied } = await import(
         "../prospectImport/prospectIntelligenceService"
       );
-      await markProspectOutreachReplied({
+      if (!normalized.permanentDeliveryFailure) await markProspectOutreachReplied({
         conversationId: conversation.id,
         contactId: contact.id,
         fromEmail: normalized.from.email,

@@ -1452,6 +1452,7 @@ export async function listUnreadProspectConversations(workspaceUserId: string) {
     name: contacts.name,
     company: prospectIntelligence.companyName,
     unreadCount: conversations.unreadCount,
+    lastMessagePreview: conversations.lastMessagePreview,
     lastMessageAt: conversations.lastMessageAt,
   })
     .from(prospectIntelligence)
@@ -1465,7 +1466,6 @@ export async function listUnreadProspectConversations(workspaceUserId: string) {
       eq(contacts.userId, workspaceUserId),
     ))
     .where(and(
-      gt(conversations.unreadCount, 0),
       sql`coalesce(${prospectIntelligence.lifecycleStatus}, 'active') = 'active'`,
     ))
     .orderBy(desc(conversations.lastMessageAt));

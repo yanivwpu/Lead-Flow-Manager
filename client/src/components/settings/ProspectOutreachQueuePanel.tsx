@@ -538,14 +538,14 @@ export function ProspectOutreachQueuePanel({
           {row.scheduledAt ? formatRegionalDate(new Date(row.scheduledAt), i18n.language, { dateStyle: "medium", timeStyle: "short" }) : "—"}
         </TableCell>
         <TableCell>
-          {statusBadge(t, prospectCampaignDisplayStatus(row), {
+          <div className="flex justify-center">{statusBadge(t, prospectCampaignDisplayStatus(row), {
             isNextQueued: row.id === nextQueuedId,
             scheduledAt: row.scheduledAt,
-          })}
+          })}</div>
         </TableCell>
-        <TableCell>{row.attempts}</TableCell>
+        <TableCell className="text-center tabular-nums">{formatRegionalNumber(row.attempts, i18n.language)}</TableCell>
         <TableCell className="max-w-[140px] truncate text-xs text-red-600">
-          {queueRowErrorLabel(row.lastError)}
+          {prospectCampaignDisplayStatus(row) !== "suppressed" ? queueRowErrorLabel(row.lastError) : "—"}
         </TableCell>
         <TableCell className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
           {row.historySource === "inbox_outreach" ? (
@@ -586,7 +586,13 @@ export function ProspectOutreachQueuePanel({
     const showCheckbox = opts?.showCheckbox === true;
     return (
       <div className="overflow-auto rounded-xl border border-gray-200 bg-white">
-        <Table>
+        <Table className="w-full min-w-[60rem] table-fixed">
+          <colgroup>
+            {showCheckbox ? <col className="w-10" /> : null}
+            <col className="w-[17%]" /><col className="w-[8%]" /><col className="w-[12%]" />
+            <col className="w-[15%]" /><col className="w-[13%]" /><col className="w-[12%]" />
+            <col className="w-[8%]" /><col className="w-[10%]" /><col className="w-[5%]" />
+          </colgroup>
           <TableHeader>
             <TableRow>
               {showCheckbox ? (
@@ -611,8 +617,8 @@ export function ProspectOutreachQueuePanel({
               <TableHead>{t("prospectAiOutreach.outreach")}</TableHead>
               <TableHead>{t("prospectAiOutreach.subject")}</TableHead>
               <TableHead>{t("prospectAiOutreach.scheduled")}</TableHead>
-              <TableHead>{t("prospectAiOutreach.status")}</TableHead>
-              <TableHead>{t("prospectAiOutreach.attempts")}</TableHead>
+              <TableHead className="text-center">{t("prospectAiOutreach.status")}</TableHead>
+              <TableHead className="text-center">{t("prospectAiOutreach.attempts")}</TableHead>
               <TableHead>{t("prospectAiOutreach.error")}</TableHead>
               <TableHead />
             </TableRow>
@@ -644,9 +650,8 @@ export function ProspectOutreachQueuePanel({
     return counts;
   }, [allActiveItems, allHistoryItems]);
 
-  const assistantModel = useMemo(
-    () =>
-      buildCampaignsAiAssistantModel({
+  const assistantModel = useMemo(() => {
+      const model = buildCampaignsAiAssistantModel({
         queued: dash?.queued,
         sending: dash?.sending,
         sentToday: dash?.sentToday,
@@ -654,9 +659,13 @@ export function ProspectOutreachQueuePanel({
         paused: dash?.paused,
         queueRunning: dash?.queueRunning,
         queuePaused: dash?.queuePaused,
-      }),
-    [dash],
-  );
+      });
+      const outcomes = [
+        { emoji: "⚠️", text: t("prospectAiUx.bouncedCount", { count: dash?.bounced ?? 0 }), count: dash?.bounced },
+        { emoji: "⛔", text: t("prospectAiUx.suppressedCount", { count: dash?.suppressed ?? 0 }), count: dash?.suppressed },
+      ].filter((outcome) => outcome.count);
+      return outcomes.length ? { ...model, idle: false, lines: [...outcomes, ...model.lines.filter(line => line.emoji !== "😊")] } : model;
+    }, [dash, t]);
 
   return (
     <section
@@ -727,11 +736,17 @@ export function ProspectOutreachQueuePanel({
         onSave={(next) => saveInstructionsMutation.mutate(next)}
       />
 
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
         {cards.map((card) => (
           <div key={prospectOutreachLabel(t, card.label)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-start">
             <p className="text-xl font-bold text-gray-900 tabular-nums">{formatRegionalNumber(card.value, i18n.language)}</p>
             <p className="text-xs text-gray-500">{prospectOutreachLabel(t, card.label)}</p>
+          </div>
+        ))}
+        {[[t("prospectAiUx.bounced"), dash?.bounced ?? 0], [t("prospectAiUx.suppressed"), dash?.suppressed ?? 0]].map(([label, value]) => (
+          <div key={label} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-start">
+            <p className="text-xl font-bold tabular-nums">{formatRegionalNumber(Number(value), i18n.language)}</p>
+            <p className="text-xs text-slate-600">{label}</p>
           </div>
         ))}
       </div>
@@ -1083,26 +1098,7 @@ export function ProspectOutreachQueuePanel({
                               <p className="p-3 text-xs text-gray-500">{t("prospectAiOutreach.noSentProspectsInThisBatch")}
                               </p>
                             ) : (
-                              <div className="overflow-auto">
-                                <Table>
-                                  <TableHeader>
-                                    <TableRow>
-                                      <TableHead>{t("prospectAiOutreach.prospect")}</TableHead>
-                                      <TableHead>{t("prospectAiOutreach.channel")}</TableHead>
-                                      <TableHead>{t("prospectAiOutreach.outreach")}</TableHead>
-                                      <TableHead>{t("prospectAiOutreach.subject")}</TableHead>
-                                      <TableHead>{t("prospectAiOutreach.scheduled")}</TableHead>
-                                      <TableHead>{t("prospectAiOutreach.status")}</TableHead>
-                                      <TableHead>{t("prospectAiOutreach.attempts")}</TableHead>
-                                      <TableHead>{t("prospectAiOutreach.error")}</TableHead>
-                                      <TableHead />
-                                    </TableRow>
-                                  </TableHeader>
-                                  <TableBody>
-                                    {batch.items.map((row) => renderQueueRow(row))}
-                                  </TableBody>
-                                </Table>
-                              </div>
+                              queueTable(batch.items)
                             )}
                           </div>
                         ) : null}

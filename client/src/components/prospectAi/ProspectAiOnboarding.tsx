@@ -1,3 +1,5 @@
+import { ProspectAiGuideScreenshots } from "@/components/prospectAi/ProspectAiGuideScreenshots";
+import { getProspectAiWorkflow } from "@/content/help/prospectAiWorkflow";
 import { useTranslation } from "react-i18next";
 import { useEffect, useRef } from "react";
 import {
@@ -82,20 +84,20 @@ export function ProspectAiOnboarding({
   ] as const;
 
   const WORKFLOW_STEPS = [
-    { icon: Radar, title: t("prospectAiManagement.discover"), body: "Choose industry and location to find businesses." },
-    { icon: Search, title: t("prospectAiManagement.sendToReview"), body: "Move promising results into AI Review." },
+    { icon: Radar, title: t("prospectAiManagement.discover"), body: t("prospectAiUx.guide.discover.body") },
+    { icon: Search, title: t("prospectAiManagement.sendToReview"), body: t("prospectAiManagement.reviewAcceptBody") },
     { icon: CheckCircle2, title: t("prospectAiManagement.reviewAccept"), body: t("prospectAiManagement.reviewAcceptBody") },
-    { icon: Target, title: t("prospectAiManagement.sendToCampaign"), body: "Queue Campaign Ready prospects for outreach." },
-    { icon: Pencil, title: t("prospectAiManagement.messageCreation"), body: "Personalize before you Start Sending." },
-    { icon: Send, title: t("prospectAiManagement.startSending"), body: "Launch outreach on your schedule." },
-    { icon: Inbox, title: t("prospectAiManagement.inbox"), body: "Continue conversations with AI Copilot." },
+    { icon: Target, title: t("prospectAiManagement.sendToCampaign"), body: t("prospectAiUx.guide.eligibility.body") },
+    { icon: Pencil, title: t("prospectAiManagement.messageCreation"), body: t("prospectAiUx.guide.drafts.body") },
+    { icon: Send, title: t("prospectAiManagement.startSending"), body: t("prospectAiUx.guide.sending.body") },
+    { icon: Inbox, title: t("prospectAiManagement.inbox"), body: t("prospectAiUx.guide.inbox.body") },
   ] as const;
 
   const TIPS = [
     "Start with one city or niche.",
     "Begin with a smaller batch.",
     "Review AI recommendations.",
-    "Manually add verified email addresses for promising prospects.",
+    t("prospectAiUx.guide.eligibility.body"),
     "Personalize your outreach.",
     "Archive prospects you don't need.",
     "Watch replies in the Unified Inbox.",
@@ -237,14 +239,14 @@ export function ProspectAiOnboarding({
                   <li>{t("prospectAiManagement.googleBusinessProfile")}</li>
                   <li>LinkedIn</li>
                 </ul>
-                <p className="mt-2">{t("prospectAiManagement.oneManuallyAddedEmailCanImmediatelyTurn")}
+                <p className="mt-2">{t("prospectAiUx.guide.eligibility.body")}
                 </p>
                 <div className="mt-4 flex flex-col items-center gap-1 rounded-xl bg-slate-50 py-4 text-xs font-semibold uppercase tracking-wide text-slate-600">
                   <span>{t("prospectAiManagement.missingEmail")}</span>
                   <FlowArrow />
                   <span>{t("prospectAiManagement.manualUpdate")}</span>
                   <FlowArrow />
-                  <span className="text-emerald-700">{t("prospectAiManagement.campaignReady")}</span>
+                  <span className="text-emerald-700">{t("prospectAiUx.guide.eligibility.title")}</span>
                 </div>
               </article>
 
@@ -254,12 +256,22 @@ export function ProspectAiOnboarding({
                   <h3 className="font-semibold text-gray-900">{t("prospectAiManagement.5LaunchCampaigns")}</h3>
                 </div>
                 <p className="mt-2">
-                  Choose the prospects you accepted. Create your outreach. Review or edit the message.
-                  Start sending. Replies automatically arrive in your Unified Inbox where AI Copilot
-                  helps continue the conversation.
+                  {t("prospectAiUx.guide.drafts.body")}
                 </p>
               </article>
             </div>
+          </Section>
+
+          <Section title={t("prospectAiDiscovery.guide")}>
+            <dl className="space-y-3">
+              {getProspectAiWorkflow(t).map(({ title, body }) => (
+                <div key={title} className="rounded-xl border bg-white p-3 text-start">
+                  <dt className="font-semibold text-slate-900">{title}</dt>
+                  <dd className="mt-1 text-sm text-slate-600">{body}</dd>
+                </div>
+              ))}
+            </dl>
+            <ProspectAiGuideScreenshots />
           </Section>
 
           <Section title={t("prospectAiManagement.whatIsNormal")}>
