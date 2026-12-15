@@ -171,6 +171,7 @@ export type NormalizedEmailMessage = {
   sentAt: Date;
   hasAttachments: boolean;
   attachments: NormalizedEmailAttachmentMeta[];
+  permanentDeliveryFailure?: { recipient: string; originalMessageId: string | null };
   selectedHeaders?: Record<string, string>;
 };
 

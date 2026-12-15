@@ -14,7 +14,7 @@ try {
     b.onLoad({ filter: /[/\\]drizzle[/\\]db\.ts$/ }, () => ({ contents: "export const db={};", loader: "ts" }));
     b.onLoad({ filter: /[/\\]server[/\\]storage\.ts$/ }, () => ({ contents: "export const storage={getMessageByUserExternalId:async()=>{globalThis.__inboundRetry.reads++;return {id:'already-persisted',conversationId:'conv',contactId:'contact'}}};", loader: "ts" }));
     b.onLoad({ filter: /prospectIntelligenceService\.ts$/ }, () => ({ contents: "export async function markProspectOutreachReplied(){}", loader: "ts" }));
-    b.onLoad({ filter: /prospectEmailSuppressionService\.ts$/ }, () => ({ contents: "export async function applyProspectEmailSuppression(){};export async function suppressContactByEmailInWorkspace(input){const s=globalThis.__inboundRetry;s.attempts++;if(s.fail){s.fail=false;throw new Error('transient ledger failure')}s.identities.push({workspace:input.workspaceUserId,email:input.email,reason:input.reason,scope:'email'})}", loader: "ts" }));
+    b.onLoad({ filter: /prospectEmailSuppressionService\.ts$/ }, () => ({ contents: "export async function applyProspectEmailSuppression(){};export async function suppressCorrelatedGmailBounce(mailbox,message){return suppressContactByEmailInWorkspace({workspaceUserId:mailbox.workspaceUserId,email:message.permanentDeliveryFailure.recipient,reason:'bounce'})};export async function suppressContactByEmailInWorkspace(input){const s=globalThis.__inboundRetry;s.attempts++;if(s.fail){s.fail=false;throw new Error('transient ledger failure')}s.identities.push({workspace:input.workspaceUserId,email:input.email,reason:input.reason,scope:'email'})}", loader: "ts" }));
     b.onLoad({ filter: /[/\\]presence\.ts$/ }, () => ({ contents: "export function notifyUser(){}", loader: "ts" }));
     b.onLoad({ filter: /[/\\]mailboxStore\.ts$/ }, () => ({ contents: "export async function insertEmailMessageDetail(){}", loader: "ts" }));
     b.onLoad({ filter: /[/\\]contactMatch\.ts$/ }, () => ({ contents: "export async function resolveEmailContact(){throw new Error('dedup should return first')};export function shouldSuppressEmailContactCreation(email){return /mailer-daemon|postmaster|noreply/i.test(email)?'noreply_or_system':null}", loader: "ts" }));
@@ -68,5 +68,61 @@ try {
   assert.equal((await persistNormalizedEmailMessage(dsn)).created,false);
   assert.equal(state.identities.at(-1).email,"bounced@example.com");
   assert.equal(state.identities.at(-1).reason,"bounce");
+  // Reconstructed Gmail API payload using the QA recipient and observed SMTP reply.
+  // The original MIME body was not available to this test.
+  const body = (value: string) => ({ data: Buffer.from(value).toString("base64url") });
+  const failedRecipient = "prospect-qa-bounce-01@whachatcrm.com";
+  const gmailDsn = {
+    id: "already-persisted", threadId: "gmail-dsn-thread", labelIds: ["INBOX"],
+    payload: {
+      mimeType: "multipart/report",
+      headers: [
+        {name:"From",value:"Mail Delivery Subsystem <mailer-daemon@googlemail.com>"},
+        {name:"To",value:"yahabegood@gmail.com"},
+        {name:"Subject",value:"Delivery Status Notification (Failure)"},
+      ],
+      parts: [
+        {mimeType:"text/plain",body:body("Your message was rejected.")},
+        {mimeType:"message/global-delivery-status",body:body(
+          `Reporting-MTA: dns; googlemail.com\r\n\r\nFinal-Recipient: rfc822; ${failedRecipient}\r\nAction: failed\r\nStatus: 5.1.1\r\nDiagnostic-Code: smtp; 550 5.1.1 Recipient address rejected: undeliverable address\r\n`,
+        )},
+        {mimeType:"message/global-headers",body:body("Message-ID: <qa-fixture@example.com>\r\n")},
+      ],
+    },
+  };
+  const normalizedDsn = normalizeGmailApiMessage(gmailDsn);
+  assert.deepEqual(normalizedDsn.permanentDeliveryFailure, {
+    recipient: failedRecipient, originalMessageId: "<qa-fixture@example.com>",
+  });
+  await persistNormalizedEmailMessage({...params, normalized:normalizedDsn});
+  assert.deepEqual(state.identities.at(-1), {
+    workspace:"workspace-a", email:failedRecipient, reason:"bounce", scope:"email",
+  });
+  const gmailFull = structuredClone(gmailDsn);
+  const statusPart = gmailFull.payload.parts[1] as typeof gmailFull.payload.parts[number] & {
+    parts: Array<{mimeType: string; body: {data: string}}>;
+  };
+  statusPart.parts = [{mimeType:"text/plain", body:statusPart.body}];
+  statusPart.body = body("");
+  assert.deepEqual(normalizeGmailApiMessage(gmailFull).permanentDeliveryFailure, normalizedDsn.permanentDeliveryFailure);
+  const temporary = structuredClone(gmailDsn);
+  temporary.payload.parts[1].body = body(
+    `Final-Recipient: rfc822; ${failedRecipient}\r\nAction: delayed\r\nStatus: 4.2.0\r\n`,
+  );
+  assert.equal(normalizeGmailApiMessage(temporary).permanentDeliveryFailure, undefined);
+  const policyRejection = structuredClone(gmailDsn);
+  policyRejection.payload.parts[1].body = body(
+    `Final-Recipient: rfc822; ${failedRecipient}\r\nAction: failed\r\nStatus: 5.7.1\r\n`,
+  );
+  assert.equal(normalizeGmailApiMessage(policyRejection).permanentDeliveryFailure, undefined);
+  const gmailHeaderOnly = structuredClone(gmailDsn);
+  gmailHeaderOnly.payload.headers.push({name:"X-Failed-Recipients",value:failedRecipient});
+  gmailHeaderOnly.payload.parts = [
+    {mimeType:"text/plain",body:body("550 5.1.1 Recipient address rejected: undeliverable address")},
+  ];
+  assert.equal(normalizeGmailApiMessage(gmailHeaderOnly).permanentDeliveryFailure.recipient, failedRecipient);
+  const ordinary = structuredClone(gmailDsn);
+  ordinary.payload.headers[0].value = "A prospect <person@example.com>";
+  assert.equal(normalizeGmailApiMessage(ordinary).permanentDeliveryFailure, undefined);
   console.log("ok - persisted STOP is suppressed on replay after a transient ledger failure, before message deduplication");
 } finally { delete (globalThis as any).__inboundRetry; await rm(scratch, { recursive: true, force: true }); }
