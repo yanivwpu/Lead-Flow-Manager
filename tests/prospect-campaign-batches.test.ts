@@ -80,6 +80,8 @@ const all = [...batchA, ...batchB];
   assert.equal(activeItems.length, 2);
   assert.ok(activeItems.some((r) => r.prospectName === "ADMEN"));
   assert.ok(activeItems.some((r) => r.prospectName === "C"));
+  const suppressedFailure = { ...batchA[0]!, queueStatus: "failed", lastError: "suppressed" };
+  assert.equal(isProspectCampaignHistoryItem(suppressedFailure), true);
   assert.equal(historyItems.length, 2);
   assert.ok(historyItems.every((r) => r.queueStatus === "sent"));
   assert.ok(!historyItems.some((r) => r.prospectName === "ADMEN"));

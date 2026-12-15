@@ -563,7 +563,7 @@ export function ProspectOutreachQueuePanel({
               <Trash2 className="h-4 w-4" />
             </Button>
           ) : null}
-          {row.historySource !== "inbox_outreach" && row.queueStatus === "failed" ? (
+          {row.historySource !== "inbox_outreach" && prospectCampaignDisplayStatus(row) === "failed" ? (
             <Button
               type="button"
               size="sm"
