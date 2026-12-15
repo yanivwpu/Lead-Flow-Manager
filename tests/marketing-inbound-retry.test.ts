@@ -94,7 +94,9 @@ try {
   assert.deepEqual(normalizedDsn.permanentDeliveryFailure, {
     recipient: failedRecipient, originalMessageId: "<qa-fixture@example.com>",
   });
-  await persistNormalizedEmailMessage({...params, normalized:normalizedDsn});
+  const readsBeforeGmailDsn = state.reads;
+  assert.equal(await persistNormalizedEmailMessage({...params, normalized:normalizedDsn}), null);
+  assert.equal(state.reads, readsBeforeGmailDsn, "a Gmail delivery report must not create an incoming message or unread reply");
   assert.deepEqual(state.identities.at(-1), {
     workspace:"workspace-a", email:failedRecipient, reason:"bounce", scope:"email",
   });

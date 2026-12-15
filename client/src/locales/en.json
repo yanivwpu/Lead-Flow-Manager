@@ -1229,6 +1229,78 @@
     "and": "and",
     "signedInAs": "Signed in as"
   },
+  "prospectAiUx": {
+    "outgoingPreview": "Outgoing",
+    "incomingPreview": "Reply",
+    "quickDiscover": "Find businesses or import CRM and CSV contacts.",
+    "quickTransfer": "Move selected prospects to Review.",
+    "quickReview": "Check AI recommendations and confirm fit.",
+    "quickConnect": "Connect Gmail and check campaign eligibility.",
+    "quickDraft": "Personalize and approve your campaign drafts.",
+    "quickSend": "Check limits and schedule. Use Start, Pause, or Resume.",
+    "quickInbox": "Read replies in Inbox and check bounces in Campaign History.",
+    "quickConsent": "Send marketing email only with documented consent. A public or imported address does not establish permission.",
+    "quickBrain": "AI Brain is optional. It adds business context to recommendations.",
+    "assistantTitle": "AI Growth Assistant",
+    "noCampaignActivity": "No campaign activity",
+    "emailChannel": "Email",
+    "noExistingMatch": "No existing match",
+    "addedToReview": "Added to Review",
+    "importContacts": "Import contacts from CRM or CSV",
+    "openReview": "Open Review",
+    "bouncedCount": "{{count}} bounced",
+    "suppressedCount": "{{count}} suppressed",
+    "businessExample": "Plumbers",
+    "locationExample": "Austin, TX",
+    "radiusExample": "Example: 10",
+    "wonDefinitions": "Outreach Sent counts contacts with a recorded submission, including submissions that later bounce. Replied counts actual inbound replies. Qualified and Won come from recorded sales outcomes.",
+    "guide": {
+      "gmail": {
+        "title": "Connect Gmail",
+        "body": "Open Settings → Channels → Gmail, connect your account and confirm the mailbox is connected. Reconnect an expired connection before trying to send."
+      },
+      "discover": {
+        "title": "Discover or import",
+        "body": "Discover searches public business information by business type, location and radius. To use contacts you already have, open Import contacts from CRM or CSV, preview the matching rows and duplicates, then open Review when the import finishes."
+      },
+      "eligibility": {
+        "title": "Check campaign eligibility",
+        "body": "Activate Prospect AI and verify the sender in Marketing settings. Email sending must also be available for the workspace. Use eligible recipients with documented marketing consent and honor all opt-outs. Public listings, a manually added address and authorization to upload a CSV do not establish permission to send marketing emails."
+      },
+      "drafts": {
+        "title": "Create and approve drafts",
+        "body": "Review AI recommendations and contact details. Choose Message Creation in Campaign to use AI drafting, a template or AI personalization. Send eligible prospects to Campaign, then review the subject, message and personalization before starting."
+      },
+      "sending": {
+        "title": "Schedule and control sending",
+        "body": "Open Sending settings for the daily limit and delay range. Check the scheduled times, then select Start Sending when authorized. Pause stops the release of new items. Resume continues eligible scheduled outreach and applies current checks."
+      },
+      "inbox": {
+        "title": "Read and reply",
+        "body": "Inbox shows prospect threads and unread counts from Unified Inbox. Open the thread to read or reply. Delivery failure notices are system messages and do not count as prospect replies."
+      },
+      "outcomes": {
+        "title": "Read campaign outcomes",
+        "body": "Sent means Gmail accepted the submission. Bounced means a permanent rejection was matched to that original send. Failed means the send attempt did not complete. Suppressed means policy blocked outreach to the recipient. Unsubscribe requests and confirmed permanent bounces automatically suppress future email to that address in the workspace."
+      },
+      "troubleshoot": {
+        "title": "Troubleshoot",
+        "body": "If Start Sending is blocked, check Gmail, workspace sending availability, consent, suppression and sending limits. Check Campaign History for details. Do not retry a permanent bounce or an opted-out address."
+      }
+    },
+    "addDrafts": "Add {{count}} to Campaign",
+    "readyDrafts": "{{count}} ready to add",
+    "skippedDrafts": "{{count}} skipped",
+    "reviewBeforeSending": "Review or edit the saved drafts in Campaign before starting sending.",
+    "unreadCount": "{{count}} unread messages",
+    "unreadCount_one": "{{count}} unread message",
+    "retryInbox": "Retry loading Inbox",
+    "campaignQueued": "Drafts added to Campaign",
+    "bounced": "Bounced",
+    "suppressed": "Suppressed",
+    "bounceDetail": "Permanent recipient rejection",
+    "sendingSettings": "Sending settings"
+  },
   "prospectAiOutreach": {
     "batchOther": "Other",
     "thisMonth": "This month",

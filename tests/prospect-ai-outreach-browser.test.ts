@@ -75,6 +75,7 @@ test("Prospect qualification, campaign preview and reporting preserve dashboard-
     const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: "UTC" });
     const origin = "https://outreach.fixture.test";
     const writes: string[] = [];
+    let allowQueueFixture = false;
     await page.route("**/*", async route => {
       const req = route.request();
       const url = new URL(req.url());
@@ -93,16 +94,38 @@ test("Prospect qualification, campaign preview and reporting preserve dashboard-
             subject, body, unresolvedTokens: [],
           } } });
         }
+        if (allowQueueFixture && req.method() === "POST" && url.pathname.endsWith("/queue/preview")) {
+          return route.fulfill({ json: { preview: { selectedCount: 1, willQueue: 1, skips: [] } } });
+        }
+        if (allowQueueFixture && req.method() === "POST" && url.pathname.endsWith("/prospect-outreach/queue")) {
+          return route.fulfill({ json: { preview: { selectedCount: 1, willQueue: 1 }, queuedContactIds: [row.contactId] } });
+        }
         return route.fulfill({ status: 403 });
       }
       if (url.pathname.endsWith("/prospect-ai/status")) return route.fulfill({ json: { activated: true, plan: "pro", remaining: 500, monthlyQuota: 500, used: 0 } });
-      if (url.pathname.endsWith("/prospect-intelligence")) return route.fulfill({ json: { items: [row] } });
+      if (url.pathname.endsWith("/inbox-unread")) return route.fulfill({ json: { conversations: [{
+        conversationId: "fixture-thread", contactId: row.contactId, name: row.name, company: row.company,
+        unreadCount: 2, lastMessageAt: scheduledAt, lastMessageDirection: "inbound", lastMessagePreview: "Thanks for reaching out.",
+      }, {
+        conversationId: "fixture-bounce-thread", contactId: "fixture-bounce", name: "Bounce fixture",
+        unreadCount: 0, lastMessageAt: scheduledAt, lastMessageDirection: "outbound",
+        lastMessagePreview: "Original outgoing message", bounced: true,
+      }] } });
+      if (url.pathname.endsWith("/prospect-intelligence")) return route.fulfill({ json: { items: [allowQueueFixture
+        ? { ...row, campaignReady: true, intelligence: { ...row.intelligence, reviewStatus: "approved" } }
+        : row] } });
       if (url.pathname.endsWith("/prospect-intelligence/fixture-prospect")) return route.fulfill({ json: { item: row } });
       if (url.pathname.endsWith("/prospect-outreach/queue")) return route.fulfill({ json: { items: [{
         id: "scheduled-queue-item", batchId: "fixture-batch", contactId: row.contactId, prospectName: row.name,
         selectedChannel: "email", recipientIdentity: row.email, queueStatus: "queued",
         attempts: 0, scheduledAt, createdAt: scheduledAt,
-      }] } });
+      }, ...[
+        ["sent", null], ["sent", "gmail_permanent_bounce"], ["skipped", "marketing_suppressed"], ["failed", "provider_failure"],
+      ].map(([queueStatus, lastError], index) => ({
+        id: `history-${index}`, batchId: "fixture-history", contactId: row.contactId, prospectName: row.name,
+        selectedChannel: "email", recipientIdentity: row.email, queueStatus, lastError,
+        attempts: 1, sentAt: scheduledAt, createdAt: scheduledAt, subjectSnapshot: "A long original campaign subject available in row details",
+      }))] } });
       if (url.pathname.endsWith("/prospect-outreach/dashboard")) return route.fulfill({ json: { queued: 0, settings: { dailySendLimit: 40 } } });
       if (url.pathname.endsWith("/prospect-ai/activity")) return route.fulfill({ json: {
         events: [{ id: "fixture-event", type: "outreach", label: "Fixture campaign event", createdAt: "2026-11-29T12:00:00Z", status: "sent" }],
@@ -138,7 +161,14 @@ test("Prospect qualification, campaign preview and reporting preserve dashboard-
       await layout(locale);
 
       await load("inbox", locale);
-      await page.getByTestId("prospect-inbox-empty").getByText(labels.noRepliesYet).waitFor();
+      await page.getByTestId("prospect-inbox-open-fixture-prospect").getByText(row.name).waitFor();
+      assert.equal(await page.getByTestId("prospect-inbox-open-fixture-prospect").getAttribute("href"), "/app/inbox/fixture-prospect?conversation=fixture-thread");
+      const bounced = page.getByTestId("prospect-inbox-open-fixture-bounce");
+      await bounced.getByTestId("prospect-inbox-bounced").getByText(dict.prospectAiUx.bounced).waitFor();
+      await bounced.getByText(dict.prospectAiUx.outgoingPreview, { exact: true }).waitFor();
+      assert.equal(await bounced.getByText(dict.prospectAiUx.incomingPreview, { exact: true }).count(), 0);
+      await page.getByTestId("prospect-inbox-open-fixture-prospect").getByText(dict.prospectAiUx.incomingPreview, { exact: true }).waitFor();
+      assert.equal(await page.locator('[role="tab"][data-state="active"]').getByText("2", { exact: true }).count(), 1);
       await layout(locale);
 
       await load("won", locale);
@@ -156,6 +186,25 @@ test("Prospect qualification, campaign preview and reporting preserve dashboard-
       await scheduleCell.getByText(new Intl.DateTimeFormat(region[locale], {
         dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
       }).format(new Date(scheduledAt))).waitFor();
+      const history = page.getByTestId("po-campaign-history");
+      assert.equal(await history.getAttribute("open"), null);
+      await history.locator("summary").click();
+      await history.getByText(dict.prospectAiUx.bounced, { exact: true }).waitFor();
+      await history.getByText(dict.prospectAiUx.suppressed, { exact: true }).waitFor();
+      const bouncedRow = history.getByTestId("po-queue-row-history-1");
+      for (const text of ["A long original campaign subject available in row details", dict.prospectAiUx.bounceDetail]) {
+        const trigger = bouncedRow.getByRole("button", { name: new RegExp(text) });
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("dialog").getByText(text, { exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        await trigger.and(page.locator(":focus")).waitFor();
+      }
+      await history.locator("summary").click();
+      const limits = page.getByText(dict.prospectAiUx.sendingSettings, { exact: true });
+      await limits.click();
+      await page.locator("#po-daily-limit").waitFor();
+      await limits.click();
       await page.getByTestId("pi-outreach-instructions-configure").click();
       const settings = page.getByRole("dialog");
       await settings.getByTestId("pi-message-mode-use_my_template").check();
@@ -186,6 +235,17 @@ test("Prospect qualification, campaign preview and reporting preserve dashboard-
         "/api/growth-tools/prospect-outreach/preview-message", "/api/growth-tools/prospect-outreach/settings",
       ]);
     }
+    allowQueueFixture = true;
+    const beforeQueue = writes.length;
+    await load("review", "en");
+    await page.getByTestId("pi-row-fixture-prospect").getByRole("checkbox").click();
+    await page.getByTestId("pi-queue-outreach").click();
+    await page.getByTestId("pi-confirm-queue").click();
+    await page.getByTestId("prospect-outreach-queue").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("tab"), "campaign");
+    assert.deepEqual(writes.slice(beforeQueue), [
+      "/api/growth-tools/prospect-outreach/queue/preview", "/api/growth-tools/prospect-outreach/queue",
+    ]);
     await page.close();
   }
   assert.equal(previews.length, 6);

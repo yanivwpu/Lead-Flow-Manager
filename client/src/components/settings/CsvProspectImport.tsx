@@ -20,7 +20,7 @@ async function request<T>(url:string,body?:unknown):Promise<T> {
   return data as T;
 }
 const BASE="/api/growth-tools/prospect-import";
-export function CsvProspectImport() {
+export function CsvProspectImport({ onReviewImport }: { onReviewImport?: (jobId: string) => void } = {}) {
   const { t, i18n } = useTranslation();
   const number = (value: number) => formatRegionalNumber(value, i18n.language);
   const queryClient=useQueryClient();
@@ -154,6 +154,7 @@ export function CsvProspectImport() {
           imported: number(job.imported), duplicates: number(job.duplicates), errors: number(job.errors),
         })}</p>
         {job.status==="completed"&&<p className="mt-2 text-sm text-emerald-700">{t("prospectAiManagement.importFinishedNewContactsCanBeReviewed")}</p>}
+        {job.status === "completed" && job.imported > 0 && onReviewImport ? <Button className="mt-2" onClick={() => onReviewImport(job.id)}>{t("prospectAiUx.openReview")}</Button> : null}
         {job.status==="failed"&&<p className="mt-2 text-sm text-red-700">{job.errorMessage||t("prospectAiManagement.importFailed")}</p>}
       </div>}
       {error&&<p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}

@@ -8,6 +8,8 @@ import type { ProspectOutreachQueueItemSummary } from "./prospectBulkOutreach";
 export type ProspectCampaignBatchStatusCounts = {
   ready: number;
   sent: number;
+  bounced: number;
+  suppressed: number;
   failed: number;
   paused: number;
   sending: number;
@@ -28,6 +30,18 @@ export type ProspectCampaignBatchGroup = {
 
 const ACTIVE_STATUSES = new Set(["queued", "sending", "failed", "paused"]);
 
+export function prospectCampaignDisplayStatus(
+  item: { queueStatus: string; lastError?: string | null },
+): string {
+  const status = String(item.queueStatus || "").toLowerCase();
+  if (status === "sent" && item.lastError === "gmail_permanent_bounce") return "bounced";
+  if ((status === "skipped" || status === "failed") &&
+      /^(?:(?:(?:marketing|email|contact|recipient)_)?suppressed|opted_out)$/.test(item.lastError || "")) {
+    return "suppressed";
+  }
+  return status;
+}
+
 /** Ready / Sending / Failed / Paused — flat actionable list. */
 export function isProspectCampaignActiveItem(
   item: Pick<ProspectOutreachQueueItemSummary, "queueStatus">,
@@ -40,14 +54,14 @@ export function isProspectCampaignActiveItem(
  * Includes synthetic inbox_outreach historical rows (status sent).
  */
 export function isProspectCampaignHistoryItem(
-  item: Pick<ProspectOutreachQueueItemSummary, "queueStatus" | "historySource">,
+  item: Pick<ProspectOutreachQueueItemSummary, "queueStatus" | "historySource" | "lastError">,
 ): boolean {
   if (item.historySource === "inbox_outreach") return true;
-  return String(item.queueStatus || "").toLowerCase() === "sent";
+  return ["sent", "bounced", "suppressed"].includes(prospectCampaignDisplayStatus(item));
 }
 
 function emptyCounts(): ProspectCampaignBatchStatusCounts {
-  return { ready: 0, sent: 0, failed: 0, paused: 0, sending: 0, other: 0, total: 0 };
+  return { ready: 0, sent: 0, bounced: 0, suppressed: 0, failed: 0, paused: 0, sending: 0, other: 0, total: 0 };
 }
 
 function bumpCount(
@@ -61,6 +75,12 @@ function bumpCount(
       break;
     case "sent":
       counts.sent += 1;
+      break;
+    case "bounced":
+      counts.bounced += 1;
+      break;
+    case "suppressed":
+      counts.suppressed += 1;
       break;
     case "failed":
       counts.failed += 1;
@@ -136,7 +156,7 @@ export function groupProspectCampaignBatches(params: {
       counts = emptyCounts();
       countByBatch.set(id, counts);
     }
-    bumpCount(counts, String(item.queueStatus || "sent"));
+    bumpCount(counts, prospectCampaignDisplayStatus(item));
     const stamp = item.sentAt || item.createdAt || "";
     const prev = transferredAtByBatch.get(id);
     if (!prev || (stamp && stamp < prev)) {
