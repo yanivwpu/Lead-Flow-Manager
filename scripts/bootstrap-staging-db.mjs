@@ -8,6 +8,12 @@ const STAGING = {
   environment: "43e4c163-6da9-4be5-ad93-0a3534234613",
   service: "7663b193-b936-41cd-a810-a4940d9912fc",
 };
+const MARKETING_GMAIL_QA = {
+  project: "8da07fa3-3f34-47f8-a31d-ca9c487b0273",
+  environment: "52ba4a24-38d5-4343-b1d0-4501cea0a6b3",
+  service: "93ddb7c9-6497-46fa-b977-5984d0823461",
+  database: "whachat_marketing_gmail_test",
+};
 const MARKER = "whachat_staging_schema_bootstrap";
 const LOCK = 18643109;
 
@@ -27,7 +33,16 @@ export function validateStagingTarget(env) {
     target.hostname === "postgres.railway.internal" &&
     target.pathname === "/railway" &&
     !target.search && !target.hash;
-  if (!disposable && !railway) throw new Error("staging_target_not_allowlisted");
+  const marketingGmailQa = env.RAILWAY_PROJECT_ID === MARKETING_GMAIL_QA.project &&
+    env.RAILWAY_ENVIRONMENT_ID === MARKETING_GMAIL_QA.environment &&
+    env.RAILWAY_SERVICE_ID === MARKETING_GMAIL_QA.service &&
+    env.RAILWAY_ENVIRONMENT_NAME === "staging" &&
+    env.APP_ENV === "staging" &&
+    ["disabled", "staging-only"].includes(env.MARKETING_SENDS_ENABLED) &&
+    target.hostname === "postgres.railway.internal" &&
+    target.pathname === "/" + MARKETING_GMAIL_QA.database &&
+    !target.search && !target.hash;
+  if (!disposable && !railway && !marketingGmailQa) throw new Error("staging_target_not_allowlisted");
   return { url: target.toString(), database: decodeURIComponent(target.pathname.slice(1)) };
 }
 
@@ -85,6 +100,9 @@ export async function bootstrapStagingDatabase(env = process.env, artifactDirect
       await client.query(statement);
     }
     await verify(client, manifest);
+    if (target.database === MARKETING_GMAIL_QA.database) {
+      await client.query("INSERT INTO marketing_platform_release (singleton) VALUES (true) ON CONFLICT DO NOTHING");
+    }
     await client.query(`CREATE TABLE public.${MARKER} (
       version integer PRIMARY KEY, baseline_sha256 text NOT NULL, initialized_at timestamptz NOT NULL DEFAULT now()
     )`);

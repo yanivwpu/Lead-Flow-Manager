@@ -26,6 +26,33 @@ test("target guards reject missing opt-in, production, wrong Railway context and
   assert.throws(() => validateStagingTarget({ ...pinned, RAILWAY_SERVICE_ID: "another-service" }));
 });
 
+test("Gmail acceptance bootstrap accepts only the pinned QA service and fresh database name", () => {
+  const qa = {
+    APP_ENV: "staging",
+    MARKETING_SENDS_ENABLED: "disabled",
+    STAGING_DATABASE_BOOTSTRAP: "1",
+    DATABASE_URL: "postgres://unused:unused@postgres.railway.internal/whachat_marketing_gmail_test",
+    RAILWAY_PROJECT_ID: "8da07fa3-3f34-47f8-a31d-ca9c487b0273",
+    RAILWAY_ENVIRONMENT_ID: "52ba4a24-38d5-4343-b1d0-4501cea0a6b3",
+    RAILWAY_SERVICE_ID: "93ddb7c9-6497-46fa-b977-5984d0823461",
+    RAILWAY_ENVIRONMENT_NAME: "staging",
+  };
+  assert.equal(validateStagingTarget(qa).database, "whachat_marketing_gmail_test");
+  assert.equal(validateStagingTarget({ ...qa, MARKETING_SENDS_ENABLED: "staging-only" }).database, "whachat_marketing_gmail_test");
+  for (const override of [
+    { APP_ENV: "production" },
+    { MARKETING_SENDS_ENABLED: "production-workspace" },
+    { RAILWAY_PROJECT_ID: "different-project" },
+    { RAILWAY_ENVIRONMENT_ID: "different-environment" },
+    { RAILWAY_SERVICE_ID: "different-service" },
+    { RAILWAY_ENVIRONMENT_NAME: "production" },
+    { DATABASE_URL: "postgres://unused:unused@postgres.railway.internal/railway" },
+    { DATABASE_URL: "postgres://unused:unused@other.railway.internal/whachat_marketing_gmail_test" },
+  ]) {
+    assert.throws(() => validateStagingTarget({ ...qa, ...override }), /staging_target_not_allowlisted/);
+  }
+});
+
 test("empty PostgreSQL baseline is transactional, concurrent/repeat safe and compatible with actual startup patches", async () => {
   assert.ok(url, "named disposable PostgreSQL URL is required");
   const target = new URL(url);
