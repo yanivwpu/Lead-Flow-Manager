@@ -152,7 +152,7 @@ export function registerWebhookRoutes(app: Express): void {
       console.log(`[Inbound] Webhook returned 200 — channel: telegram, userId: ${userId}`);
       res.status(200).json({ ok: true });
     } catch (error) {
-      console.error("[Inbound] Telegram webhook error:", error);
+      console.error("[Inbound] Telegram webhook error");
       if (!res.headersSent) res.status(503).json({ ok: false });
     }
   });

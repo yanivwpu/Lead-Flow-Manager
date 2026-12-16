@@ -4695,6 +4695,7 @@ export async function registerRoutes(
   // ============= Native Integration Endpoints ======
   // Helper to encrypt sensitive integration config fields
   const SENSITIVE_CONFIG_KEYS = [
+    "pageAccessToken", "page_access_token", "access_token", "appSecret", "webhookVerifyToken", "botToken", "authToken",
     "accessToken",
     "secretKey",
     "privateKey",
@@ -5273,7 +5274,7 @@ export async function registerRoutes(
       // Persist: generate stable webhook verify token
       const cryptoMod = await import("crypto");
       const verifyTokenRaw = cryptoMod
-        .createHmac("sha256", process.env.SESSION_SECRET || "whachat-fb-verify-salt")
+        .createHmac("sha256", process.env.SESSION_SECRET || cryptoMod.randomBytes(32))
         .update(channel === "facebook" ? `${req.user.id}:facebook` : `${req.user.id}:instagram`)
         .digest("hex")
         .slice(0, 32);
@@ -5426,25 +5427,17 @@ export async function registerRoutes(
           )
         : false;
 
-      // If no stored token yet, derive it the same way POST does
-      const cryptoMod = await import('crypto');
-      const salt = process.env.SESSION_SECRET || 'whachat-fb-verify-salt';
-      const deriveFbToken = () =>
-        cryptoMod.createHmac('sha256', salt).update(`${req.user!.id}:facebook`).digest('hex').slice(0, 32);
-      const deriveIgToken = () =>
-        cryptoMod.createHmac('sha256', salt).update(`${req.user!.id}:instagram`).digest('hex').slice(0, 32);
-
       res.json({
         webhookUrl,
         facebook: {
           isConnected: !!fbSetting?.isConnected,
-          verifyTokenConfigured: !!(fbConfig?.webhookVerifyToken || deriveFbToken()),
+          verifyTokenConfigured: !!(fbConfig?.webhookVerifyToken || process.env.META_WEBHOOK_VERIFY_TOKEN),
           pageName: fbConfig?.pageName ?? null,
           pageId: fbConfig?.pageId ?? null,
         },
         instagram: {
           isConnected: !!igSetting?.isConnected,
-          verifyTokenConfigured: !!(igConfig?.webhookVerifyToken || deriveIgToken()),
+          verifyTokenConfigured: !!(igConfig?.webhookVerifyToken || process.env.META_WEBHOOK_VERIFY_TOKEN),
           pageName: igConfig?.pageName ?? null,
           pageId: igConfig?.instagramAccountId ?? igConfig?.pageId ?? null,
           duplicateWorkspaceConnection: instagramIdentityConflict,
@@ -5531,6 +5524,7 @@ export async function registerRoutes(
 
       const { channel = "facebook" } = req.body as { channel?: "facebook" | "instagram" };
 
+      if (channel !== "facebook" && channel !== "instagram") return res.sendStatus(400);
       const fbSetting = await storage.getChannelSetting(req.user.id, channel as any);
       if (!fbSetting?.isConnected) {
         console.warn("[Meta Resubscribe] no connected channelSettings", {
@@ -5573,27 +5567,6 @@ export async function registerRoutes(
       const webhookCallbackHint = `${String(getAppOrigin() || "").replace(/\/+$/, "") || "(APP_URL unset)"}/api/webhook/meta`;
       console.log("[Meta Resubscribe] expected Meta webhook callback URL (App Dashboard)", { webhookCallbackHint });
 
-      // Demo/test mode: skip real API calls when using placeholder tokens
-      const isTestToken =
-        accessToken.startsWith("test_") || accessToken === "demo_token" || accessToken.length < 20;
-      if (isTestToken) {
-        console.log("[Meta Resubscribe] demo token — simulating success", { pageId });
-        return res.json({
-          channel,
-          pageId,
-          pageName: cfg?.pageName,
-          tokenValid: true,
-          tokenScopes: ["pages_messaging", "pages_manage_metadata"],
-          tokenExpiry: null,
-          tokenError: null,
-          previousFields: ["messages"],
-          resubscribed: true,
-          subFieldsUsed: "messages",
-          subError: null,
-          message: `Webhook re-subscribed successfully. Facebook will now deliver messages to your inbox.`,
-        });
-      }
-
       const GRAPH = getMetaGraphApiBase();
 
       // 1. Validate the page token (optional — requires app id + secret)
@@ -5610,7 +5583,7 @@ export async function registerRoutes(
           `${GRAPH}/debug_token?input_token=${encodeURIComponent(accessToken)}&access_token=${encodeURIComponent(appToken)}`,
         );
         const debugData = (await debugResp.json()) as any;
-        tokenValid = debugData?.data?.is_valid === true;
+        tokenValid = debugResp.ok && debugData?.data?.is_valid === true && String(debugData.data.app_id) === appId;
         tokenScopes = debugData?.data?.scopes ?? [];
         tokenExpiry = debugData?.data?.expires_at ?? null;
         tokenError = debugResp.ok && !debugData?.data?.error ? null : "Meta could not verify the Page token.";
@@ -5624,6 +5597,7 @@ export async function registerRoutes(
         console.warn("[Meta Resubscribe] META_APP_ID or META_APP_SECRET not set — skipping debug_token");
       }
 
+      if (!tokenValid || !appId) return res.status(422).json({resubscribed:false, message:"Reconnect the Page with this app before retrying."});
       // 2. Current subscriptions (read-only)
       const checkResp = await fetch(
         `${GRAPH}/${pageId}/subscribed_apps?access_token=${encodeURIComponent(accessToken)}`,
@@ -5692,6 +5666,15 @@ export async function registerRoutes(
         }
       }
 
+      if (resubscribed) {
+        const verification = await fetch(GRAPH + "/" + encodeURIComponent(pageId) + "/subscribed_apps?fields=id,subscribed_fields", {
+          headers: { Authorization: "Bearer " + accessToken }, signal: AbortSignal.timeout(8000),
+        });
+        resubscribed = verification.ok && metaSubscriptionRows(await verification.json()).some(
+          row => String(row.id) === appId && row.subscribed_fields.includes("messages")
+        );
+        if (!resubscribed) subError = "Could not verify this app's messages subscription.";
+      }
       console.log("[Meta Resubscribe] done", {
         userId: req.user.id,
         pageId,
@@ -5714,326 +5697,12 @@ export async function registerRoutes(
         subFieldsUsed: subFieldsUsed || null,
         subError,
         message: resubscribed
-          ? `Webhook re-subscribed successfully. Meta will now deliver ${channel === "instagram" ? "Instagram DMs" : "Messenger messages"} to your inbox.`
+          ? "Subscription verified. Test incoming messages with a consenting contact."
           : `Re-subscribe failed: ${subError || "Unknown error"}. Verify Meta App webhook URL matches ${webhookCallbackHint} and check logs.`,
       });
     } catch (err: unknown) {
       console.error("[Meta Resubscribe] Unexpected error");
       res.status(500).json({ error: "Could not refresh the Meta webhook subscription" });
-    }
-  });
-
-  // TEMP DEBUG: inspect stored Meta FB/IG page subscriptions and config (no secrets).
-  // Use this when "connected" UI is true but no inbound webhooks are arriving.
-  app.get("/api/debug/meta/subscribed-apps", async (req, res) => {
-    try {
-      if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-
-      const channelParam = String((req.query as any)?.channel || "instagram");
-      const channel = channelParam === "facebook" ? "facebook" : "instagram";
-
-      const GRAPH = getMetaGraphApiBase();
-      const fbSetting = await storage.getChannelSetting(req.user.id, "facebook" as any);
-      const igSetting = await storage.getChannelSetting(req.user.id, "instagram" as any);
-
-      const pickCfg = (s: any) => (s?.config ? (s.config as any) : null);
-      const fbCfg = pickCfg(fbSetting);
-      const igCfg = pickCfg(igSetting);
-
-      const sanitizeConfig = (cfg: any) => {
-        if (!cfg) return null;
-        const {
-          accessToken,
-          pageAccessToken,
-          page_access_token,
-          appSecret,
-          webhookVerifyToken,
-          verifyToken,
-          ...rest
-        } = cfg;
-        const token = accessToken ?? pageAccessToken ?? page_access_token;
-        return {
-          ...rest,
-          accessTokenPresent: !!token,
-          accessTokenLength: typeof token === "string" ? token.length : 0,
-          appSecretPresent: !!appSecret,
-          webhookVerifyTokenPresent: !!(webhookVerifyToken || verifyToken),
-        };
-      };
-
-      const selectedSetting = channel === "instagram" ? igSetting : fbSetting;
-      const selectedCfg = channel === "instagram" ? igCfg : fbCfg;
-      const pageId: string | undefined = selectedCfg?.pageId ?? selectedCfg?.page_id;
-      const instagramAccountId: string | undefined =
-        channel === "instagram" ? (selectedCfg?.instagramAccountId ?? selectedCfg?.instagramId ?? selectedCfg?.instagram_id) : undefined;
-
-      const accessToken: string | undefined =
-        selectedCfg?.accessToken ?? selectedCfg?.pageAccessToken ?? selectedCfg?.page_access_token;
-
-      const responsePayload: any = {
-        userId: req.user.id,
-        channel,
-        pageId: pageId ?? null,
-        instagramAccountId: instagramAccountId ?? null,
-        facebookChannelSettings: fbSetting
-          ? { id: fbSetting.id, isConnected: fbSetting.isConnected, isEnabled: fbSetting.isEnabled, config: sanitizeConfig(fbCfg) }
-          : null,
-        instagramChannelSettings: igSetting
-          ? { id: igSetting.id, isConnected: igSetting.isConnected, isEnabled: igSetting.isEnabled, config: sanitizeConfig(igCfg) }
-          : null,
-        pageTokenDebug: null as any,
-        subscribedApps: null as any,
-        subscribedAppsError: null as any,
-        pageIgLink: null as any,
-      };
-
-      if (!pageId || !accessToken) {
-        responsePayload.subscribedAppsError = "Missing pageId or stored page access token in channelSettings config";
-        console.warn("[Meta Debug] subscribed_apps skipped — missing pageId/token", {
-          userId: req.user.id,
-          channel,
-          pageIdPresent: !!pageId,
-          tokenPresent: !!accessToken,
-        });
-        return res.json(responsePayload);
-      }
-
-      // 1) GET /{page-id}/subscribed_apps using STORED PAGE token (no secrets returned)
-      const subUrl = `${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps?access_token=${encodeURIComponent(accessToken)}`;
-      console.log("[Meta Debug] GET subscribed_apps", { channel, pageId });
-      const subResp = await fetch(subUrl);
-      const subData = (await subResp.json().catch(() => ({}))) as any;
-      const subscribedAppIds = Array.isArray(subData?.data)
-        ? subData.data
-            .map((x: any) => String(x?.id ?? x?.app_id ?? "").trim())
-            .filter(Boolean)
-        : [];
-      const configuredMetaAppId = (process.env.META_APP_ID || "").trim();
-      responsePayload.subscribedApps = {
-        httpOk: subResp.ok,
-        status: subResp.status,
-        body: { data: metaSubscriptionRows(subData) },
-        appIds: subscribedAppIds,
-        configuredMetaAppId: configuredMetaAppId || null,
-        hasConfiguredMetaAppId: !!configuredMetaAppId && subscribedAppIds.includes(configuredMetaAppId),
-      };
-      if (!subResp.ok) {
-        responsePayload.subscribedAppsError = `Meta subscription lookup failed (HTTP ${subResp.status})`;
-        console.warn("[Meta Debug] subscribed_apps GET failed", {
-          channel,
-          pageId,
-          status: subResp.status,
-          errorCode: subData?.error?.code ?? null,
-        });
-      }
-
-      // 2) For Instagram: confirm Page -> IG business account link matches stored instagramAccountId
-      if (channel === "instagram") {
-        const linkUrl =
-          `${GRAPH}/${encodeURIComponent(pageId)}` +
-          `?fields=instagram_business_account,connected_instagram_account` +
-          `&access_token=${encodeURIComponent(accessToken)}`;
-        const linkResp = await fetch(linkUrl);
-        const linkData = (await linkResp.json().catch(() => ({}))) as any;
-        const linkedIgId: string | undefined =
-          linkData?.instagram_business_account?.id || linkData?.connected_instagram_account?.id;
-        responsePayload.pageIgLink = {
-          httpOk: linkResp.ok,
-          status: linkResp.status,
-          linkedIgBusinessAccountId: linkData?.instagram_business_account?.id ?? null,
-          linkedConnectedInstagramAccountId: linkData?.connected_instagram_account?.id ?? null,
-          linkedResolvedId: linkedIgId ?? null,
-          storedInstagramAccountId: instagramAccountId ?? null,
-          matchesStored: !!linkedIgId && !!instagramAccountId && linkedIgId === instagramAccountId,
-          error: linkResp.ok ? null : "Meta could not verify the Instagram Page link",
-        };
-      }
-
-      // 3) debug_token for the stored PAGE access token (requires META_APP_ID + META_APP_SECRET)
-      const appId = process.env.META_APP_ID;
-      const appSecret = process.env.META_APP_SECRET;
-      if (appId && appSecret) {
-        const appToken = `${appId}|${appSecret}`;
-        const debugUrl =
-          `${GRAPH}/debug_token?input_token=${encodeURIComponent(accessToken)}` +
-          `&access_token=${encodeURIComponent(appToken)}`;
-        const dbgResp = await fetch(debugUrl);
-        const dbg = (await dbgResp.json().catch(() => ({}))) as any;
-        const td = dbg?.data ?? {};
-        responsePayload.pageTokenDebug = {
-          httpOk: dbgResp.ok,
-          status: dbgResp.status,
-          is_valid: td?.is_valid ?? null,
-          type: td?.type ?? null,
-          app_id: td?.app_id ?? null,
-          expires_at: td?.expires_at ?? null,
-          data_access_expires_at: td?.data_access_expires_at ?? null,
-          scopes: Array.isArray(td?.scopes) ? td.scopes : [],
-          granular_scopes: Array.isArray(td?.granular_scopes) ? td.granular_scopes : [],
-          error: dbgResp.ok && !td?.error ? null : "Meta could not verify the Page token",
-        };
-      } else {
-        responsePayload.pageTokenDebug = {
-          error: "META_APP_ID or META_APP_SECRET not set on server; cannot call debug_token",
-        };
-      }
-
-      // Log a compact summary server-side (no secrets)
-      console.log("[Meta Debug] subscription snapshot", {
-        userId: req.user.id,
-        channel,
-        pageId,
-        instagramAccountId: instagramAccountId ?? null,
-        pageTokenType: responsePayload.pageTokenDebug?.type ?? null,
-        pageTokenScopesCount: Array.isArray(responsePayload.pageTokenDebug?.scopes)
-          ? responsePayload.pageTokenDebug.scopes.length
-          : null,
-        subscribedAppsHttpOk: responsePayload.subscribedApps?.httpOk ?? null,
-        subscribedAppsStatus: responsePayload.subscribedApps?.status ?? null,
-        subscribedAppIds,
-        configuredMetaAppId: configuredMetaAppId || null,
-        hasConfiguredMetaAppId: responsePayload.subscribedApps?.hasConfiguredMetaAppId ?? null,
-      });
-
-      return res.json(responsePayload);
-    } catch (err: any) {
-      console.error("[Meta Debug] subscribed-apps failed");
-      return res.status(500).json({ error: "Meta diagnostic failed" });
-    }
-  });
-
-  // TEMP DEBUG: force clean unsubscribe + re-subscribe for IG page webhooks.
-  // This is intentionally narrow to avoid accidentally modifying other pages.
-  app.post("/api/debug/meta/force-resubscribe-ig", async (req, res) => {
-    try {
-      if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-
-      // Optional allow-list for destructive Meta debug (comma-separated page IDs).
-      // If unset, any Instagram-connected page stored on the user may be modified (still auth-only).
-      const allowedPages = (process.env.META_DEBUG_ALLOWED_PAGE_IDS || "")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const GRAPH = getMetaGraphApiBase();
-      const subscribedFields = "messages,messaging_postbacks,message_reads";
-
-      const igSetting = await storage.getChannelSetting(req.user.id, "instagram" as any);
-      const cfg = (igSetting?.config as any) ?? null;
-      const pageId: string | undefined = cfg?.pageId ?? cfg?.page_id;
-      const accessToken: string | undefined = cfg?.accessToken ?? cfg?.pageAccessToken ?? cfg?.page_access_token;
-
-      if (!igSetting?.isConnected) {
-        return res.status(400).json({ error: "Instagram channel is not connected for this user." });
-      }
-      if (!pageId || !accessToken) {
-        return res.status(400).json({ error: "Missing pageId or stored PAGE access token for Instagram channel." });
-      }
-      if (allowedPages.length > 0 && !allowedPages.includes(pageId)) {
-        return res.status(400).json({
-          error: `pageId not in META_DEBUG_ALLOWED_PAGE_IDS allow-list (set env to enable this debug route for specific pages).`,
-          pageId,
-        });
-      }
-
-      console.log("[Meta Debug] force-resubscribe IG starting", {
-        userId: req.user.id,
-        pageId,
-        subscribed_fields: subscribedFields,
-      });
-
-      // 1) DELETE /{page-id}/subscribed_apps (clear)
-      const delUrl = `${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps?access_token=${encodeURIComponent(accessToken)}`;
-      const delResp = await fetch(delUrl, { method: "DELETE" });
-      const delData = (await delResp.json().catch(() => ({}))) as any;
-
-      // 2) POST /{page-id}/subscribed_apps (re-subscribe)
-      const postUrl = `${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps`;
-      const postResp = await fetch(postUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: `subscribed_fields=${encodeURIComponent(subscribedFields)}&access_token=${encodeURIComponent(accessToken)}`,
-      });
-      const postData = (await postResp.json().catch(() => ({}))) as any;
-
-      // 3) GET /{page-id}/subscribed_apps (verify)
-      const getUrl = `${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps?access_token=${encodeURIComponent(accessToken)}`;
-      const getResp = await fetch(getUrl);
-      const getData = (await getResp.json().catch(() => ({}))) as any;
-
-      console.log("[Meta Debug] force-resubscribe IG done", {
-        userId: req.user.id,
-        pageId,
-        deleteHttpOk: delResp.ok,
-        deleteStatus: delResp.status,
-        postHttpOk: postResp.ok,
-        postStatus: postResp.status,
-        getHttpOk: getResp.ok,
-        getStatus: getResp.status,
-      });
-
-      return res.json({
-        userId: req.user.id,
-        pageId,
-        subscribed_fields: subscribedFields,
-        delete: { httpOk: delResp.ok, status: delResp.status, body: { success: delData?.success === true } },
-        post: { httpOk: postResp.ok, status: postResp.status, body: { success: postData?.success === true } },
-        get: { httpOk: getResp.ok, status: getResp.status, body: { data: metaSubscriptionRows(getData) } },
-        note:
-          "No secrets are returned. If IG DMs still do not hit /api/webhook/meta after this, the blocker is almost certainly Meta App mode/review/product configuration rather than page subscription.",
-      });
-    } catch (err: any) {
-      console.error("[Meta Debug] force-resubscribe-ig failed");
-      return res.status(500).json({ error: "Meta diagnostic failed" });
-    }
-  });
-
-  // TEMP DEBUG: verify we can read Instagram DM conversations via Graph API (polling viability).
-  app.get("/api/debug/meta/ig-conversations", async (req, res) => {
-    try {
-      if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-
-      const GRAPH = getMetaGraphApiBase();
-
-      const igSetting = await storage.getChannelSetting(req.user.id, "instagram" as any);
-      const cfg = (igSetting?.config as any) ?? null;
-
-      const pageId: string | undefined = cfg?.pageId ?? cfg?.page_id;
-      const instagramAccountId: string | undefined =
-        cfg?.instagramAccountId ?? cfg?.instagramId ?? cfg?.instagram_id;
-      const accessToken: string | undefined =
-        cfg?.accessToken ?? cfg?.pageAccessToken ?? cfg?.page_access_token;
-
-      if (!igSetting?.isConnected) {
-        return res.status(400).json({ error: "Instagram channel is not connected for this user." });
-      }
-      if (!instagramAccountId) {
-        return res.status(400).json({ error: "Missing instagramAccountId in Instagram channelSettings config." });
-      }
-      if (!accessToken) {
-        return res.status(400).json({ error: "Missing stored PAGE access token in Instagram channelSettings config." });
-      }
-
-      const url =
-        `${GRAPH}/${encodeURIComponent(instagramAccountId)}/conversations` +
-        `?fields=participants,messages.limit(5){from,text,created_time}` +
-        `&access_token=${encodeURIComponent(accessToken)}`;
-
-      const resp = await fetch(url);
-      const body = (await resp.json().catch(() => ({}))) as any;
-
-      const responsePayload = {
-        instagramAccountId,
-        pageId: pageId ?? null,
-        httpOk: resp.ok,
-        status: resp.status,
-        body: resp.ok ? { data: body.data ?? [] } : { error: "Meta could not load Instagram conversations" },
-      };
-
-      console.log("[Meta Debug] Instagram conversations lookup finished", { status: resp.status });
-      return res.json(responsePayload);
-    } catch (err: any) {
-      console.error("[Meta Debug] ig-conversations failed");
-      return res.status(500).json({ error: "Meta diagnostic failed" });
     }
   });
 
@@ -7271,59 +6940,8 @@ export async function registerRoutes(
         });
       }
 
-      // Dual-write to channelSettings for Facebook/Instagram so the messaging
-      // engine (adapters + webhook handler) can find the credentials.
-      // channelSettings is the single source of truth for inbound/outbound routing.
-      let metaWebhookConfig: { webhookUrl: string; verifyTokenConfigured: boolean } | undefined;
-      if (type === 'meta_facebook' || type === 'meta_instagram') {
-        const channel = type === 'meta_facebook' ? 'facebook' : 'instagram';
-
-        // Generate a stable per-user verify token using HMAC so it is always the
-        // same for this user regardless of how many times they reconnect.
-        const cryptoMod = await import('crypto');
-        const verifyTokenRaw = cryptoMod.createHmac(
-          'sha256',
-          process.env.SESSION_SECRET || 'whachat-fb-verify-salt'
-        ).update(`${req.user.id}:${channel}`).digest('hex').slice(0, 32);
-
-        const channelConfig: Record<string, string> = {
-          accessToken: config.accessToken || '',
-          pageId: type === 'meta_facebook'
-            ? (config.pageId || '')
-            : (config.instagramId || config.pageId || ''),
-          webhookVerifyToken: verifyTokenRaw,
-        };
-        if (type === 'meta_instagram') {
-          channelConfig.instagramAccountId = config.instagramId || config.pageId || '';
-        }
-        if (config.appSecret) {
-          channelConfig.appSecret = config.appSecret;
-        }
-        // Persist the resolved account/page name so the channel card can display it
-        if (config.pageName) {
-          channelConfig.pageName = config.pageName;
-        }
-        // Start as NOT connected — channel is only marked connected after the user
-        // confirms webhook setup via POST /api/integrations/meta-webhook-confirm.
-        // This prevents a false "connected" state when inbound messages are not
-        // actually working yet.
-        await storage.upsertChannelSetting(req.user.id, channel as any, {
-          isConnected: false,
-          isEnabled: false,
-          config: channelConfig,
-        });
-        const webhookBaseUrl = getAppOrigin();
-        metaWebhookConfig = {
-          webhookUrl: `${webhookBaseUrl}/api/webhook/meta`,
-          verifyTokenConfigured: true,
-        };
-        console.log(`[Integration] ${channel} channelSettings created/updated for user ${req.user.id} — pageId: ${channelConfig.pageId}, verifyToken stored`);
-      }
-
-      // Return with masked config (+ webhook setup info for Meta channels)
       res.status(201).json({
         ...toPublicIntegration(integration as unknown as Record<string, unknown>),
-        ...(metaWebhookConfig ? { webhookSetup: metaWebhookConfig } : {}),
         ...(type === "calendly" ? calendlyExtra : {}),
       });
     } catch (error) {
@@ -7360,39 +6978,6 @@ export async function registerRoutes(
       if (isActive !== undefined) updates.isActive = isActive;
       
       const updated = await storage.updateIntegration(req.params.id, updates);
-
-      // Dual-write to channelSettings for Facebook/Instagram on update
-      if ((integration.type === 'meta_facebook' || integration.type === 'meta_instagram') && config !== undefined) {
-        const channel = integration.type === 'meta_facebook' ? 'facebook' : 'instagram';
-        const cryptoMod = await import('crypto');
-        const verifyTokenRaw = cryptoMod.createHmac(
-          'sha256',
-          process.env.SESSION_SECRET || 'whachat-fb-verify-salt'
-        ).update(`${req.user.id}:${channel}`).digest('hex').slice(0, 32);
-        const channelConfig: Record<string, string> = {
-          accessToken: config.accessToken || '',
-          pageId: integration.type === 'meta_facebook'
-            ? (config.pageId || '')
-            : (config.instagramId || config.pageId || ''),
-          webhookVerifyToken: verifyTokenRaw,
-        };
-        if (integration.type === 'meta_instagram') {
-          channelConfig.instagramAccountId = config.instagramId || config.pageId || '';
-        }
-        if (config.appSecret) {
-          channelConfig.appSecret = config.appSecret;
-        }
-        const channelUpdates: any = { config: channelConfig };
-        if (isActive === false) {
-          // Explicit deactivation — disconnect and disable
-          channelUpdates.isConnected = false;
-          channelUpdates.isEnabled = false;
-        }
-        // When updating credentials only: preserve the existing isConnected value.
-        // Only meta-webhook-confirm may promote a channel to isConnected: true.
-        await storage.upsertChannelSetting(req.user.id, channel as any, channelUpdates);
-        console.log(`[Integration] ${channel} channelSettings config updated for user ${req.user.id} — pageId: ${channelConfig.pageId}`);
-      }
 
       // Return with masked config — never raw tokens
       res.json(toPublicIntegration((updated || integration) as unknown as Record<string, unknown>));
