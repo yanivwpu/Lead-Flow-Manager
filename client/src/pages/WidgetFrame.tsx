@@ -1,3 +1,5 @@
+import { openRecovery } from "@/lib/webchatRecovery";
+import { recoveryCopy } from "@shared/webchatWidgetLocale";
 import { saveWebchatPending, removeWebchatPending, listWebchatPending, webchatRetryDelay, type WebchatOutboxEntry } from "@/lib/webchatOutbox";
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useRoute, useSearch } from "wouter";
@@ -85,6 +87,7 @@ const POLL_INTERVAL = WEBCHAT_POLL_VISIBLE_MS;
 
 export type WebchatWidgetProps = {
   widgetId: string;
+  recoveryVisitor?: string;
   /**
    * When set, `/api/webchat/.../settings` matches `pageRules` against this URL (hosted `/chat` page).
    * If omitted, optional query `parentUrl` on the iframe URL is used the same way (script-based iframe install).
@@ -95,7 +98,7 @@ export type WebchatWidgetProps = {
 /**
  * Embeddable web chat (used by `/widget-frame/:id` iframe and full-page `/chat/:id` hosted link).
  */
-export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps) {
+export function WebchatWidget({ widgetId, resolvePageHref, recoveryVisitor }: WebchatWidgetProps) {
   const searchString = useSearch();
   const urlGreeting = useMemo(() => {
     try {
@@ -228,6 +231,28 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
     nextWidgetHrefLocale(initialParentHref, {}).lastPrefixedLocale,
   );
   const userId = widgetId;
+  const [recovery, setRecovery] = useState<"blocked" | "waiting" | "moved" | "retry" | null>(null);
+  const unsent = useRef<WebchatOutboxEntry | null>(null);
+  const transferLock = useRef(false);
+  const copy = recoveryCopy[widgetLocale];
+  const recover = async () => {
+    const entry = unsent.current;
+    if (!entry || transferLock.current || widgetUnavailable || entry.widgetId !== widgetId) return;
+    transferLock.current = true;
+    setRecovery("waiting");
+    try {
+      await openRecovery(entry, widgetLocale);
+      setRecovery("moved");
+      setInputText("");
+      setPendingFile(null);
+      pendingUploadsRef.current.delete(entry.id);
+      unsent.current = null;
+      setVisitorId(null);
+    } catch {
+      transferLock.current = false;
+      setRecovery("retry");
+    }
+  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -254,6 +279,10 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
 
   useEffect(() => {
     if (!userId) return;
+    if (recoveryVisitor) {
+      setVisitorId(recoveryVisitor);
+      return;
+    }
     const storageKey = `wchat_visitor_${userId}`;
     let stored: string | null = null;
     try { stored = localStorage.getItem(storageKey); } catch { /* blocked third-party storage */ }
@@ -263,7 +292,7 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
     try {
       setShownRuleKeys(readShownPageRuleKeys(localStorage.getItem(shownPageRulesStorageKey(userId, vid))));
     } catch { setShownRuleKeys([]); }
-  }, [userId]);
+  }, [userId, recoveryVisitor]);
 
   const markRuleShown = useCallback((ruleKey: string) => {
     if (!userId || !visitorId || !ruleKey) return;
@@ -666,6 +695,7 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
     fileOverride?: File | null,
     meta?: { pageRuleActionIndex?: number },
   ) => {
+    if (unsent.current || transferLock.current) return;
     const file = fileOverride || (!retryId ? pendingFile : pendingUploadsRef.current.get(retryId) || null);
     if ((!text.trim() && !file) || !userId || !visitorId || isSending || sendingRef.current || widgetUnavailable) return;
     const pageRuleActionKey =
@@ -709,7 +739,18 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
         createdAt: new Date().toISOString(), attempts: 0, nextAttemptAt: 0,
       };
       // Commit locally BEFORE sending. Quota/private-mode failure leaves a failed draft and performs no request.
-      await saveWebchatPending(entry);
+      try {
+        await saveWebchatPending(entry);
+      } catch (error) {
+        // Only transfer fresh drafts that never reached fetch. Existing
+        // receipts and retries stay under the normal outbox policy.
+        if (retryId || window.parent === window || !entry.body.parentUrl) throw error;
+        unsent.current = entry;
+        setInputText(text);
+        setMessages(previous => previous.filter(message => message.id !== optId));
+        setRecovery("blocked");
+        return;
+      }
       if (!retryId) { setInputText(""); setPendingFile(null); }
       let res: Response;
       if (file) {
@@ -792,7 +833,7 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
     const timer = window.setInterval(() => { void restoreAndRetry(); }, 15_000);
     window.addEventListener("online", restoreAndRetry);
     return () => { disposed = true; window.clearInterval(timer); window.removeEventListener("online", restoreAndRetry); };
-  }, [userId, visitorId, isSending, widgetUnavailable, sendMessage]);
+  }, [userId, visitorId, isSending, widgetUnavailable, sendMessage, recovery, recoveryVisitor, pageSettingsReady]);
 
   const handleButtonClick = useCallback(async (msgId: string, btn: ButtonOption) => {
     // Prevent duplicate clicks
@@ -866,6 +907,21 @@ export function WebchatWidget({ widgetId, resolvePageHref }: WebchatWidgetProps)
     if (decision.preventDefault) e.preventDefault();
     if (decision.action === "send") sendMessage(inputText);
   };
+
+  if (recovery) {
+    return (
+      <div dir={widgetLocale === "he" ? "rtl" : "ltr"} className="flex h-full flex-col justify-center gap-4 overflow-auto bg-white p-5">
+        <p role="status" data-testid="recovery-status">{copy[recovery]}</p>
+        {inputText && <textarea readOnly data-testid="recovery-draft" className="w-full rounded border p-2" dir="auto" value={inputText} />}
+        {pendingFile && <span className="truncate">{pendingFile.name}</span>}
+        {(recovery === "blocked" || recovery === "retry") && (
+          <button type="button" data-testid="recover-chat" className="rounded-lg bg-emerald-800 p-3 text-white" onClick={recover}>
+            {copy.open}
+          </button>
+        )}
+      </div>
+    );
+  }
 
   if (!userId) {
     return (
@@ -1246,7 +1302,7 @@ export function WidgetFrame() {
     <>
       {noindex}
       <WidgetFrameErrorBoundary>
-        <WebchatWidget widgetId={params.widgetId} />
+        <WebchatWidget key={params.widgetId} widgetId={params.widgetId} />
       </WidgetFrameErrorBoundary>
     </>
   );

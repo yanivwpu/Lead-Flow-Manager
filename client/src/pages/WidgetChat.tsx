@@ -1,3 +1,5 @@
+import { receiveRecovery, type RecoverySession } from "@/lib/webchatRecovery";
+import { normalizeWidgetStaticLocale, recoveryCopy } from "@shared/webchatWidgetLocale";
 import { useEffect, useState } from "react";
 import { useRoute } from "wouter";
 import { Loader2 } from "lucide-react";
@@ -15,6 +17,11 @@ export function WidgetChat() {
   const noindex = <NoIndexHelmet />;
   const [match, params] = useRoute("/chat/:widgetId");
   const widgetId = params?.widgetId;
+  const recovering = window.location.hash === "#recover";
+  const [transfer, setTransfer] = useState<RecoverySession | null>();
+  useEffect(() => {
+    if (recovering && widgetId) return receiveRecovery(widgetId, setTransfer);
+  }, [recovering, widgetId]);
   const [pageHref, setPageHref] = useState<string | null>(null);
 
   useEffect(() => {
@@ -32,6 +39,17 @@ export function WidgetChat() {
       </div>
       </>
     );
+  }
+
+  if (recovering) {
+    const locale = normalizeWidgetStaticLocale(new URLSearchParams(window.location.search).get("locale"));
+    if (!transfer || transfer.widgetId !== widgetId) {
+      return <main className="p-6" dir={locale === "he" ? "rtl" : "ltr"} role="status">
+        {noindex}
+        {transfer === undefined ? recoveryCopy[locale].waiting : recoveryCopy[locale].retry}
+      </main>;
+    }
+    return <WebchatWidget key={widgetId} widgetId={widgetId} recoveryVisitor={transfer.visitorId} resolvePageHref={transfer.parentUrl} />;
   }
 
   if (pageHref === null) {

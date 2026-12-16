@@ -21,9 +21,9 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
     errors = []
 
-    def new_page():
+    def new_page(mobile=False):
         context = browser.new_context(
-            viewport={"width": 1440, "height": 950}, service_workers="block"
+            viewport={"width": 1440, "height": 950}, service_workers="block", is_mobile=mobile, has_touch=mobile
         )
         context.grant_permissions(["clipboard-read", "clipboard-write"], origin=crm)
         # Serve both HTTPS origins inside the browser. Only CRM requests
@@ -101,33 +101,81 @@ with sync_playwright() as pw:
     agent.get_by_test_id("input-message").fill("Reply " + message)
     agent.get_by_test_id("input-message").press("Enter")
     expect(frame.get_by_text("Reply " + message, exact=True)).to_be_visible(timeout=15000)
-    # Check a different registrable site as well. Report actual storage
-    # denial explicitly, never treat an unsent draft as delivery.
-    external_page = new_page()
-    external_page.route(external + "/fresh", lambda r: r.fulfill(
-        content_type="text/html", body="<!doctype html><html><body>External shop" + code
-    ))
-    external_page.goto(external + "/fresh")
-    external_page.get_by_test_id("wcw-launcher").click()
-    external_frame = external_page.frame_locator("iframe")
-    draft = external_frame.get_by_test_id("input-chat-message")
-    other = "External" + uuid.uuid4().hex[:10]
-    posts = []
-    external_page.on("request", lambda r: posts.append(r.method)
-                     if r.method == "POST" and "/api/webchat/" in r.url else None)
-    draft.fill(other)
-    external_frame.get_by_test_id("btn-send-chat").click()
-    external_page.wait_for_timeout(3500)
-    if not posts:
-        assert not draft.evaluate("""async () => {
-            try { await indexedDB.databases(); return true; } catch { return false; }
-        }""")
-        expect(draft).to_have_value(other)
-        print("BLOCKED: cross-site IndexedDB denied. Draft retained, no message sent.")
-    else:
-        assert len(posts) == 1
-        expect(agent.get_by_text(other, exact=False).first).to_be_visible(timeout=20000)
-        print("Cross-site inbound delivered")
+    # Exercise the unrelated site with third-party storage blocked.
+    for width in [1440, 390]:
+        merchant = new_page(width < 500)
+        merchant.set_viewport_size({"width": width, "height": 844})
+        merchant.context.add_init_script("""
+          if (window.top !== window) {
+            const open = window.open.bind(window);
+            let blocked = true;
+            window.open = (...args) => {
+              if (blocked) { blocked = false; return null; }
+              return open(...args);
+            };
+            Object.defineProperty(window, "indexedDB", {get() {
+              throw new DOMException("Storage denied", "SecurityError");
+            }});
+          }
+        """)
+        merchant.route(external + "/fresh", lambda r: r.fulfill(
+            content_type="text/html", body="<!doctype html><html><body>External shop" + code
+        ))
+        merchant.goto(external + "/fresh")
+        merchant.get_by_test_id("wcw-launcher").click()
+        embedded = merchant.frame_locator("iframe")
+        text = "External" + uuid.uuid4().hex[:10]
+        posts = []
+        merchant.context.on("request", lambda r: posts.append(r.post_data_json)
+                            if r.method == "POST" and "/api/webchat/" in r.url else None)
+        embedded.get_by_test_id("input-chat-message").fill(text)
+        embedded.get_by_test_id("btn-send-chat").click()
+        recover = embedded.get_by_test_id("recover-chat")
+        recover.click()
+        expect(embedded.get_by_test_id("recovery-draft")).to_have_value(text)
+        assert not posts
+        # Refuse hosted storage once. No ACK or network send is safe.
+        def deny_storage(route):
+            response = route.fetch(url=backend + route.request.url[len(crm):])
+            route.fulfill(response=response, body=response.text().replace(
+                "<head>", "<head><script>Object.defineProperty(window,'indexedDB',{value:null})</script>", 1))
+        merchant.context.route(crm + "/chat/**", deny_storage, times=1)
+        with merchant.context.expect_page() as denied:
+            recover.click()
+        expect(recover).to_be_visible(timeout=15000)
+        expect(embedded.get_by_test_id("recovery-draft")).to_have_value(text)
+        assert not posts
+        denied.value.close()
+        with merchant.context.expect_page() as opened:
+            recover.evaluate("b => { b.click(); b.click(); }")
+        chat = opened.value
+        chat.set_default_timeout(18000)
+        chat.on("pageerror", lambda e: errors.append(str(e)))
+        chat.wait_for_url(crm + "/chat/**")
+        assert text not in chat.url
+        expect(chat.get_by_text(text, exact=True)).to_be_visible(timeout=18000)
+        expect(embedded.get_by_test_id("recovery-draft")).to_have_count(0)
+        agent.reload()
+        thread = agent.get_by_text(text, exact=False).first
+        expect(thread).to_be_visible(timeout=15000)
+        thread.click()
+        agent.get_by_test_id("input-message").fill("Reply " + text)
+        agent.get_by_test_id("input-message").press("Enter")
+        expect(chat.get_by_text("Reply " + text, exact=True)).to_be_visible(timeout=18000)
+        chat.reload()
+        expect(chat.get_by_text("Reply " + text, exact=True)).to_be_visible(timeout=15000)
+        assert len(posts) == 1 and posts[0]["message"] == text
+        assert posts[0]["parentUrl"].startswith(external)
+        assert posts[0]["visitorId"] not in chat.url and posts[0]["clientMessageId"] not in chat.url
+        assert chat.evaluate("window.opener === null")
+        assert len(merchant.context.pages) == 2
+        stranger = new_page()
+        stranger.goto(chat.url)
+        expect(stranger.locator("main[role=status]")).to_be_visible()
+        expect(stranger.get_by_text(text, exact=True)).to_have_count(0)
+        stranger.context.close()
+        print("Recovered cross-site message and reply", width)
+        merchant.context.close()
     assert not errors, errors
-    print("Same-site HTTPS origins: activation, reload, copied installation and authenticated reply passed")
+    print("Installation and authenticated replies passed")
     browser.close()
