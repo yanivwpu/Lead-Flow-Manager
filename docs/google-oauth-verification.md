@@ -6,7 +6,7 @@ Paste the paragraphs into the appropriate project's Data Access fields. Each jus
 
 ### Restricted scope — gmail.modify
 
-WhachatCRM connects a Gmail mailbox at the user's request. Unified Inbox synchronizes messages, headers, threads and attachments, and lets users compose and send email and reply in context. Gmail watch and history support ongoing synchronization. Prospect AI uses the mailbox for owner-approved outreach to contacts with documented consent. Inbound replies update outreach history, and correlated permanent delivery failures suppress the recipient. Users can also move individual messages to Gmail Trash on request. Read and send scopes cannot move messages to Trash. The app neither requests full mailbox access nor uses permanent Gmail deletion.
+WhachatCRM connects a Gmail mailbox at the user's request. Unified Inbox synchronizes messages, headers, threads and attachments, and lets users compose and send email and reply in context. Gmail watch and history support ongoing synchronization. Prospect AI uses the mailbox for owner-approved outreach to contacts with documented consent. Inbound replies update outreach history, and correlated permanent delivery failures suppress the recipient. Users can also move individual messages to Gmail Trash on request. This is broad read/write access to the authorized mailbox. Gmail read-only and send-only scopes cannot move messages to Trash. WhachatCRM does not request the unrestricted https://mail.google.com/ scope, which additionally permits immediate permanent deletion bypassing Trash. WhachatCRM does not permanently delete Gmail messages.
 
 ### Sensitive scope — spreadsheets.readonly
 
@@ -31,6 +31,15 @@ Use a synthetic workspace and private synthetic inventory. Record the app revisi
 - Document the production AI processor and endpoint, organization and project settings, API training and data-sharing controls, endpoint retention and abuse-monitoring rules, human access, and deletion process. The app uses OpenAI-style chat completions for inference. Gmail context may reach the provider when configured Suggest mode generates a draft, without a separate click for each message. Relevant imported listing context may also reach the provider. API requests alone do not establish the organization's contract, retention, or data-sharing settings.
 - Review Gmail use by feature against current Google Workspace permitted-use and Gmail anti-abuse policies. Show direct customer value, user authorization, data minimization, workspace scoping, and the compliance controls for consented outreach. Obtain Google's decision on the disclosed outreach use and applicable transfer terms. Consent, suppression, rate limits and marketing holds do not establish Google's verification decision.
 - Verify practice matches the privacy policy for retention of synced messages, imported listings and public links after disconnect, support access, incident access, and deletion requests. Keep the connection disclosures and policy synchronized across languages.
+
+## Owner check for OpenAI API data controls
+
+Use the OpenAI API Platform organization and project that own the production key. A ChatGPT workspace's controls do not establish API project settings. Record settings privately, without copying keys, customer prompts or organization identifiers into the PR.
+
+1. Open **Settings → Organization → Data controls → Sharing**. Check whether sharing inputs and outputs, evaluations, and fine-tuning data is disabled for the production project. If a setting is inherited, record its effective organization and project state. Check separately for any voluntary Playground feedback or other sharing paths used by staff.
+2. In **Data controls**, check the effective retention setting for the actual production project. Record whether standard abuse monitoring applies or whether Modified Abuse Monitoring or Zero Data Retention is approved and enabled. If the page is unavailable, have the organization owner check or request written confirmation from OpenAI. Do not infer an approval from the presence of an API key.
+3. Compare the current OpenAI data-control table for Chat Completions with the project setting. Distinguish abuse-monitoring logs from application-state storage and model-training use. Record applicable exceptions, contractual terms and the date verified. Document the same distinction for any additional endpoint processing Google-derived text.
+4. Keep the record with the verification evidence. If any sharing or retention setting conflicts with the intended disclosure, report it for approval before changing the organization's settings or submitting to Google.
 
 ## Restricted-scope security assessment
 
