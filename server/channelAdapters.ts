@@ -2,7 +2,7 @@ import { telegramReceipt } from "./telegramReceipt";
 import {directGraph,instagramEnabled} from "./instagramDirectApi";
 import { getMetaGraphApiBase } from "./metaGraphVersion";
 import { MetaWhatsAppTextSendError } from "./userMeta";
-import { withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
+import { AmbiguousProviderDeliveryError, MarketingSuppressionError, withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
 import type { Contact } from "@shared/schema";
 import { storage } from "./storage";
 import { channelService, ChannelAdapter } from "./channelService";
@@ -335,6 +335,7 @@ class SMSAdapter implements ChannelAdapter {
         externalMessageId: result.sid,
       };
     } catch (error: any) {
+      if (error instanceof MarketingSuppressionError || error instanceof AmbiguousProviderDeliveryError) return {success:false,error:error.message};
       console.error("SMS send rejected");
       return {
         success: false,
@@ -786,7 +787,8 @@ class TelegramAdapter implements ChannelAdapter {
       const result = await readProviderDeliveryJson(response);
 
       return telegramReceipt(response.ok, result);
-    } catch {
+    } catch (error) {
+      if (error instanceof MarketingSuppressionError || error instanceof AmbiguousProviderDeliveryError) return {success:false,error:error.message};
       return { success: false, error: "Telegram delivery is uncertain. Check the chat before retrying." };
     }
   }

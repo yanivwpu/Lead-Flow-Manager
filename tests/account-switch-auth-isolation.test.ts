@@ -155,10 +155,11 @@ test("WhatsApp Settings status queries are user-scoped", () => {
   assert.match(hub, /sessionAligned/);
 });
 
-test("IG wizard hint is scoped and never drives Connected", () => {
+test("IG wizard cannot restore a browser identity or drive Connected", () => {
   const wizard = read("client/src/components/ConnectMetaFbIgWizard.tsx");
   const settings = read("client/src/components/ChannelSettings.tsx");
-  assert.match(wizard, /instagramAccountHintStorageKey/);
+  assert.doesNotMatch(wizard, /instagramAccountHintStorageKey|localStorage|manualInstagramAccountId/);
+  assert.match(wizard, /attemptId/);
   assert.doesNotMatch(settings, /localStorage\.getItem\(\s*["']whachat_ig_account_id_hint/);
   assert.match(settings, /setting\?\.isConnected/);
 });
