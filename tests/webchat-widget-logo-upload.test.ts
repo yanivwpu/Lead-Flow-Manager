@@ -609,7 +609,7 @@ function editorStateFromUnknown(saved: unknown): { logoUrl: string } {
   assert.doesNotMatch(inbox, /objectBasename/);
   const build = read("script/build.ts");
   assert.match(build, /process\.env\.NODE_ENV/);
-  assert.doesNotMatch(build, /RAILWAY_GIT_COMMIT_SHA/);
+  assert.ok(build.includes('process.env.VITE_CRM_BUILD_SHA = /^[a-f0-9]{40}$/i.test(revision) ? revision : ""'), "only a validated revision is exposed to the client");
   const routesSrc = read("server/routes.ts");
   const probeStart = routesSrc.indexOf('app.get("/api/debug/production-build-probe"');
   assert.ok(probeStart > 0);

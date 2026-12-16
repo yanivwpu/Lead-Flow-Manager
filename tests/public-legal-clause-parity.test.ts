@@ -5,8 +5,8 @@ import { test } from "node:test";
 import ts from "typescript";
 
 const documents = [
-  { page: "PrivacyPolicy", copy: "privacy", count: 120, fingerprint: "b42d20050ae920eae1a647d20b71722a4e62293ec8703850de1e4c095e757492" },
-  { page: "TermsOfUse", copy: "terms", count: 114, fingerprint: "4ea75e0bf573d5b0a085bee11b3eb342ec43621231bf72089c583276d53a38c2" },
+  { page: "PrivacyPolicy", copy: "privacy", count: 124, fingerprint: "efb70c869ab70b20710f21764830d01e4764a16c27a3282c9989a53cdaf40552" },
+  { page: "TermsOfUse", copy: "terms", count: 114, fingerprint: "66d7e0696ca1c5cf0a009c4cb62438bfdc13ddc6893f0b04bbf8589b08363692" },
 ];
 
 for (const document of documents) {

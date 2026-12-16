@@ -326,7 +326,13 @@ test("SPA widget.js posts page context and does not reload the iframe", () => {
   assert.match(frame, /webchat-page-rule-card/);
   assert.match(frame, /webchatTeaserGateMessage/);
   assert.doesNotMatch(frame, /PRICING_PAGE_RULE_FIXTURE/);
-  assert.doesNotMatch(js, /whachatcrm\.com/);
+  // Production domains are only allowed in the first-party launcher
+  // allowlist. The merchant install must still use its own script origin.
+  const allowlist = '["https://www.whachatcrm.com","https://whachatcrm.com"].indexOf(window.location.origin) !== -1';
+  assert.ok(js.includes(allowlist));
+  assert.doesNotMatch(js.replace(allowlist, ""), /whachatcrm\.com/);
+  assert.ok(js.includes('var ORIGIN_FALLBACK = "https://app.example.com"'));
+  assert.match(js, /origin = u\.origin \|\| origin/);
 });
 
 test("page-rule action skips generic Ask Question and cannot steal an existing conversation", () => {

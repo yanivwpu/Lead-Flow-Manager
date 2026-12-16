@@ -68,7 +68,7 @@ export function classifyChatbotVisitorIntent(text: unknown): ChatbotVisitorInten
     return "find_solution";
   }
   if (
-    /\b(?:features?\s*(?:&|and)?\s*pricing|pricing|prices?|plans?|what\s+does\s+it\s+cost|how\s+much|compare\s+(?:plans?|pricing|free)|free\s*(?:&|and)\s*pro|side[\s-]*by[\s-]*side|user limits?|whatsapp numbers?|plan limits?|does (?:free|pro) include|how many (?:users?|whatsapp))\b/.test(t) ||
+    /\b(?:features?\s*(?:(?:&|and)\s*)?pricing|pricing|prices?|plans?|what\s+does\s+it\s+cost|how\s+much|compare\s+(?:plans?|pricing|free)|free\s*(?:&|and)\s*pro|side[\s-]*by[\s-]*side|user limits?|whatsapp numbers?|plan limits?|does (?:free|pro) include|how many (?:users?|whatsapp))\b/.test(t) ||
     t === "features & pricing" ||
     t === "features and pricing" ||
     t === "compare free & pro" ||
@@ -270,13 +270,6 @@ export function resolveChatbotCompletionRouting(input: {
   }
   if (!currentBooking && input.journeyKind === "pricing_compare") {
     return withRoutingSubIntents(routing, ["pricing_question", "benefits_question"], ["booking_question"]);
-  }
-  if (
-    !currentBooking &&
-    (kind === "features_pricing" || kind === "find_solution" || kind === "calculate_savings") &&
-    routing.subIntents.includes("booking_question")
-  ) {
-    return withRoutingSubIntents(routing, [], ["booking_question"]);
   }
   return routing;
 }

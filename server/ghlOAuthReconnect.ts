@@ -66,7 +66,15 @@ async function callGhlReconnect(params: {
   let data: { authorizationCode?: string; expiresAt?: string; message?: string; error?: string } | null =
     null;
   try {
-    data = (await resp.json()) as typeof data;
+    const body: unknown = await resp.json();
+    if (body && typeof body === "object") {
+      data = {
+        authorizationCode: "authorizationCode" in body && typeof body.authorizationCode === "string" ? body.authorizationCode : undefined,
+        expiresAt: "expiresAt" in body && typeof body.expiresAt === "string" ? body.expiresAt : undefined,
+        message: "message" in body && typeof body.message === "string" ? body.message : undefined,
+        error: "error" in body && typeof body.error === "string" ? body.error : undefined,
+      };
+    }
   } catch {
     return { ok: false, httpStatus: resp.status, error: "non_json_reconnect_response" };
   }

@@ -1004,7 +1004,7 @@ Rules:
       { role: "system", content: system },
       { role: "user", content: user },
     ],
-    { jsonMode: true, maxTokens: 900 },
+    { jsonMode: true, maxTokens: 900, context: { workspaceId: contact.userId, feature: "rge_preferences" } },
   );
 
   const rawText =

@@ -1350,7 +1350,7 @@ function tagForLeadScore(score: number): string | null {
 }
 
 const SHOWING_REQUEST_RE =
-  /\b(see|view|visit|tour|walk through|walkthrough)\s+(the|a|this|your|that|my)?\s*(house|home|property|place|listing|unit|condo|townhouse|apt|apartment)\b/i;
+  /\b(see|view|visit|tour|walk through|walkthrough)\s+(?:(the|a|this|your|that|my)\s*)?(house|home|property|place|listing|unit|condo|townhouse|apt|apartment)\b/i;
 const SHOW_ME_INVENTORY_RE =
   /\bshow\s+me\b[^.?!]{0,100}\b(homes?|houses?|properties|listings?|condos?|townhouses?|sfh)\b/i;
 const SHOWING_INTENT_RE = /\b(i'?d like|i would like|want|love|like) to (see|view|visit|tour)\b/i;

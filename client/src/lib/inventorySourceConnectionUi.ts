@@ -73,7 +73,7 @@ export function deriveInventoryConnectionUiState(
   source: Pick<
     PublicInventorySource,
     "isActive" | "connectionStatus" | "lastSyncStatus" | "hasCredentials" | "lastSyncError"
-  >,
+  > & Partial<Pick<PublicInventorySource, "config" | "syncPaused">>,
 ): InventoryConnectionUiState {
   if (!source.isActive || source.connectionStatus === "disconnected" || source.connectionStatus === "disconnected_by_user") {
     return "disconnected";

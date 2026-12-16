@@ -3,19 +3,17 @@
 export const EMAIL_PROVIDERS = ["gmail", "microsoft"] as const;
 export type EmailProviderId = (typeof EMAIL_PROVIDERS)[number];
 
-/**
- * Gmail scopes for sync, send, and message trash (Phase 1B+).
- * gmail.modify is required to move messages to Gmail Trash (users.messages.trash).
- * Existing mailboxes must reconnect once to grant modify.
- */
-export const GMAIL_OAUTH_SCOPES = [
-  "openid",
-  "email",
-  "profile",
-  "https://www.googleapis.com/auth/gmail.readonly",
-  "https://www.googleapis.com/auth/gmail.send",
-  "https://www.googleapis.com/auth/gmail.modify",
-] as const;
+export const GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
+const GMAIL_LEGACY_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+
+/** Gmail modify covers sync, send, and moving messages to Trash. */
+export const GMAIL_OAUTH_SCOPES = ["openid", "email", "profile", GMAIL_MODIFY_SCOPE] as const;
+
+export function hasGmailSendPermission(scopes: string | null | undefined): boolean {
+  return (scopes ?? "").split(/[\s,]+/).some(
+    scope => scope === GMAIL_MODIFY_SCOPE || scope === GMAIL_LEGACY_SEND_SCOPE,
+  );
+}
 
 export const EMAIL_INITIAL_SYNC_MODES = ["last_7_days", "last_30_days", "last_90_days", "new_only"] as const;
 export type EmailInitialSyncMode = (typeof EMAIL_INITIAL_SYNC_MODES)[number];

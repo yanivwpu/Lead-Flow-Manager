@@ -104,7 +104,10 @@ test("Full Auto exposes editable property outreach and restores the composer aft
       await input.fill(edited);
       if (action === "cancel") await page.getByRole("button", { name: dictionary.common.cancel, exact: true }).click();
       else {
+        const reviewResponse = page.waitForResponse(response =>
+          response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/review"));
         await send.click();
+        assert.equal((await reviewResponse).ok(), true);
         const requests = calls.filter(call => call.path.endsWith("/review"));
         assert.equal(requests.length, 1);
         assert.equal(requests[0].payload.outreach.note, edited);

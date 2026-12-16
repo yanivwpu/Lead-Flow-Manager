@@ -1,3 +1,4 @@
+import { reveal } from "./channelSecrets";
 import { runWhatsAppHealthNotifications } from "./whatsappHealthNotifications";
 import { runWhatsAppAccountHealthCheck } from "./whatsappAccountHealth";
 import { runTrackedWork, runtimeDrain, runScheduledWork } from './runtimeDrain';
@@ -46,7 +47,8 @@ export async function runMetaWebhookHealthCheck(): Promise<{ checked: number; re
     console.log(`[WebhookHealth] Found ${metaSettings.length} connected Meta channel(s) to check`);
 
     for (const setting of metaSettings) {
-      const cfg = setting.config as any;
+      const cfg = reveal(setting).config as any;
+      if(cfg?.method==="instagram_login")continue;
       const pageId: string | undefined = cfg?.pageId;
       const accessToken: string | undefined = cfg?.accessToken;
 
@@ -321,6 +323,10 @@ async function scheduleWhatsAppHealthScan() {
   whatsappHealthScanRunning = true;
   try {
     await runScheduledWork("whatsapp-account-health", runWhatsAppAccountHealthCheck);
+    if(process.env.INSTAGRAM_DIRECT_LOGIN_ENABLED==="true"){
+      const {refreshDueInstagram}=await import("./instagramDirect");
+      await runScheduledWork("instagram-token-refresh",refreshDueInstagram);
+    }
   } catch {
     console.error("[WhatsApp Health] Scheduled check failed");
   } finally {

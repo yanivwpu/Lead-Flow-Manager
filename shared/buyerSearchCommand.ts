@@ -89,7 +89,7 @@ function isSaleReplacementSearchMessage(
   const hasShowStyle = /\b(show\s+me|looking\s+for|find\s+me)\b/i.test(lower);
   const hasSaleBudget =
     hasSaleBudgetInPatch(patch) ||
-    /\b(?:\$|up\s+to\s+).*(?:\bmil\b|million|\d{3,}\s*k)\b/i.test(lower);
+    /(?:\$|\bup to) ?(?:[\d,.]{1,15} ?(?:mil|million)|[\d,.]{3,15} ?k)\b/i.test(lower.replace(/[^\S\r\n]+/g, " "));
   const hasType =
     (patch.propertyTypes?.value?.length ?? 0) > 0 ||
     hasExplicitPropertyTypeConstraint(text) ||
@@ -282,7 +282,7 @@ function collectSignals(text: string, patch: BuyerPreferenceExtractionPatch): st
   if (detectShowMeAllPropertyTypeRelaxation(text)) signals.push("show_me_all");
   if (/\bup\s+to\b/i.test(lower)) signals.push("up_to_budget");
   if (/\bbetween\b/i.test(lower) && /\$|\d/.test(lower)) signals.push("between_budget");
-  if (/\d+\s*\/\s*\d+/.test(lower)) signals.push("beds_baths_shorthand");
+  if (/\b\d{1,4}\s*\/\s*\d{1,4}\b/.test(lower)) signals.push("beds_baths_shorthand");
   if (isCorrectionMessage(text)) signals.push("correction");
   if (/\bpool\b/i.test(lower)) signals.push("pool");
   if (/\bno\s+pool\b/i.test(lower)) signals.push("no_pool");

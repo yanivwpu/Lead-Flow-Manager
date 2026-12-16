@@ -49,13 +49,13 @@ export async function releaseSeoExecutionLease(claim: SeoExecutionLease): Promis
 
 /** Locks the current lease row while a mutation commits. An expired or replaced
  * token cannot pass this fence, even if its worker resumes after a long pause. */
-export async function withSeoExecutionLease<T>(claim: SeoExecutionLease, work: (tx: typeof db) => Promise<T>): Promise<T> {
+export async function withSeoExecutionLease<T>(claim: SeoExecutionLease, work: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
     const owned = await tx.execute(sql`SELECT property_id FROM seo_sync_execution_leases
       WHERE property_id = ${claim.propertyId} AND lease_token = ${claim.leaseToken} AND lease_expires_at > NOW()
       FOR UPDATE`);
     if (!owned.rows.length) throw new SeoExecutionLeaseLostError("SEO synchronization lease ownership was lost");
-    return work(tx as typeof db);
+    return work(tx);
   });
 }
 

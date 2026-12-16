@@ -146,7 +146,7 @@ export function registerWhatsappIntegrationRoutes(app: Express): void {
       };
     }
     try {
-      const url = `${origin}/api/webhook/meta?hub.mode=subscribe&hub.verify_token=__coexistence_probe__&hub.challenge=x`;
+      const url = `${origin}/api/webhook/meta?hub.mode=subscribe&hub.verify_token=__coexistence_probe__&hub.challenge=1`;
       const r = await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(10_000) });
       const ok = r.status === 403 || r.status === 200;
       return { webhookEndpointHealthy: ok, webhookProbeHttpStatus: r.status };
@@ -984,7 +984,7 @@ export function registerWhatsappIntegrationRoutes(app: Express): void {
           connectedPhoneClassification.kind !== "test" &&
           isMetaPhoneCloudApiRegistrationRequired(regFields, {
             coexistence: false,
-            isTestNumber: connectedPhoneClassification.kind === "test",
+            isTestNumber: false,
           }));
 
       res.json(

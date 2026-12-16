@@ -31,7 +31,12 @@ export function extractNeutralOutreachTopic(outboundText: string): string | null
   if (/whachat/i.test(text)) {
     return "WhachatCRM's unified messaging and CRM capabilities";
   }
-  if (/whatsapp.*instagram|unified inbox|one inbox/i.test(text)) {
+  const lower = text.toLowerCase();
+  const hasChannelPair = lower.split(/\r\n|[\n\r\u2028\u2029]/).some(line => {
+    const whatsapp = line.indexOf("whatsapp");
+    return whatsapp !== -1 && line.indexOf("instagram", whatsapp + "whatsapp".length) !== -1;
+  });
+  if (hasChannelPair || /unified inbox|one inbox/i.test(text)) {
     return "unified messaging and inbox capabilities";
   }
   return null;

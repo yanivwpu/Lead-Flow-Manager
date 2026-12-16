@@ -43,12 +43,10 @@ run("email is a first-class CHANNELS messaging entry", () => {
   assert.equal(CHANNEL_INFO.email.label, "Email");
 });
 
-run("Gmail scopes include readonly + send + modify (trash), not full mail", () => {
-  const joined = GMAIL_OAUTH_SCOPES.join(" ");
-  assert.match(joined, /gmail\.readonly/);
-  assert.match(joined, /gmail\.send/);
-  assert.match(joined, /gmail\.modify/);
-  assert.doesNotMatch(joined, /mail\.google\.com/);
+run("Gmail requests modify as its only mailbox scope", () => {
+  assert.deepEqual(GMAIL_OAUTH_SCOPES, [
+    "openid", "email", "profile", "https://www.googleapis.com/auth/gmail.modify",
+  ]);
 });
 
 run("normalizeEmailAddress trims + lowercases only", () => {

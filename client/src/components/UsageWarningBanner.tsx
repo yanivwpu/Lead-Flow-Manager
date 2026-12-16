@@ -52,6 +52,7 @@ export function UsageWarningBanner({ conversationsUsed, conversationsLimit, plan
               plan: planName,
             })}
           </span>
+          <p className="text-xs text-muted-foreground">{inboxText("pricingPage.compare.websiteChatQuotaNote")}</p>
         </div>
       </div>
       <div className="flex items-center gap-2">

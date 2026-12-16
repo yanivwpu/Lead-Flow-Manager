@@ -1,3 +1,5 @@
+import { trimTrailingCharacters } from "./trimTrailingCharacters";
+
 /**
  * Workspace-selected Calendly scheduling URLs for Book a demo.
  * Website-scanned /contact booking_link facts must not override this URL.
@@ -33,14 +35,14 @@ export function normalizeSchedulingUrlForCompare(raw: string | null | undefined)
     url.search = "";
     url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
     url.protocol = "https:";
-    return url.href.replace(/\/+$/, "").toLowerCase();
+    return trimTrailingCharacters(url.href, "/").toLowerCase();
   } catch {
-    return value.toLowerCase().replace(/\/+$/, "");
+    return trimTrailingCharacters(value.toLowerCase(), "/");
   }
 }
 
 export function extractHttpUrls(text: string): string[] {
-  return (text.match(/https?:\/\/[^\s<>"'）)]+/gi) || []).map((u) => u.replace(/[.,;:]+$/, ""));
+  return (text.match(/https?:\/\/[^\s<>"'）)]+/gi) || []).map((u) => trimTrailingCharacters(u, ".,;:"));
 }
 
 export function draftContainsVerifiedBookingUrl(draft: string, url: string): boolean {
@@ -89,7 +91,7 @@ export function verifiedBookingLinkRetrievedFact(url: string, now = new Date()):
     factKey: "booking_link:workspace_selected",
     state: "published" as const,
     proposedAction: null,
-    origin: "user" as const,
+    origin: "user_entered" as const,
     confidence: 1,
     isPinned: true,
     userEdited: true,

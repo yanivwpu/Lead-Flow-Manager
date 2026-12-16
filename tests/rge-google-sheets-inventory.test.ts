@@ -255,6 +255,8 @@ test("workspace preview reads only the owner source and never writes inventory",
   for (const [key, value] of Object.entries({
     RGE_GOOGLE_SHEETS_CLIENT_ID: "test-client",
     RGE_GOOGLE_SHEETS_CLIENT_SECRET: "test-secret",
+    CHANNEL_V2_WRITES_ENABLED: "true",
+    TWILIO_ENCRYPTION_KEY: "synthetic-sheets-preview-fixture-only-000",
     SESSION_SECRET: "test-session-secret",
   })) {
     const old = process.env[key];

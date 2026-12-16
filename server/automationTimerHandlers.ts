@@ -1,3 +1,4 @@
+import { withAiCallContext } from "./aiBudget/context";
 import { readConversationAiControl } from "@shared/webchatAiPolicy";
 import { isConversationHandoffActive } from "@shared/handoffActivity";
 import { isInventoryContactEligible } from "./inventory/inventoryContactEligibility";
@@ -139,7 +140,7 @@ export async function processAutomationTimerJob(job: AutomationTimerJob): Promis
   }
   if (job.kind === "rge_whatsapp_ai_reply") {
     const { processRgeWhatsAppReply } = await import("./rgeWhatsAppAutoReply");
-    return processRgeWhatsAppReply(job);
+    return withAiCallContext({ workspaceId: job.userId, conversationId: (job.payload as { conversationId?: string } | null)?.conversationId, feature: "rge_whatsapp", mode: "unattended" }, () => processRgeWhatsAppReply(job));
   }
   const entitlement = await resolveExecutionEntitlement(job.userId);
   if (!entitlement.paidAutomationAllowed) {

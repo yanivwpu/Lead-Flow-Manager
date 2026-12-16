@@ -1,3 +1,5 @@
+import { trimTrailingCharacters } from "./trimTrailingCharacters";
+
 import type { GroundingCheck } from "./factGrounding";
 /** Product facts never authorize checkout, numeric stock promises, or invented URLs. */
 export function validateCommerceDraft(input: {
@@ -16,7 +18,7 @@ export function validateCommerceDraft(input: {
         draft,
       )) ||
     (draft.match(/https?:\/\/[^\s<>]+/g) ?? []).some(
-      (url) => !input.productUrls.includes(url.replace(/[.,)]+$/, "")),
+      (url) => !input.productUrls.includes(trimTrailingCharacters(url, ".,)")),
     );
   return unsafe
     ? {

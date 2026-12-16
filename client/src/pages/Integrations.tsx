@@ -1337,7 +1337,7 @@ export function Integrations() {
         queryClient.invalidateQueries({ queryKey: ["/api/integrations"] }),
       ]);
       const checked = crmIntegrationCardCopy(
-        resolveCrmIntegrationCardState(data ?? { connectionState: "not_connected" }),
+        resolveCrmIntegrationCardState(data ?? { connectionState: "not_connected", connected: false }),
         t,
         crmLocale,
       );

@@ -1,3 +1,5 @@
+import { publicHttpGet } from "./publicHttpGet";
+
 /**
  * AI Brain "Website Knowledge" — guided URLs only (no crawling).
  * Fetches each user-provided page independently with SSRF-safe rules, size/time limits,
@@ -90,85 +92,35 @@ function stripHtmlToText(html: string, maxLen: number): string {
   return s.slice(0, maxLen);
 }
 
-/** Read up to maxBytes then stop; never throws for oversized streams. */
-async function readBodyTruncating(res: Response, maxBytes: number): Promise<{ buf: Buffer; truncated: boolean }> {
-  const reader = res.body?.getReader();
-  if (!reader) throw new WebsiteKnowledgeScrapeError("Empty response", "EMPTY");
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  let truncated = false;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    const vb = value.byteLength;
-    if (total + vb <= maxBytes) {
-      chunks.push(value);
-      total += vb;
-      continue;
-    }
-    const allowed = maxBytes - total;
-    if (allowed > 0) chunks.push(value.slice(0, allowed));
-    truncated = true;
-    reader.cancel().catch(() => {});
-    break;
-  }
-  return { buf: Buffer.concat(chunks.map((c) => Buffer.from(c))), truncated };
-}
-
 async function fetchHtmlWithSafeRedirects(
   start: URL,
   signal: AbortSignal,
 ): Promise<{ url: string; html: string; truncated: boolean }> {
-  let current = assertSafePublicHttpUrl(start.href);
-  let redirects = 0;
-  let truncated = false;
-
-  for (;;) {
-    const res = await fetch(current.href, {
-      method: "GET",
-      redirect: "manual",
-      headers: {
-        Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-        "User-Agent": USER_AGENT,
-      },
-      signal,
-    });
-
-    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-      if (redirects++ >= MAX_REDIRECTS) {
-        throw new WebsiteKnowledgeScrapeError("Too many redirects", "TOO_MANY_REDIRECTS");
-      }
-      const next = new URL(res.headers.get("location")!, current);
-      assertSafePublicHttpUrl(next.href);
-      current = next;
-      current.hash = "";
-      continue;
-    }
-
-    if (!res.ok) {
-      throw new WebsiteKnowledgeScrapeError(`HTTP ${res.status}`, "HTTP_ERROR");
-    }
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (!ct.includes("text/html") && !ct.includes("application/xhtml")) {
-      throw new WebsiteKnowledgeScrapeError("Response is not HTML", "NOT_HTML");
-    }
-
-    const { buf, truncated: bodyTruncated } = await readBodyTruncating(res, MAX_BYTES_PER_PAGE);
-    truncated = bodyTruncated;
-    const charsetMatch = /charset=([^;"\s]+)/i.exec(ct);
-    const charset = charsetMatch?.[1]?.replace(/['"]/g, "") || "utf-8";
-    let html: string;
-    try {
-      const dec = new TextDecoder(charset.toLowerCase() === "utf8" ? "utf-8" : charset, {
-        fatal: false,
-      });
-      html = dec.decode(buf);
-    } catch {
-      html = buf.toString("utf-8");
-    }
-    return { url: current.href, html, truncated };
+  const res = await publicHttpGet(start.href, {
+    signal, maxBytes: MAX_BYTES_PER_PAGE, truncate: true, maxRedirects: MAX_REDIRECTS,
+    headers: {
+      Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+      "User-Agent": USER_AGENT,
+    },
+  });
+  if (!res.ok) throw new WebsiteKnowledgeScrapeError(`HTTP ${res.status}`, "HTTP_ERROR");
+  const ct = (res.headers["content-type"] || "").toLowerCase();
+  if (!ct.includes("text/html") && !ct.includes("application/xhtml")) {
+    throw new WebsiteKnowledgeScrapeError("Response is not HTML", "NOT_HTML");
   }
+  const { body: buf, truncated } = res;
+  const charsetMatch = /charset=([^;"\s]+)/i.exec(ct);
+  const charset = charsetMatch?.[1]?.replace(/['"]/g, "") || "utf-8";
+  let html: string;
+  try {
+    const dec = new TextDecoder(charset.toLowerCase() === "utf8" ? "utf-8" : charset, {
+      fatal: false,
+    });
+    html = dec.decode(buf);
+  } catch {
+    html = buf.toString("utf-8");
+  }
+  return { url: res.url, html, truncated };
 }
 
 async function fetchSingleKnowledgePage(

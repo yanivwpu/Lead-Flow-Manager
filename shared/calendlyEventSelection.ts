@@ -1,3 +1,5 @@
+import { trimTrailingCharacters } from "./trimTrailingCharacters";
+
 /**
  * Workspace-specific Calendly event-type selection.
  *
@@ -23,7 +25,7 @@ export type CalendlyEventSelectionResult = {
 const EVENT_TYPE_URI_RE = /\/event_types\/[A-Za-z0-9_-]+/i;
 
 export function normalizeCalendlyResourceUri(uri: string | null | undefined): string {
-  return typeof uri === "string" ? uri.trim().replace(/\/+$/, "") : "";
+  return typeof uri === "string" ? trimTrailingCharacters(uri.trim(), "/") : "";
 }
 
 export function isCalendlyEventTypeUri(uri: string | null | undefined): boolean {
