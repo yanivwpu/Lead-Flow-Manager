@@ -264,7 +264,12 @@ export function ChannelSettings() {
     if(!status)return;
     url.searchParams.delete("igDirect");
     window.history.replaceState(window.history.state,"",url);
-    toast({title:t("igLogin."+ (["success","permissions","identity","conflict","professional","subscription"].includes(status)?status:"restart")),variant:status==="success"?"default":"destructive"});
+    toast({title:status === "success" ? t("igLogin.success") :
+                status === "permissions" ? t("igLogin.permissions") :
+                status === "identity" ? t("igLogin.identity") :
+                status === "conflict" ? t("igLogin.conflict") :
+                status === "professional" ? t("igLogin.professional") :
+                status === "subscription" ? t("igLogin.subscription") : t("igLogin.restart"),variant:status==="success"?"default":"destructive"});
     void queryClient.invalidateQueries({queryKey:["/api/channels"]});
   },[]);
   const [manageFbIgChannel, setManageFbIgChannel] = useState<'facebook' | 'instagram' | null>(null);
