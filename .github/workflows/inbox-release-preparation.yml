@@ -56,7 +56,7 @@ jobs:
           tests/marketing-inbound-retry.test.ts tests/webchat-tenant-isolation.test.ts
           tests/webchat-media.test.ts tests/webchat-ui-controls.test.ts
           tests/gmail-push-phase-1b.test.ts tests/gmail-inbound-poll-schedule.test.ts
-          tests/prospect-ai-won.test.ts tests/website-chat-subscription-quota.test.ts tests/public-product-facts.test.ts
+          tests/prospect-ai-won.test.ts
       - name: Reject new TypeScript diagnostics
         env:
           TYPECHECK_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -81,4 +81,6 @@ jobs:
           retention-days: 14
       - name: Production dependency critical vulnerability gate
         run: npm audit --omit=dev --audit-level=critical
+      - name: Conversation quota and public plan contract
+        run: node --import tsx --test tests/website-chat-subscription-quota.test.ts tests/public-product-facts.test.ts
       - run: git diff --check
