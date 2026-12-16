@@ -703,11 +703,11 @@ export function WebsiteWidget() {
   const updateSettings = (updates: Partial<WidgetSettings>) => {
     clearPageRulesSaveDebounce();
     clearBrandingTextDebounce();
-    let next!: WidgetSettings;
-    setSettings((prev) => {
-      next = { ...prev, ...updates };
-      return next;
-    });
+    // React may defer updater callbacks. Save exactly the snapshot being
+    // rendered, including preceding edits made before the next render.
+    const next = { ...settingsRef.current, ...updates };
+    settingsRef.current = next;
+    setSettings(next);
     persistWidgetSettings(next);
   };
 
