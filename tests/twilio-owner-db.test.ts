@@ -12,6 +12,7 @@ test(
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
     prepareDbTestEnvironment("Twilio owner");
+    process.env.CHANNEL_V2_WRITES_ENABLED = "true";
     const { db } = await import("../drizzle/db");
     const { users } = await import("@shared/schema");
     const {
