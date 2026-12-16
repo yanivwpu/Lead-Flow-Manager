@@ -63,7 +63,7 @@ const BUY_INTENT_RE =
   /\b(?:looking\s+to\s+buy|ready\s+to\s+buy|want\s+to\s+buy|buy(?:ing)?\s+(?:a|an|the)|for\s+sale|make\s+an\s+offer)\b/i;
 
 const BED_OR_BUDGET_RE =
-  /\b\d+\s*[-/]?\s*(?:bed|br|bath)|\b\d+\s*\/\s*\d+\b|\$\s*[\d,.]+|\b(?:under|up\s+to|max|budget)\s+[\d,.]+/i;
+  /\b\d{1,4}\s*(?:[-/]\s*)?(?:bed|br|bath)|\b\d{1,4}\s*\/\s*\d{1,4}\b|\$\s*[\d,.]+|\b(?:under|up\s+to|max|budget)\s+[\d,.]+/i;
 
 const AREA_OR_PROPERTY_RE =
   /\b(?:condo(?:minium)?s?|townhouses?|town[\s-]?houses?|single[\s-]?family|sfh|apartments?|houses?|homes?|villas?|duplex(?:es)?)\b|\b(?:in|near|around)\s+(?!the\b|a\b|an\b|this\b|that\b|your\b|our\b|any\b|all\b|each\b|such\b|which\b)([A-Za-z][A-Za-z\s.-]{1,40})\b/i;
@@ -81,11 +81,11 @@ const SYSTEM_NOTIFICATION_CONTENT_RE =
 
 /** Real human sales/support ask — keeps company-domain emails actionable. Bare `?` is not enough. */
 const HUMAN_ASK_RE =
-  /\b(?:can\s+(?:you|your|we|i|someone)|could\s+you|would\s+you|please\s+help|help\s+us|i(?:'m|\s+am)\s+(?:looking|interested|trying|hoping)|how\s+(?:do|does|can|much)|does\s+.+\s+work|what\s+(?:is|are|does)|need\s+(?:help|support|info|information)|want\s+to\s+(?:buy|know|learn|schedule|book)|we(?:'d|\s+would)\s+like|interested\s+in)\b/i;
+  /\b(?:can\s+(?:you|your|we|i|someone)|could\s+you|would\s+you|please\s+help|help\s+us|i(?:'m|\s+am)\s+(?:looking|interested|trying|hoping)|how\s+(?:do|does|can|much)|does\s+.{1,240}?\s+work|what\s+(?:is|are|does)|need\s+(?:help|support|info|information)|want\s+to\s+(?:buy|know|learn|schedule|book)|we(?:'d|\s+would)\s+like|interested\s+in)\b/i;
 
 /** Product / SaaS / agency CRM questions — business domain, not real-estate lead. */
 const PRODUCT_SAAS_INQUIRY_RE =
-  /\b(?:gohighlevel|go\s*high\s*level|\bghl\b|whachat(?:crm)?|highlevel|clickfunnels|hubspot|salesforce|pipedrive|zendesk|intercom|shopify\s+(?:app|integration)|whatsapp\s+(?:api|crm|business)|crm\s+(?:for|integration|agency)|agency\s+(?:crm|tool|software)|does\s+.+\s+work\s+with|integrat(?:e|ion)\s+with)\b/i;
+  /\b(?:gohighlevel|go\s*high\s*level|\bghl\b|whachat(?:crm)?|highlevel|clickfunnels|hubspot|salesforce|pipedrive|zendesk|intercom|shopify\s+(?:app|integration)|whatsapp\s+(?:api|crm|business)|crm\s+(?:for|integration|agency)|agency\s+(?:crm|tool|software)|does\s+.{1,240}?\s+work\s+with|integrat(?:e|ion)\s+with)\b/i;
 
 export function isRealEstateIndustry(industry: string | null | undefined): boolean {
   const s = (industry || "").toLowerCase();

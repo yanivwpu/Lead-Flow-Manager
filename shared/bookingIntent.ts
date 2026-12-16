@@ -1,3 +1,5 @@
+import { extractHttpUrls, isTrustedCalendlySchedulingUrl } from "./verifiedBookingUrl";
+
 /**
  * High-confidence booking / showing intent — server fast-path (no debounce, no chatbot delay).
  * Also recognizes booking acknowledgment vs explicit link-resend on the same detector.
@@ -34,8 +36,7 @@ export function lastAssistantCalendlyUrl(history?: BookingHistoryTurn[] | null):
   const turn = lastNonUserTurn(history);
   const content = turn?.content || "";
   if (!content || !/calendly\.com/i.test(content)) return null;
-  const match = content.match(/https?:\/\/[^\s<>"')]*calendly\.com[^\s<>"')]*/i);
-  return match?.[0]?.replace(/[.,!?;:]+$/, "") || null;
+  return extractHttpUrls(content).find(isTrustedCalendlySchedulingUrl) || null;
 }
 
 export function priorAssistantAlreadySentCalendly(history?: BookingHistoryTurn[] | null): boolean {

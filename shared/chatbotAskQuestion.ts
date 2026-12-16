@@ -183,7 +183,7 @@ export function validateChatbotAskAnswer(
     if (text.length < 2 || matchesChatbotEmail(text) || PHONE_RE.test(text)) return retryFor("name");
     const blockedName =
       /^(hi|hello|hey|hola|shalom|thanks|thank you|ok|okay|yes|no|please|help|got it|sure|yo|sup)$/i.test(text) ||
-      /^(features?\s*(&|and)?\s*pricing|find my solution|book a demo)$/i.test(text);
+      /^(features?\s*(?:(&|and)\s*)?pricing|find my solution|book a demo)$/i.test(text);
     if (blockedName) return retryFor("name");
     return { ok: true, kind, value: text.slice(0, 120) };
   }

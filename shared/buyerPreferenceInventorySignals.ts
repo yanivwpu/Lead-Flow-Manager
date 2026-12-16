@@ -22,7 +22,7 @@ const TRANSACTION_INTENT_SIGNAL_RE =
   /\b(for\s+sale|for\s+rent|rentals?|lease|leasing|looking\s+(?:for|to)\s+(?:a|an|the|\d+|buy|rent|purchase)|searching\s+for|ready\s+to\s+buy|want\s+to\s+(?:buy|rent)|buy(?:ing)?\s+(?:a|an|the)\s+(?:home|house|condo|property|listing|apartment)|show\s+me)\b/i;
 
 const STRONG_BUDGET_SIGNAL_RE =
-  /\$\s*[\d,.]+|\bbudget\b|\bbetween\s+\d|\d+\s*-\s*\d+\s+dollars?|\d+\s+dollars?\b|\b(?:up\s+to|under|max)\s+[\d,.]+\s*(?:k|m|mil|million)?/i;
+  /\$\s*[\d,.]+|\bbudget\b|\bbetween\s+\d|\b\d{1,15}\s*-\s*\d{1,15}\s+dollars?|\b\d{1,15}\s+dollars?\b|\b(?:up\s+to|under|max)\s+[\d,.]+\s*(?:k|m|mil|million)?/i;
 
 const LOCATION_SIGNAL_RE =
   /\b(?:in|near|around)\s+[a-z][a-z\s]{1,40}\b|\b(?:east|west|north|south)\s+of\b|\b(?:federal|us\s*1|highway|hwy|boulevard|blvd)\b/i;
@@ -34,7 +34,7 @@ const BED_CORRECTION_SIGNAL_RE =
   /\b(too big|too many bed|instead|only|is better|show me\s+\d+\s*\/\s*\d+)/i;
 const BATH_SIGNAL_RE = /\b\d+(?:\.\d+)?[\s-]*bath/i;
 const BUDGET_SIGNAL_RE =
-  /\$\s*[\d,.]+|\bbudget\b|\bbetween\s+\d|\d+\s*-\s*\d+\s+dollars?|\d+\s+dollars?\b|\b(?:up\s+to|under)\s+[\d,.]+\s*(?:k|m|mil|million)?/i;
+  /\$\s*[\d,.]+|\bbudget\b|\bbetween\s+\d|\b\d{1,15}\s*-\s*\d{1,15}\s+dollars?|\b\d{1,15}\s+dollars?\b|\b(?:up\s+to|under)\s+[\d,.]+\s*(?:k|m|mil|million)?/i;
 
 /** Property type mention including real-estate-context "apparent" typo. */
 export function hasPropertyTypeSignalInMessage(text: string): boolean {

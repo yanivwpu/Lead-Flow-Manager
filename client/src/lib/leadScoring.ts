@@ -375,7 +375,7 @@ function extractRealEstateSignals(fullInbound: string, latestInbound?: string) {
   const latest = latestInbound ?? fullInbound;
   const hasBudget =
     /\$\s*[\d,]+(?:\.\d+)?(?:\s*(?:k|m|million|thousand))?/i.test(fullInbound) ||
-    /\b(budget|price range|afford|spend|between\s+\$?\s*[\d,.]+)\b/i.test(fullInbound);
+    /\b(budget|price range|afford|spend|between\s+(?:\$\s*)?[\d,.]{1,24})\b/i.test(fullInbound);
   const hasTimeline =
     /\b(asap|urgent|immediately|this week|next week|next month|within \d+ (?:day|week|month|year)s?)\b/i.test(fullInbound) ||
     /\b(in|within|around)\s+\d+\s+(day|week|month|year)s?\b/i.test(fullInbound);
@@ -405,7 +405,7 @@ function extractRealEstateSignals(fullInbound: string, latestInbound?: string) {
   const specificRentalSearch =
     renter &&
     !latestBuy &&
-    /\d+\s*\/\s*\d+|\d+\s*[- ]?\s*bed/i.test(fullInbound) &&
+    /\b\d{1,4}\s*\/\s*\d{1,4}\b|\b\d{1,4}\s*(?:-\s*)?bed/i.test(fullInbound) &&
     hasBudget &&
     hasAreaInText(fullInbound);
 
