@@ -1,3 +1,4 @@
+import { AI_COST_SCHEMA_SQL } from "./aiBudget/schemaSql";
 import { WHATSAPP_ACCOUNT_HEALTH_SCHEMA } from "./whatsappHealthSchema";
 import { INBOUND_DEDUP_SCHEMA_SQL } from "./inboundDedupSchema";
 import { AI_TEST_CHAT_SCHEMA_SQL } from "./aiTestChat/schemaSql";
@@ -1627,6 +1628,7 @@ ALTER TABLE seo_github_executions ADD COLUMN IF NOT EXISTS performance jsonb NOT
 ALTER TABLE seo_github_executions ADD COLUMN IF NOT EXISTS failure_code text;
 CREATE INDEX IF NOT EXISTS seo_github_publication_idx ON seo_github_executions(status,publication_requested_at,lease_expires_at);
 ` },
+  { tag: "0122_ai_cost_guard", sql: AI_COST_SCHEMA_SQL },
   { tag: "0114_prospect_link_rendering_snapshot", sql: `-- Legacy authored snapshots retain their complete URL tokens. New drafts capture their mode and approved URL.
 ALTER TABLE prospect_outreach_queue_items ADD COLUMN IF NOT EXISTS link_rendering_snapshot jsonb NOT NULL DEFAULT '{"campaignLinkUrl":"","preserveAuthoredUrls":true}'::jsonb;
 ` },

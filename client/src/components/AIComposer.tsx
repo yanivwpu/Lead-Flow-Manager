@@ -767,6 +767,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
           signal: abortControllerRef.current?.signal,
           body: JSON.stringify({
             chatId: conversationId,
+            automaticSuggestion: true,
             aiContextEpoch,
             contactId: contactId || undefined,
             conversationHistory: history.slice(-12),

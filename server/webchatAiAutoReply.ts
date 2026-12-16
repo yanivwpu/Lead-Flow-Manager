@@ -1,3 +1,4 @@
+import { withAiCallContext } from "./aiBudget/context";
 import { inboxScope, inboxSendRuntime } from "./inboxDispatchFence";
 /**
  * Unattended AI Brain replies for webchat (no Inbox client required).
@@ -719,7 +720,10 @@ export async function maybeRunWebchatServerAi(
   let generationStage = "model";
   try {
     generationStage = "model";
-    const genPromise = generate({
+    const genPromise = withAiCallContext({
+      workspaceId: params.userId, conversationId: conv.id, feature: "website_chat",
+      mode: "unattended", requestKey: `webchat:${params.inboundMessageId}`, signal: controller.signal,
+    }, () => generate({
       userId: params.userId,
       conversationId: conv.id,
       history: pageBlock
@@ -728,7 +732,7 @@ export async function maybeRunWebchatServerAi(
       inboundText: joinedInbound,
       inboundMessageId: params.inboundMessageId,
       signal: controller.signal,
-    });
+    }));
     suggestion = await Promise.race([
       genPromise,
       new Promise<never>((_, reject) => {

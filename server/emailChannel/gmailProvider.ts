@@ -353,6 +353,10 @@ export function normalizeGmailApiMessage(raw: any): NormalizedEmailMessage | nul
       subject: headers.subject || "",
       date: headers.date || "",
       "reply-to": headers["reply-to"] || "",
+      "content-type": headers["content-type"] || "",
+      "auto-submitted": headers["auto-submitted"] || "",
+      "list-id": headers["list-id"] || "",
+      precedence: headers.precedence || "",
     },
   };
 }

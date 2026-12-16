@@ -28,6 +28,9 @@ import { registerInboxWorkspaceRoutes } from "./routes/inboxWorkspace";
 import { requireInboxWorkspace, inboxWorkspaceId } from "./inboxWorkspaceAccess";
 import { notifyUser, revokePresenceMembership } from "./presence";
 import { createSecondCartReview } from "./aiTestChat/secondCartReview";
+import { registerAiCostAdminRoutes } from "./aiBudget/adminRoutes";
+import { withAiCallContext } from "./aiBudget/context";
+import { automaticEmailNoReplyReason } from "@shared/automaticEmailEligibility";
 import { registerMarketingWorkspaceRoutes } from "./marketingCompliance/workspaceRoutes";
 import { registerMarketingComplianceRoutes } from "./marketingCompliance/routes";
 import { aiService } from "./aiService";
@@ -595,6 +598,7 @@ export async function registerRoutes(
   registerTeamInvitationRoutes(app);
   registerMarketingComplianceRoutes(app);
   registerMarketingWorkspaceRoutes(app);
+  registerAiCostAdminRoutes(app);
   registerSeoIntelligenceRoutes(app, requireSalesAdmin);
 
   // Object storage routes for file uploads
@@ -10927,12 +10931,29 @@ export async function registerRoutes(
       const resolvedConversationId =
         typeof chatId === "string" && chatId.trim() ? chatId.trim() : null;
 
+      const automatic = autoDispatch === true || req.body.automaticSuggestion === true;
+      let automaticTurnId: string | undefined;
       if (resolvedConversationId) {
         const convOwned = await getConversationForWorkspace(userId, resolvedConversationId);
         if (!convOwned) {
           return res.status(404).json(FOREIGN_RESOURCE_BODY);
         }
         resolvedContactId = convOwned.contactId;
+        if (automatic) {
+          const latest = (await storage.getMessages(convOwned.id, 10)).at(-1);
+          if (latest?.userId !== userId || latest.direction !== "inbound" ||
+              (latest.generatedBy && latest.generatedBy !== "human")) {
+            return res.json({ suggestion: "", autoSendAllowed: false, autoSendReason: "no_pending_inbound" });
+          }
+          automaticTurnId = latest.id;
+          if (convOwned.channel === "email") {
+            const { getEmailMessageDetail } = await import("./emailChannel/mailboxStore");
+            const detail = await getEmailMessageDetail(latest.id);
+            if (detail && automaticEmailNoReplyReason(detail)) {
+              return res.json({ suggestion: "", autoSendAllowed: false, autoSendReason: "no_reply_needed" });
+            }
+          }
+        }
         if (convOwned.channel === "whatsapp") {
           whatsappAiEpoch = readConversationAiControl(convOwned.aiControl).generationEpoch;
           if (aiContextEpoch !== undefined && aiContextEpoch !== whatsappAiEpoch) {
@@ -11549,7 +11570,11 @@ export async function registerRoutes(
       let modelGenerationSucceeded = false;
       if (!skipAiModelForAutoNonText) {
         modelWasInvoked = true;
-        suggestion = await aiService.suggestReply(
+        suggestion = await withAiCallContext({
+          workspaceId: userId, conversationId: resolvedConversationId || undefined, feature: "inbox_reply",
+          mode: automatic ? "unattended" : "interactive",
+          requestKey: automaticTurnId ? `inbox:${automaticTurnId}` : undefined,
+        }, () => aiService.suggestReply(
           userId,
           chatId,
           historyTurns.map((m) => ({ role: m.role, content: m.content || "" })),
@@ -11560,7 +11585,7 @@ export async function registerRoutes(
           enrichedContactContext ? { ...enrichedContactContext, conversationLanguage: aiLanguage } : undefined,
           aiRouting,
           messagingChannel,
-        );
+        ));
         modelGenerationSucceeded = suggestion.modelGenerationSucceeded === true;
       }
 
