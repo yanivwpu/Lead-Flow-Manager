@@ -66,7 +66,12 @@ const merged = mergeBuyerPreferenceProfile(priorBuyProfile, cmd.patch, undefined
   currentMessagePatch: cmd.clearUnmentionedHardGates ? cmd.patch : undefined,
 });
 
-const criteria = extractBuyerMatchCriteria(merged);
+const unconfirmed = extractBuyerMatchCriteria(merged);
+assert(unconfirmed.sheetsBudget?.period == null, "unstated period stays unknown");
+const criteria = extractBuyerMatchCriteria({
+  ...merged,
+  budgetPeriod: { value: "month", confidence: 1, source: "explicit", evidence: "per month", updatedAt: new Date().toISOString() },
+});
 const budget = resolveMatchingBudgetBounds(merged);
 
 assert(merged.transactionIntent?.value === "rent", "persisted rent intent");

@@ -48,7 +48,12 @@ const profile = mergeBuyerPreferenceProfile(emptyBuyerPreferenceProfile(), patch
 const budget = resolveMatchingBudgetBounds(profile);
 assert(budget.priceMax === 4000, "budget cap 4000");
 
-const criteria = extractBuyerMatchCriteria(profile);
+const unconfirmed = extractBuyerMatchCriteria(profile);
+assert(unconfirmed.sheetsBudget?.period == null, "unstated period stays unknown");
+const criteria = extractBuyerMatchCriteria({
+  ...profile,
+  budgetPeriod: { value: "month", confidence: 1, source: "explicit", evidence: "per month", updatedAt: new Date().toISOString() },
+});
 assert(criteria.transactionIntent === "rent", "criteria rent");
 assert(criteria.propertyTypes.join(",") === "house", "criteria house");
 assert(criteria.bedsMin === 3, "criteria bedsMin 3");

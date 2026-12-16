@@ -81,11 +81,17 @@ async function main() {
     await persistBuyerPreferenceProfile(contact.id, priorProfile);
 
     const messageId = `msg-strong-sync-${Date.now()}`;
+    // Eligibility validates persisted customer messages, not synthetic IDs.
+    const thread = await storage.createConversation({userId: user.id,contactId:contact.id,channel:"whatsapp",status:"open"});
+    const persistInbound = (content:string) => storage.createMessage({
+      userId:user.id, contactId:contact.id, conversationId:thread.id,
+      direction:"inbound", content, contentType:"text",
+    });
     const saved = await processInboundBuyerPreferencesOnMessage({
       userId: user.id,
       contact: (await storage.getContact(contact.id))!,
-      conversationId: "conv-test",
-      messageId,
+      conversationId: thread.id,
+      messageId: (await persistInbound(MSG)).id,
       inboundText: MSG,
       triggerSource: "test",
     });
