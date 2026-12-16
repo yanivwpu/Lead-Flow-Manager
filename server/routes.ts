@@ -1,4 +1,3 @@
-import { issueNonce, takeNonce } from "./oauthNonce";
 import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { projectFollowUpList } from "./followUpList";
 import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
@@ -6,6 +5,7 @@ import { markInboxAuthorized, sendTimedInboxJson, startInboxRequestTiming } from
 import { groundedBuyerSuggestion } from "./rgeWhatsAppConversation";
 import { reserveWhatsAppWorkflowReply } from "./rgeWhatsAppOutbox";
 import { canPreferUnattendedRgeWhatsApp, canSendLegacyW2WhatsApp, enqueueRgeWhatsAppReply, rgeWhatsAppAutoStatus } from "./rgeWhatsAppAutoReply";
+import { issueNonce, takeNonce } from "./oauthNonce";
 import { fairHousingConcern, housingLanguage, fairHousingReplies } from "@shared/rgeWhatsAppReplyPolicy";
 import { processWhatsAppFailedDelivery, processWhatsAppHealthWebhook, refreshWhatsAppHealth } from "./whatsappAccountHealth";
 import { resolveInboxReplyLanguage } from "@shared/inboxReplyLanguage";
