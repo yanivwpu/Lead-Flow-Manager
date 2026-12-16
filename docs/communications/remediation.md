@@ -1,5 +1,7 @@
 # WhachatCRM communication remediation tracker
 
+See [release readiness](release-readiness.md) for the current decision, [controlled QA](controlled-qa.md) and the latest test manifest. The counts below are historical.
+
 16 December 2026 · **P0 launch hold** · Review branches only
 No channel has external customer acceptance. No production merge, release, configuration change, paid action or customer operation was performed. Only synthetic fixtures were written to a local disposable database.
 
@@ -24,7 +26,7 @@ Main was checked throughout at `0c48b273`. Production stays on its existing rele
 
 ### Regression evidence
 
-Final local integration combined #513 with #503 in a detached checkout without publishing a merge. The last #513 commit adds its test. **339 passed, zero failed, zero skipped** across [58 test files](regression-files.txt). Earlier counts overlap and are not additive. Production-mode client, server and worker build passed. Project-wide type checking remains red. Main reported 90 TypeScript diagnostics and the combined code reported 88, with no additional diagnostics after normalizing line numbers and checkout paths.
+Initial local integration combined #513 with #503 in a detached checkout without publishing a merge. The last #513 commit adds its test. **339 passed, zero failed, zero skipped** across [58 test files](regression-files.txt). Earlier counts overlap and are not additive. Production-mode client, server and worker build passed. Project-wide type checking failed in this earlier run. Main reported 90 TypeScript diagnostics and the combined code reported 88, with no additional diagnostics after normalizing line numbers and checkout paths.
 
 - Used disposable PostgreSQL 17.9 on loopback, an empty schema from the application models and the existing inbound receipt setup. No production data or new schema migration. Database checks covered concurrent duplicates, lease takeover, pre-persistence retry, post-persistence uncertainty, Telegram chat IDs, WhatsApp receipts and echoes, WABA isolation, mailbox recovery, widget polling and Twilio ownership. Provider calls were simulated. Stopped the database after use.
 - Reproduce on a clean combined checkout with installed dependencies and isolated test keys. Point both database variables to a fresh disposable database only. Apply the existing schema and inbound receipt initialization there. Run `node_modules/.bin/tsx --test --test-concurrency=3 $(cat docs/communications/regression-files.txt)`, `python3 tests/widget-browser.py` with Chromium and Playwright, `npm run build` and `node_modules/.bin/tsc --noEmit --incremental false`. Include the tracker files in that checkout.
