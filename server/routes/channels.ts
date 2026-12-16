@@ -1,4 +1,3 @@
-import { channelPreference } from "../deliveryPolicy";
 import type { Express } from "express";
 import { storage } from "../storage";
 import {
@@ -8,6 +7,7 @@ import {
   logWhatsAppChannelState,
   type WhatsAppProvider,
 } from "../whatsappService";
+import { channelPreference } from "../deliveryPolicy";
 import { db } from "../../drizzle/db";
 import { channelSettings, messages as messagesTable } from "@shared/schema";
 import { and, eq } from "drizzle-orm";

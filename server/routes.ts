@@ -1,7 +1,3 @@
-import { authenticatedTwilio } from "./userTwilio";
-import { receipt } from "./deliveryPolicy";
-import { messages as receiptMessages } from "@shared/schema";
-import { inArray } from "drizzle-orm";
 import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { projectFollowUpList } from "./followUpList";
 import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
@@ -243,6 +239,10 @@ import { finalizeWebsiteKnowledgeSummaryText } from "./websiteKnowledgeSummaryNo
 import { getUncachableStripeClient } from "./stripeClient";
 import { sanitizeStripeReturnPath } from "./checkoutReturnPath";
 import { resolveStripeCheckoutRedirectOrigin } from "./stripeCheckoutRedirectBase";
+import { authenticatedTwilio } from "./userTwilio";
+import { receipt } from "./deliveryPolicy";
+import { messages as receiptMessages } from "@shared/schema";
+import { inArray } from "drizzle-orm";
 import { getAppOrigin } from "./urlOrigins";
 import { isShopifyShopDomain } from "@shared/shopifyBilling";
 import { rejectStripeIfShopifyUser } from "./shopifyBillingGuard";

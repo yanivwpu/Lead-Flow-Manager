@@ -1,7 +1,7 @@
-import { getAppOrigin } from "./urlOrigins";
 import { MetaWhatsAppTextSendError } from "./userMeta";
 import { withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
 import type { Contact } from "@shared/schema";
+import { getAppOrigin } from "./urlOrigins";
 import { storage } from "./storage";
 import { channelService, ChannelAdapter } from "./channelService";
 import {
