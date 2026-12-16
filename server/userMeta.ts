@@ -286,10 +286,15 @@ export async function fetchWhatsAppPhoneNumberParentWabaId(
 }
 
 export async function validateMetaCredentials(credentials: MetaCredentials): Promise<{ valid: boolean; error?: string; phoneNumber?: string }> {
+  if (!/^\d+$/.test(credentials.phoneNumberId)) return { valid: false, error: "Invalid Phone Number ID" };
   try {
-    const response = await fetch(
-      `${getMetaGraphApiBase()}/${credentials.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating&access_token=${credentials.accessToken}`
-    );
+    const url = new URL(`${getMetaGraphApiBase()}/${credentials.phoneNumberId}`);
+    url.searchParams.set("fields", "display_phone_number,verified_name,quality_rating");
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${credentials.accessToken}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(8_000),
+    });
 
     if (!response.ok) {
       const error = await response.json();
@@ -1232,12 +1237,17 @@ export async function getMediaUrl(
   userId: string,
   mediaId: string
 ): Promise<string | null> {
+  if (!/^\d+$/.test(mediaId)) return null;
   const accessToken = await getMetaAccessToken(userId);
   if (!accessToken) return null;
 
   try {
     const response = await fetch(
-      `${getMetaGraphApiBase()}/${mediaId}?access_token=${accessToken}`
+      `${getMetaGraphApiBase()}/${mediaId}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(8_000),
+      }
     );
 
     if (!response.ok) return null;
