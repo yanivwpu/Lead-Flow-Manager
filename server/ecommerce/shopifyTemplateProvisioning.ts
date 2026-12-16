@@ -276,7 +276,7 @@ export function createShopifyTemplateProvisioner(deps: {
       const evidenceSchema = (await tx.execute(consentCaptureSchemaQuery)).rows[0];
       const captureSchema = {
         postPurchase: postTables.intents && postTables.orders && postTables.consents && evidenceSchema?.post_purchase === true,
-        checkoutRecovery: evidenceSchema?.recovery === true,
+        checkoutRecovery: evidenceSchema?.recovery === true && evidenceSchema.stops === true,
       };
       if (!selfService && deps.env.RAILWAY_ENVIRONMENT_NAME === 'production' &&
         productionConsentCaptureBlocker(deps.env, accountId, m.shop, m.fingerprint) !== null && !isEcommercePilotOwner({ id: accountId,

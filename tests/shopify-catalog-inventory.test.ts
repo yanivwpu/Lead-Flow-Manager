@@ -699,3 +699,16 @@ test("batch data guards distinguish null nodes, malformed shapes, currency and s
   }finally{await f.cleanup();}
  }
 });
+
+test("verification is fresh only within the UTC half-open interval", () => {
+  const now = Date.parse("2026-11-01T06:00:00Z"); // daylight saving transition in New York
+  const check = (age: number) => variantAvailability({
+    verifiedAt: new Date(now - age), tracked: true, availableForSale: true,
+    quantity: 3, inventoryPolicy: "DENY", requiresComponents: false,
+  }, { published: true, sourceHealthy: true, now });
+  assert.equal(check(-1), "stale");
+  assert.equal(check(0), "available");
+  assert.equal(check(899999), "available");
+  assert.equal(check(900000), "stale");
+  assert.equal(check(NaN), "stale");
+});

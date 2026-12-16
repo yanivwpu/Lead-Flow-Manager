@@ -74,7 +74,7 @@ export async function refreshCatalogAccess(
             : source.errorCode,
         // A newly granted permission can clear its permission wait, never a rate-limit/API-error wait.
         nextAttemptAt: granted
-          ? sql`CASE WHEN (${catalogSources.status}='syncing' OR (${catalogSources.errorCode} IS NOT NULL AND ${catalogSources.errorCode}<>'read_products_required')) AND ${catalogSources.nextAttemptAt}>NOW() THEN ${catalogSources.nextAttemptAt} ELSE NOW() END`
+          ? sql`CASE WHEN (${catalogSources.status}='syncing' OR (${catalogSources.errorCode} IS NOT NULL AND ${catalogSources.errorCode}<>'read_products_required')) AND ${catalogSources.nextAttemptAt}>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') THEN ${catalogSources.nextAttemptAt} ELSE (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') END`
           : source.nextAttemptAt,
       })
       .where(eq(catalogSources.id, source.id));

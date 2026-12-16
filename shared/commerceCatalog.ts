@@ -95,12 +95,8 @@ export function variantAvailability(
   input: { published: boolean; sourceHealthy: boolean; now?: number },
 ): string {
   if (!input.published) return "not_published";
-  if (
-    !input.sourceHealthy ||
-    !Number.isFinite(new Date(variant.verifiedAt).getTime()) ||
-    (input.now ?? Date.now()) - new Date(variant.verifiedAt).getTime() >
-      CATALOG_FRESH_MS
-  )
+  const age = (input.now ?? Date.now()) - new Date(variant.verifiedAt).getTime();
+  if (!input.sourceHealthy || !Number.isFinite(age) || age < 0 || age >= CATALOG_FRESH_MS)
     return "stale";
   if (variant.availableForSale === null || variant.requiresComponents)
     return "unknown";

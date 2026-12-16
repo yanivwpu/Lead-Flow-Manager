@@ -36,10 +36,12 @@ export function verifiedCommerceConsentText(
     !/^[1-9][0-9]{8,11}$/.test(event.timestamp))
     return null;
   const seconds=Number(event.timestamp),when=seconds*1000;
-  if(!Number.isSafeInteger(seconds)||when>now+120_000 || when<now-15*60_000)
+  if(!Number.isSafeInteger(seconds)||when>now+120_000)
     return null;
   if(typeof event.text!=='string'||event.text.length>128)return null;
   const normalized=event.text.trim().replace(/\s+/g,' ').toUpperCase();
+  // Delayed signed opt-outs still apply. Never extend the affirmative consent window.
+  if(when<now-15*60_000 && !['STOP','STOP CHECKOUT REMINDERS','STOP POST PURCHASE MESSAGES','UNSUBSCRIBE'].includes(normalized))return null;
   return {normalized,eventAt:new Date(when)};
 }
 export function classifyRecoveryConsentInbound(event:VerifiedInboundConsentCandidate,now=Date.now()):{action:RecoveryConsentAction;eventAt:Date}|null {

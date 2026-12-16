@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
@@ -38,6 +39,7 @@ async function fixture(configuration: Record<string, string | undefined> = env) 
     CREATE TABLE ecommerce_whatsapp_recovery_consents(account_id text,shop text,contact_id text,shopify_customer_gid text,
       purpose text,channel text,evidence_source text,recipient_hmac text,granted_at timestamptz,revoked_at timestamptz,
       last_verified_inbound_at timestamptz,last_verified_wamid text);`);
+  await pg.exec(readFileSync('migrations/20261216_recovery_stop_watermarks.sql','utf8'));
   for (const [id, domain, wabaId, phoneId, phone] of [[account, shop, '111111', '111112', '+1 (555) 123-4567'], [other, 'second.myshopify.com', '222221', '222222', '+15557654321']]) {
     await db.execute(sql`INSERT INTO users(id,shopify_shop,shopify_installed_at,meta_business_account_id,meta_phone_number_id,meta_display_phone_number)
       VALUES(${id},${domain},${new Date(at - 60000)},${wabaId},${phoneId},${phone})`);
@@ -341,6 +343,11 @@ test('production capture-only enrollment enables storefront notices for exactly 
     for (const kind of ['postPurchase', 'checkoutRecovery'] as const) assert.equal(await f.service.setDelivery(account, kind, true), false);
     assert.deepEqual(await f.config(), before);
     assert.ok((await f.service.enrollmentView(other))!.rows.every(r => !r.captureReady && r.link === null));
+    await f.pg.exec('DROP TABLE ecommerce_recovery_stops');
+    const missing = (await f.service.enrollmentView(account))!;
+    assert.equal(missing.rows.find(r => r.purpose === 'checkoutRecovery')?.captureReady, false);
+    assert.equal(missing.rows.find(r => r.purpose === 'checkoutRecovery')?.link, null);
+    assert.equal(missing.rows[0].captureReady, true);
     await f.pg.exec('ALTER TABLE ecommerce_post_purchase_consents DROP COLUMN last_wamid');
     assert.equal((await f.service.enrollmentView(account))!.rows[0].captureReady, false);
     await f.db.execute(sql`UPDATE users SET meta_business_account_id='999999' WHERE id=${account}`);

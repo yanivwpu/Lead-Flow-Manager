@@ -57,6 +57,9 @@ export async function ensureCatalogSource(database: CatalogDb, userId: string) {
       shop: install.shop,
       integrationId: install.integrationId,
       provider: "shopify",
+      // Drizzle stores UTC wall time in these timestamp columns.
+      nextAttemptAt: new Date(),
+      requestedAt: new Date(),
     })
     .onConflictDoUpdate({
       target: [
