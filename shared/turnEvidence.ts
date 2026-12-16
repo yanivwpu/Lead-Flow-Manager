@@ -1,5 +1,3 @@
-import { trimTrailingCharacters } from "./trimTrailingCharacters";
-
 /**
  * One tenant-scoped evidence bundle per AI turn.
  *
@@ -122,10 +120,9 @@ export function normalizeEvidenceIdentity(value: string | null | undefined): str
 function identityFromLine(line: string, amountRaw: string): string | null {
   const idx = line.toLowerCase().indexOf(amountRaw.toLowerCase());
   const prefix = idx >= 0 ? line.slice(0, idx) : line;
-  const segment = trimTrailingCharacters(prefix.split(/[.;,•]/).pop() || prefix, ":|–—,-")
-    .replace(/\b(?:price|cost|fee|rate|from|only|just|for|a|an|the|our|with|is|are)\b/gi, "")
-    .trim();
-  const words = segment.split(/\s+/).filter(Boolean);
+  const segment = prefix.split(/[.;,•]/).pop() || prefix;
+  const genericWords = new Set(["price", "cost", "fee", "rate", "from", "only", "just", "for", "a", "an", "the", "our", "with", "is", "are"]);
+  const words = (segment.toLowerCase().match(/[a-z0-9]+/g) || []).filter(word => !genericWords.has(word));
   return normalizeEvidenceIdentity(words.slice(-6).join(" "));
 }
 

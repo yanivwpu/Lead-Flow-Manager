@@ -1,3 +1,4 @@
+import { trimTrailingCharacters } from "./trimTrailingCharacters";
 import { extractHttpUrls, isTrustedCalendlySchedulingUrl } from "./verifiedBookingUrl";
 
 /**
@@ -36,7 +37,7 @@ export function lastAssistantCalendlyUrl(history?: BookingHistoryTurn[] | null):
   const turn = lastNonUserTurn(history);
   const content = turn?.content || "";
   if (!content || !/calendly\.com/i.test(content)) return null;
-  return extractHttpUrls(content).find(isTrustedCalendlySchedulingUrl) || null;
+  return extractHttpUrls(content).map(url => trimTrailingCharacters(url, "!?")).find(isTrustedCalendlySchedulingUrl) || null;
 }
 
 export function priorAssistantAlreadySentCalendly(history?: BookingHistoryTurn[] | null): boolean {

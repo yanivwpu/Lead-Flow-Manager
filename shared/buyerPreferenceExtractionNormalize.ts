@@ -193,9 +193,8 @@ function extractAreasFromText(text: string, lower: string): string[] {
     if (inContext) addArea(label);
   }
 
-  const geoM = text.match(
-    /\b((?:east|west|north|south)\s+of\s+(?:the\s+)?[^.?]{1,128}?(?:\s+in\s+[A-Za-z][A-Za-z\s-]{0,80})?)/i,
-  );
+  const geoText = text.replace(/[^\S\r\n]+/g, " ");
+  const geoM = geoText.match(/\b((?:east|west|north|south) of (?:the )?[^.?!\r\n]{1,128})/i);
   if (geoM?.[1]) {
     const geo = trimAreaLabel(geoM[1]);
     if (geo) addArea(geo);

@@ -1790,6 +1790,7 @@ export async function registerRoutes(
     fs.mkdirSync(uploadDir, { recursive: true });
   }
   
+  const uploadsByRequest = new WeakMap<object, { filename: string; filePath: string }>();
   const upload = multer({
     storage: multer.diskStorage({
       destination: uploadDir,
@@ -1798,7 +1799,11 @@ export async function registerRoutes(
           "image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif",
           "image/webp": ".webp", "application/pdf": ".pdf",
         };
-        cb(null, crypto.randomUUID() + extensions[file.mimetype]);
+        const extension = extensions[file.mimetype];
+        if (!extension) return cb(new Error("Unsupported media type"), "");
+        const filename = crypto.randomUUID() + extension;
+        uploadsByRequest.set(req, { filename, filePath: path.join(uploadDir, filename) });
+        cb(null, filename);
       }
     }),
     limits: { fileSize: WA_OUTBOUND_UPLOAD_MULTER_MAX_BYTES },
@@ -1814,17 +1819,14 @@ export async function registerRoutes(
 
   // Send WhatsApp media message
   app.post("/api/chats/send-media", upload.single('file'), async (req, res) => {
-    const filename = req.file?.filename;
-    const uploadedPath = filename && /^[0-9a-f-]{36}\.(?:jpg|png|gif|webp|pdf)$/.test(filename)
-      ? path.join(uploadDir, filename)
-      : undefined;
+    const uploadRecord = uploadsByRequest.get(req);
     let retainedForProvider = false;
     try {
       if (!req.user) {
         return res.status(401).json({ error: "Unauthorized" });
       }
 
-      if (!req.file || !uploadedPath) {
+      if (!req.file || !uploadRecord) {
         return res.status(400).json({ error: "No file uploaded" });
       }
 
@@ -1866,7 +1868,7 @@ export async function registerRoutes(
 
       // Serve the uploaded file at a publicly reachable URL
       const appUrl = getAppOrigin();
-      const mediaUrl = `${appUrl}/uploads/${encodeURIComponent(filename!)}`;
+      const mediaUrl = `${appUrl}/uploads/${encodeURIComponent(uploadRecord.filename)}`;
       const mediaType = req.file.mimetype.startsWith('image/') ? "image"
         : req.file.mimetype.startsWith('video/') ? "video"
         : req.file.mimetype.startsWith('audio/') ? "audio"
@@ -1917,8 +1919,8 @@ export async function registerRoutes(
       console.error("Error sending media:", error);
       res.status(500).json({ error: "Failed to send media" });
     } finally {
-      if (uploadedPath) {
-        const remove = () => fs.promises.unlink(uploadedPath).catch(() => {});
+      if (uploadRecord) {
+        const remove = () => fs.promises.unlink(uploadRecord.filePath).catch(() => {});
         if (retainedForProvider) setTimeout(remove, 60_000).unref();
         else void remove();
       }

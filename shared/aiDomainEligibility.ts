@@ -81,11 +81,11 @@ const SYSTEM_NOTIFICATION_CONTENT_RE =
 
 /** Real human sales/support ask — keeps company-domain emails actionable. Bare `?` is not enough. */
 const HUMAN_ASK_RE =
-  /\b(?:can\s+(?:you|your|we|i|someone)|could\s+you|would\s+you|please\s+help|help\s+us|i(?:'m|\s+am)\s+(?:looking|interested|trying|hoping)|how\s+(?:do|does|can|much)|does\s+.{1,240}?\s+work|what\s+(?:is|are|does)|need\s+(?:help|support|info|information)|want\s+to\s+(?:buy|know|learn|schedule|book)|we(?:'d|\s+would)\s+like|interested\s+in)\b/i;
+  /\b(?:can\s+(?:you|your|we|i|someone)|could\s+you|would\s+you|please\s+help|help\s+us|i(?:'m|\s+am)\s+(?:looking|interested|trying|hoping)|how\s+(?:do|does|can|much)|does .{1,240}? work|what\s+(?:is|are|does)|need\s+(?:help|support|info|information)|want\s+to\s+(?:buy|know|learn|schedule|book)|we(?:'d|\s+would)\s+like|interested\s+in)\b/i;
 
 /** Product / SaaS / agency CRM questions — business domain, not real-estate lead. */
 const PRODUCT_SAAS_INQUIRY_RE =
-  /\b(?:gohighlevel|go\s*high\s*level|\bghl\b|whachat(?:crm)?|highlevel|clickfunnels|hubspot|salesforce|pipedrive|zendesk|intercom|shopify\s+(?:app|integration)|whatsapp\s+(?:api|crm|business)|crm\s+(?:for|integration|agency)|agency\s+(?:crm|tool|software)|does\s+.{1,240}?\s+work\s+with|integrat(?:e|ion)\s+with)\b/i;
+  /\b(?:gohighlevel|go\s*high\s*level|\bghl\b|whachat(?:crm)?|highlevel|clickfunnels|hubspot|salesforce|pipedrive|zendesk|intercom|shopify\s+(?:app|integration)|whatsapp\s+(?:api|crm|business)|crm\s+(?:for|integration|agency)|agency\s+(?:crm|tool|software)|does .{1,240}? work\s+with|integrat(?:e|ion)\s+with)\b/i;
 
 export function isRealEstateIndustry(industry: string | null | undefined): boolean {
   const s = (industry || "").toLowerCase();
@@ -112,7 +112,7 @@ export function isRealEstateWorkspaceCapable(input: {
 
 /** Explicit human request/question language — not a marketing `?` or CTA. */
 export function looksLikeHumanAsk(text: string | null | undefined): boolean {
-  return HUMAN_ASK_RE.test(String(text || ""));
+  return HUMAN_ASK_RE.test(String(text || "").replace(/[^\S\r\n]+/g, " "));
 }
 
 export function looksLikeHumanInquiry(text: string | null | undefined): boolean {
@@ -213,7 +213,7 @@ export function looksLikeSystemOrNotificationEmail(input: {
 }
 
 export function looksLikeProductOrSaasInquiry(text: string | null | undefined): boolean {
-  return PRODUCT_SAAS_INQUIRY_RE.test(String(text || ""));
+  return PRODUCT_SAAS_INQUIRY_RE.test(String(text || "").replace(/[^\S\r\n]+/g, " "));
 }
 
 /** Workspace can surface Realtor Growth Engine Copilot actions (industry or RGE). */

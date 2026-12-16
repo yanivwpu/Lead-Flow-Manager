@@ -69,8 +69,7 @@ export function resolveGeoReferenceFromPhrase(
   return candidates[0];
 }
 
-const SIDE_OF_ROAD_RE =
-  /\b(east|west)\s+of\s+(?:the\s+)?(.{1,128}?)(?:\s+in\s+([A-Za-z][A-Za-z\s]{1,40}))?(?:\s*[?.!,]|$)/gi;
+const SIDE_OF_ROAD_RE = /\b(east|west) of (?:the )?/i;
 
 /** Extract structured geo constraints from buyer message text. */
 export function parseGeoConstraintsFromText(text: string): BuyerGeoConstraint[] {
@@ -78,13 +77,15 @@ export function parseGeoConstraintsFromText(text: string): BuyerGeoConstraint[] 
   const seen = new Set<string>();
 
   const normalized = text.replace(/[^\S\r\n]+/g, " ");
-  for (const m of normalized.matchAll(SIDE_OF_ROAD_RE)) {
-    const sideRaw = m[1]?.toLowerCase();
-    const roadPhrase = m[2]?.trim();
-    let cityContext = m[3]?.trim();
-
-    if (!sideRaw || !roadPhrase) continue;
-    if (sideRaw !== "east" && sideRaw !== "west") continue;
+  for (const clause of normalized.split(/[?.!,\r\n]/)) {
+    const direction = SIDE_OF_ROAD_RE.exec(clause);
+    if (!direction) continue;
+    const sideRaw = direction[1].toLowerCase();
+    const context = clause.slice(direction.index + direction[0].length).trim();
+    const separator = context.toLowerCase().lastIndexOf(" in ");
+    const roadPhrase = separator === -1 ? context : context.slice(0, separator).trim();
+    let cityContext = separator === -1 ? undefined : context.slice(separator + 4).trim();
+    if (!roadPhrase || roadPhrase.length > 128) continue;
 
     if (!cityContext) {
       const inM = text.match(/\bin\s+([A-Za-z][A-Za-z\s]{1,40})\b/i);
