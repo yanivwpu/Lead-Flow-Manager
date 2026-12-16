@@ -216,15 +216,10 @@ const FACEBOOK_SCOPES = [
 ].join(",");
 
 // ── Instagram DMs flow ────────────────────────────────────────────────────────
-// Instagram DMs route through the Messenger Platform — the same Facebook Login
-// scopes are used. instagram_basic / instagram_manage_messages are NOT valid
-// Facebook Login OAuth scopes; they are Messenger Platform app-level features
-// enabled in the Meta Developer Console, not dialog scopes.
+// Facebook Login for Instagram uses Page discovery and professional messaging grants.
 const INSTAGRAM_SCOPES = [
-  "pages_show_list",
-  "pages_manage_metadata",
-  "pages_messaging",
-  "pages_read_engagement",
+ "pages_show_list","pages_manage_metadata","pages_read_engagement",
+ "instagram_basic","instagram_manage_messages",
 ].join(",");
 
 export interface MetaPage {
@@ -604,7 +599,7 @@ export async function connectPage(
 
   const REQUIRED_SCOPES: Record<string, string[]> = {
     facebook: ["pages_manage_metadata", "pages_messaging"],
-    instagram: ["pages_show_list", "pages_manage_metadata"],
+    instagram: ["instagram_basic","instagram_manage_messages","pages_manage_metadata","pages_read_engagement"],
   };
 
   // Step 1 + 2: Verify token AND check scopes using /debug_token with the APP access token.
@@ -637,7 +632,7 @@ export async function connectPage(
     }
 
     if (!debugResp.ok || !td.is_valid ||
-        (channel === "facebook" && (td.type !== "PAGE" || td.app_id !== process.env.META_APP_ID ||
+        ((td.type !== "PAGE" || td.app_id !== process.env.META_APP_ID ||
           (td.profile_id != null && String(td.profile_id) !== page.id)))) {
       result.error = "Page access token could not be verified. Reconnect and select the Page again.";
       result.failedAt = "token";
@@ -657,7 +652,7 @@ export async function connectPage(
         result.failedAt = "permissions";
         return result;
       }
-      result.warnings.push(`Missing permissions: ${missing.join(", ")} — some features may not work`);
+      result.error="Instagram permissions unavailable. Check app approval and reauthorize."; result.failedAt="permissions";return result;
     }
     result.steps.permissionsOk = true;
   } catch {
@@ -769,7 +764,13 @@ export async function connectPage(
     });
   }
 
-  if (channel === "facebook" && !result.steps.webhookSubscribed) {
+  if (result.steps.webhookSubscribed) {
+    try {
+      const verify=await fetch(subEndpointPath+"?fields=id,subscribed_fields", {headers:{Authorization:"Bearer "+page.accessToken},signal:AbortSignal.timeout(8000)});
+      result.steps.webhookSubscribed=verify.ok && (await verify.json()).data?.some((app:any)=>String(app.id)===process.env.META_APP_ID && app.subscribed_fields?.includes("messages"))===true;
+    } catch { result.steps.webhookSubscribed=false; }
+  }
+  if (!result.steps.webhookSubscribed) {
     result.error = "Meta could not subscribe this Page to Messenger. Reauthorize and try again.";
     result.failedAt = "webhook";
     return result;

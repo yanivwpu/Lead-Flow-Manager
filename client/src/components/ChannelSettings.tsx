@@ -258,6 +258,20 @@ export function ChannelSettings() {
     initialStage?: 'idle' | 'page_select';
     attemptId?: string;
   } | null>(null);
+  useEffect(()=>{
+    const url=new URL(window.location.href);
+    const status=url.searchParams.get("igDirect");
+    if(!status)return;
+    url.searchParams.delete("igDirect");
+    window.history.replaceState(window.history.state,"",url);
+    toast({title:status === "success" ? t("igLogin.success") :
+                status === "permissions" ? t("igLogin.permissions") :
+                status === "identity" ? t("igLogin.identity") :
+                status === "conflict" ? t("igLogin.conflict") :
+                status === "professional" ? t("igLogin.professional") :
+                status === "subscription" ? t("igLogin.subscription") : t("igLogin.restart"),variant:status==="success"?"default":"destructive"});
+    void queryClient.invalidateQueries({queryKey:["/api/channels"]});
+  },[]);
   const [manageFbIgChannel, setManageFbIgChannel] = useState<'facebook' | 'instagram' | null>(null);
   const [showManageToken, setShowManageToken] = useState(false);
   const [resubscribeResult, setResubscribeResult] = useState<{ success: boolean; message: string } | null>(null);
@@ -1336,7 +1350,7 @@ export function ChannelSettings() {
           attemptId={connectFbIgConfig.attemptId}
           existingInstagramAccountId={
             connectFbIgConfig.channel === "instagram"
-              ? (metaWebhookConfig?.instagram?.pageId ?? undefined)
+              ? ((channels.find(c=>c.channel==="instagram")?.config as any)?.instagramAccountId ?? undefined)
               : undefined
           }
         />
@@ -1380,7 +1394,7 @@ export function ChannelSettings() {
               <p>{t("integrationSettings.historyHelp")}</p>
             </div>
 
-            <div className="pt-1 border-t space-y-2">
+            {!(manageFbIgChannel==="instagram"&&(channels.find(c=>c.channel==="instagram")?.config as any)?.method==="instagram_login")&&<div className="pt-1 border-t space-y-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -1405,7 +1419,7 @@ export function ChannelSettings() {
               <p className="text-[11px] text-gray-400 text-center">
                 {t("finalChannelUi.metaRefreshHelp")}
               </p>
-            </div>
+            </div>}
 
             <div className="pt-1 border-t space-y-2">
               <Button

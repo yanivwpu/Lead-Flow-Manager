@@ -1,4 +1,17 @@
 {
+  "igLogin": {
+    "choice": "Connect a Business or Creator account directly without a Facebook Page, or use Facebook with a linked Page.",
+    "linked": "Facebook Login requires a professional Instagram account linked to a Facebook Page.",
+    "direct": "Connect with Instagram",
+    "switch": "Replace the authorization method for this account? Conversations will stay in this workspace.",
+    "restart": "Restart Instagram authorization in Settings.",
+    "permissions": "Instagram permissions are unavailable. Check review status and grant messaging access.",
+    "identity": "We could not verify the account. Check the linked Page and selected Instagram professional account.",
+    "conflict": "Check account ownership. No existing connection was replaced.",
+    "professional": "Use an Instagram Business or Creator account.",
+    "subscription": "Subscription verification failed. Check messaging access before reconnecting.",
+    "success": "Instagram authorization verified."
+  },
   "smsFields": {
     "title": "SMS · Twilio",
     "sid": "Account SID",

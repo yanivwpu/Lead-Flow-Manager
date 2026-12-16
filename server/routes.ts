@@ -1,3 +1,5 @@
+import { registerDirectInstagram,checkDirectInstagram } from "./instagramDirect";
+import { instagramEnabled,matchesInstagram } from "./instagramDirectApi";
 import { registerSmsSetup,smsHealth } from "./smsSetup";
 import { readiness } from "@shared/communicationReadiness";
 import { channelActivity } from "./channelEvidence";
@@ -2893,7 +2895,7 @@ export async function registerRoutes(
 
         devLog(`[Meta Webhook] [Stage 3-IG] Entry id=${igEntry?.id ?? null}, ${igEvents.length} messaging event(s)`);
         for (const event of igEvents) {
-          if (event.message) {
+          if (event.message && !event.message.is_echo && event.message.mid) {
             const senderId = event.sender?.id;
             const messageText = event.message.text || '';
             const messageId = event.message.mid;
@@ -2918,12 +2920,17 @@ export async function registerRoutes(
 
               const matches = allSettings.filter(s => {
                 const config = s.config as any;
-                return !!recipientId && (config?.pageId === recipientId || config?.instagramAccountId === recipientId);
+                return !!recipientId && (config?.pageId === recipientId || config?.instagramAccountId === recipientId || config?.directId === recipientId);
               });
               if (matches.length > 1) return res.sendStatus(503);
               const matchSetting = matches[0] && reveal(matches[0]);
 
               if (matchSetting) {
+                const igConfig=matchSetting.config as any;
+                const direct=igConfig?.method==="instagram_login";
+                if(!matchSetting.isEnabled)continue;
+                if(direct && (!instagramEnabled()||matchedSecretSource!=="INSTAGRAM_APP_SECRET"||
+                  !matchesInstagram(igConfig,String(igEntry.id))))return res.sendStatus(403);
                 devLog(`[Meta Webhook] [Stage 3-IG] MATCHED channelSettings id=${matchSetting.id}, userId=${matchSetting.userId}`);
                 devLog(`[Inbound] [Stage 4-IG] Webhook received — channel: instagram, from: ${senderId}, messageId: ${messageId}`);
                 devLog(`[Inbound] [Stage 4-IG] Channel identified: instagram — userId: ${matchSetting.userId}, handing off to processIncomingMessage`);
@@ -2936,7 +2943,7 @@ export async function registerRoutes(
 
                 devLog(`[Inbound] [Stage 4-IG] content="${content.substring(0, 60)}", contentType=${contentType}, hasMedia=${!!attachmentMediaUrl}, attachmentType=${attachmentType}`);
 
-                const igAccessToken: string = (matchSetting.config as any)?.accessToken ?? '';
+                const igAccessToken: string = direct ? '' : igConfig?.accessToken ?? '';
                 const igProfile = igAccessToken
                   ? await fetchInstagramSenderProfile(senderId, igAccessToken)
                   : null;
@@ -5197,12 +5204,9 @@ export async function registerRoutes(
         return res.status(409).json({ code: "FACEBOOK_WORKSPACE_CONFLICT" });
       }
 
-      // Allow caller to supply Instagram Account ID manually (when auto-detection
-      // is not possible due to missing pages_read_engagement permission).
-      if (channel === "instagram" && typeof manualInstagramAccountId === "string" && !page.instagramAccountId) {
-        page.instagramAccountId = manualInstagramAccountId.trim();
+      if(channel==="instagram" && (!page.instagramAccountId||manualInstagramAccountId)){
+        return res.status(422).json({error:"Select a verified linked professional account."});
       }
-
       // Reject a known cross-workspace Instagram collision before calling Meta.
       // This leaves the other workspace and existing conversations untouched.
       if (channel === "instagram") {
@@ -5286,6 +5290,7 @@ export async function registerRoutes(
         channelConfig.metaAppId = process.env.META_APP_ID.trim();
       }
       if (channel === "instagram" && result.instagramAccountId) {
+        channelConfig.method="facebook_login";
         channelConfig.instagramAccountId = result.instagramAccountId;
         if (result.instagramUsername) channelConfig.instagramUsername = result.instagramUsername;
       }
@@ -5382,47 +5387,6 @@ export async function registerRoutes(
       }
       // #endregion
 
-      if (channel === "instagram") {
-        // Upsert integration record for credential storage (encrypted)
-        const integrationConfig: Record<string, string> = {
-          accessToken: page.accessToken,
-          pageId: page.id,
-          pageName: result.pageName || page.name,
-          webhookVerifyToken: verifyTokenRaw,
-        };
-        if (process.env.META_APP_ID?.trim()) {
-          integrationConfig.metaAppId = process.env.META_APP_ID.trim();
-        }
-        if (result.instagramAccountId) {
-          integrationConfig.instagramId = result.instagramAccountId;
-          if (result.instagramUsername) integrationConfig.instagramUsername = result.instagramUsername;
-        }
-
-        const existingIntegrations = await storage.getIntegrationsByType(
-          "meta_instagram"
-        );
-        const existing = existingIntegrations.find((i: any) => i.userId === req.user!.id);
-        const integrationType = "meta_instagram";
-        const encryptedConfig = encryptIntegrationConfig(integrationConfig);
-
-        if (existing) {
-          console.log(`[MetaOAuth] Step 5b: DB updateIntegration existing id=${existing.id} type=${integrationType}`);
-          await storage.updateIntegration(existing.id, { config: encryptedConfig, isActive: true });
-          console.log(`[MetaOAuth] Step 5b: updateIntegration OK`);
-        } else {
-          const integrationName = `Instagram — ${result.instagramUsername || result.pageName}`;
-          console.log(`[MetaOAuth] Step 5b: DB createIntegration type=${integrationType} name="${integrationName}"`);
-          await storage.createIntegration({
-            userId: req.user.id,
-            type: integrationType,
-            name: integrationName,
-            config: encryptedConfig,
-            isActive: true,
-          });
-          console.log(`[MetaOAuth] Step 5b: createIntegration OK`);
-        }
-
-      }
       if (await reloadMetaSession(req) &&
           !metaOAuthSelectionStatus(req.session.metaOAuthPending, attemptId, req.user.id)) {
         delete req.session.metaOAuthPending;
@@ -6112,7 +6076,7 @@ export async function registerRoutes(
 
       const REQUIRED_SCOPES: Record<string, string[]> = {
         facebook:  ['pages_messaging', 'pages_manage_metadata'],
-        instagram: ['instagram_manage_messages', 'pages_messaging'],
+        instagram: ['instagram_manage_messages','instagram_basic','pages_manage_metadata','pages_read_engagement'],
       };
 
       const result: any[] = [];
@@ -6159,7 +6123,12 @@ export async function registerRoutes(
         }
 
         // ── Meta channels (Facebook / Instagram) ──────────────────────────────
-        if ((s.channel === "facebook" || s.channel === "instagram") && cfg?.pageId && cfg?.accessToken) {
+        if(s.channel==="instagram"&&cfg?.method==="instagram_login"){
+          const status=await checkDirectInstagram(cfg);
+          entry.conflict=status==="account_conflict";
+          entry.healthy=status==="temporarily_unavailable"?null:status==="connected";
+          entry.checks.tokenValid=entry.checks.subscriptionOk=entry.healthy;
+        } else if ((s.channel === "facebook" || s.channel === "instagram") && cfg?.pageId && cfg?.accessToken) {
           const { pageId, accessToken } = cfg as { pageId: string; accessToken: string };
           const tokenSource = "channel_settings.page_access_token";
 
@@ -6642,7 +6611,7 @@ export async function registerRoutes(
         const cfg = settings.find(row => row.channel === entry.channel)?.config as any;
         entry.pending = attempt?.userId === owner && attempt?.channel === entry.channel && attempt.expiresAt > Date.now();
         if (entry.isConnected && entry.channel === "instagram" && cfg) {
-          entry.conflict = await (await import("./instagramWorkspaceOwnership")).instagramHasWorkspaceConflict(owner,cfg);
+          entry.conflict ||= await (await import("./instagramWorkspaceOwnership")).instagramHasWorkspaceConflict(owner,cfg);
         }
         if (entry.isConnected && entry.channel === "facebook" && cfg?.pageId)
           entry.conflict = await storage.facebookPageConnectedElsewhere(owner,cfg.pageId);
@@ -6668,6 +6637,7 @@ export async function registerRoutes(
   app.get("/api/channel-health", inboxContentReadLimiter, inboxChannelHealthHandler);
   app.get("/api/inbox/channel-health", inboxContentReadLimiter, requireInboxWorkspace, inboxChannelHealthHandler);
 
+  registerDirectInstagram(app);
   registerSmsSetup(app);
   // ─── Telegram Connect ─────────────────────────────────────────────────────
   // Validates a bot token via Telegram's getMe API, auto-sets the webhook,

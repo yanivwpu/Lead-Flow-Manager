@@ -48,6 +48,7 @@ export async function runMetaWebhookHealthCheck(): Promise<{ checked: number; re
 
     for (const setting of metaSettings) {
       const cfg = reveal(setting).config as any;
+      if(cfg?.method==="instagram_login")continue;
       const pageId: string | undefined = cfg?.pageId;
       const accessToken: string | undefined = cfg?.accessToken;
 
@@ -322,6 +323,10 @@ async function scheduleWhatsAppHealthScan() {
   whatsappHealthScanRunning = true;
   try {
     await runScheduledWork("whatsapp-account-health", runWhatsAppAccountHealthCheck);
+    if(process.env.INSTAGRAM_DIRECT_LOGIN_ENABLED==="true"){
+      const {refreshDueInstagram}=await import("./instagramDirect");
+      await runScheduledWork("instagram-token-refresh",refreshDueInstagram);
+    }
   } catch {
     console.error("[WhatsApp Health] Scheduled check failed");
   } finally {
