@@ -31,6 +31,14 @@ export function createAiCostLedger(database: Database) {
               AND status <> 'blocked' LIMIT 1`);
           if (duplicate.rows.length) blocked = "duplicate_turn";
         }
+        if (!blocked) {
+          const burst = await tx.execute(sql`
+            SELECT count(*) AS platform,
+              count(*) FILTER (WHERE workspace_id IS NOT DISTINCT FROM ${workspace}) AS workspace
+            FROM ai_cost_attempts WHERE status <> 'blocked' AND created_at >= now() - interval '5 minutes'`);
+          if (Number(burst.rows[0].platform) >= controls.paidFiveMinutePlatform) blocked = "paid_platform_rate";
+          else if (Number(burst.rows[0].workspace) >= controls.paidFiveMinuteWorkspace) blocked = "paid_workspace_rate";
+        }
         if (!blocked && attempt.mode === "unattended") {
           const burst = await tx.execute(sql`
             SELECT count(*) FILTER (WHERE created_at >= now() - interval '1 hour') AS hourly,

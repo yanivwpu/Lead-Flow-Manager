@@ -14,6 +14,8 @@
     "backgroundPaused": "Pause background AI",
     "enforceFinancialLimits": "Enforce financial limits",
     "shadowHelp": "Keep financial enforcement off until the budgets are approved. Shadow mode records limits that would have blocked a call.",
+    "paidFiveMinuteWorkspace": "Paid calls per workspace per five minutes",
+    "paidFiveMinutePlatform": "Paid calls across the platform per five minutes",
     "unattendedHourlyWorkspace": "Hourly unattended limit per workspace",
     "unattendedDailyConversation": "Daily unattended limit per conversation",
     "platform": "Platform",

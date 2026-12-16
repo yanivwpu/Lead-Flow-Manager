@@ -14,6 +14,8 @@
     "backgroundPaused": "השהיית AI ברקע",
     "enforceFinancialLimits": "אכיפת מגבלות תקציב",
     "shadowHelp": "יש להשאיר את האכיפה כבויה עד לאישור התקציבים. מצב מעקב מתעד קריאות שהיו נחסמות.",
+    "paidFiveMinuteWorkspace": "קריאות בתשלום לכל סביבת עבודה בחמש דקות",
+    "paidFiveMinutePlatform": "קריאות בתשלום בכל הפלטפורמה בחמש דקות",
     "unattendedHourlyWorkspace": "מגבלה שעתית ל־AI ללא השגחה בסביבת עבודה",
     "unattendedDailyConversation": "מגבלה יומית ל־AI ללא השגחה בשיחה",
     "platform": "פלטפורמה",

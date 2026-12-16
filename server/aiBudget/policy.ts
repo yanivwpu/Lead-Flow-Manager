@@ -13,6 +13,8 @@ export const aiSettingsSchema = z.object({
   platform: aiLimitsSchema.default({}),
   workspace: aiLimitsSchema.default({}),
   conversation: aiLimitsSchema.default({}),
+  paidFiveMinuteWorkspace: z.number().int().min(1).max(100_000).default(200),
+  paidFiveMinutePlatform: z.number().int().min(1).max(1_000_000).default(2_000),
   unattendedHourlyWorkspace: z.number().int().min(1).max(100_000).default(600),
   unattendedDailyConversation: z.number().int().min(1).max(10_000).default(40),
   workspaceOverrides: z.record(z.string().uuid(), aiLimitsSchema).default({}),

@@ -110,3 +110,19 @@ test("actual provider request opts out of storage, represents one attempt, and r
     else process.env.AI_INTEGRATIONS_OPENAI_API_KEY = previousKey;
   }
 });
+
+test("new visitor sessions and IP addresses still share a widget cap", async () => {
+  const { consumeWebchatRateLimits } = await import("../server/webchatAccess");
+  const previousRedis = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  try {
+    const allowed = await Promise.all(Array.from({length: 121}, (_, i) => consumeWebchatRateLimits({
+      req: { ip: `198.51.100.${i + 1}` } as import("express").Request,
+      widgetPublicId: "fixture-widget",
+      visitorId: `synthetic-${i}`,
+    })));
+    assert.equal(allowed.filter(Boolean).length, 120);
+  } finally {
+    if (previousRedis !== undefined) process.env.REDIS_URL = previousRedis;
+  }
+});

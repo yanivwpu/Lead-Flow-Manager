@@ -14,6 +14,8 @@
     "backgroundPaused": "Pausar IA en segundo plano",
     "enforceFinancialLimits": "Aplicar límites financieros",
     "shadowHelp": "Mantén desactivada la aplicación de límites hasta que se aprueben los presupuestos. El modo de observación registra qué llamadas se habrían bloqueado.",
+    "paidFiveMinuteWorkspace": "Llamadas de pago por espacio cada cinco minutos",
+    "paidFiveMinutePlatform": "Llamadas de pago en toda la plataforma cada cinco minutos",
     "unattendedHourlyWorkspace": "Límite por hora de IA desatendida por espacio",
     "unattendedDailyConversation": "Límite diario de IA desatendida por conversación",
     "platform": "Plataforma",

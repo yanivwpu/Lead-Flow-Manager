@@ -10,6 +10,7 @@ type Settings = {
   enforceFinancialLimits: boolean; paused: boolean; unattendedPaused: boolean; backgroundPaused: boolean;
   platform: Limits; workspace: Limits; conversation: Limits;
   workspaceOverrides: Record<string, Limits>;
+  paidFiveMinuteWorkspace: number; paidFiveMinutePlatform: number;
   unattendedHourlyWorkspace: number; unattendedDailyConversation: number;
 };
 type Data = {
@@ -42,6 +43,8 @@ export function AdminAiCostTab() {
     unattendedPaused: t("adminAiCost.unattendedPaused"),
     backgroundPaused: t("adminAiCost.backgroundPaused"),
     enforceFinancialLimits: t("adminAiCost.enforceFinancialLimits"),
+    paidFiveMinuteWorkspace: t("adminAiCost.paidFiveMinuteWorkspace"),
+    paidFiveMinutePlatform: t("adminAiCost.paidFiveMinutePlatform"),
     unattendedHourlyWorkspace: t("adminAiCost.unattendedHourlyWorkspace"),
     unattendedDailyConversation: t("adminAiCost.unattendedDailyConversation"),
     platform: t("adminAiCost.platform"),
@@ -100,7 +103,7 @@ export function AdminAiCostTab() {
             {labels[key]}
           </label>)}
         <p className="text-sm text-muted-foreground">{t("adminAiCost.shadowHelp")}</p>
-        {(["unattendedHourlyWorkspace","unattendedDailyConversation"] as const).map(key =>
+        {(["paidFiveMinuteWorkspace","paidFiveMinutePlatform","unattendedHourlyWorkspace","unattendedDailyConversation"] as const).map(key =>
           <label key={key} className="block text-sm">
             {labels[key]}
             <Input type="number" min="1" required value={settings[key]}
