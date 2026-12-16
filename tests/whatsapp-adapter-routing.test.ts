@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { prepareDbTestEnvironment, teardownTestUser } from "./helpers/dbTestGuard.js";
 
 prepareDbTestEnvironment("whatsapp-adapter-routing.test.ts");
@@ -5,6 +6,8 @@ prepareDbTestEnvironment("whatsapp-adapter-routing.test.ts");
 const { storage } = await import("../server/storage");
 
 const TEST_REPORT: { test: string; status: "PASS" | "FAIL"; details: string }[] = [];
+const phoneId = "18" + randomInt(10_000_000_000, 99_999_999_999);
+const twilioSender = "+1555" + randomInt(1000000,9999999);
 let testUserId: string;
 let testContactId: string;
 let testConversationId: string;
@@ -45,7 +48,7 @@ function mockFetch(url: string | URL | Request, init?: RequestInit): Promise<Res
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
   }
 
-  return originalFetch(url, init);
+  throw new Error("Unexpected provider request in synthetic test");
 }
 
 function resetMocks() {
@@ -82,8 +85,10 @@ async function setupTestData() {
   await storage.updateUser(testUserId, {
     metaConnected: true,
     metaAccessToken: "mock_meta_token",
-    metaPhoneNumberId: "1234567890",
-    metaBusinessAccountId: "9876543210",
+    metaPhoneNumberId: phoneId,
+    metaBusinessAccountId: "18765432101234",
+    metaWebhookSubscribed: true,
+    metaIntegrationStatus: "connected",
     whatsappProvider: "meta",
   });
 
@@ -126,7 +131,7 @@ async function test1_MetaProviderRouting() {
   });
   global.fetch = originalFetch;
 
-  if (metaCalled && !twilioCalled) {
+  if (metaCalled && !twilioCalled && result.success && metaCallArgs.url.endsWith("/"+phoneId+"/messages")) {
     addResult("TEST 1: Meta provider routes to Meta API only", "PASS",
       `Meta API called: ${metaCalled}, Twilio API called: ${twilioCalled}, Result: ${JSON.stringify({ success: result.success, channel: result.channel })}`);
   } else {
@@ -145,15 +150,15 @@ async function test2_TwilioProviderRouting() {
     twilioConnected: true,
     twilioAccountSid: "AC_mock_sid",
     twilioAuthToken: "mock_auth_token",
-    twilioWhatsappNumber: "+15559999999",
+    twilioWhatsappNumber: twilioSender,
   });
 
-  const user = await storage.getUser(testUserId);
-  const provider = user?.whatsappProvider || "twilio";
+  const user = await storage.getUserForSession(testUserId);
+  const provider = user?.whatsappProvider;
   const twilioPath = provider === "twilio";
   const metaPath = provider === "meta" && !!user?.metaConnected;
 
-  if (twilioPath && !metaPath) {
+  if (twilioPath && !metaPath && user?.twilioConnected && (await (await import("../server/whatsappService")).getWhatsAppAvailability(testUserId)).provider === "twilio") {
     addResult("TEST 2: Twilio provider routes to Twilio only", "PASS",
       `Provider: ${provider}, metaConnected: ${user?.metaConnected}, twilioConnected: ${user?.twilioConnected}. Twilio path: true, Meta path: false`);
   } else {
@@ -167,10 +172,10 @@ async function test3_ProviderSwitch() {
   resetMocks();
 
   await storage.updateUser(testUserId, { whatsappProvider: "twilio", twilioConnected: true, metaConnected: true });
-  const before = (await storage.getUser(testUserId))?.whatsappProvider;
+  const before = (await storage.getUserForSession(testUserId))?.whatsappProvider;
 
   await storage.updateUser(testUserId, { whatsappProvider: "meta" });
-  const after = (await storage.getUser(testUserId))?.whatsappProvider;
+  const after = (await storage.getUserForSession(testUserId))?.whatsappProvider;
 
   global.fetch = mockFetch as any;
   const { channelService } = await import("../server/channelService");
@@ -209,7 +214,7 @@ async function test4_MediaMessageRouting() {
     addResult("TEST 4: Media message routes via Meta with correct payload", "PASS",
       `Meta: ${metaCalled}, type: ${metaCallArgs?.body?.type}, link: ${metaCallArgs?.body?.image?.link}`);
   } else {
-    addResult("TEST 4: Media message routes via Meta with correct payload", metaCalled && !twilioCalled ? "PASS" : "FAIL",
+    addResult("TEST 4: Media message routes via Meta with correct payload", "FAIL",
       `Meta: ${metaCalled}, Twilio: ${twilioCalled}, payload: ${JSON.stringify(metaCallArgs?.body || {})}`);
   }
 }
@@ -221,6 +226,15 @@ async function test5_UIAvailability() {
   const adapter = (channelService as any).adapters.get("whatsapp");
 
   await storage.updateUser(testUserId, { whatsappProvider: "meta", metaConnected: true });
+  const other = await storage.createUser({email:crypto.randomUUID()+"@example.test",password:"fixture",name:"Other"});
+  try {
+    const foreign = await storage.createContact({userId:other.id,name:"Other",phone:"+15551234568",primaryChannel:"whatsapp"});
+    resetMocks();
+    const result = await adapter.send({conversationId:testConversationId, contactId:foreign.id,content:"must never dispatch"});
+    addResult("Foreign recipient rejected", result.success === false && result.error === "Contact phone number not found" && !metaCalled && !twilioCalled ? "PASS":"FAIL","No provider dispatch allowed");
+  } finally {
+    await teardownTestUser(other.id, "whatsapp-adapter-routing.test.ts");
+  }
   const metaAvail = await adapter.isAvailable(testUserId);
 
   await storage.updateUser(testUserId, { whatsappProvider: "meta", metaConnected: false });
@@ -246,13 +260,17 @@ async function test6_MetaFailureNoFallback() {
   await storage.updateUser(testUserId, {
     whatsappProvider: "meta", metaConnected: true,
     twilioConnected: true, twilioAccountSid: "AC_mock_sid",
-    twilioAuthToken: "mock_auth_token", twilioWhatsappNumber: "+15559999999",
+    twilioAuthToken: "mock_auth_token", twilioWhatsappNumber: twilioSender,
   });
 
   global.fetch = mockFetch as any;
   const { channelService } = await import("../server/channelService");
   const result = await channelService.sendMessage({
     userId: testUserId, contactId: testContactId, content: "Should fail on Meta",
+  }).catch((err: unknown) => {
+    if (err instanceof Error && "code" in err && err.code === "delivery_unknown")
+      return { success: false, error: err.code };
+    throw err;
   });
   global.fetch = originalFetch;
 
@@ -285,18 +303,11 @@ async function test7_RoutingLogs() {
   global.fetch = originalFetch;
   console.log = origLog;
 
-  const hasRouting = logs.some(l => l.includes("[WhatsAppAdapter] Routing decision:"));
-  const hasDispatch = logs.some(l => l.includes("[WhatsAppAdapter] Dispatching via"));
-  const routingLog = logs.find(l => l.includes("[WhatsAppAdapter] Routing decision:")) || "";
-  const dispatchLog = logs.find(l => l.includes("[WhatsAppAdapter] Dispatching via")) || "";
-
-  if (hasRouting && hasDispatch) {
-    addResult("TEST 7: Routing logs are emitted", "PASS",
-      `Routing: "${routingLog}" | Dispatch: "${dispatchLog}"`);
-  } else {
-    addResult("TEST 7: Routing logs are emitted", "FAIL",
-      `Routing present: ${hasRouting}, Dispatch present: ${hasDispatch}`);
-  }
+  const hasRouting = logs.some(l => l.includes("resolvedChannel=whatsapp"));
+  const hasDispatch = logs.some(l => l.includes("[WhatsAppAdapter] Text sent OK") && l.includes("provider=meta"));
+  const leaked = logs.some(l => /15551234567|mock_meta_token|mock_auth_token/.test(l));
+  addResult("TEST 7: Redacted routing and dispatch", hasRouting && hasDispatch && !leaked && metaCalled && !twilioCalled ? "PASS" : "FAIL",
+    `routing=${hasRouting} dispatch=${hasDispatch} leaked=${leaked}`);
 }
 
 async function test8_OldConversationRouting() {
@@ -350,28 +361,19 @@ async function test9_IncomingPathAnalysis() {
   const twilioIncomingEndpoint = routesContent.includes('app.post("/api/webhook/twilio/incoming"');
   const twilioStatusEndpoint = routesContent.includes('app.post("/api/webhook/twilio/status"');
 
-  const metaIncomingUsesMeta = routesContent.includes("sendMetaWhatsAppMessage(user.id, incomingMessage.from");
-  const twilioIncomingUsesTwilio = routesContent.includes("sendUserWhatsAppMessage(userId, chat.whatsappPhone!");
-
-  const metaStatusHandler = routesContent.includes("parseMetaStatusWebhook(req.body)");
-  const twilioStatusHandler = routesContent.includes("parseStatusWebhook(req.body)");
-
-  const metaInboxQueue = routesContent.includes("addInboxJob") && routesContent.includes('channel: \'whatsapp\'');
-  const twilioInboxQueue = routesContent.includes("addInboxJob") && routesContent.includes("isWhatsApp ? 'whatsapp' : 'sms'");
-
-  const details: string[] = [];
-  details.push(`Separate webhook endpoints: Meta=${metaWebhookEndpoint}, Twilio-In=${twilioIncomingEndpoint}, Twilio-Status=${twilioStatusEndpoint}`);
-  details.push(`Meta incoming auto-reply uses sendMetaWhatsAppMessage: ${metaIncomingUsesMeta}`);
-  details.push(`Twilio incoming auto-reply uses sendUserWhatsAppMessage: ${twilioIncomingUsesTwilio}`);
-  details.push(`Meta status parsed by parseMetaStatusWebhook: ${metaStatusHandler}`);
-  details.push(`Twilio status parsed by parseStatusWebhook: ${twilioStatusHandler}`);
-  details.push(`Both paths queue to unified inbox: Meta=${metaInboxQueue}, Twilio=${twilioInboxQueue}`);
-
-  const allCorrect = metaWebhookEndpoint && twilioIncomingEndpoint && twilioStatusEndpoint &&
-    metaIncomingUsesMeta && twilioIncomingUsesTwilio && metaStatusHandler && twilioStatusHandler;
-
-  addResult("TEST 9: Incoming replies & status updates use separate provider-specific paths", allCorrect ? "PASS" : "FAIL",
-    details.join(" | "));
+  const provider = fs.readFileSync("server/whatsappService.ts", "utf-8");
+  const twilio = routesContent.slice(routesContent.indexOf('app.post("/api/webhook/twilio/incoming"'), routesContent.indexOf('app.post("/api/webhook/twilio/status"'));
+  const status = routesContent.slice(routesContent.indexOf('app.post("/api/webhook/twilio/status"'), routesContent.indexOf('app.post("/api/webhook/twilio/status"') + 4000);
+  const checks = [
+    metaWebhookEndpoint, twilioIncomingEndpoint, twilioStatusEndpoint,
+    provider.includes("await sendMetaWhatsAppMessage(userId, to, text)"),
+    provider.includes("await sendUserWhatsAppMessage(userId, to, text, fromNumber)"),
+    routesContent.includes("parseMetaStatusWebhook(req.body)"),
+    /metaCs\.processIncomingMessage\(\{\s*userId: user.id,\s*channel: 'whatsapp'/.test(routesContent),
+    /authenticatedTwilio[\s\S]*cs\.processIncomingMessage[\s\S]*channelAccountId: matchedPhone/.test(twilio),
+    /authenticatedTwilio[\s\S]*receipt\(MessageStatus\)[\s\S]*eq\(receiptMessages.userId, owner\)[\s\S]*eq\(receiptThreads.userId, owner\)/.test(status),
+  ];
+  addResult("TEST 9: Separate authenticated webhook and receipt paths", checks.every(Boolean) ? "PASS" : "FAIL", JSON.stringify(checks));
 }
 
 async function runAllTests() {
@@ -437,12 +439,13 @@ async function runAllTests() {
     console.log("  → For production confidence, a Meta test phone number or Twilio test");
     console.log("    credentials should be used in a staging environment\n");
 
-    if (failed > 0) process.exit(1);
+    if (failed > 0) process.exitCode = 1;
   } catch (error) {
     console.error("Test suite error:", error);
-    process.exit(1);
+    process.exitCode = 1;
   } finally {
-    await teardownTestUser(testUserId, "whatsapp-adapter-routing.test.ts");
+    global.fetch = originalFetch;
+    if (testUserId) await teardownTestUser(testUserId, "whatsapp-adapter-routing.test.ts");
   }
 }
 
