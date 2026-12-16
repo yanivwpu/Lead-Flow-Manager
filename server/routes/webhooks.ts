@@ -1,3 +1,4 @@
+import { authenticatedTwilio } from "../userTwilio";
 import { randomUUID } from "node:crypto";
 import { requireInboundPersistence } from '../inboundAcknowledgment';
 import type { Express } from "express";
@@ -783,14 +784,8 @@ export function registerWebhookRoutes(app: Express): void {
       const isWhatsApp = req.body.From?.startsWith("whatsapp:");
       const channel = isWhatsApp ? 'whatsapp' : 'sms';
 
-      console.log(`[Inbound] Webhook received — channel: ${channel}, from: ${parsed.from}, messageSid: ${parsed.messageSid}`);
-
-      const twilioMatch = await findUserByTwilioCredentials(parsed.accountSid, parsed.to);
-      if (!twilioMatch) {
-        console.warn(`[Inbound] No user matched — accountSid: ${parsed.accountSid}, to: ${parsed.to}`);
-        return res.status(200).send("");
-      }
-
+      const twilioMatch = await findUserByTwilioCredentials(parsed.accountSid, parsed.to, !isWhatsApp);
+      if (!twilioMatch || !authenticatedTwilio(req, twilioMatch.user)) return res.status(403).send("");
       const { user, matchedPhone } = twilioMatch;
       const normalizedFrom = parsed.from.replace(/^\+/, "");
       console.log(`[Inbound] Channel identified: ${channel} — userId: ${user.id}, from: ${normalizedFrom}, to: ${matchedPhone}`);

@@ -1,3 +1,5 @@
+import { validTwilioForm } from "./deliveryPolicy";
+import { getAppOrigin } from "./urlOrigins";
 import { runTrackedWork, runtimeDrain } from './runtimeDrain';
 import { withGlobalDncPhoneBoundary } from "./marketingCompliance/store";
 import twilio from "twilio";
@@ -82,6 +84,7 @@ export async function sendUserWhatsAppMessage(
   }
 
   const result = await withGlobalDncPhoneBoundary(userId, toPhone, () => client.messages.create({
+    statusCallback: getAppOrigin() + "/api/webhook/twilio/status",
     from: `whatsapp:${actualFrom}`,
     to: `whatsapp:${toPhone}`,
     body: message,
@@ -109,6 +112,7 @@ export async function sendUserWhatsAppMedia(
   }
 
   const messageOptions: any = {
+    statusCallback: getAppOrigin() + "/api/webhook/twilio/status",
     from: `whatsapp:${actualFrom}`,
     to: `whatsapp:${toPhone}`,
     mediaUrl: [mediaUrl],
@@ -304,37 +308,22 @@ export function parseStatusWebhook(body: any) {
 
 export async function findUserByTwilioCredentials(
   accountSid: string,
-  twilioPhone: string
+  twilioPhone: string, sms = false
 ): Promise<{ user: User; matchedPhone: string } | undefined> {
   const normalizedPhone = twilioPhone.replace(/[^\d+]/g, "");
 
-  // 1. Check primary number in users table
-  const primaryResult = await db.select().from(users).where(
-    and(
-      eq(users.twilioAccountSid, accountSid),
-      eq(users.twilioWhatsappNumber, normalizedPhone)
-    )
-  );
-  if (primaryResult[0]) {
-    return { user: primaryResult[0], matchedPhone: normalizedPhone };
-  }
+  if (!accountSid || !normalizedPhone) return undefined;
+  const candidates = await db.select().from(users).where(and(eq(users.twilioConnected, true), eq(users.twilioAccountSid, accountSid)));
+  const secondary = await db.select().from(registeredPhones).where(eq(registeredPhones.phoneNumber, normalizedPhone));
+  const owners = candidates.filter(u => u.twilioWhatsappNumber === normalizedPhone || secondary.some(p => p.userId === u.id));
+  if(sms)return (await import("./smsRouting")).smsRoute(accountSid,normalizedPhone,owners);
+  return owners.length === 1 ? {user: owners[0], matchedPhone: normalizedPhone} : undefined;
+}
 
-  // 2. Check registeredPhones table (secondary numbers)
-  const phoneRow = await db.select().from(registeredPhones)
-    .where(eq(registeredPhones.phoneNumber, normalizedPhone));
-  if (!phoneRow[0]) return undefined;
-
-  // Verify the accountSid belongs to the user who owns this registered phone
-  const userRow = await db.select().from(users).where(
-    and(
-      eq(users.id, phoneRow[0].userId),
-      eq(users.twilioAccountSid, accountSid)
-    )
-  );
-  if (!userRow[0]) return undefined;
-
-  console.log(`[TwilioRouter] Matched secondary number ${normalizedPhone} → userId: ${userRow[0].id}`);
-  return { user: userRow[0], matchedPhone: normalizedPhone };
+export function authenticatedTwilio(req: import("express").Request, user: User) {
+  if (!user.twilioAuthToken || !user.twilioConnected || !req.body.MessageSid || req.body.AccountSid !== user.twilioAccountSid) return false;
+  const token = decryptCredential(user.twilioAuthToken);
+  return validTwilioForm(getAppOrigin(), req.originalUrl, req.body, req.get("x-twilio-signature") || "", token);
 }
 
 /**

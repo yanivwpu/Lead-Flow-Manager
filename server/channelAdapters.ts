@@ -4,6 +4,7 @@ import { getMetaGraphApiBase } from "./metaGraphVersion";
 import { MetaWhatsAppTextSendError } from "./userMeta";
 import { AmbiguousProviderDeliveryError, MarketingSuppressionError, withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
 import type { Contact } from "@shared/schema";
+import { getAppOrigin } from "./urlOrigins";
 import { storage } from "./storage";
 import { channelService, ChannelAdapter } from "./channelService";
 import {
@@ -319,6 +320,7 @@ class SMSAdapter implements ChannelAdapter {
       const phone = contact.phone.startsWith("+") ? contact.phone : `+${contact.phone}`;
 
       const messageOptions: any = {
+        statusCallback: getAppOrigin() + "/api/webhook/twilio/status",
         from: fromNumber,
         to: phone,
         body: params.content,

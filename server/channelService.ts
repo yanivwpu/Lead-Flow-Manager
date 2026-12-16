@@ -904,7 +904,7 @@ class ChannelService {
       };
     }
 
-    if (pinChannelNoFallback) {
+    {
       const rawErr = sendResult.error || "";
       const displayErr =
         targetChannel === "webchat"
@@ -935,100 +935,6 @@ class ChannelService {
       };
     }
 
-    const fallbackChannels = await this.getFallbackChannels(userId);
-    for (const fallbackChannel of fallbackChannels) {
-      if (fallbackChannel === targetChannel) continue;
-      if (!this.contactHasIdentifiersForChannel(contact, fallbackChannel)) continue;
-
-      let fallbackConv = await storage.getConversationByContactAndChannel(contactId, fallbackChannel);
-      if (!fallbackConv) {
-        fallbackConv = await storage.createConversation({
-          userId,
-          contactId,
-          channel: fallbackChannel,
-          status: 'open',
-        });
-        await subscriptionService.incrementConversationUsage(userId);
-      }
-
-      const fallbackResult = await this.dispatchMessage(userId, fallbackChannel, {
-        contactId,
-        conversationId: fallbackConv.id,
-        content,
-        contentType,
-        mediaUrl,
-        mediaFilename,
-      });
-
-      if (fallbackResult.success) {
-        console.log(
-          `[sendMessage] success contactId=${contactId} finalChannel=${fallbackChannel} messageId=${message.id} (fallback from ${targetChannel})`
-        );
-        await storage.updateMessage(message.id, {
-          status: 'sent',
-          externalMessageId: fallbackResult.externalMessageId,
-          sentAt: new Date(),
-          sentViaFallback: true,
-          fallbackChannel: fallbackChannel,
-        });
-
-        await storage.updateConversation(fallbackConv.id, {
-          lastMessageAt: new Date(),
-          lastMessagePreview: content.substring(0, 100),
-          lastMessageDirection: 'outbound',
-        });
-
-        await this.logActivity(userId, contactId, fallbackConv.id, 'channel_switch', {
-          from: targetChannel,
-          to: fallbackChannel,
-          reason: 'delivery_fallback',
-        });
-
-        await this.resolveHandoffIfActive(userId, contactId, fallbackConv.id, "agent_outbound_message");
-
-        void import("./automationNoReply").then(({ scheduleNoReplyJobsAfterTeamOutbound }) =>
-          scheduleNoReplyJobsAfterTeamOutbound({
-            userId,
-            contactId,
-            conversationId: fallbackConv.id,
-            channel: fallbackChannel,
-          }).catch(() => {})
-        );
-
-        return {
-          success: true,
-          messageId: message.id,
-          channel: fallbackChannel,
-          externalMessageId: fallbackResult.externalMessageId,
-          fallbackUsed: true,
-        };
-      }
-    }
-
-    await storage.updateMessage(message.id, {
-      status: "failed",
-      errorMessage: coerceReplyWindowErrorToUserMessage(
-        targetChannel,
-        sendResult.error || "Message delivery failed"
-      ),
-      ...(sendResult.error &&
-      (isMetaReplyWindowExpiredError(sendResult.error) ||
-        errorLooksLikeReplyWindowOrTemplateBlock(sendResult.error))
-        ? { errorCode: "meta_reply_window" as const }
-        : {}),
-    });
-
-    console.warn(
-      `[sendMessage] failed contactId=${contactId} finalChannel=${targetChannel} error=${sendResult.error || "unknown"}`
-    );
-
-    return {
-      success: false,
-      messageId: message.id,
-      channel: targetChannel,
-      error: coerceReplyWindowErrorToUserMessage(targetChannel, sendResult.error || "Message delivery failed"),
-    };
-
  });
 }
 
@@ -1058,8 +964,8 @@ class ChannelService {
     }
 
     return {
-      success: true,
-      externalMessageId: `sim_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      success: false,
+      error: "This integration does not deliver messages. Choose a connected messaging channel.",
     };
   }
 
