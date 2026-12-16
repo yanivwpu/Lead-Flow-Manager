@@ -61,8 +61,21 @@ export function isEncrypted(text: string): boolean {
   return parts.length === 3 && parts[0].length === 32;
 }
 
+// The authentication projection deliberately excludes provider configuration.
+export async function readTwilioProvider(userId: string) {
+  const [row] = await db.select({
+    twilioAccountSid: users.twilioAccountSid,
+    twilioAuthToken: users.twilioAuthToken,
+    twilioWhatsappNumber: users.twilioWhatsappNumber,
+    twilioConnected: users.twilioConnected,
+    metaConnected: users.metaConnected,
+    whatsappProvider: users.whatsappProvider,
+  }).from(users).where(eq(users.id, userId));
+  return row;
+}
+
 export async function getUserTwilioClient(userId: string): Promise<ReturnType<typeof twilio> | null> {
-  const user = await storage.getUser(userId);
+  const user = await readTwilioProvider(userId);
   if (!user || !user.twilioAccountSid || !user.twilioAuthToken || !user.twilioConnected) {
     return null;
   }
@@ -75,7 +88,7 @@ export async function getUserTwilioClient(userId: string): Promise<ReturnType<ty
 }
 
 export async function getUserTwilioNumber(userId: string): Promise<string | null> {
-  const user = await storage.getUser(userId);
+  const user = await readTwilioProvider(userId);
   if (!user || !user.twilioWhatsappNumber || !user.twilioConnected) {
     return null;
   }
@@ -258,7 +271,7 @@ export async function connectUserTwilio(
 }
 
 export async function disconnectUserTwilio(userId: string): Promise<void> {
-  const user = await storage.getUser(userId);
+  const user = await readTwilioProvider(userId);
   
   console.log('[disconnectUserTwilio] Starting disconnect for user:', userId, {
     currentProvider: user?.whatsappProvider,
