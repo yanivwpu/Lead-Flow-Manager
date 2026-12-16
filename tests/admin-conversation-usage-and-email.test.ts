@@ -78,9 +78,12 @@ run("B: increment only after a successful new conversation create", () => {
   assert.ok(createAt >= 0 && incrementAt > createAt, "templates: create then increment");
 
   const channel = read("server/channelService.ts");
-  const inbound = sliceBetween(channel, "let isNewConversation = false;", "Existing conversation found");
-  assert.match(inbound, /createConversation/);
-  assert.match(inbound, /incrementConversationUsage/);
+  const inbound = sliceBetween(channel, "let isNewConversation =", "let persisted:");
+  assert.match(inbound, /agentPageForm\?\.conversationCreated \?\? false/);
+  assert.match(inbound, /if \(!conversation\)[\s\S]*await storage\.createConversation[\s\S]*isNewConversation = true;[\s\S]*Existing conversation found/);
+  const charge = "if (isNewConversation) await subscriptionService.incrementConversationUsage(userId)";
+  assert.ok(inbound.indexOf(charge) > inbound.indexOf("Existing conversation found"));
+  assert.equal(inbound.match(/incrementConversationUsage/g)?.length, 1);
   const outbound = sliceBetween(channel, "let conversation = await storage.getConversationByContactAndChannel", "enforceWhatsAppCustomerServiceWindow");
   const outCreate = outbound.indexOf("createConversation");
   const outInc = outbound.indexOf("incrementConversationUsage");
@@ -99,7 +102,14 @@ run("B: increment only after a successful new conversation create", () => {
     createChatRoute.indexOf("storage.createChat") < createChatRoute.indexOf("incrementConversationUsage"),
     "legacy /api/chats: create then increment",
   );
-  assert.doesNotMatch(createChatRoute, /checkAndDecrementConversation/);
+  // Despite its historical name this is a read-only preflight. Keep the
+  // quota gate before create and the sole usage charge after success.
+  const preflight = sliceBetween(read("server/subscriptionService.ts"),
+    "async checkAndDecrementConversation(", "async createCheckoutSession(");
+  assert.match(preflight, /if \(limits\.isAtLimit\)[\s\S]*allowed: false/);
+  assert.doesNotMatch(preflight, /incrementConversationUsage|storage\.|db\.|decrementUsage/);
+  assert.match(createChatRoute, /checkAndDecrementConversation[\s\S]*!limitCheck.allowed[\s\S]*status\(429\)[\s\S]*storage.createChat/);
+  assert.equal(createChatRoute.match(/incrementConversationUsage/g)?.length, 1);
 });
 
 run("C: duplicate inbound webhook returns before usage increment", () => {
