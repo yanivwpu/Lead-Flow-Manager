@@ -787,7 +787,8 @@ class TelegramAdapter implements ChannelAdapter {
       const result = await readProviderDeliveryJson(response);
 
       return telegramReceipt(response.ok, result);
-    } catch {
+    } catch (error) {
+      if (error instanceof MarketingSuppressionError || error instanceof AmbiguousProviderDeliveryError) return {success:false,error:error.message};
       return { success: false, error: "Telegram delivery is uncertain. Check the chat before retrying." };
     }
   }
