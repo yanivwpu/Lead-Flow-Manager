@@ -1,3 +1,4 @@
+import { reveal, sealConfig } from "./channelSecrets";
 import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { projectFollowUpList } from "./followUpList";
 import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
@@ -2608,7 +2609,7 @@ export async function registerRoutes(
         const allChannelSettings = await db.select().from(channelSettings)
           .where(eq(channelSettings.isConnected, true));
         const matchingChannel = allChannelSettings.find(s => {
-          const cfg = s.config as any;
+          const cfg = reveal(s).config as any;
           return cfg?.webhookVerifyToken === token;
         });
         if (matchingChannel) {
@@ -2916,7 +2917,7 @@ export async function registerRoutes(
                 return !!recipientId && (config?.pageId === recipientId || config?.instagramAccountId === recipientId);
               });
               if (matches.length > 1) return res.sendStatus(503);
-              const matchSetting = matches[0];
+              const matchSetting = matches[0] && reveal(matches[0]);
 
               if (matchSetting) {
                 devLog(`[Meta Webhook] [Stage 3-IG] MATCHED channelSettings id=${matchSetting.id}, userId=${matchSetting.userId}`);
@@ -3062,7 +3063,7 @@ export async function registerRoutes(
               return !!config?.pageId && config.pageId === (recipientId || fbPageId) && (!fbPageId || config.pageId === fbPageId);
             });
             if (matches.length > 1) return res.sendStatus(503);
-            const matchSetting = matches[0];
+            const matchSetting = matches[0] && reveal(matches[0]);
 
             if (!matchSetting) {
               console.warn(`[FB-WEBHOOK] no channel_settings match — recipientId=${recipientId} pageId=${fbPageId} senderId=${senderId} (dropped)`);
@@ -4760,7 +4761,7 @@ export async function registerRoutes(
 
       let fixed = 0;
       for (const row of allIgSettings) {
-        const cfg = row.config as Record<string, any> | null;
+        const cfg = reveal(row).config as Record<string, any> | null;
         if (!cfg) continue;
         const { pageId, instagramAccountId, accessToken } = cfg;
         // Skip rows that don't have the wrong condition
@@ -4784,7 +4785,7 @@ export async function registerRoutes(
           }
           // Update the stored config with the correct Facebook Page ID
           const updatedConfig = { ...cfg, pageId: realPageId };
-          await db.update(channelSettings).set({ config: updatedConfig }).where(eq(channelSettings.id, row.id));
+          await db.update(channelSettings).set({ config: sealConfig(row.userId, row.channel, updatedConfig) }).where(eq(channelSettings.id, row.id));
           console.log(`[Backfill:PageId] Fixed Instagram channelSettings for userId=${row.userId}: pageId ${pageId} → ${realPageId}`);
           fixed++;
         } catch (e: any) {
