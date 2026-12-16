@@ -1248,7 +1248,10 @@ export function ChannelSettings() {
           .map((channel) => {
             const config = CHANNEL_CONFIG[channel];
             const row = resolveUnifiedChannelRow(channel);
-            const state = checks.data?.find(c => c.channel === channel)?.state;
+            // A malformed health response cannot establish a working connection.
+            const state = Array.isArray(checks.data)
+              ? checks.data.find(c => c?.channel === channel)?.state
+              : undefined;
             if (channel !== "webchat" && row.pill === "connected" && state !== "connected") {
               row.pill = checks.isFetching ? "loading" : "needs_attention";
               row.pillLabel = state === "disconnected" ? t("connectionState.disconnected") :

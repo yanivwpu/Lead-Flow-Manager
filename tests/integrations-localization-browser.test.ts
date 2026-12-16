@@ -68,6 +68,9 @@ test("Integration dialogs preserve canonical provider settings across dashboard 
   for (const width of [390, 1366]) {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    let healthCalls = 0;
     page.setDefaultTimeout(12000);
     const writes: Array<{ path: string; payload: unknown }> = [];
     await page.route("**/*", async route => {
@@ -92,6 +95,11 @@ test("Integration dialogs preserve canonical provider settings across dashboard 
       if (path === "/api/integrations") return route.fulfill({ json: [
         { id: "fixture-ghl", type: "gohighlevel", name: "Fixture GoHighLevel", isActive: true, config: { locationId: "fixture-location" } },
       ] });
+      if (path === "/api/channel-health") {
+        healthCalls++;
+        // Exercise an invalid success envelope, null row and valid empty list.
+        return route.fulfill({ json: healthCalls === 1 ? {} : healthCalls === 2 ? [null] : [] });
+      }
       if (path === "/api/channels" || path === "/api/webhooks") return route.fulfill({ json: [] });
       return route.fulfill({ json: {} });
     });
@@ -185,6 +193,8 @@ test("Integration dialogs preserve canonical provider settings across dashboard 
         path: "/api/webhooks", payload: { name: "Fixture connection", url: "https://receiver.example.invalid/fixture", events: ["new_chat"] },
       });
     }
+    assert.ok(healthCalls >= 3);
+    assert.deepEqual(errors, []);
     await context.close();
   }
 });
