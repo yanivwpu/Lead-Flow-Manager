@@ -25,7 +25,7 @@ const SENSITIVE_CONFIG_KEYS = [
 ] as const;
 
 /** Non-secret channel fields the Settings UI may display. */
-const CHANNEL_PUBLIC_CONFIG_KEYS = ["pageName", "pageId", "instagramAccountId"] as const;
+const CHANNEL_PUBLIC_CONFIG_KEYS = ["pageName", "pageId", "instagramAccountId","botUsername","method","sender"] as const;
 
 export function maskIntegrationConfig(
   config: Record<string, unknown> | null | undefined,

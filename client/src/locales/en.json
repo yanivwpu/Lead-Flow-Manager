@@ -1,4 +1,15 @@
 {
+  "providerSetup": {
+    "invalid_bot": "Check your bot token in BotFather.",
+    "bot_conflict": "This bot or workspace already has a different connection. Disconnect it first.",
+    "webhook_conflict": "This bot has another webhook. Remove it at its source before connecting.",
+    "unavailable": "Provider unavailable. Try again shortly.",
+    "relink": "Reconnect this bot",
+    "rotate": " Reconnect to rotate the webhook secret.",
+    "sample": "Sample added to Contacts. Send a real lead to verify intake.",
+    "oneMailbox": "One mailbox per workspace.",
+    "rotateLead": "Replace this private lead URL? The old URL will stop working."
+  },
   "connectionState": {
     "disconnected": "Disconnected",
     "authorization_pending": "Authorization pending",

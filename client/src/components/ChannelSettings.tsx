@@ -239,6 +239,7 @@ export function ChannelSettings() {
   const [configChannel, setConfigChannel] = useState<Channel | null>(null);
   const [whatsappEmbeddedInlineError, setWhatsappEmbeddedInlineError] = useState<string | null>(null);
   const [whatsappShowPostConnectHealth, setWhatsappShowPostConnectHealth] = useState(false);
+  const [relinkBot,setRelinkBot]=useState(false);
   const [telegramToken, setTelegramToken] = useState("");
   const [telegramStep, setTelegramStep] = useState<1 | 2 | 3>(1);
   const [telegramError, setTelegramError] = useState<string | null>(null);
@@ -732,17 +733,21 @@ export function ChannelSettings() {
       return data as { username: string; firstName: string; botLink: string };
     },
     onSuccess: (data) => {
+      setRelinkBot(false);setTelegramToken("");
       setTelegramConnectResult({ username: data.username, botLink: data.botLink });
       setTelegramError(null);
       queryClient.invalidateQueries({ queryKey: ["/api/channels"] });
       toast({ title: t("integrationSettings.telegramConnectedAs", { name: data.username }) });
     },
-    onError: () => {
-      setTelegramError(t("integrationSettings.connectionFailed"));
+    onError: (err:Error) => {
+      setTelegramError(err.message === "invalid_bot" ? t("providerSetup.invalid_bot") :
+                err.message === "bot_conflict" ? t("providerSetup.bot_conflict") :
+                err.message === "webhook_conflict" ? t("providerSetup.webhook_conflict") : t("providerSetup.unavailable"));
     },
   });
 
   const resetTelegramDialog = () => {
+    setRelinkBot(false);
     setTelegramStep(1);
     setTelegramToken("");
     setTelegramError(null);
@@ -761,7 +766,7 @@ export function ChannelSettings() {
     onSuccess: () => {
       setTiktokTestLeadSent(true);
       queryClient.invalidateQueries({ queryKey: ["/api/channels"] });
-      toast({ title: "Test lead sent!", description: "Check your inbox — a new TikTok lead just arrived." });
+      toast({title:t("providerSetup.sample")});
     },
     onError: (err: Error) => {
       toast({ title: "Couldn't send test lead", description: err.message, variant: "destructive" });
@@ -1499,7 +1504,7 @@ export function ChannelSettings() {
         const telegramChannel = channels.find(c => c.channel === 'telegram');
         const existingUsername = (telegramChannel?.config as any)?.botUsername as string | undefined;
         const isAlreadyConnected = telegramChannel?.isConnected && existingUsername;
-        const activeResult = telegramConnectResult ?? (isAlreadyConnected ? { username: existingUsername!, botLink: `https://t.me/${existingUsername}` } : null);
+        const activeResult = relinkBot ? null : telegramConnectResult ?? (isAlreadyConnected ? { username: existingUsername!, botLink: `https://t.me/${existingUsername}` } : null);
 
         return (
           <Dialog
@@ -1548,7 +1553,7 @@ export function ChannelSettings() {
                       />
                       <p className="text-[11px] text-gray-500">
                         {t("finalChannelUi.telegramSecret")}
-                        {telegramIngress.secretConfigured ? " and is set" : ""}. Reconnect the bot to rotate it. The secret is never shown.
+                        {t("providerSetup.rotate")}
                       </p>
                     </div>
                   ) : (
@@ -1560,12 +1565,18 @@ export function ChannelSettings() {
                     variant="ghost"
                     className="w-full text-sm text-gray-500"
                     onClick={() => {
-                      resetTelegramDialog();
+                      resetTelegramDialog();setRelinkBot(true);
                     }}
                     data-testid="button-reconnect-telegram"
                   >
-                    {t("finalChannelUi.telegramDifferent")}
+                    {t("providerSetup.relink")}
                   </Button>
+                  <Button variant="outline" onClick={async()=>{
+                    const r=await fetch("/api/integrations/telegram/disconnect",{method:"POST"});
+                    if(!r.ok){toast({title:t("integrationSettings.disconnectFailed"),variant:"destructive"});return}
+                    queryClient.invalidateQueries({queryKey:["/api/channels"]});
+                    resetTelegramDialog();setConfigChannel(null);
+                  }}>{t("integrationSettings.disconnect")}</Button>
                 </div>
               ) : (
                 <div className="mt-2">
@@ -1863,7 +1874,8 @@ export function ChannelSettings() {
                     <button
                       className="text-xs text-gray-400 hover:text-gray-600 underline"
                       onClick={() => {
-                        updateChannelMutation.mutate({ channel: 'tiktok', data: { isConnected: false, isEnabled: false } });
+                        if(!window.confirm(t("providerSetup.rotateLead")))return;
+                        updateChannelMutation.mutate({ channel: 'tiktok', data: { isConnected: false, isEnabled: false } },{onSuccess:()=>queryClient.invalidateQueries({queryKey:["/api/integrations/tiktok/lead-url"]})});
                         setTiktokMode('select');
                       }}
                       data-testid="button-tiktok-reconfigure"
@@ -2055,7 +2067,7 @@ export function ChannelSettings() {
                         ? t("integrationSettings.recentImported")
                         : t("integrationSettings.gmailConnected")}
                     </p>
-                    <p className="text-xs text-gray-500">{t("integrationSettings.gmailAutoSync")}</p>
+                    <p className="text-xs text-gray-500">{t("integrationSettings.gmailAutoSync")} {t("providerSetup.oneMailbox")}</p>
                   </div>
                 ) : null}
                 {emailStatus.mailbox.syncError ? (

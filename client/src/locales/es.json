@@ -1,4 +1,15 @@
 {
+  "providerSetup": {
+    "invalid_bot": "Revisa el token en BotFather.",
+    "bot_conflict": "El bot o espacio ya tiene otra conexión. Desconéctala primero.",
+    "webhook_conflict": "El bot ya tiene otro webhook. Retíralo en el servicio de origen.",
+    "unavailable": "Proveedor no disponible. Inténtalo más tarde.",
+    "relink": "Reconectar este bot",
+    "rotate": " Reconecta para renovar el secreto del webhook.",
+    "sample": "Ejemplo añadido a Contactos. Envía un lead real para verificar la recepción.",
+    "oneMailbox": "Un buzón por espacio de trabajo.",
+    "rotateLead": "¿Cambiar la URL privada? La anterior dejará de funcionar."
+  },
   "connectionState": {
     "disconnected": "Desconectado",
     "authorization_pending": "Autorización pendiente",
