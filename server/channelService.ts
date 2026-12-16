@@ -2029,7 +2029,8 @@ class ChannelService {
           locale: conversationLanguage,
         });
         if (chatbotWillFire || bookingIntent) {
-          nextJourney = markJourneyStatus(nextJourney, "paused");
+          const active = readActiveJourney(nextJourney);
+          if (active) nextJourney = markJourneyStatus(active, "paused");
         }
       } else if (
         validatedPageRuleAction?.kind === "compare_plans" ||
@@ -2045,7 +2046,8 @@ class ChannelService {
           locale: conversationLanguage,
         });
         if (chatbotWillFire || bookingIntent) {
-          nextJourney = markJourneyStatus(nextJourney, "paused");
+          const active = readActiveJourney(nextJourney);
+          if (active) nextJourney = markJourneyStatus(active, "paused");
         }
       } else if (validatedPageRuleAction?.kind === "find_solution" ||
         (askJourney.trusted && askJourney.kind === "find_solution")) {

@@ -203,7 +203,7 @@ export function isTurnstileRequired(): boolean {
   return isProduction() || isTurnstileConfigured();
 }
 
-function classifySiteverifyFailure(errorCodes: unknown): TurnstileVerifyResult["reason"] {
+function classifySiteverifyFailure(errorCodes: unknown): Extract<TurnstileVerifyResult, {ok:false}>["reason"] {
   const codes = sanitizeTurnstileErrorCodes(errorCodes);
   if (codes.includes("missing-input-response") || codes.includes("missing-input-secret")) {
     return "missing";

@@ -24,7 +24,7 @@ function asRecord(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
 }
 
-export function readStoredWebchatVisitorId(contact: WebchatLookupContact): string | null {
+export function readStoredWebchatVisitorId(contact: Pick<WebchatLookupContact, "webchatId" | "customFields" | "sourceDetails" | "phone">): string | null {
   const column = typeof contact.webchatId === "string" ? contact.webchatId.trim() : "";
   if (column) return column;
   const cf = asRecord(contact.customFields)[WEBCHAT_VISITOR_CUSTOM_FIELD];

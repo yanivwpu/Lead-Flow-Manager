@@ -6298,9 +6298,9 @@ export async function registerRoutes(
         }
       }
       res.set("Cache-Control","no-store").json(result);
-    } catch (err: any) {
-      console.error('[ChannelHealth] Error:', err);
-      res.status(500).json({ error: req.inboxWorkspace ? "Unable to check workspace channel status" : err.message });
+    } catch {
+      console.error("[ChannelHealth] Provider validation unavailable");
+      res.status(500).json({ error: "Unable to check workspace channel status" });
     }
   };
   app.get("/api/channel-health", inboxContentReadLimiter, inboxChannelHealthHandler);

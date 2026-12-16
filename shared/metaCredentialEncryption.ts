@@ -82,7 +82,7 @@ export function isMetaCredentialEncryptionConfigured(
 
 /** Sanitized operator-facing configuration error (no key material). */
 export function metaEncryptionConfigErrorMessage(
-  reason: MetaEncryptionKeyValidation extends { ok: false; reason: infer R } ? R : never,
+  reason: Extract<MetaEncryptionKeyValidation, { ok: false }>["reason"],
 ): string {
   switch (reason) {
     case "legacy_default_forbidden":

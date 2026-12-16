@@ -41,7 +41,7 @@ export function maskIntegrationConfig(
 }
 
 /** Channel settings row for the browser — public config keys only, never tokens/secrets. */
-export function toPublicChannelSetting<T extends Record<string, unknown>>(setting: T): T {
+export function toPublicChannelSetting<T extends Record<string, unknown>>(setting: T) {
   const configRaw = (setting as T & { config?: unknown }).config;
   const config =
     configRaw && typeof configRaw === "object" ? (configRaw as Record<string, unknown>) : {};
@@ -55,10 +55,10 @@ export function toPublicChannelSetting<T extends Record<string, unknown>>(settin
     accessToken?: unknown;
     refreshToken?: unknown;
   };
-  return { ...rest, config: publicConfig } as T;
+  return { ...rest, config: publicConfig };
 }
 
-export function toPublicIntegration<T extends Record<string, unknown>>(integration: T): T {
+export function toPublicIntegration<T extends Record<string, unknown>>(integration: T) {
   const {
     accessToken: _a,
     refreshToken: _r,
@@ -72,7 +72,7 @@ export function toPublicIntegration<T extends Record<string, unknown>>(integrati
     ),
     hasAccessToken: Boolean(_a),
     hasRefreshToken: Boolean(_r),
-  } as T;
+  };
 }
 
 export function redactSecretsInText(text: string): string {
