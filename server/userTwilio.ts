@@ -1,7 +1,8 @@
 import { runTrackedWork, runtimeDrain } from './runtimeDrain';
 import { withGlobalDncPhoneBoundary } from "./marketingCompliance/store";
 import twilio from "twilio";
-import crypto from "crypto";
+import { encryptCredential, decryptCredential, isEncrypted } from "./channelSecrets";
+export { encryptCredential, decryptCredential, isEncrypted };
 import { eq, and } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import { users, registeredPhones, chats } from "@shared/schema";
@@ -16,47 +17,6 @@ export interface WhatsAppMessage {
   sender?: "me" | "them";
   status?: "sent" | "delivered" | "read" | "failed";
   twilioSid?: string;
-}
-
-const ENCRYPTION_KEY = process.env.TWILIO_ENCRYPTION_KEY || process.env.SESSION_SECRET || "default-encryption-key-change-in-production";
-const ALGORITHM = "aes-256-gcm";
-
-function getEncryptionKey(): Buffer {
-  return crypto.scryptSync(ENCRYPTION_KEY, "salt", 32);
-}
-
-export function encryptCredential(text: string): string {
-  const iv = crypto.randomBytes(16);
-  const key = getEncryptionKey();
-  const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
-  let encrypted = cipher.update(text, "utf8", "hex");
-  encrypted += cipher.final("hex");
-  const authTag = cipher.getAuthTag();
-  return `${iv.toString("hex")}:${authTag.toString("hex")}:${encrypted}`;
-}
-
-export function decryptCredential(encryptedText: string): string {
-  try {
-    const [ivHex, authTagHex, encrypted] = encryptedText.split(":");
-    if (!ivHex || !authTagHex || !encrypted) {
-      return encryptedText;
-    }
-    const iv = Buffer.from(ivHex, "hex");
-    const authTag = Buffer.from(authTagHex, "hex");
-    const key = getEncryptionKey();
-    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, { authTagLength: 16 });
-    decipher.setAuthTag(authTag);
-    let decrypted = decipher.update(encrypted, "hex", "utf8");
-    decrypted += decipher.final("utf8");
-    return decrypted;
-  } catch {
-    return encryptedText;
-  }
-}
-
-export function isEncrypted(text: string): boolean {
-  const parts = text.split(":");
-  return parts.length === 3 && parts[0].length === 32;
 }
 
 export async function getUserTwilioClient(userId: string): Promise<ReturnType<typeof twilio> | null> {

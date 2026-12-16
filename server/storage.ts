@@ -1,3 +1,4 @@
+import { reveal, sealConfig } from "./channelSecrets";
 import { WHATSAPP_REVOKED, revokedWhatsAppContent } from "@shared/whatsappRevocation";
 import { INBOX_ROW_PAGE_SIZE, type parseInboxRowCursor } from "@shared/inboxConversationRows";
 import { inboxRowKey } from "@shared/inboxRowModel";
@@ -3494,8 +3495,8 @@ export class DbStorage implements IStorage {
 
   // Channel settings methods
   async getChannelSettings(userId: string): Promise<ChannelSetting[]> {
-    return await db.select().from(channelSettings)
-      .where(eq(channelSettings.userId, userId));
+    return (await db.select().from(channelSettings)
+      .where(eq(channelSettings.userId, userId))).map(reveal);
   }
 
   async getChannelSetting(userId: string, channel: Channel): Promise<ChannelSetting | undefined> {
@@ -3504,7 +3505,7 @@ export class DbStorage implements IStorage {
         eq(channelSettings.userId, userId),
         eq(channelSettings.channel, channel)
       ));
-    return result[0];
+    return result[0] && reveal(result[0]);
   }
 
   private facebookPageConflict(userId: string, pageId: string) {
@@ -3532,7 +3533,7 @@ export class DbStorage implements IStorage {
       await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
       const channelFilter = and(eq(channelSettings.userId, userId), eq(channelSettings.channel, "facebook"));
       const [current] = await tx.select({ id: channelSettings.id }).from(channelSettings).where(channelFilter);
-      const settings = { isConnected: true, isEnabled: true, config: channelConfig };
+      const settings = { isConnected: true, isEnabled: true, config: sealConfig(userId,"facebook",channelConfig) };
       if (current) {
         await tx.update(channelSettings).set({ ...settings, updatedAt: new Date() })
           .where(eq(channelSettings.id, current.id));
@@ -3553,6 +3554,7 @@ export class DbStorage implements IStorage {
   }
 
   async upsertChannelSetting(userId: string, channel: Channel, updates: Partial<ChannelSetting>): Promise<ChannelSetting> {
+    if (updates.config) updates = {...updates,config:sealConfig(userId,channel,updates.config)};
     const existing = await this.getChannelSetting(userId, channel);
     
     if (existing) {

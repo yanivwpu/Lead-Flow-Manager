@@ -1,3 +1,4 @@
+import { reveal } from "./channelSecrets";
 import { runScheduledWork, runtimeDrain } from './runtimeDrain';
 import { channelService } from "./channelService";
 import { db } from "../drizzle/db";
@@ -65,7 +66,7 @@ export function startInstagramDevPolling() {
       if (igSettings.length === 0) return;
 
       for (const s of igSettings) {
-        const cfg = (s.config as any) ?? {};
+        const cfg = (reveal(s).config as any) ?? {};
         const instagramAccountId: string | undefined =
           cfg.instagramAccountId ?? cfg.instagramId ?? cfg.instagram_id;
         const pageId: string | undefined = cfg.pageId ?? cfg.page_id;

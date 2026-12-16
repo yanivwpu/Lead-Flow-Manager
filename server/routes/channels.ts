@@ -1,3 +1,4 @@
+import { reveal } from "../channelSecrets";
 import type { Express } from "express";
 import { storage } from "../storage";
 import {
@@ -98,7 +99,7 @@ export function registerChannelRoutes(app: Express): void {
         .from(channelSettings)
         .where(and(eq(channelSettings.userId, req.user.id), eq(channelSettings.channel, "instagram")));
 
-      const cfg = (row?.config as any) ?? {};
+      const cfg = ((row && reveal(row).config) as any) ?? {};
       const igIdSaved =
         asId(cfg.instagramAccountId ?? cfg.instagramId ?? cfg.instagram_id) ??
         null;

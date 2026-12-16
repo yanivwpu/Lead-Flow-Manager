@@ -1,3 +1,4 @@
+import { sealConfig } from "./channelSecrets";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
 import { channelSettings } from "@shared/schema";
@@ -72,7 +73,7 @@ export async function saveExclusiveInstagramConnection(
       await tx.update(channelSettings).set({
         isConnected: true,
         isEnabled: true,
-        config: input.config,
+        config: sealConfig(workspaceUserId, "instagram", input.config),
         updatedAt: new Date(),
       }).where(eq(channelSettings.id, existing[0].id));
     } else {
@@ -81,7 +82,7 @@ export async function saveExclusiveInstagramConnection(
         channel: "instagram",
         isConnected: true,
         isEnabled: true,
-        config: input.config,
+        config: sealConfig(workspaceUserId, "instagram", input.config),
       });
     }
   });
