@@ -64,5 +64,6 @@ test("OAuth connection preflight and atomic claim cover legacy bypasses", () => 
   assert.match(settings, /Messages may appear in the wrong Inbox/);
   // The existing duplicate rows are displayed as a warning until an owner
   // disconnects the redundant integration: no automatic tenant reassignment.
-  assert.match(source, /const matchSetting = allSettings\.find/);
+  assert.doesNotMatch(source, /const matchSetting = allSettings\.find/);
+  assert.equal(source.match(/if \(matches\.length > 1\) return res.sendStatus\(503\)/g)?.length, 2);
 });

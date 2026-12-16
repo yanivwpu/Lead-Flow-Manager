@@ -1,3 +1,4 @@
+import { issueNonce, takeNonce } from "./oauthNonce";
 import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { projectFollowUpList } from "./followUpList";
 import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
@@ -2690,94 +2691,8 @@ export async function registerRoutes(
         })}`
       );
 
-      const configuredMetaAppId = (process.env.META_APP_ID || "").trim();
       const webhookObjectType = req.body.object as string | undefined;
-      if (webhookObjectType === "instagram" || webhookObjectType === "page") {
-        try {
-          const recipientIds = new Set(
-            inboundPreview.messagingRecipientIds
-              .map((x) => String(x || "").trim())
-              .filter(Boolean)
-          );
-          const entryIds = new Set(
-            inboundPreview.entryIds
-              .map((x) => String(x || "").trim())
-              .filter(Boolean)
-          );
-          const allConnected = await db.select().from(channelSettings)
-            .where(eq(channelSettings.isConnected, true));
-          const matches = allConnected
-            .map((setting) => {
-              const config = (setting.config || {}) as Record<string, unknown>;
-              const pageId = typeof config.pageId === "string" ? config.pageId : null;
-              const instagramAccountId =
-                typeof config.instagramAccountId === "string"
-                  ? config.instagramAccountId
-                  : typeof config.instagramId === "string"
-                    ? config.instagramId
-                    : null;
-              const storedMetaAppId =
-                typeof config.metaAppId === "string"
-                  ? config.metaAppId
-                  : typeof config.appId === "string"
-                    ? config.appId
-                    : null;
-              const matchedBy =
-                (pageId && (recipientIds.has(pageId) || entryIds.has(pageId)))
-                  ? "pageId"
-                  : (instagramAccountId && (recipientIds.has(instagramAccountId) || entryIds.has(instagramAccountId)))
-                    ? "instagramAccountId"
-                    : null;
-              if (!matchedBy) return null;
-              return {
-                settingId: setting.id,
-                userId: setting.userId,
-                channel: setting.channel,
-                matchedBy,
-                pageId,
-                instagramAccountId,
-                storedMetaAppId,
-                configuredMetaAppId: configuredMetaAppId || null,
-                storedMatchesConfigured:
-                  !!storedMetaAppId && !!configuredMetaAppId && storedMetaAppId === configuredMetaAppId,
-                configHasAppSecret: !!config.appSecret,
-              };
-            })
-            .filter(Boolean);
-
-          console.info(
-            `[Meta Webhook] app ownership diagnostics ${JSON.stringify({
-              object: webhookObjectType,
-              configuredMetaAppId: configuredMetaAppId || null,
-              configuredInstagramAppId: process.env.INSTAGRAM_APP_ID?.trim() || null,
-              entryIds: inboundPreview.entryIds,
-              messagingRecipientIds: inboundPreview.messagingRecipientIds,
-              matchedChannelSettings: matches,
-              note:
-                "Incoming webhooks are signed by the app that owns the webhook product/subscription. Instagram object payloads try META_APP_SECRET first, then optional INSTAGRAM_APP_SECRET.",
-            })}`
-          );
-        } catch (e) {
-          console.warn("[Meta Webhook] app ownership diagnostics failed", e);
-        }
-      }
-
-      // Environment mode — drives strict vs. permissive behaviour throughout this handler
-      const isProduction = process.env.NODE_ENV === "production";
-
-      // Check for signature header
-      const signature = req.headers["x-hub-signature-256"] as string;
-
-      if (!signature) {
-        if (isProduction) {
-          console.error(`[Meta Webhook] REJECTED (production): Missing X-Hub-Signature-256 header`);
-          return res.status(403).send("Missing signature");
-        } else {
-          console.warn(`[Meta Webhook] DEV BYPASS: No X-Hub-Signature-256 header — allowed in non-production. This would be rejected in production.`);
-          // Skip all signature checks and proceed directly to message processing
-        }
-      }
-
+      const signature = req.get("x-hub-signature-256");
       // Use the captured raw body buffer for signature verification.
       // JSON.stringify(req.body) would re-serialize a parsed object and may differ
       // from the original bytes that Meta signed (whitespace, key order), causing
@@ -2786,22 +2701,10 @@ export async function registerRoutes(
       const rawBodyBuffer = Buffer.isBuffer((req as any).rawBody)
         ? ((req as any).rawBody as Buffer)
         : null;
-      const rawBody = rawBodyBuffer?.toString("utf8") || JSON.stringify(req.body);
-      const verificationPayload = rawBodyBuffer ?? Buffer.from(rawBody, "utf8");
-
-      // Extra diagnostics for Instagram DMs: log the raw bytes (truncated) so we can
-      // confirm which object type and entry shape Meta is sending in production.
-      if (webhookObjectType === "instagram") {
-        devLog("[Meta Webhook] [IG RAW] rawBody (first 4000 chars)", rawBody.slice(0, 4000));
-      }
+      if (!rawBodyBuffer || !signature) return res.status(403).send("Signed request required");
+      const verificationPayload = rawBodyBuffer;
 
       // --- Signature resolution ---
-      // We track two flags separately:
-      //   signatureValid     — true only when a secret verified the HMAC successfully
-      //   hasSecretToVerify  — true when at least one secret was available to try
-      // In production: !signatureValid → 403 regardless of hasSecretToVerify
-      // In dev:        !signatureValid + !hasSecretToVerify → warn + allow
-      //                !signatureValid + hasSecretToVerify  → warn + allow (HMAC mismatch)
       const globalAppSecretRaw = process.env.META_APP_SECRET;
       const globalAppSecret = globalAppSecretRaw?.trim();
       const instagramAppSecretRaw = process.env.INSTAGRAM_APP_SECRET;
@@ -2854,39 +2757,8 @@ export async function registerRoutes(
           }
         }
 
-        if (!signatureValid && (webhookObjectType === "instagram" || webhookObjectType === "page")) {
-          console.info(
-            `[Meta Webhook] No per-user fallback app secret attempted for ${webhookObjectType}; page signatures must match META_APP_SECRET and instagram signatures may match INSTAGRAM_APP_SECRET. META_APP_ID=${configuredMetaAppId || "(unset)"} INSTAGRAM_APP_ID=${process.env.INSTAGRAM_APP_ID?.trim() || "(unset)"}`
-          );
-        }
       }
-
-      // --- Enforcement decision ---
-      if (!signatureValid) {
-        if (isProduction) {
-          if (!hasSecretToVerify) {
-            console.error(`[Meta Webhook] REJECTED (production): No app secret configured — cannot verify signature. Set META_APP_SECRET env var or store metaAppSecret on user account.`);
-          } else {
-            console.error(
-              "[Meta Webhook] REJECTED (production): Signature verification failed"
-            );
-          }
-          return res.status(403).send("Invalid signature");
-        } else {
-          // Dev/staging — allow through with clear warning
-          if (!hasSecretToVerify) {
-            console.warn(`[Meta Webhook] DEV BYPASS: No app secret configured — allowed in non-production. Set META_APP_SECRET for production.`);
-          } else {
-            console.warn(`[Meta Webhook] DEV BYPASS: Signature verification failed — allowed in non-production. This would be rejected in production.`);
-          }
-        }
-      } else {
-        console.info(
-          `[Meta Webhook] Signature verification: PASSED ${JSON.stringify({
-            secretSource: matchedSecretSource || "unknown",
-          })}`
-        );
-      }
+      if (!signatureValid) return res.status(403).send("Invalid signature");
 
       const incomingMessage = parseMetaIncomingWebhook(req.body);
       const statusUpdate = parseMetaStatusWebhook(req.body);
@@ -3039,10 +2911,12 @@ export async function registerRoutes(
                 devLog(`[Meta Webhook] [Stage 3-IG]   [${i}] userId=${s.userId}, pageId=${cfg?.pageId}, instagramAccountId=${cfg?.instagramAccountId}`);
               });
 
-              const matchSetting = allSettings.find(s => {
+              const matches = allSettings.filter(s => {
                 const config = s.config as any;
-                return config?.pageId === recipientId || config?.instagramAccountId === recipientId;
+                return !!recipientId && (config?.pageId === recipientId || config?.instagramAccountId === recipientId);
               });
+              if (matches.length > 1) return res.sendStatus(503);
+              const matchSetting = matches[0];
 
               if (matchSetting) {
                 devLog(`[Meta Webhook] [Stage 3-IG] MATCHED channelSettings id=${matchSetting.id}, userId=${matchSetting.userId}`);
@@ -3107,10 +2981,7 @@ export async function registerRoutes(
                   })
                 );
               } else {
-                console.warn(`[Meta Webhook] [Stage 3-IG] LOOKUP FAILED — recipientId: ${recipientId}. No connected Instagram channelSettings record matched. Message from senderId=${senderId} is being DROPPED.`);
-                console.warn(`[Meta Webhook] [Stage 3-IG] FIX: Go to Integrations → Instagram, enter your Page ID / Instagram Account ID (the one Meta calls as recipient="${recipientId}") and mark it connected.`);
-                // Print a compact raw payload snippet for troubleshooting recipient id mismatches.
-                console.warn("[Meta Webhook] [Stage 3-IG] rawBody snippet", rawBody.slice(0, 1200));
+                console.warn("[Meta Webhook] Instagram recipient has no verified connection");
               }
             } else {
               devLog(`[Meta Webhook] [Stage 3-IG] Skipping event — senderId or content missing (senderId=${senderId}, textLen=${messageText.length}, attachments=${attachments.length})`);
@@ -3186,10 +3057,12 @@ export async function registerRoutes(
             });
 
             // Match by recipient ID (page ID in webhook) or entry page ID
-            const matchSetting = allSettings.find(s => {
+            const matches = allSettings.filter(s => {
               const config = s.config as any;
-              return config?.pageId === recipientId || config?.pageId === fbPageId;
+              return !!config?.pageId && config.pageId === (recipientId || fbPageId) && (!fbPageId || config.pageId === fbPageId);
             });
+            if (matches.length > 1) return res.sendStatus(503);
+            const matchSetting = matches[0];
 
             if (!matchSetting) {
               console.warn(`[FB-WEBHOOK] no channel_settings match — recipientId=${recipientId} pageId=${fbPageId} senderId=${senderId} (dropped)`);
@@ -5165,6 +5038,7 @@ export async function registerRoutes(
       const appUrl = getAppOrigin().replace(/\/+$/, "");
       const redirectUri = `${appUrl}/api/integrations/${channel}/callback`;
       const stateToken = crypto.randomBytes(16).toString("hex");
+      await issueNonce("meta-code", stateToken, req.user.id, Date.now() + META_OAUTH_TTL_MS);
       const url = buildMetaOAuthUrl(`${stateToken}:${channel}`, redirectUri, channel, req.query.rerequest === "1");
       req.session.metaOAuthState = {
         stateToken, channel, userId: req.user.id, redirectUri, expiresAt: Date.now() + META_OAUTH_TTL_MS,
@@ -5187,6 +5061,7 @@ export async function registerRoutes(
       if (!userId || !matchMetaOAuthState(sessionState, state, userId, callbackHint)) {
         return res.redirect(failed);
       }
+      if (!await takeNonce("meta-code", sessionState.stateToken, userId)) return res.redirect(failed);
       const { channel, redirectUri } = sessionState;
       const pending: MetaOAuthPending = {
         attemptId: crypto.randomUUID(),
@@ -5248,6 +5123,7 @@ export async function registerRoutes(
       }));
       pending.expiresAt = Date.now() + META_OAUTH_TTL_MS;
       delete req.session.metaOAuthState;
+      await issueNonce("meta-picker", pending.attemptId, userId, pending.expiresAt);
       req.session.metaOAuthPending = pending;
       return res.redirect(`/app/settings?meta_oauth=ready&channel=${channel}&attempt=${pending.attemptId}`);
     } catch {
@@ -5310,6 +5186,7 @@ export async function registerRoutes(
       const channel = pending.channel;
       const selected = findMetaOAuthPage(pending, pageId);
       if (!selected) return res.status(404).json({ error: "Page not found in OAuth session" });
+      if (!await takeNonce("meta-picker", pending.attemptId, req.user.id)) return res.status(410).json({error:"Restart authorization"});
       const page = { ...selected, accessToken: decryptCredential(selected.accessToken) };
       if (channel === "facebook" && await storage.facebookPageConnectedElsewhere(req.user.id, page.id)) {
         return res.status(409).json({ code: "FACEBOOK_WORKSPACE_CONFLICT" });
@@ -7168,12 +7045,7 @@ export async function registerRoutes(
       if (channel === 'instagram') {
         return res.status(403).json({ error: "Complete Instagram connection through Meta authorization." });
       }
-      await storage.upsertChannelSetting(req.user.id, channel as any, {
-        isConnected: true,
-        isEnabled: true,
-      });
-      console.log(`[Integration] ${channel} webhook confirmed for user ${req.user.id} — channel marked connected`);
-      res.json({ ok: true, channel, isConnected: true });
+      return res.status(403).json({error:"Complete Facebook authorization to verify webhook delivery."});
     } catch (error) {
       console.error("Error confirming meta webhook:", error);
       res.status(500).json({ error: "Failed to confirm webhook" });
@@ -7196,6 +7068,7 @@ export async function registerRoutes(
       if (!type || !name || !config) {
         return res.status(400).json({ error: "Type, name, and config are required" });
       }
+      if (type === "meta_facebook") return res.status(403).json({error:"Use Facebook authorization."});
       if (type === "meta_instagram") {
         return res.status(403).json({ error: "Connect Instagram using the verified Meta connection wizard." });
       }
@@ -7542,6 +7415,7 @@ export async function registerRoutes(
       
       const { name, config, isActive } = req.body;
       // Legacy integration edits must not bypass Instagram cross-workspace ownership.
+      if (integration.type === "meta_facebook" && config !== undefined) return res.status(403).json({error:"Use Facebook authorization."});
       if (integration.type === "meta_instagram" && config !== undefined) {
         return res.status(403).json({ error: "Reconnect Instagram using the verified Meta connection wizard." });
       }

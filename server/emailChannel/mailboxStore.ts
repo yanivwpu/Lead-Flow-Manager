@@ -195,10 +195,9 @@ export async function saveOauthState(params: {
 }
 
 export async function consumeOauthState(state: string) {
-  const rows = await db.select().from(emailOauthStates).where(eq(emailOauthStates.state, state)).limit(1);
-  const row = rows[0];
+  if (state.includes(":")) return null;
+  const [row] = await db.delete(emailOauthStates).where(eq(emailOauthStates.state, state)).returning();
   if (!row) return null;
-  await db.delete(emailOauthStates).where(eq(emailOauthStates.state, state));
   if (row.expiresAt.getTime() < Date.now()) return null;
   return row;
 }
