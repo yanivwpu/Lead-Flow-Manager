@@ -1,3 +1,4 @@
+import { mayReconnectMailbox } from "./reconnect";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import {
   emailMailboxes,
@@ -41,9 +42,33 @@ export async function countEmailMailboxes(workspaceUserId: string): Promise<numb
   return Number(row?.c ?? 0);
 }
 
-export async function insertEmailMailbox(row: InsertEmailMailbox): Promise<EmailMailbox> {
-  const [created] = await db.insert(emailMailboxes).values(row).returning();
-  return created;
+export async function insertEmailMailbox(row: InsertEmailMailbox, expectedId?: string): Promise<EmailMailbox> {
+  return db.transaction(async tx=>{
+    const email=row.emailAddress.trim().toLowerCase();
+    const keys=["owner:"+row.workspaceUserId,"mail:"+email];
+    if(row.providerAccountId)keys.push("provider:"+row.providerAccountId);
+    for(const key of keys.sort())await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mailbox'),hashtext(${key}))`);
+    const matches=await tx.select().from(emailMailboxes).where(or(
+      eq(emailMailboxes.workspaceUserId,row.workspaceUserId),
+      sql`lower(${emailMailboxes.emailAddress})=${email}`,
+      row.providerAccountId?eq(emailMailboxes.providerAccountId,row.providerAccountId):undefined
+    )).limit(2).for("update");
+    if (expectedId || matches.length) {
+      if (!mayReconnectMailbox(expectedId, matches, row)) throw Error("Mailbox already connected");
+      const [renewed] = await tx.update(emailMailboxes).set({
+        accessTokenEncrypted: row.accessTokenEncrypted,
+        refreshTokenEncrypted: row.refreshTokenEncrypted,
+        tokenExpiresAt: row.tokenExpiresAt,
+        scopes: row.scopes,
+        syncStatus: "connected",
+        syncError: null,
+        gmailWatchExpiration: null,
+      }).where(eq(emailMailboxes.id, matches[0].id)).returning();
+      return renewed;
+    }
+    const [created]=await tx.insert(emailMailboxes).values(row).returning();
+    return created;
+  });
 }
 
 export async function updateEmailMailbox(
@@ -195,10 +220,9 @@ export async function saveOauthState(params: {
 }
 
 export async function consumeOauthState(state: string) {
-  const rows = await db.select().from(emailOauthStates).where(eq(emailOauthStates.state, state)).limit(1);
-  const row = rows[0];
+  if (state.includes(":")) return null;
+  const [row] = await db.delete(emailOauthStates).where(eq(emailOauthStates.state, state)).returning();
   if (!row) return null;
-  await db.delete(emailOauthStates).where(eq(emailOauthStates.state, state));
   if (row.expiresAt.getTime() < Date.now()) return null;
   return row;
 }
@@ -317,8 +341,8 @@ export async function findActiveGmailMailboxByEmail(
       ),
     )
     .orderBy(desc(emailMailboxes.isPrimary), desc(emailMailboxes.updatedAt))
-    .limit(1);
-  return rows[0];
+    .limit(2);
+  return rows.length===1 ? rows[0] : undefined;
 }
 
 export async function listGmailMailboxesForWatchRenewal(limit = 100): Promise<EmailMailbox[]> {

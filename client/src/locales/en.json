@@ -1,4 +1,93 @@
 {
+  "gmailRecovery": {
+    "same": "Reconnect the same Gmail mailbox",
+    "failed": "Check access and try reconnecting the original mailbox.",
+    "importing": "Importing recent conversations…",
+    "last": "Last sync"
+  },
+  "twilioGuide": {
+    "failed": "Check the SID, token and enabled sender in Twilio. Retry the connection.",
+    "saved": "WhatsApp settings saved",
+    "connect": "Connect Your WhatsApp",
+    "guide": "Guide Me",
+    "legacy": "Legacy Twilio setup for existing WhatsApp senders.",
+    "configure": "Verify receipt and reply with a consenting contact.",
+    "verify": "Your WhatsApp Business is now connected and ready to use.",
+    "token": "Your auth token",
+    "number": "WhatsApp Business Number",
+    "enabled": "The phone number must be enabled for WhatsApp in your Twilio account",
+    "console": "Open Twilio Console",
+    "cancel": "Cancel",
+    "submit": "Connect",
+    "copy": "Almost done. Copy these connection URLs into your Twilio WhatsApp sender settings.",
+    "incoming": "When a message comes in:",
+    "status": "Status callback URL:",
+    "setup": "Quick setup:",
+    "open": "Click the button below to open Twilio settings",
+    "first": "Paste the first URL in \"When a message comes in\"",
+    "second": "Paste the second URL in \"Status callback URL\"",
+    "post": "Set both to POST method and save",
+    "settings": "Open Twilio WhatsApp Settings",
+    "back": "Back",
+    "done": "I've added the connection URLs",
+    "check": "Check messages and status events in Twilio."
+  },
+  "channelGuide": {
+    "sync": "GoHighLevel (CRM sync only)",
+    "sample": "Add sample lead",
+    "sent": "Sample added",
+    "failed": "Could not add the sample. Check your connection and retry.",
+    "install": "Enable chat and paste the script once before the closing body tag in HTML, the Shopify theme or a WordPress footer. Publish and test from a private window on an allowed domain. Check the domain and script permissions if the launcher is missing.",
+    "conflict": "This account is linked to multiple workspaces. Verify ownership before removing any duplicate. Conversations stay in their original workspace.",
+    "manage": "Manage",
+    "intake": "Private lead intake URL configured. Verify with a real lead. This does not enable messaging or grant WhatsApp consent."
+  },
+  "igLogin": {
+    "choice": "Connect a Business or Creator account directly without a Facebook Page, or use Facebook with a linked Page.",
+    "linked": "Facebook Login requires a professional Instagram account linked to a Facebook Page.",
+    "direct": "Connect with Instagram",
+    "switch": "Replace the authorization method for this account? Conversations will stay in this workspace.",
+    "restart": "Restart Instagram authorization in Settings.",
+    "permissions": "Instagram permissions are unavailable. Check review status and grant messaging access.",
+    "identity": "We could not verify the account. Check the linked Page and selected Instagram professional account.",
+    "conflict": "Check account ownership. No existing connection was replaced.",
+    "professional": "Use an Instagram Business or Creator account.",
+    "subscription": "Subscription verification failed. Check messaging access before reconnecting.",
+    "success": "Instagram authorization verified."
+  },
+  "smsFields": {
+    "title": "SMS · Twilio",
+    "sid": "Account SID",
+    "token": "Auth Token"
+  },
+  "smsSetup": {
+    "help": "Use an existing SMS number with recipient consent. Twilio may require A2P or toll-free approval. Carrier charges may apply.",
+    "find": "Find SMS numbers",
+    "none": "No SMS-capable numbers found.",
+    "hook": "In Twilio, set the selected number’s incoming SMS webhook to POST at this URL. Check existing routing before changing it."
+  },
+  "providerSetup": {
+    "invalid_bot": "Check your bot token in BotFather.",
+    "bot_conflict": "This bot or workspace already has a different connection. Disconnect it first.",
+    "webhook_conflict": "This bot has another webhook. Remove it at its source before connecting.",
+    "unavailable": "Provider unavailable. Try again shortly.",
+    "relink": "Reconnect this bot",
+    "rotate": " Reconnect to rotate the webhook secret.",
+    "sample": "Sample added to Contacts. Send a real lead to verify intake.",
+    "oneMailbox": "One mailbox per workspace.",
+    "rotateLead": "Replace this private lead URL? The old URL will stop working."
+  },
+  "connectionState": {
+    "disconnected": "Disconnected",
+    "authorization_pending": "Authorization pending",
+    "setup_incomplete": "Finish setup",
+    "connected": "Connected",
+    "needs_attention": "Needs attention",
+    "account_conflict": "Account conflict",
+    "provider_restricted": "Provider restricted",
+    "temporarily_unavailable": "Temporarily unavailable",
+    "check": "Check connections"
+  },
   "propertyTimeline": {
     "prepared": "Property recommendations prepared",
     "approved": "Approved and sent by Realtor",
@@ -891,6 +980,16 @@
     "metaRedirect": "Redirecting to Facebook…",
     "metaContinue": "Continue with Facebook",
     "instagramId": "Instagram Account ID",
+    "facebookDiscovery": {
+      "noPages": "Meta returned no authorized Pages. Reconnect with the Facebook profile that manages the Page, review the Pages shared with WhachatCRM, and select the Page you want. For a business-owned Page, confirm your role in its Business Portfolio.",
+      "missingPermissions": "Facebook has not granted every permission needed to find your Pages. Reconnect and grant the requested Page permissions and business access. If Meta does not offer business access, contact support.",
+      "declinedPermissions": "A requested Facebook permission was declined. Choose Reauthorize with Facebook to review the request and grant the access needed to find your Pages.",
+      "incomplete": "Meta did not return a complete result. You can connect any Page listed here or retry to find additional Pages.",
+      "metaFailure": "We could not verify access or load your Pages from Meta. Reauthorize with Facebook to try again. If the issue persists, contact support.",
+      "workspaceConflict": "This Facebook Page is already connected to another workspace. Switch to that workspace to manage the connection or contact support.",
+      "webhookFailure": "Meta could not subscribe this Page to Messenger. Reauthorize with Facebook and try again.",
+      "reauthorize": "Reauthorize with Facebook"
+    },
     "metaLoadFailed": "Could not load your pages. Reconnect to try again.",
     "inboxOpen": "Go to Inbox",
     "hubspotDialogHelp": "Link your HubSpot private app to sync contacts.",

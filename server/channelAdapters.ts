@@ -1,5 +1,7 @@
+import {directGraph,instagramEnabled} from "./instagramDirectApi";
+import { getMetaGraphApiBase } from "./metaGraphVersion";
 import { MetaWhatsAppTextSendError } from "./userMeta";
-import { withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
+import { AmbiguousProviderDeliveryError, MarketingSuppressionError, withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
 import type { Contact } from "@shared/schema";
 import { getAppOrigin } from "./urlOrigins";
 import { storage } from "./storage";
@@ -9,10 +11,7 @@ import {
   sendWhatsAppMedia,
   getWhatsAppAvailability,
 } from "./whatsappService";
-import { 
-  getUserTwilioClient,
-  getUserTwilioNumber 
-} from "./userTwilio";
+import { smsSender } from "./smsSetup";
 import { CHANNEL_INFO } from "@shared/schema";
 import { extraWhatsAppOutboundAllowed, isPrimaryWhatsAppNumber } from "@shared/paidAutomationEntitlements";
 import { logEntitlementSkip, resolveExecutionEntitlement } from "./paidAutomationGate";
@@ -101,6 +100,7 @@ async function sendMetaGraphMessage(input: {
   workspace: string;
   contact: Contact;
   pageId: string;
+  direct?: boolean;
   accessToken: string;
   recipientId: string;
   step: MetaOutboundStep;
@@ -117,7 +117,7 @@ async function sendMetaGraphMessage(input: {
           },
         };
 
-  const response = await withGlobalDncContactBoundary(input.workspace, input.contact, () => fetch(`https://graph.facebook.com/v19.0/${input.pageId}/messages`, {
+  const response = await withGlobalDncContactBoundary(input.workspace, input.contact, () => fetch(`${input.direct?directGraph():getMetaGraphApiBase()}/${input.pageId}/messages`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -126,24 +126,26 @@ async function sendMetaGraphMessage(input: {
     body: JSON.stringify({
       recipient: { id: input.recipientId },
       message: messageBody,
-      messaging_type: input.messagingType,
+      ...(input.direct?{}:{messaging_type: input.messagingType}),
     }),
   }));
 
   const result = await readProviderDeliveryJson(response);
   if (!response.ok || result.error) {
     const errorMessage = parseMetaError(result.error, input.channelLabel === "Instagram" ? "instagram" : "facebook");
-    console.error(`[Outbound] ${input.channelLabel} API error:`, response.status, result.error);
+    console.error(`[Outbound] ${input.channelLabel} API error:`, response.status, result.error?.code);
     return { ok: false, error: errorMessage };
   }
 
-  return { ok: true, messageId: result.message_id as string | undefined };
+  if(!result.message_id)return {ok:false,error:"Provider acceptance was not confirmed."};
+  return { ok: true, messageId: result.message_id as string };
 }
 
 async function sendMetaOutboundSequence(input: {
   workspace: string;
   contact: Contact;
   pageId: string;
+  direct?: boolean;
   accessToken: string;
   recipientId: string;
   content: string;
@@ -166,7 +168,7 @@ async function sendMetaOutboundSequence(input: {
     const sent = await sendMetaGraphMessage({
       workspace: input.workspace,
       contact: input.contact,
-      pageId: input.pageId,
+      pageId: input.pageId, direct:input.direct,
       accessToken: input.accessToken,
       recipientId: input.recipientId,
       step,
@@ -307,12 +309,12 @@ class SMSAdapter implements ChannelAdapter {
         return { success: false, error: "Contact phone number not found" };
       }
 
-      const client = await getUserTwilioClient(conversation.userId);
-      const fromNumber = await getUserTwilioNumber(conversation.userId);
-
-      if (!client || !fromNumber) {
-        return { success: false, error: "Twilio not configured" };
+      const setup=await smsSender(conversation.userId);
+      if(!setup || contact.userId!==conversation.userId || conversation.contactId!==contact.id ||
+         (conversation.channelAccountId && conversation.channelAccountId!==setup.sender)) {
+        return {success:false,error:"Verify the SMS sender for this conversation in Settings."};
       }
+      const {client,sender:fromNumber}=setup;
 
       const phone = contact.phone.startsWith("+") ? contact.phone : `+${contact.phone}`;
 
@@ -334,18 +336,17 @@ class SMSAdapter implements ChannelAdapter {
         externalMessageId: result.sid,
       };
     } catch (error: any) {
-      console.error("SMS send error:", error);
+      if (error instanceof MarketingSuppressionError || error instanceof AmbiguousProviderDeliveryError) return {success:false,error:error.message};
+      console.error("SMS send rejected");
       return {
         success: false,
-        error: error.message || "Failed to send SMS",
+        error: "SMS failed. Check sender registration and recipient consent.",
       };
     }
   }
 
   async isAvailable(userId: string): Promise<boolean> {
-    const client = await getUserTwilioClient(userId);
-    const number = await getUserTwilioNumber(userId);
-    return !!(client && number);
+    return !!(await smsSender(userId));
   }
 }
 
@@ -474,22 +475,27 @@ class InstagramAdapter implements ChannelAdapter {
         console.error(`[Outbound] Instagram credential lookup FAILED for userId=${conversation.userId} — accessToken missing from channelSettings.config.`);
         return { success: false, error: "Instagram access token missing. Please reconnect your Instagram account." };
       }
-      if (!config.pageId) {
+      const direct=config.method==="instagram_login";
+      if(!instagramSettings.isEnabled||!instagramSettings.isConnected||contact.userId!==conversation.userId||conversation.contactId!==contact.id||
+        (direct&&(!instagramEnabled()||!config.directId||!(Date.parse(config.expiresAt)>Date.now())))){
+        return {success:false,error:"Check Instagram authorization in Settings."};
+      }
+      if (!direct&&!config.pageId) {
         console.error(`[Outbound] Instagram credential lookup FAILED for userId=${conversation.userId} — pageId missing from channelSettings.config.`);
         return { success: false, error: "Instagram page ID missing. Please reconnect your Instagram account." };
       }
 
       let accessToken: string = config.accessToken;
-      let pageId: string = config.pageId;
+      let pageId: string = direct?config.directId:config.pageId;
 
       // Self-healing: if pageId was incorrectly stored as the Instagram account ID
       // (a known historical bug), resolve the real Facebook Page ID via Meta's /me endpoint
       // using the stored page access token, then persist the fix so it only runs once.
-      if (config.instagramAccountId && pageId === config.instagramAccountId) {
+      if (!direct && config.instagramAccountId && pageId === config.instagramAccountId) {
         console.warn(`[Outbound] Instagram pageId equals instagramAccountId (${pageId}) — this is wrong. Attempting auto-repair via /me API…`);
         try {
           const meResp = await fetch(
-            `https://graph.facebook.com/v19.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
+            `${getMetaGraphApiBase()}/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
           );
           const meData = (await meResp.json()) as any;
           if (meResp.ok && meData?.id && meData.id !== config.instagramAccountId) {
@@ -554,7 +560,7 @@ class InstagramAdapter implements ChannelAdapter {
         contentType: params.contentType || igAttachmentType,
         mediaUrl: params.mediaUrl,
         messagingType,
-        channelLabel: "Instagram",
+        channelLabel: "Instagram",direct,
       });
 
       if (!sendResult.success) {
@@ -579,7 +585,7 @@ class InstagramAdapter implements ChannelAdapter {
     const settings = await storage.getChannelSettings(userId);
     const instagramSettings = settings.find(s => s.channel === 'instagram');
     const config = instagramSettings?.config as any;
-    return !!(instagramSettings?.isConnected && config?.accessToken && config?.pageId);
+    return !!(instagramSettings?.isConnected && config?.accessToken && (config?.pageId || (config.method==="instagram_login"&&instagramEnabled()&&config.directId)));
   }
 
   // Check window status without sending (for UI)

@@ -88,7 +88,7 @@ export function registerWebhookRoutes(app: Express): void {
 
         const tgSetting = await storage.getChannelSetting(userId, "telegram");
         const botToken: string | undefined = (tgSetting?.config as { botToken?: string })?.botToken;
-        if (!botToken) {
+        if (!botToken || !tgSetting?.isConnected || !tgSetting.isEnabled) {
           console.warn("[Inbound] Telegram bot token missing — retry delivery");
           return res.status(503).json({ ok: false });
         }
@@ -170,34 +170,13 @@ export function registerWebhookRoutes(app: Express): void {
         return res.status(404).json(WEBCHAT_GENERIC_NOT_FOUND);
       }
       const userId = owner.userId;
-      const { name, phone, email, source, metadata } = req.body || {};
-      console.log("TikTok lead received:", { name, phone, email, source });
-
-      const contact = await storage.createContact({
-        userId,
-        name: name || "TikTok Lead",
-        phone,
-        email,
-        primaryChannel: 'whatsapp',
-        source: 'tiktok',
-        notes: metadata ? JSON.stringify(metadata) : undefined,
-      });
-      scheduleHubSpotAutoSync(userId, contact.id);
-
-      const { channelService } = await import("../channelService");
-      await channelService.logActivity(userId, contact.id, undefined, 'lead_created', {
-        source: 'tiktok',
-        originalSource: source,
-        metadata,
-      });
-
-      // Auto-activate the channel on first successful lead
-      await storage.upsertChannelSetting(userId, 'tiktok', { isConnected: true, isEnabled: true });
-
-      res.status(201).json({ success: true, contactId: contact.id });
-    } catch (error) {
-      console.error("TikTok lead webhook error:", error);
-      res.status(500).json({ error: "Failed to create lead" });
+      const {receiveLead}=await import("../tiktokLead");
+      const result=await receiveLead(userId,req.params.publicId,req.body??{});
+      if(!result)return res.status(400).json({error:"Supply a valid email or phone number."});
+      if(!result.duplicate)scheduleHubSpotAutoSync(userId,result.id);
+      return res.status(result.duplicate?200:201).json({success:true});
+    }catch{
+      return res.status(503).json({error:"Retry this lead with the same lead_id."});
     }
   });
 

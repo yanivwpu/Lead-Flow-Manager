@@ -226,7 +226,8 @@ export function registerEmailChannelRoutes(app: Express): void {
           `${settingsUrl}&emailError=${encodeURIComponent("oauth_failed")}&emailErrorMsg=${encodeURIComponent("missing_code_or_state")}`,
         );
       }
-      const result = await completeGmailOAuth({ code, state });
+      if (!req.user) return res.redirect(settingsUrl+"&emailError=invalid_or_expired_oauth_state");
+      const result = await completeGmailOAuth({ code, state, caller:req.user.id });
       return res.redirect(
         `${settingsUrl}&emailConnected=1&mailbox=${encodeURIComponent(result.emailAddress)}`,
       );

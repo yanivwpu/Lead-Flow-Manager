@@ -1,3 +1,4 @@
+import { smsStopped } from "@shared/smsSender";
 import { applyWhatsAppMessageMutation } from "./whatsappMessageMutation";
 import { logWhatsAppRevocation } from "./whatsappRevocationDiagnostics";
 import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
@@ -1404,7 +1405,7 @@ class ChannelService {
         errors: [{ code: "contact_missing", message: "Contact missing after inbound resolve", recoverable: false, stage: "contact" }],
       });
     }
-    const isOptOutRequest = (channel === "sms" || channel === "whatsapp") && (await import("@shared/prospectEmailSuppression")).isProspectEmailUnsubscribeSignal({ body: content });
+    const isOptOutRequest = (channel === "sms" && smsStopped(content)) || (channel === "sms" || channel === "whatsapp") && (await import("@shared/prospectEmailSuppression")).isProspectEmailUnsubscribeSignal({ body: content });
     if (isOptOutRequest) {
       const { suppressMarketingIdentity } = await import("./marketingCompliance/store");
       const { inboundStopIdentity } = await import("./marketingCompliance/policy");

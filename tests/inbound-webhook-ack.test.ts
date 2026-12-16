@@ -19,7 +19,7 @@ function response(){return{code:200,headersSent:false,status(n:number){this.code
 const complete={success:true,message:{id:'message'},contact:{id:'contact'},conversation:{id:'conversation'}};
 test('Telegram and Twilio actual handlers retry processing errors and incomplete results, ACK persisted deliveries',async()=>{
  for(const [path,stubs,request]of [
-  ['/api/webhook/telegram/:userId',`const resolveTelegramWebhookOwner=async()=>({userId:'owner'});const storage={getChannelSetting:async()=>({config:{botToken:'synthetic'}})};`,{params:{userId:'opaque'},headers:{},body:{message:{message_id:1,chat:{id:2},text:'Customer message'}}}],
+  ['/api/webhook/telegram/:userId',`const resolveTelegramWebhookOwner=async()=>({userId:'owner'});const storage={getChannelSetting:async()=>({isConnected:true,isEnabled:true,config:{botToken:'synthetic'}})};`,{params:{userId:'opaque'},headers:{},body:{message:{message_id:1,chat:{id:2},text:'Customer message'}}}],
   ['/api/webhook/inbox/twilio',`const parseIncomingWebhook=()=>({from:'+15550000001',to:'+15550000002',accountSid:'ACfixture',messageSid:'SMfixture',body:'Customer message',numMedia:0});const findUserByTwilioCredentials=async()=>({user:{id:'owner'},matchedPhone:'+15550000002'});`,{body:{From:'+15550000001'}}],
  ] as const){
   const loaded=await callback('server/routes/webhooks.ts',path,stubs);

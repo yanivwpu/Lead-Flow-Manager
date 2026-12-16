@@ -1,3 +1,5 @@
+import {getMetaGraphApiBase} from "../metaGraphVersion";
+import { reveal } from "../channelSecrets";
 import type { Express } from "express";
 import { storage } from "../storage";
 import {
@@ -99,7 +101,8 @@ export function registerChannelRoutes(app: Express): void {
         .from(channelSettings)
         .where(and(eq(channelSettings.userId, req.user.id), eq(channelSettings.channel, "instagram")));
 
-      const cfg = (row?.config as any) ?? {};
+      const cfg = ((row && reveal(row).config) as any) ?? {};
+      if(cfg.method==="instagram_login")return res.json({method:cfg.method,state:await (await import("../instagramDirect")).checkDirectInstagram(cfg)});
       const igIdSaved =
         asId(cfg.instagramAccountId ?? cfg.instagramId ?? cfg.instagram_id) ??
         null;
@@ -460,6 +463,11 @@ export function registerChannelRoutes(app: Express): void {
       const channel = req.params.channel;
       if (!CHANNELS.includes(channel as any)) {
         return res.status(400).json({ error: "Invalid channel" });
+      }
+      if (channel === "tiktok" && req.body?.isConnected === false && req.body?.isEnabled === false) {
+        const {disableLeadIntake}=await import("../tiktokLead");
+        await disableLeadIntake(req.user.id);
+        return res.json({isConnected:false,isEnabled:false});
       }
       // A generic channel PATCH cannot bypass verified Meta OAuth ownership.
       // Existing notification preferences may still be changed normally.

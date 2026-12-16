@@ -106,12 +106,14 @@ export const DEFAULT_COMPARISON_SCREENSHOTS: ProductScreenshot[] = [
   },
 ];
 
+const channelAvailability = "The Inbox supports configured channels. WhatsApp, Messenger, Instagram, Gmail, SMS and Telegram availability depends on provider access, account eligibility and setup. Provider fees may apply. Test website chat on your own domain before launch.";
+
 /** Core advantages explained — reuse across pages. Must match production gating. */
 export const WHACHAT_PLATFORM_ADVANTAGES: TitleDesc[] = [
   {
     title: "Channels without channel paywalls",
     description:
-      "WhatsApp, Facebook Messenger, Instagram Messaging, Email (Gmail), SMS (via connected providers), Telegram, and the live web chat widget can be connected without forcing an upgrade solely to unlock another messaging channel. You pay for capacity, automation, and AI — not for each pipe.",
+      channelAvailability,
   },
   {
     title: "Meta Embedded Signup — Twilio not required",
@@ -278,7 +280,7 @@ export function sharedComparisonFaqs(competitorName: string): FaqItem[] {
     {
       question: "Which channels are included?",
       answer:
-        "You can connect WhatsApp, Facebook Messenger, Instagram Messaging, Email (Gmail OAuth), SMS (via connected providers), Telegram, and the web chat widget without upgrading solely to unlock another channel. Conversation capacity still follows your plan limits.",
+      channelAvailability,
     },
     {
       question: "Is the chatbot free?",
