@@ -1979,8 +1979,8 @@ export async function registerRoutes(
         manualSetupInstructions: "In your Twilio Console go to Messaging → Senders → WhatsApp Senders → select your sender → set the Incoming Messages webhook URL to the webhookUrl above.",
       });
     } catch (error: any) {
-      console.error("Error connecting Twilio:", error);
-      res.status(500).json({ error: error.message || "Failed to connect Twilio" });
+      console.error("Twilio connection failed");
+      res.status(500).json({ error: "Failed to connect Twilio" });
     }
   });
 
@@ -2097,8 +2097,8 @@ export async function registerRoutes(
 
       const webhookBaseUrl = getAppOrigin();
       
-      // Get the actual stored verify token to return to user
-      const updatedUser = await storage.getUser(req.user.id);
+      const [updatedUser] = await db.select({metaWebhookVerifyToken: users.metaWebhookVerifyToken})
+        .from(users).where(eq(users.id, req.user.id));
       
       res.json({ 
         success: true, 
