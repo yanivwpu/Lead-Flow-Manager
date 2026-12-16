@@ -1,5 +1,7 @@
 # WhachatCRM release decision • 16 December 2026
 
+**Superseded for QA by [controlled acceptance results](acceptance-results.md).** The earlier workflow counts and SHAs below describe the pre-acceptance snapshot. #503 changed, #516 follows #515, and cross-site Website Chat remains blocked under storage denial.
+
 **Hold production.** No public channel acceptance is on record. No release, provider authorization, customer action, credential change or added service occurred. The independent delivery change is the first code candidate. The remaining stack has strict dependencies. Merging to an auto-deploying branch is a release action requiring approval.
 
 ## Decision by change
