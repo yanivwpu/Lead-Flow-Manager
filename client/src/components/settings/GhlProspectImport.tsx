@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
   Download,
   Filter,
   History,
@@ -14,7 +13,6 @@ import {
   MapPin,
   RotateCcw,
   Save,
-  Sparkles,
   Users,
   AlertTriangle,
 } from "lucide-react";
@@ -112,9 +110,11 @@ export type GhlProspectImportView = "full" | "embedded";
 
 export function GhlProspectImport({
   view = "full",
+  onReviewImport,
 }: {
   /** `embedded` hides Review / Campaign Queue / Import history for Prospect AI Discover. */
   view?: GhlProspectImportView;
+  onReviewImport?: (jobId: string) => void;
 } = {}) {
   const { t, i18n } = useTranslation();
   const STEPS: { n: Step; label: string }[] = [
@@ -516,25 +516,9 @@ export function GhlProspectImport({
   return (
     <div dir={i18n.dir()} className="min-w-0 rounded-xl border border-emerald-100 bg-white p-4 shadow-sm sm:p-6">
       <div className="mb-6 flex flex-col gap-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            {!embedded ? (
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-brand-green">
-                <Sparkles className="h-3.5 w-3.5" />{t("prospectAiManagement.internalGrowthTool")}
-              </div>
-            ) : null}
-            <h2 className="text-lg font-semibold text-gray-900">
-              {embedded ? t("prospectAiManagement.importFromCrm") : t("prospectAiManagement.prospectImport")}
-            </h2>
-            <p className="mt-1 max-w-2xl text-sm text-gray-600">
-              {embedded
-                ? t("prospectAiManagement.importProspectsFromCrmIntoYourWorkspace")
-                : "Import prospects from external CRMs into your YaBa workspace for outbound sales, partnerships, and recruitment. Contacts only — no inbox threads."}
-            </p>
-          </div>
-        </div>
+        {!embedded ? <h2 className="text-lg font-semibold text-gray-900">{t("prospectAiManagement.prospectImport")}</h2> : null}
 
-        {dashboardQuery.data ? (
+        {!embedded && dashboardQuery.data ? (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
             {DASHBOARD_LABELS.map(({ key, label }) => (
               <div
@@ -633,7 +617,7 @@ export function GhlProspectImport({
             </Select>
           </div>
 
-          {provider === "csv" ? <CsvProspectImport /> : null}
+          {provider === "csv" ? <CsvProspectImport onReviewImport={onReviewImport} /> : null}
           {provider === "shopify" ? <ShopifyCustomerProspectImport /> : null}
 
           {provider === "gohighlevel" ? (
@@ -959,7 +943,7 @@ export function GhlProspectImport({
               {[
                 { label: t("prospectAiManagement.contactsScanned"), value: preview.stats.totalContactsScanned },
                 { label: t("prospectAiManagement.matchingFilters"), value: preview.stats.totalMatching },
-                { label: t("prospectAiManagement.willImportNew"), value: preview.stats.willImportNew },
+                { label: t("prospectAiUx.noExistingMatch"), value: preview.stats.willImportNew },
                 { label: t("prospectAiManagement.alreadyExists"), value: preview.stats.alreadyExists },
                 { label: t("prospectAiManagement.dupByCrmId"), value: preview.stats.duplicatesByGhlId },
                 { label: t("prospectAiManagement.dupByEmail"), value: preview.stats.duplicatesByEmail },
@@ -967,7 +951,6 @@ export function GhlProspectImport({
                 { label: t("prospectAiManagement.missingEmail2"), value: preview.stats.missingEmail },
                 { label: t("prospectAiManagement.missingPhone"), value: preview.stats.missingPhone },
                 { label: t("prospectAiManagement.skippedByFilters"), value: preview.stats.skippedByFilters },
-                { label: t("prospectAiManagement.estimatedFinalImport"), value: preview.stats.estimatedFinalImport },
                 {
                   label: t("prospectAiManagement.scanStatus"),
                   value: preview.stats.scanStoppedEarly
@@ -979,7 +962,7 @@ export function GhlProspectImport({
               ].map((row) => (
                 <div key={row.label} className="flex justify-between gap-2 rounded-md bg-white/80 px-3 py-2">
                   <span className="text-gray-600">{row.label}</span>
-                  <span className="font-semibold text-gray-900">{row.value}</span>
+                  <span className="font-semibold text-gray-900">{typeof row.value === "number" ? formatRegionalNumber(row.value, i18n.language) : row.value}</span>
                 </div>
               ))}
             </div>
@@ -1218,27 +1201,20 @@ export function GhlProspectImport({
             <>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {[
-                  { label: t("prospectAiManagement.imported"), value: activeJob.imported },
+                  { label: t("prospectAiUx.addedToReview"), value: activeJob.imported },
                   { label: t("prospectAiManagement.skipped"), value: activeJob.skipped },
                   { label: t("prospectAiManagement.duplicates"), value: activeJob.duplicates },
                   { label: t("prospectAiManagement.errors"), value: activeJob.errors },
                 ].map((row) => (
                   <div key={row.label} className="rounded-xl border border-gray-100 bg-gray-50 p-4 text-center">
-                    <p className="text-2xl font-bold text-gray-900">{row.value}</p>
+                    <p className="text-2xl font-bold text-gray-900">{formatRegionalNumber(row.value, i18n.language)}</p>
                     <p className="text-sm text-gray-500">{row.label}</p>
                   </div>
                 ))}
               </div>
-              <p className="flex items-center gap-2 text-sm text-brand-green">
-                <Check className="h-4 w-4" />
-                {t("prospectAiManagement.importedWithTag", { tag: internalTag })}
-              </p>
-              <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 text-sm text-emerald-950">
-                <p className="font-medium">{t("prospectAiManagement.qualificationStarted")}</p>
-                <p className="mt-1 text-emerald-900/80">
-                  {t("prospectAiManagement.qualificationStartedHelp")}
-                </p>
-              </div>
+              {onReviewImport && activeJob.imported > 0 ? (
+                <Button onClick={() => onReviewImport(activeJob.id)}>{t("prospectAiUx.openReview")}</Button>
+              ) : null}
             </>
           ) : null}
           {activeJob.status === "failed" ? (

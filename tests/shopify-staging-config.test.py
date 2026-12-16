@@ -20,6 +20,31 @@ class StagingConfiguration(unittest.TestCase):
         self.assertEqual(len(CONFIG['webhooks']['subscriptions']), 8)
         self.assertIn('customers/update', v.TOPICS)
 
+    def test_missing_network_access_is_rejected(self):
+        config = copy.deepcopy(CONFIG)
+        del config['network_access']
+        with self.assertRaisesRegex(ValueError, 'Unexpected app configuration or credentials'):
+            v.validate(config, EXPECTED_ID)
+
+    def test_mutated_network_access_is_rejected(self):
+        changes = (
+            {'allowed_sources': ['https://example.com']},
+            {'allowed_navigation_hosts': []},
+            {'allowed_navigation_hosts': ['example.com']},
+            {'allowed_navigation_hosts': ['wa.me', 'example.com']},
+            {'unexpected': []},
+        )
+        for change in changes:
+            config = copy.deepcopy(CONFIG)
+            config['network_access'].update(change)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'Wrong storefront network access declaration'):
+                v.validate(config, EXPECTED_ID)
+        for key in CONFIG['network_access']:
+            config = copy.deepcopy(CONFIG)
+            del config['network_access'][key]
+            with self.subTest(missing=key), self.assertRaisesRegex(ValueError, 'Wrong storefront network access declaration'):
+                v.validate(config, EXPECTED_ID)
+
     def test_verified_identity_required_and_wrong_apps_rejected(self):
         for identity in (None, '', 'f' * 32, RETIRED_ID, *v.PRODUCTION_IDS):
             with self.subTest(identity=identity), self.assertRaises(ValueError):

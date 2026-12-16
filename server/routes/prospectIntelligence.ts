@@ -2,9 +2,8 @@ import type { Express } from "express";
 import type { ProspectIntelligenceListFilters } from "@shared/prospectImport";
 import { prospectIntelligenceService } from "../prospectImport/prospectIntelligenceService";
 import { getProspectImportJob } from "../prospectImport/prospectImportService";
-import { getImportJobContactIds } from "../prospectImport/prospectIntelligenceService";
-import { requireProspectImportAccess } from "./prospectImportAccess";
-import { resolveProspectWorkspaceUserId } from "../prospectImport/prospectWorkspaceScope";
+import { getImportJobContactIds, listUnreadProspectConversations } from "../prospectImport/prospectIntelligenceService";
+import { requireProspectImportAccess, resolveProspectRequestWorkspace } from "./prospectImportAccess";
 
 export function registerProspectIntelligenceRoutes(app: Express): void {
   app.post(
@@ -12,7 +11,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const importJob = await getProspectImportJob(req.params.jobId, workspaceUserId);
         if (!importJob) return res.status(404).json({ error: "Import job not found" });
 
@@ -43,7 +42,8 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const job = await prospectIntelligenceService.getProspectIntelligenceJob(req.params.jobId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
+        const job = await prospectIntelligenceService.getProspectIntelligenceJob(req.params.jobId, workspaceUserId);
         if (!job) return res.status(404).json({ error: "Analysis job not found" });
         res.json({ job });
       } catch (err) {
@@ -58,7 +58,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const counts = await prospectIntelligenceService.getProspectIntelligenceDashboardCounts(
           workspaceUserId,
         );
@@ -75,7 +75,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const filters: ProspectIntelligenceListFilters = {
           priority: req.query.priority as ProspectIntelligenceListFilters["priority"],
           businessType: typeof req.query.businessType === "string" ? req.query.businessType : undefined,
@@ -114,11 +114,26 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
   );
 
   app.get(
+    "/api/growth-tools/prospect-intelligence/inbox-unread",
+    requireProspectImportAccess,
+    async (req, res) => {
+      try {
+        const workspace = await resolveProspectRequestWorkspace(req);
+        res.set("Cache-Control", "private, no-store");
+        res.json({ conversations: await listUnreadProspectConversations(workspace) });
+      } catch (err) {
+        console.error("[ProspectIntelligence] inbox unread error:", err);
+        res.status(500).json({ error: "Failed to load unread conversations" });
+      }
+    },
+  );
+
+  app.get(
     "/api/growth-tools/prospect-intelligence/batches",
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const result = await prospectIntelligenceService.listProspectReviewBatches(workspaceUserId);
         res.json(result);
       } catch (err) {
@@ -134,7 +149,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const actorUserId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(actorUserId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const { bulkArchiveProspects } = await import("../prospectImport/prospectLifecycleService");
         const contactIds = Array.isArray(req.body?.contactIds)
           ? req.body.contactIds.map((id: unknown) => String(id || "").trim()).filter(Boolean)
@@ -166,7 +181,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const actorUserId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(actorUserId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const { bulkRestoreProspects } = await import("../prospectImport/prospectLifecycleService");
         const contactIds = Array.isArray(req.body?.contactIds)
           ? req.body.contactIds.map((id: unknown) => String(id || "").trim()).filter(Boolean)
@@ -191,7 +206,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const actorUserId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(actorUserId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const { bulkTrashProspects } = await import("../prospectImport/prospectLifecycleService");
         const contactIds = Array.isArray(req.body?.contactIds)
           ? req.body.contactIds.map((id: unknown) => String(id || "").trim()).filter(Boolean)
@@ -217,7 +232,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const actorUserId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(actorUserId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const { softDeleteProspects } = await import("../prospectImport/prospectLifecycleService");
         const contactIds = Array.isArray(req.body?.contactIds)
           ? req.body.contactIds.map((id: unknown) => String(id || "").trim()).filter(Boolean)
@@ -248,7 +263,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const actorUserId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(actorUserId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const { archiveProspect } = await import("../prospectImport/prospectLifecycleService");
         const result = await archiveProspect({
           workspaceUserId,
@@ -277,7 +292,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const actorUserId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(actorUserId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const { restoreProspect } = await import("../prospectImport/prospectLifecycleService");
         const result = await restoreProspect({
           workspaceUserId,
@@ -303,7 +318,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const actorUserId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(actorUserId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const { trashProspect } = await import("../prospectImport/prospectLifecycleService");
         const result = await trashProspect({
           workspaceUserId,
@@ -329,7 +344,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const item = await prospectIntelligenceService.getProspectIntelligenceDetail(
           req.params.contactId,
           workspaceUserId,
@@ -348,7 +363,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const body = (req.body || {}) as { deliberateRerun?: boolean };
         const intelligence = await prospectIntelligenceService.reanalyzeProspectContact(
           req.params.contactId,
@@ -368,7 +383,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const { suggestedFirstMessage, suggestedOutreachSubject, suggestedOutreachAngle, reasoningSummary, recommendedOffer } =
           req.body as {
             suggestedFirstMessage?: string;
@@ -403,7 +418,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const userId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(userId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const suggestedFirstMessage =
           typeof req.body?.suggestedFirstMessage === "string"
             ? req.body.suggestedFirstMessage
@@ -434,7 +449,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         await prospectIntelligenceService.markProspectNeedsReview(
           req.params.contactId,
           workspaceUserId,
@@ -457,7 +472,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const userId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(userId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const decision = String(req.body?.decision || "").trim().toLowerCase();
         if (
           decision !== "qualified" &&
@@ -491,7 +506,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const item = await prospectIntelligenceService.getProspectIntelligenceDetail(
           req.params.contactId,
           workspaceUserId,
@@ -522,7 +537,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     async (req, res) => {
       try {
         const userId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(userId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const { retryFailedEnrichment } = await import("../prospectImport/prospectEnrichmentService");
         const job = await retryFailedEnrichment({
           contactId: req.params.contactId,
@@ -549,8 +564,7 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const userId = (req.user as { id: string }).id;
-        const workspaceUserId = await resolveProspectWorkspaceUserId(userId);
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const websiteUrl = String((req.body as { websiteUrl?: string })?.websiteUrl || "").trim();
         const { saveProspectOfficialWebsite } = await import(
           "../prospectImport/prospectEnrichmentService"

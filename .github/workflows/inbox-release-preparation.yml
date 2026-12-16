@@ -11,6 +11,7 @@ on:
       - 'tests/inbound-*'
       - 'tests/runtime-drain*'
       - 'tests/inbox-draft-claim-browser.test.ts'
+      - 'tests/prospect-ai-won.test.ts'
       - 'tests/webchat-outbox*'
       - 'tests/queue-inventory*'
       - 'scripts/probes/**'
@@ -20,7 +21,7 @@ permissions:
   contents: read
 jobs:
   preparation:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17
@@ -55,6 +56,7 @@ jobs:
           tests/marketing-inbound-retry.test.ts tests/webchat-tenant-isolation.test.ts
           tests/webchat-media.test.ts tests/webchat-ui-controls.test.ts
           tests/gmail-push-phase-1b.test.ts tests/gmail-inbound-poll-schedule.test.ts
+          tests/prospect-ai-won.test.ts
       - name: Reject new TypeScript diagnostics
         env:
           TYPECHECK_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -63,6 +65,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Browser reload, media durability, English/Spanish/Hebrew and responsive widget
         run: node --import tsx --test tests/webchat-outbox-browser.test.ts tests/inbox-draft-claim-browser.test.ts
+      - name: Prospect AI localized workspace and keyboard navigation
+        env:
+          PROSPECT_LOCALE_BROWSER_TEST: '1'
+        run: >-
+          node --import tsx --test
+          tests/prospect-ai-management-browser.test.ts tests/prospect-ai-outreach-browser.test.ts
       - name: Downloadable read-only Windows inventory
         run: python3 scripts/build-queue-inventory-package.py
       - uses: actions/upload-artifact@v4

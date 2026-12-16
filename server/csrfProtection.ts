@@ -8,6 +8,7 @@ const CREDENTIAL_ENTRY = new Set([
   "/api/sales-portal/login", "/api/partner-portal/login", "/oidc/authorize",
 ]);
 const TOKEN_PATH = "/api/security/csrf-token";
+const MARKETING_UNSUBSCRIBE_POST = /^\/api\/marketing\/unsubscribe\/[A-Za-z0-9_-]{40,2048}$/;
 
 function cookieToken(sessionCookie: string): string {
   // The signed, opaque session cookie is already an unguessable credential.
@@ -55,6 +56,10 @@ function browserEvidence(req: Request): "trusted" | "foreign" | "absent" {
 export function csrfProtection(req: Request, res: Response, next: NextFunction) {
   const method = req.method.toUpperCase();
   const path = req.path.toLowerCase().replace(/\/+$/, "") || "/";
+  // This POST authorizes the exact workspace and recipient with its signed URL token.
+  // The confirmation page's no-referrer policy can make its form Origin opaque.
+  if (method === "POST" && MARKETING_UNSUBSCRIBE_POST.test(req.path)) return next();
+
   const rawSession = req.cookies?.["connect.sid"];
   const sessionCookie = typeof rawSession === "string" && rawSession.length > 0 ? rawSession : undefined;
   const evidence = browserEvidence(req);

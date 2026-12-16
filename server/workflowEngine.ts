@@ -1530,7 +1530,6 @@ export async function runW2QualificationEngine(
       userId,
       contactId: contact?.id,
       signal: showingRequest ? "SHOWING_REQUEST" : "BOOKING_INTENT",
-      messagePreview: message.slice(0, 120),
     });
   }
 
@@ -1566,7 +1565,6 @@ export async function runW2QualificationEngine(
       userId,
       contactId: contact?.id,
       signal: "ACTIVE_BUY_SEARCH",
-      messagePreview: message.slice(0, 120),
     });
   }
 

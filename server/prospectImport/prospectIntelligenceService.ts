@@ -1,6 +1,8 @@
 import { and, desc, eq, gt, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import type { Contact } from "@shared/schema";
 import {
+  contacts,
+  conversations,
   prospectAiDiscoveryResults,
   prospectAiDiscoverySearches,
   prospectBulkAnalysisJobs,
@@ -1418,14 +1420,15 @@ async function runProspectIntelligenceJob(
   }
 }
 
-export async function getProspectIntelligenceJob(jobId: string): Promise<ProspectIntelligenceJobSummary | null> {
+export async function getProspectIntelligenceJob(jobId: string, workspaceUserId: string): Promise<ProspectIntelligenceJobSummary | null> {
   const rows = await db
-    .select()
+    .select({ job: prospectIntelligenceJobs })
     .from(prospectIntelligenceJobs)
-    .where(eq(prospectIntelligenceJobs.id, jobId))
+    .innerJoin(prospectImportJobs, eq(prospectImportJobs.id, prospectIntelligenceJobs.importJobId))
+    .where(and(eq(prospectIntelligenceJobs.id, jobId), eq(prospectImportJobs.destinationUserId, workspaceUserId)))
     .limit(1);
   if (!rows[0]) return null;
-  return enrichJobSummary(mapAnalysisJobSummary(rows[0]));
+  return enrichJobSummary(mapAnalysisJobSummary(rows[0].job));
 }
 
 function prioritySortValue(priority?: string | null): number {
@@ -1441,6 +1444,42 @@ function prioritySortValue(priority?: string | null): number {
     default:
       return 0;
   }
+}
+
+export async function listUnreadProspectConversations(workspaceUserId: string) {
+  return db.select({
+    conversationId: conversations.id,
+    contactId: contacts.id,
+    name: contacts.name,
+    company: prospectIntelligence.companyName,
+    unreadCount: conversations.unreadCount,
+    lastMessagePreview: conversations.lastMessagePreview,
+    lastMessageDirection: conversations.lastMessageDirection,
+    bounced: sql<boolean>`EXISTS (
+      SELECT 1 FROM prospect_outreach_queue_items queue
+      WHERE queue.workspace_user_id = ${workspaceUserId}
+        AND queue.contact_id = ${contacts.id}
+        AND queue.selected_channel = 'email' AND queue.queue_status = 'sent'
+        AND queue.last_error = 'gmail_permanent_bounce'
+        AND (queue.conversation_id = ${conversations.id}
+          OR (queue.conversation_id IS NULL AND queue.message_id = ${prospectIntelligence.outreachMessageId}))
+    )`,
+    lastMessageAt: conversations.lastMessageAt,
+  })
+    .from(prospectIntelligence)
+    .innerJoin(conversations, and(
+      eq(conversations.id, prospectIntelligence.outreachConversationId),
+      eq(conversations.contactId, prospectIntelligence.contactId),
+      eq(conversations.userId, workspaceUserId),
+    ))
+    .innerJoin(contacts, and(
+      eq(contacts.id, prospectIntelligence.contactId),
+      eq(contacts.userId, workspaceUserId),
+    ))
+    .where(and(
+      sql`coalesce(${prospectIntelligence.lifecycleStatus}, 'active') = 'active'`,
+    ))
+    .orderBy(desc(conversations.lastMessageAt));
 }
 
 export async function listProspectIntelligence(

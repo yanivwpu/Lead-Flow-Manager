@@ -1,7 +1,10 @@
 /**
  * Persist suppression flags onto a contact (durable customFields).
  */
-import type { Contact } from "@shared/schema";
+import type { Contact, EmailMailbox } from "@shared/schema";
+import type { NormalizedEmailMessage } from "@shared/emailChannel";
+import { sql } from "drizzle-orm";
+import { db } from "../../drizzle/db";
 import {
   buildProspectEmailSuppressionCustomFields,
   type ProspectEmailSuppressionReason,
@@ -74,9 +77,10 @@ export async function suppressContactByEmailInWorkspace(params: {
   reason: ProspectEmailSuppressionReason;
   detail?: string;
   source?: string;
+  bouncedQueueItemId?: string;
 }): Promise<{ updated: number }> {
   const { suppressMarketingIdentity } = await import("../marketingCompliance/store");
-  await suppressMarketingIdentity({workspace:params.workspaceUserId,email:params.email,reason:params.reason,source:params.source || "inbound",scope:["bounce","invalid_recipient"].includes(params.reason) ? "email" : "all"});
+  await suppressMarketingIdentity({workspace:params.workspaceUserId,email:params.email,reason:params.reason,source:params.source || "inbound",bouncedQueueItemId:params.bouncedQueueItemId,scope:["bounce","invalid_recipient"].includes(params.reason) ? "email" : "all"});
   const { findContactsByEmail } = await import("../emailChannel/contactMatch");
   const contacts = await findContactsByEmail(params.workspaceUserId, params.email);
   let updated = 0;
@@ -92,4 +96,46 @@ export async function suppressContactByEmailInWorkspace(params: {
     if (res.updated) updated += 1;
   }
   return { updated };
+}
+
+/** Match provider evidence to a prior accepted email without rewriting send history. */
+export async function suppressCorrelatedGmailBounce(mailbox: EmailMailbox, message: NormalizedEmailMessage) {
+  const failure = message.permanentDeliveryFailure;
+  if (!failure) return;
+
+  const earliestSend = new Date(message.sentAt.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const latestSend = message.sentAt.toISOString();
+  const match = await db.execute(sql`
+    SELECT q.id,
+           COALESCE(d.rfc_message_id = ${failure.originalMessageId}, false)
+             OR COALESCE(d.provider_thread_id = ${message.providerThreadId}, false) AS exact
+    FROM prospect_outreach_queue_items q
+    LEFT JOIN email_message_details d ON d.message_id = q.message_id
+    WHERE q.workspace_user_id = ${mailbox.workspaceUserId}
+      AND q.sender_mailbox_id = ${mailbox.id}
+      AND q.selected_channel = 'email'
+      AND q.recipient_identity_normalized = ${failure.recipient}
+      AND q.queue_status = 'sent' AND q.attempts > 0
+      AND (${failure.originalMessageId}::text IS NULL OR d.rfc_message_id IS NULL
+        OR d.rfc_message_id = ${failure.originalMessageId})
+      AND q.sent_at BETWEEN ${earliestSend}::timestamp AND ${latestSend}::timestamp
+    ORDER BY exact DESC
+    LIMIT 2
+  `);
+  const [first, second] = match.rows;
+  if (!first || typeof first.id !== "string" || (second && (!first.exact || second.exact))) {
+    console.info("[GmailBounce] No unique Prospect AI send matched permanent delivery failure");
+    return;
+  }
+  await suppressContactByEmailInWorkspace({
+    workspaceUserId: mailbox.workspaceUserId,
+    email: failure.recipient,
+    reason: "bounce",
+    detail: "gmail_permanent_delivery_failure",
+    bouncedQueueItemId: first.id,
+    source: "persist_inbound_dsn",
+  });
+  console.info("[GmailBounce] Correlated permanent delivery failure and persisted suppression", {
+    queueItemId: first.id,
+  });
 }

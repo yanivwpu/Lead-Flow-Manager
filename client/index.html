@@ -558,14 +558,19 @@
             raf = requestAnimationFrame(function () {
               raf = 0;
               var vp = window.visualViewport;
-              var h = vp ? vp.height : window.innerHeight;
-              document.documentElement.style.setProperty('--app-height', h + 'px');
+              var style = document.documentElement.style;
+              // Pinch zoom shrinks the visual viewport independently of the layout viewport.
+              // Only use the override for an unscaled keyboard inset.
+              if (vp && vp.scale === 1 && vp.height < window.innerHeight - 1) {
+                style.setProperty('--app-height', vp.height + 'px');
+              } else {
+                style.removeProperty('--app-height');
+              }
             });
           }
           setVh();
           if (window.visualViewport) {
             window.visualViewport.addEventListener('resize', setVh, { passive: true });
-            window.visualViewport.addEventListener('scroll', setVh, { passive: true });
           }
           window.addEventListener('resize', setVh, { passive: true });
         }

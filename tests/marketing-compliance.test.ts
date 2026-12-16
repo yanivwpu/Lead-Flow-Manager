@@ -5,6 +5,10 @@ import { safeTextLinks } from "../shared/safeTextLinks";
 import { renderMarketingUnsubscribePage } from "../server/marketingCompliance/unsubscribePage";
 import { isProspectEmailUnsubscribeSignal as isStop } from "../shared/prospectEmailSuppression";
 const secret = "a sufficiently long isolated test secret 120";
+assert.equal(normalizeMarketingEmail(" Person+list@Sub.Example.com "), "person+list@sub.example.com");
+for (const invalid of ["x@@example.com", "x@.example", "x@example.", "a b@example.com", "x@" + "!.".repeat(20_000)]) {
+  assert.throws(() => normalizeMarketingEmail(invalid), /Invalid recipient/);
+}
 const identity = { workspace: "tenant-a", email: "Person@Example.com" };
 const token = issueOptOutToken(identity, secret);
 assert.deepEqual(readOptOutToken(token, secret), { workspace: "tenant-a", email: "person@example.com" });
@@ -58,7 +62,10 @@ const bodies = addMarketingFooter({ text: "Hello\nhttps://example.com/path?x=1&y
 assert(bodies.text.includes("123 Example Road"));
 assert(bodies.text.includes(`https://mail.example.com/api/marketing/unsubscribe/${token}`));
 assert(bodies.html.includes("A &amp; B"));
-assert(bodies.html.includes("<footer>"));
+assert(bodies.html.includes('<footer><table role="presentation"'));
+assert.match(bodies.html, /<td dir="auto" style="[^"]*font-size:12px;font-weight:normal;line-height:18px;[^"]*">A &amp; B<br>123 Example Road<br>London<\/td>/);
+assert.match(bodies.html, /<a href="https:\/\/mail\.example\.com\/api\/marketing\/unsubscribe\/[^"]+" style="[^"]*font-size:12px;font-weight:normal;[^"]*text-decoration:underline;">Unsubscribe from marketing emails<\/a>/);
+assert.equal(bodies.text, `Hello\nhttps://example.com/path?x=1&y=2\n\nA & B\n123 Example Road\nLondon\nUnsubscribe: https://mail.example.com/api/marketing/unsubscribe/${token}`);
 assert.throws(() => addMarketingFooter({ text: "Hi", address: "", brand: "B", url: "https://e.test" }));
 assert.throws(() => addMarketingFooter({ text: "Hi", address: "Road", brand: "B", url: "javascript:alert(1)" }));
 const raw = toRfc2822({ from: "sender@example.com", to: ["person@example.com"], subject: "Hello", textBody: bodies.text, htmlBody: bodies.html, unsubscribeUrl: `https://mail.example.com/api/marketing/unsubscribe/${token}` });

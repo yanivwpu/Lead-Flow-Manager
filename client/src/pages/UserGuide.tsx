@@ -1,3 +1,6 @@
+import { ProspectAiGuideScreenshots } from "@/components/prospectAi/ProspectAiGuideScreenshots";
+import { useTranslation } from "react-i18next";
+import { getProspectAiWorkflow } from "@/content/help/prospectAiWorkflow";
 import { Link } from "wouter";
 import { Helmet } from "react-helmet";
 import { ArrowLeft } from "lucide-react";
@@ -53,6 +56,7 @@ function renderSection(section: HelpSection) {
 }
 
 export function UserGuide() {
+  const { t, i18n } = useTranslation();
   const canonical = `${MARKETING_URL}/user-guide`;
   const title = "Help Center & User Guide | WhachatCRM";
   const description =
@@ -138,7 +142,18 @@ export function UserGuide() {
             .
           </p>
 
-          {USER_GUIDE_SECTIONS.map(renderSection)}
+          {USER_GUIDE_SECTIONS.map((section) => section.id === "prospect-ai" ? (
+            <section key={section.id} id={section.id} dir={i18n.dir()} className="mt-12 scroll-mt-24 space-y-4">
+              <h2 className="text-2xl font-bold">{t("prospectAiDiscovery.guide")}</h2>
+              {getProspectAiWorkflow(t).map(({title, body}) => (
+                <div key={title}>
+                  <h3 className="font-semibold">{title}</h3>
+                  <p className="mt-1 text-gray-600">{body}</p>
+                </div>
+              ))}
+              <ProspectAiGuideScreenshots />
+            </section>
+          ) : renderSection(section))}
 
           <section id="faq" className="scroll-mt-24">
             <h2 className="mt-12 text-2xl font-bold text-gray-900">Frequently asked questions</h2>

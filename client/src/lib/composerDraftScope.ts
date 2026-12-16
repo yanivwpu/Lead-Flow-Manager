@@ -17,7 +17,7 @@ export type ComposerDraftMeta = {
   source?: ComposerDraftSource;
 };
 
-const draftByScope = new Map<string, string>();
+const draftByScope = new Map<string, { text: string; source: ComposerDraftSource }>();
 
 export function buildComposerDraftScopeKey(
   contactId: string,
@@ -56,17 +56,27 @@ export function saveComposerDraft(scopeKey: string, text: string, source: Compos
     draftByScope.delete(scopeKey);
     return;
   }
-  draftByScope.set(scopeKey, text);
+  draftByScope.set(scopeKey, { text, source });
 }
 
-export function loadComposerDraft(scopeKey: string): string {
-  if (!scopeKey) return "";
-  return draftByScope.get(scopeKey) ?? "";
+export function isGeneratedComposerDraft(source: ComposerDraftSource): boolean {
+  return source === "suggest_reply" || source === "auto_ai" || source === "copilot";
+}
+
+export function loadComposerDraft(scopeKey: string, allowGenerated = true): string {
+  if (!allowGenerated && invalidateAiComposerDraft(scopeKey)) return "";
+  return draftByScope.get(scopeKey)?.text ?? "";
 }
 
 export function clearComposerDraft(scopeKey: string, source: ComposerDraftSource = "manual"): void {
   if (!scopeKey) return;
   draftByScope.delete(scopeKey);
+}
+
+export function invalidateAiComposerDraft(scopeKey: string): boolean {
+  const draft = draftByScope.get(scopeKey);
+  if (!draft || !isGeneratedComposerDraft(draft.source)) return false;
+  return draftByScope.delete(scopeKey);
 }
 
 /** Test helper — reset in-memory draft store. */

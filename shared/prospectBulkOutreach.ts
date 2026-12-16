@@ -424,6 +424,8 @@ export type ProspectOutreachQueueDashboard = {
   queued: number;
   sending: number;
   sentToday: number;
+  bounced?: number;
+  suppressed?: number;
   outreachSentTotal: number;
   replied: number;
   failed: number;

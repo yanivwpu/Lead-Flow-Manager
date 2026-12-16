@@ -129,6 +129,10 @@ async function sendW2Outbound(
 }
 
 export async function processAutomationTimerJob(job: AutomationTimerJob): Promise<void> {
+  // Retire any jobs left by a pre-release build without accessing object storage.
+  if (job.kind === "whatsapp_revoked_media_purge") {
+    return storage.markAutomationTimerJobSkipped(job.id, "storage_cleanup_deferred");
+  }
   if (job.kind === "rge_property_follow_up") {
     const { processPropertyFollowUp } = await import("./rgePropertyFollowUp");
     return processPropertyFollowUp(job);

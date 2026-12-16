@@ -2,14 +2,13 @@ import type { Express, Request } from "express";
 import type { ProspectIntelligenceListFilters } from "@shared/prospectImport";
 import type { ProspectOutreachPreferredChannel } from "@shared/prospectBulkOutreach";
 import { PROSPECT_BULK_MAX_BATCH_SIZE } from "@shared/prospectBulkSelection";
-import { requireProspectImportAccess } from "./prospectImportAccess";
+import { requireProspectImportAccess, resolveProspectRequestWorkspace } from "./prospectImportAccess";
 import { prospectBulkAnalysisService } from "../prospectImport/prospectBulkAnalysisService";
 import { prospectOutreachQueueService } from "../prospectImport/prospectOutreachQueueService";
 import {
   ProspectBulkSelectionError,
   resolveProspectBulkSelection,
 } from "../prospectImport/prospectBulkSelectionService";
-import { resolveProspectWorkspaceUserId } from "../prospectImport/prospectWorkspaceScope";
 
 type SelectionBody = {
   contactIds?: string[];
@@ -27,7 +26,7 @@ async function resolveFromBody(body: SelectionBody, workspaceUserId: string) {
 }
 
 async function workspaceFromReq(req: Request): Promise<string> {
-  return resolveProspectWorkspaceUserId((req.user as { id: string }).id);
+  return resolveProspectRequestWorkspace(req);
 }
 
 function selectionErrorResponse(err: unknown, res: import("express").Response) {

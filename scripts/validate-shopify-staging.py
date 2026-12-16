@@ -38,7 +38,10 @@ def validate(config, verified_client_id=None):
     require(verified_client_id not in PRODUCTION_IDS and verified_client_id == STAGING_CLIENT_ID,
             'Verified identity must match the installed staging app ending in 4fc')
     require(set(config) == {'client_id', 'name', 'application_url', 'embedded',
-                            'access_scopes', 'auth', 'webhooks', 'app_proxy'}, 'Unexpected app configuration or credentials')
+                            'access_scopes', 'auth', 'webhooks', 'app_proxy',
+                            'network_access'}, 'Unexpected app configuration or credentials')
+    require(config.get('network_access') == {'allowed_sources': [], 'allowed_navigation_hosts': ['wa.me']},
+            'Wrong storefront network access declaration')
     require(config.get('name') == 'WhachatCRM Staging', 'Wrong app name')
     require(config.get('embedded') is False, 'Staging must be non-embedded')
     require(config.get('application_url') == ORIGIN, 'Wrong staging application URL')

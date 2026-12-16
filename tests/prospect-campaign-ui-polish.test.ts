@@ -33,7 +33,7 @@ assert.ok(panelSrc.includes('t("prospectAiOutreach.readyCount",'));
 
 assert.deepEqual(
   PROSPECT_CAMPAIGN_STATUS_FILTERS.map((f) => f.label),
-  ["All", "Ready to Send", "Sent", "Failed"],
+  ["All", "Ready to Send", "Sent", "Bounced", "Failed", "Suppressed"],
 );
 assert.deepEqual(
   [

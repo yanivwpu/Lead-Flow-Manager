@@ -230,6 +230,7 @@ export function registerMediaRoutes(app: Express): void {
             buffer: req.file.buffer,
             contentType: req.file.mimetype,
             originChannel: "web-upload",
+            cacheControl: "private, no-store",
           });
           mediaUrl = up.mediaUrl;
           storedOn = "r2";

@@ -48,8 +48,14 @@ export async function canAccessProspectWorkspaceTools(params: {
  * Prefer the caller's workspace when Prospect AI is activated.
  * Otherwise keep the legacy fixed destination for allowlisted internal tooling.
  */
-export async function resolveProspectWorkspaceUserId(callerUserId: string): Promise<string> {
-  if (await isProspectAiActivatedForWorkspace(callerUserId)) {
+export async function resolveProspectWorkspaceUserId(
+  callerUserId: string,
+  legacyAccess?: { email?: string | null; isAdmin?: boolean },
+): Promise<string> {
+  if (!canAccessProspectImportTools(
+    { id: callerUserId, email: legacyAccess?.email },
+    { isAdmin: legacyAccess?.isAdmin },
+  ) || await isProspectAiActivatedForWorkspace(callerUserId)) {
     return callerUserId;
   }
   return resolveProspectImportDestinationUserId();

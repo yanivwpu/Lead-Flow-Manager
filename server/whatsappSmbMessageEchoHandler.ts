@@ -45,7 +45,10 @@ function phoneIdTail(id: string | null | undefined): string | null {
  * Returns `handled: false` when the payload is not an smb_message_echoes event
  * (caller should continue inbound/status routing).
  */
-export async function handleSmbMessageEchoesWebhook(body: unknown): Promise<SmbEchoHandleResult> {
+export async function handleSmbMessageEchoesWebhook(
+  body: unknown,
+  verifiedPhoneNumberId?: string,
+): Promise<SmbEchoHandleResult> {
   const parsed = parseSmbMessageEchoesWebhook(body);
   if (!parsed) {
     return {
@@ -56,7 +59,9 @@ export async function handleSmbMessageEchoesWebhook(body: unknown): Promise<SmbE
       results: [],
     };
   }
-  return persistParsedSmbMessageEchoes(parsed);
+  return persistParsedSmbMessageEchoes(verifiedPhoneNumberId && verifiedPhoneNumberId !== parsed.phoneNumberId
+    ? { ...parsed, phoneNumberId: "" }
+    : parsed);
 }
 
 export async function persistParsedSmbMessageEchoes(
@@ -123,7 +128,6 @@ export async function persistParsedSmbMessageEchoes(
       type: echo.type,
       action: echo.action,
       phoneNumberIdLast6: phoneIdTail(parsed.phoneNumberId),
-      messageIdTail: persist.messageId ? String(persist.messageId).slice(-8) : null,
     });
     results.push({
       outcome: persist.outcome,

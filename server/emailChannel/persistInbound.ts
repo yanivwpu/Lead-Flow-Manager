@@ -76,7 +76,14 @@ export async function persistNormalizedEmailMessage(params: {
   }
 
   const bounceLocal = shouldSuppressEmailContactCreation(normalized.from.email);
-  if (normalized.direction === "inbound" && bounceLocal) {
+  if (normalized.direction === "inbound" && normalized.provider === "gmail") {
+    if (normalized.permanentDeliveryFailure) {
+      const { suppressCorrelatedGmailBounce } = await import("../prospectImport/prospectEmailSuppressionService");
+      await suppressCorrelatedGmailBounce(mailbox, normalized);
+      // A delivery report updates campaign history, without adding an incoming chat message.
+      return null;
+    }
+  } else if (normalized.direction === "inbound" && bounceLocal) {
     const { extractBouncedRecipientFromDsn } = await import(
       "@shared/prospectEmailSuppression"
     );

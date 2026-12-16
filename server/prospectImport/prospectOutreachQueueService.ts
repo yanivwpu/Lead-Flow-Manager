@@ -1,3 +1,5 @@
+import { prospectCampaignDisplayStatus } from "@shared/prospectCampaignBatches";
+import { PLATFORM_MARKETING_PAUSED } from "@shared/marketingEligibility";
 import { runtimeDrain } from "../runtimeDrain";
 import { queueDraftPreviewRevision } from "@shared/prospectBulkOutreach";
 /**
@@ -709,18 +711,24 @@ export async function getQueueDashboard(
   let sending = 0;
   let failed = 0;
   let paused = 0;
+  let bounced = 0;
+  let suppressed = 0;
 
   for (const item of items) {
-    const st = item.queueStatus;
-    if (st === "queued") queued += 1;
+    const st = prospectCampaignDisplayStatus(item);
+    if (st === "bounced") bounced += 1;
+    else if (st === "suppressed") suppressed += 1;
+    else if (st === "queued") queued += 1;
     else if (st === "sending") sending += 1;
     else if (st === "failed") failed += 1;
     else if (st === "paused") paused += 1;
   }
   // Workspace calendar day — never server/UTC midnight (Railway runs UTC).
-  const sentToday = countProspectSentToday({ items, timeZone });
+  const sentToday = countProspectSentToday({ items: items.filter(item => prospectCampaignDisplayStatus(item) === "sent"), timeZone });
 
-  const piRows = await db.select().from(prospectIntelligence);
+  const piRows = await db.select({outreachStatus: prospectIntelligence.outreachStatus})
+    .from(prospectIntelligence)
+    .innerJoin(contacts, and(eq(contacts.id, prospectIntelligence.contactId), eq(contacts.userId, wid)));
   let outreachSentTotal = 0;
   let replied = 0;
   for (const row of piRows) {
@@ -748,6 +756,8 @@ export async function getQueueDashboard(
     queued,
     sending,
     sentToday,
+    bounced,
+    suppressed,
     outreachSentTotal,
     replied,
     failed,
@@ -1146,7 +1156,7 @@ async function releaseClaimedItemAfterInfraPause(
       startedAt: null,
       updatedAt: new Date(),
     })
-    .where(eq(prospectOutreachQueueItems.id, item.id));
+    .where(and(eq(prospectOutreachQueueItems.id, item.id), eq(prospectOutreachQueueItems.queueStatus, "sending")));
 }
 
 export async function removeQueueItem(params: {
@@ -1370,7 +1380,7 @@ export async function retryFailedQueueItem(params: {
 export async function claimNextDueQueueItem(
   workspaceUserId: string,
 ): Promise<ProspectOutreachQueueItemRow | null> {
-    if (runtimeDrain.isDraining) return null;
+  if (runtimeDrain.isDraining) return null;
   const settings = await getOutreachSettings(workspaceUserId);
   // Fail-closed: queueing alone must never send; Start arms queueRunning.
   if (!isProspectOutreachQueueArmed(settings)) return null;
@@ -1386,6 +1396,10 @@ export async function claimNextDueQueueItem(
     return null;
   }
 
+  const { productionWorkspaceMarketingConfigured, readPlatformMarketingRelease } = await import("../marketingCompliance/platformRelease");
+  const emailHeld = productionWorkspaceMarketingConfigured() &&
+    !(await readPlatformMarketingRelease(db).then(state => state.enabled, () => false));
+
   const now = new Date();
   const due = await db
     .select()
@@ -1394,6 +1408,7 @@ export async function claimNextDueQueueItem(
       and(
         eq(prospectOutreachQueueItems.workspaceUserId, workspaceUserId),
         eq(prospectOutreachQueueItems.queueStatus, "queued"),
+        emailHeld ? ne(prospectOutreachQueueItems.selectedChannel, "email") : undefined,
         or(
           lte(prospectOutreachQueueItems.scheduledAt, now),
           sql`${prospectOutreachQueueItems.scheduledAt} IS NULL`,
@@ -1726,6 +1741,10 @@ export async function processClaimedQueueItem(
 
   if (!sendResult.success) {
     const sendErr = sendResult.error || "send_failed";
+    if (channel === "email" && sendErr === PLATFORM_MARKETING_PAUSED) {
+      await releaseClaimedItemAfterInfraPause(itemWithAttempt, sendErr);
+      return { ok: false, reason: sendErr };
+    }
     const scope = classifyProspectOutreachFailureScope(sendErr);
     const pauseRequested =
       sendResult.pauseQueue === true || shouldGloballyPauseProspectCampaign(sendErr);

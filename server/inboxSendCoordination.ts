@@ -37,6 +37,7 @@ interface Context extends SendTarget {
   approvedPropertyBatch?: true;
   leaseId?: string;
   aiEpoch?: number;
+  draftAiEpoch?: number;
   beforeDispatch?: (pendingOutboundMessageId?: string) => Promise<void>;
 }
 const sending = new AsyncLocalStorage<Context>();
@@ -141,6 +142,12 @@ export async function beforeInboxProviderDispatch(pendingOutboundMessageId?: str
   )
     throw new InboxCoordinationError("workspace_access_revoked", 403);
   if (ctx.ai) await aiAllowed(ctx);
+  if (ctx.channel === "whatsapp" && ctx.draftAiEpoch !== undefined) {
+    const conv = await currentConversation(ctx);
+    if (!conv || readConversationAiControl(conv.aiControl).generationEpoch !== ctx.draftAiEpoch) {
+      throw new InboxCoordinationError("ai_superseded");
+    }
+  }
   await ctx.beforeDispatch?.(pendingOutboundMessageId);
   assertInboxFence();
   await db
@@ -160,6 +167,7 @@ export async function coordinatedSend<
     ai?: boolean;
     leaseId?: string;
     aiEpoch?: number;
+    draftAiEpoch?: number;
     reviewedRevision?: string;
     /** The scoped property approval action is an authorized automation decision. */
     approvedPropertyBatch?: true;
@@ -311,18 +319,20 @@ export async function coordinatedSend<
           const [conv] = await tx
             .select()
             .from(conversations)
-            .where(eq(conversations.id, input.conversationId));
+            .where(eq(conversations.id, input.conversationId))
+            .for("update");
           if (!conv || conv.userId !== input.workspaceId)
             throw new InboxCoordinationError("conversation_unavailable", 404);
-          await tx
-            .update(conversations)
-            .set({
-              aiControl: pauseAiControl(
-                { reason: "human_reply", actor: "user", userId: input.actorId },
-                conv.aiControl,
-              ),
-            })
-            .where(eq(conversations.id, conv.id));
+          if (ctx.channel === "whatsapp" && ctx.draftAiEpoch !== undefined &&
+              readConversationAiControl(conv.aiControl).generationEpoch !== ctx.draftAiEpoch) {
+            throw new InboxCoordinationError("ai_superseded");
+          }
+          const control = pauseAiControl(
+            { reason: "human_reply", actor: "user", userId: input.actorId },
+            conv.aiControl,
+          );
+          await tx.update(conversations).set({ aiControl: control }).where(eq(conversations.id, conv.id));
+          if (ctx.draftAiEpoch !== undefined) ctx.draftAiEpoch = control.generationEpoch;
         }
       });
       if (pausesAi && input.actorId && input.conversationId) {
@@ -435,5 +445,6 @@ export function humanSendInput(body: any) {
         ? body.reviewedRevision
         : undefined,
     aiEpoch: typeof body.aiEpoch === "number" ? body.aiEpoch : undefined,
+    draftAiEpoch: typeof body.draftAiEpoch === "number" ? body.draftAiEpoch : undefined,
   };
 }

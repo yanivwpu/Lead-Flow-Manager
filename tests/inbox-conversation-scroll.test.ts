@@ -118,19 +118,16 @@ describe("UnifiedInbox wiring", () => {
     assert.doesNotMatch(inbox, /#region agent log/);
   });
 
-  it("Email does not call messagesEndRef.scrollIntoView unless chat pin path", () => {
+  it("pins only the message scroller on content and viewport resizes", () => {
     const inbox = read("client/src/pages/UnifiedInbox.tsx");
-    // scrollToBottom still has scrollIntoView for chat, but Email returns first
     const bottomFn = inbox.slice(
       inbox.indexOf("const scrollToBottom"),
       inbox.indexOf("const scrollToTop"),
     );
     assert.match(bottomFn, /email-document-top/);
-    assert.match(bottomFn, /scrollIntoView/);
-    assert.ok(
-      bottomFn.indexOf("email-document-top") < bottomFn.indexOf("scrollIntoView"),
-      "Email gate must precede scrollIntoView",
-    );
+    assert.match(bottomFn, /c\.scrollTop/);
+    assert.doesNotMatch(bottomFn, /scrollIntoView/);
+    assert.match(inbox, /ro\.observe\(container\)/);
   });
 
   it("EmailHtmlFrame has no debug ingest logs", () => {

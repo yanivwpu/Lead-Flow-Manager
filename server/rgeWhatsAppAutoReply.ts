@@ -1,3 +1,4 @@
+import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { persistVerifiedShowingQualification } from "./verifiedShowingQualification";
 import { hasPropertyShowingIntent } from "@shared/conversationTextSignals";
 import { deliveredPropertyCard, flyerShowingReference, isStructuredPropertyReference, recoverDeliveredPropertyReaction, resolveDeliveredPropertyReference } from "./rgePropertyReaction";
@@ -359,7 +360,7 @@ export async function processRgeWhatsAppReply(job: AutomationTimerJob, dependenc
       const handoff = readRealtorHandoff(message);
       return handoff?.generationEpoch === control.generationEpoch && !!handoff.preferredContactTime;
     })) return { reason: "human_takeover" } as const;
-    return { contact, inbound, settings, control, rows } as const;
+    return { contact, inbound, settings, control, rows: rows.filter(message => message.errorCode !== WHATSAPP_REVOKED) } as const;
   };
 
   const recordPropertyShowing = async (showing: {

@@ -38,7 +38,8 @@ test("the inbound W2 engine records eligible messages against the installed row 
   t.mock.method(storage, "getContactWithConversations", async () => ({ conversations: [{ id: "thread", userId }] }));
   t.mock.method(storage, "getMessages", async () => [{ direction: "inbound", content: history }]);
   t.mock.method(storage, "getContact", async () => scoreReadsRemaining-- > 0 ? contact : undefined);
-  t.mock.method(storage, "updateContact", async () => contact);
+  const updateContact = t.mock.method(storage, "updateContact", async (..._args: Parameters<typeof storage.updateContact>) => contact);
+  t.mock.method(storage, "getAiSettings", async () => ({ autoTaggingEnabled: true }));
   t.mock.method(storage, "updateChat", async () => chat);
   t.mock.method(storage, "createActivityEvent", async () => undefined);
   t.mock.method(storage, "recordW2InboundExecution", async (execution) => { executions.push(execution); });
@@ -92,6 +93,36 @@ test("the inbound W2 engine records eligible messages against the installed row 
   assert.ok(rowless.scoreAdjustment > 0);
   assert.equal(executions.length, 4);
   await setImmediate();
+
+  // Synthetic only: exercise both diagnostics and check the actual stored qualification.
+  const marker = "synthetic-private-marker";
+  history = `I'm looking for homes for sale. My budget is $500,000. I'd like to tour this house tomorrow. ${marker}`;
+  rows = [workflow, booking];
+  scoreReadsRemaining = 1;
+  const warn = t.mock.method(console, "warn", (..._args: Parameters<typeof console.warn>) => {});
+  const showing = await runW2QualificationEngine(userId, chat, history, contact, {
+    ...context, messageId: "synthetic-showing",
+  });
+  await setImmediate();
+
+  assert.equal(showing.fieldUpdates.leadType, "Buyer");
+  assert.equal(showing.fieldUpdates.budgetRange, "$500,000");
+  assert.equal(showing.fieldUpdates.appointmentIntent, "showing_requested");
+  assert.ok(showing.signalsDetected.includes("SHOWING_REQUEST"));
+  assert.ok(showing.signalsDetected.includes("ACTIVE_BUY_SEARCH"));
+  assert.equal(showing.scoreAdjustment, 75);
+  const writes = updateContact.mock.calls.map(({ arguments: [, patch] }) => patch);
+  assert.ok(writes.some((patch) => patch.leadScore === 80 && patch.tag === "Hot Lead"));
+
+  const leadScoreWarnings = warn.mock.calls.map(({ arguments: args }) => args)
+    .filter(([label]) => label === "[LeadScore]");
+  const signals = leadScoreWarnings.filter(([, event, payload]) =>
+    event === "signal_detected" && ["SHOWING_REQUEST", "ACTIVE_BUY_SEARCH"].includes(payload.signal));
+  assert.deepEqual(signals.map(([, , payload]) => payload), [
+    { userId, contactId: contact.id, signal: "SHOWING_REQUEST" },
+    { userId, contactId: contact.id, signal: "ACTIVE_BUY_SEARCH" },
+  ]);
+  assert.ok(!JSON.stringify(leadScoreWarnings).includes(marker));
 });
 
 test("W2 budget parsing rejects complete malformed or oversized tokens", () => {

@@ -1,3 +1,4 @@
+import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { and, eq, sql } from "drizzle-orm";
 import { activityEvents, automationTimerJobs, messages, type AutomationTimerJob, type Message } from "@shared/schema";
 import { contactHasAutomationsPaused } from "@shared/contactAutomationsPause";
@@ -25,11 +26,11 @@ export async function recordConfirmedPropertyDelivery(row: Message, patch: Parti
   const delayMinutes = settings?.rgePropertyFollowUpMinutes ?? defaultDelayMinutes;
   await db.transaction(async tx => {
     const [current] = await tx.select({
-      status: messages.status, deliveredAt: messages.deliveredAt, readAt: messages.readAt, generationMeta: messages.generationMeta,
+      status: messages.status, errorCode: messages.errorCode, deliveredAt: messages.deliveredAt, readAt: messages.readAt, generationMeta: messages.generationMeta,
     }).from(messages).where(and(
       eq(messages.id, row.id), eq(messages.userId, row.userId), eq(messages.conversationId, row.conversationId),
     )).for("update");
-    if (!current) return;
+    if (!current || current.errorCode === WHATSAPP_REVOKED) return;
     if (current.status !== "read" || patch.status === "read") {
       await tx.update(messages).set(patch).where(eq(messages.id, row.id));
     }

@@ -7,13 +7,12 @@ import type {
   ProspectImportReason,
 } from "@shared/prospectImport";
 import { prospectImportService } from "../prospectImport/prospectImportService";
-import { requireProspectImportAccess } from "./prospectImportAccess";
+import { requireProspectImportAccess, resolveProspectRequestWorkspace } from "./prospectImportAccess";
 import { previewCsvProspects, startCsvProspectImport } from "../prospectImport/csvImportService";
 import { PROSPECT_CSV_MAX_BYTES } from "@shared/prospectCsvImport";
 import { previewShopifyCustomers, importShopifyCustomers, ShopifyProspectImportError } from "../prospectImport/shopifyCustomerImportService";
 import {
   canAccessProspectWorkspaceTools,
-  resolveProspectWorkspaceUserId,
 } from "../prospectImport/prospectWorkspaceScope";
 
 export function registerProspectImportRoutes(app: Express): void {
@@ -41,9 +40,7 @@ export function registerProspectImportRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const locations = await prospectImportService.listGhlProspectLocations(workspaceUserId);
         res.json({ locations });
       } catch (err) {
@@ -58,9 +55,7 @@ export function registerProspectImportRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const locationId =
           typeof req.query.locationId === "string" ? req.query.locationId.trim() : undefined;
         const metadata = await prospectImportService.getGhlLocationMetadata(
@@ -92,9 +87,7 @@ export function registerProspectImportRoutes(app: Express): void {
         if (!integrationId) return res.status(400).json({ error: "integrationId required" });
         if (!locationId?.trim()) return res.status(400).json({ error: "locationId required" });
 
-        const destinationUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const destinationUserId = await resolveProspectRequestWorkspace(req);
         const outcome = await prospectImportService.previewGhlProspectImport({
           integrationId,
           locationId: locationId.trim(),
@@ -122,9 +115,7 @@ export function registerProspectImportRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const job = await prospectImportService.getGhlProspectPreviewJob(
           req.params.jobId,
           workspaceUserId,
@@ -160,9 +151,7 @@ export function registerProspectImportRoutes(app: Express): void {
         const batchName = String(importOptions?.batchName || "").trim();
         if (!batchName) return res.status(400).json({ error: "batchName is required" });
 
-        const destinationUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const destinationUserId = await resolveProspectRequestWorkspace(req);
         const job = await prospectImportService.createProspectImportJob({
           initiatedByUserId: (req.user as { id: string }).id,
           destinationUserId,
@@ -198,7 +187,7 @@ export function registerProspectImportRoutes(app: Express): void {
         if(typeof csvText !== "string" || Buffer.byteLength(csvText,"utf8") > PROSPECT_CSV_MAX_BYTES) {
           return res.status(400).json({error:"Choose a CSV no larger than 512 KB."});
         }
-        const destinationUserId=await resolveProspectWorkspaceUserId((req.user as {id:string}).id);
+        const destinationUserId=await resolveProspectRequestWorkspace(req);
         if(destinationUserId!==(req.user as {id:string}).id) return res.status(403).json({error:"CSV import must stay in your own Prospect AI workspace."});
         const preview=await previewCsvProspects({
           csvText,filters:filters||{},destinationUserId,
@@ -222,7 +211,7 @@ export function registerProspectImportRoutes(app: Express): void {
         if(!/^[0-9a-f-]{36}$/.test(previewJobId)||!body.confirmOwnedData) {
           return res.status(400).json({error:"Confirm your CSV data is authorized and previewed."});
         }
-        const destinationUserId=await resolveProspectWorkspaceUserId((req.user as {id:string}).id);
+        const destinationUserId=await resolveProspectRequestWorkspace(req);
         if(destinationUserId!==(req.user as {id:string}).id) return res.status(403).json({error:"CSV import must stay in your own Prospect AI workspace."});
         const job=await startCsvProspectImport({
           previewJobId,filterFingerprint,
@@ -247,7 +236,7 @@ export function registerProspectImportRoutes(app: Express): void {
     async(req,res)=>{
       try {
         const initiatedByUserId=(req.user as {id:string}).id;
-        const destinationUserId=await resolveProspectWorkspaceUserId(initiatedByUserId);
+        const destinationUserId=await resolveProspectRequestWorkspace(req);
         if(destinationUserId!==initiatedByUserId)
           return res.status(403).json({error:"Shopify customer review requires your own active Prospect AI workspace."});
         const offset=typeof req.query.offset==="string"?Number(req.query.offset):0;
@@ -266,7 +255,7 @@ export function registerProspectImportRoutes(app: Express): void {
     async(req,res)=>{
       try{
         const initiatedByUserId=(req.user as {id:string}).id;
-        const workspaceUserId=await resolveProspectWorkspaceUserId(initiatedByUserId);
+        const workspaceUserId=await resolveProspectRequestWorkspace(req);
         if(workspaceUserId!==initiatedByUserId)
           return res.status(403).json({error:"Shopify customer review requires your own active Prospect AI workspace."});
         const body=req.body||{};
@@ -293,9 +282,7 @@ export function registerProspectImportRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const job = await prospectImportService.getProspectImportJob(
           req.params.jobId,
           workspaceUserId,
@@ -313,9 +300,7 @@ export function registerProspectImportRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const destinationUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const destinationUserId = await resolveProspectRequestWorkspace(req);
         const history = await prospectImportService.listProspectImportHistory(30, destinationUserId);
         res.json({ history });
       } catch (err) {
@@ -329,9 +314,7 @@ export function registerProspectImportRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const preview = await prospectImportService.previewProspectImportUndo(
           req.params.jobId,
           workspaceUserId,
@@ -349,9 +332,7 @@ export function registerProspectImportRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const workspaceUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const result = await prospectImportService.executeProspectImportUndo({
           jobId: req.params.jobId,
           undoneByUserId: (req.user as { id: string }).id,
@@ -435,9 +416,7 @@ export function registerProspectImportRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const destinationUserId = await resolveProspectWorkspaceUserId(
-          (req.user as { id: string }).id,
-        );
+        const destinationUserId = await resolveProspectRequestWorkspace(req);
         const stats = await prospectImportService.getProspectImportDashboardStats(destinationUserId);
         res.json(stats);
       } catch (err) {

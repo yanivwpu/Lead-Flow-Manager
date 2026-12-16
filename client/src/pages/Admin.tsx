@@ -1,3 +1,5 @@
+import { AdminMarketingTab } from "@/components/admin/AdminMarketingTab";
+import { useTranslation } from "react-i18next";
 import { AdminShopifyWebhookHealth } from "@/components/admin/AdminShopifyWebhookHealth";
 import { AdminPrivacyOperationsTab } from "@/components/admin/AdminPrivacyOperationsTab";
 import { useMemo, useState, useEffect } from "react";
@@ -15,6 +17,11 @@ function adminFetch(url: string, options: RequestInit = {}) {
     headers: { ...adminHeaders(), ...(options.headers as Record<string, string> || {}) },
   });
 }
+function AdminMarketingTabTrigger() {
+  const { t } = useTranslation();
+  return <TabsTrigger value="marketing" className="text-xs sm:text-sm">{t("marketingCompliance.workspace.tab")}</TabsTrigger>;
+}
+
 function adminQueryFn<T = unknown>(url: string) {
   return async (): Promise<T> => {
     const res = await adminFetch(url);
@@ -1120,6 +1127,7 @@ export function Admin() {
                 <span className="hidden sm:inline">Email crypto</span>
                 <span className="sm:hidden">Crypto</span>
               </TabsTrigger>
+              <AdminMarketingTabTrigger />
               <TabsTrigger value="privacy-operations" className="text-xs sm:text-sm">Privacy</TabsTrigger>
               <TabsTrigger value="seo-intelligence" className="gap-1.5 text-xs sm:text-sm px-2.5 sm:px-4" data-testid="tab-seo-intelligence">
                 <Search className="h-4 w-4" /> SEO
@@ -2254,6 +2262,10 @@ export function Admin() {
 
           <TabsContent value="ghl">
             <AdminGhlTab enabled={isLoggedIn} />
+          </TabsContent>
+
+          <TabsContent value="marketing">
+            <AdminMarketingTab />
           </TabsContent>
 
           <TabsContent value="activation">

@@ -54,7 +54,7 @@ test("Prospect AI onboarding has no false AI Brain Activated default and no upgr
   assert.equal(PROSPECT_AI_BRAIN_ONBOARDING.heading, "Make Prospect AI even smarter with AI Brain");
   assert.match(PROSPECT_AI_BRAIN_ONBOARDING.body.join(" "), /personalized outreach/i);
   assert.ok(ui.includes("prospect-ai-guide-ai-brain"));
-  assert.ok(ui.indexOf("You're Ready") > ui.indexOf("prospect-ai-guide-ai-brain"));
+  assert.ok(ui.indexOf('t("prospectAiManagement.youreReady")') > ui.indexOf("prospect-ai-guide-ai-brain"));
   assert.ok(!ui.includes("AI Brain Activated"));
   assert.ok(!ui.includes("aiBrainActive"));
   assert.ok(!ui.includes("prospect-ai-guide-learn-ai-brain"));
@@ -63,7 +63,7 @@ test("Prospect AI onboarding has no false AI Brain Activated default and no upgr
   assert.ok(!page.includes("Upgrade to AI Brain"));
   assert.ok(!page.includes("Unlock AI Brain"));
   assert.ok(page.includes("prospect-ai-brain-education"));
-  assert.ok(ui.includes("Meet Your AI Sales Team"));
+  assert.ok(ui.includes('t("prospectAiManagement.meetYourAiSalesTeam")'));
 });
 
 test("Integrations page is not a Free paywall; API uses shared helper", () => {

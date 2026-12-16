@@ -1,10 +1,11 @@
+import { WHATSAPP_DELETED_PREVIEW, WHATSAPP_REVOKED, revokedWhatsAppContent } from "@shared/whatsappRevocation";
 import { hasVerifiedShowingQualification } from "@shared/leadQualification";
 import { cancelConversationPointer, finishConversationPointer, startConversationPointer, recordConversationHandler, recordConversationStage, isMobileDiagnosticsActive, recordMobileActionable, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { differenceInCalendarDays } from "date-fns";
 import { crmTagLabel } from "@/lib/crmPresentation";
 import { InboxReplyConflict } from "@/components/InboxReplyConflict";
 import { agentInquiryLabel, isAgentInquiryThread } from "@shared/agent/agentPageInquiry";
-import { useInboxDraftClaim, useInboxReplySnapshot, replySnapshotKey } from "@/lib/useInboxCollaboration";
+import { useInboxDraftClaim, useInboxReplySnapshot, replySnapshotKey, type ReplySnapshot } from "@/lib/useInboxCollaboration";
 import { AssigneeAvatar } from "@/components/InboxAssignmentControl";
 import { InboxReplyAttribution, InboxReplyAvatar } from "@/components/InboxReplyAttribution";
 import { belongsInInboxTab, inboxEmptyKind, recordedHumanSenderId, type ReplySender } from "@shared/inboxTeam";
@@ -19,7 +20,7 @@ import {
   carouselDefaultMediaUrlsForLivePreview,
   type TemplateCarouselDefaultMediaMap,
 } from "@shared/metaTemplateSend";
-import { waUploadFileSizeCheck, waUploadTooLargeMessage } from "@shared/whatsappMediaLimits";
+import { waMaxSizeLabelMb, waUploadFileSizeCheck, waUploadTooLargeMessage } from "@shared/whatsappMediaLimits";
 import { shouldBlockListingRecommendationMissingText } from "@shared/inboxComposerAttachmentGuard";
 import { Link, useRoute, useLocation, useSearch } from "wouter";
 import { useAuth } from "@/lib/auth-context";
@@ -191,6 +192,9 @@ import {
   saveComposerDraft,
   shouldApplyComposerDraft,
   type ComposerDraftMeta,
+  invalidateAiComposerDraft,
+  isGeneratedComposerDraft,
+  type ComposerDraftSource,
 } from "@/lib/composerDraftScope";
 import { useAckInboxActivityWhenVisible } from "@/lib/useInboxNewActivityBadge";
 import { scheduleInventoryMatchesRefetch } from "@/lib/inventoryMatchesQuery";
@@ -585,13 +589,17 @@ export function UnifiedInbox() {
   const getRecentPageState = useCallback(() => queryClient.getQueryData<{
     pages: CachedInboxConversationPage[]; cursor: string | null; legacy: boolean;
   }>(pageStateKey), [pageStateKey, queryClient]);
-  const pageRequest = useRef<AbortController | null>(null);
+  const pageRequest = useRef<{
+    controller: AbortController;
+    scope: string;
+    settled: Promise<void>;
+  } | null>(null);
   const [loadingInboxPage, setLoadingInboxPage] = useState(false);
   const [inboxPageError, setInboxPageError] = useState(false);
   useEffect(() => {
     setLoadingInboxPage(false);
     setInboxPageError(false);
-    return () => { pageRequest.current?.abort(); pageRequest.current = null; };
+    return () => { pageRequest.current?.controller.abort(); pageRequest.current = null; };
   }, [recentScope, sessionAligned]);
   const { toast } = useToast();
   const { ackIfVisible } = useAckInboxActivityWhenVisible();
@@ -726,6 +734,36 @@ export function UnifiedInbox() {
               queryClient.invalidateQueries({
                 queryKey: ["/api/contacts", msg.contactId, "timeline"],
               });
+            }
+          } else if (msg.type === "message_content_changed" && typeof msg.conversationId === "string") {
+            const messagesKey = ["/api/conversations", msg.conversationId, "messages"];
+            if (msg.revoked === true && typeof msg.messageId === "string") {
+              if (typeof msg.aiEpoch === "number") {
+                const aiEpoch = msg.aiEpoch;
+                queryClient.setQueryData<ReplySnapshot>(replySnapshotKey(msg.conversationId), current =>
+                  current && aiEpoch > current.aiEpoch ? { ...current, aiEpoch } : current);
+              }
+              void queryClient.cancelQueries({ queryKey: messagesKey });
+              queryClient.setQueryData<Message[]>(messagesKey, rows => rows?.map(row =>
+                row.id === msg.messageId ? {
+                  ...row,
+                  ...revokedWhatsAppContent,
+                  content: "",
+                  mediaUrl: undefined,
+                  mediaType: undefined,
+                  mediaFilename: undefined,
+                  platformMediaId: undefined,
+                  templateVariables: undefined,
+                } : row,
+              ));
+            }
+            void queryClient.invalidateQueries({ queryKey: ["/api/conversations", msg.conversationId] });
+            if (typeof msg.contactId === "string") {
+              queueRowRefresh(msg.contactId, msg.conversationId);
+              void queryClient.invalidateQueries({ queryKey: ["/api/contacts", msg.contactId] });
+              void queryClient.invalidateQueries({ queryKey: [`/api/contacts/${msg.contactId}/timeline?limit=60`] });
+            } else {
+              listRefresh.schedule();
             }
           } else if (msg.type === "new_message") {
             if (typeof msg.contactId === "string" && typeof msg.conversationId === "string") {
@@ -885,16 +923,6 @@ export function UnifiedInbox() {
   const [selectedChannels, setSelectedChannels] = useState<Set<Channel>>(new Set(allChannels));
   const [messageInput, setMessageInput] = useState("");
 
-  useEffect(() => {
-    const onSuggestion = (event: Event) => {
-      const text = (event as CustomEvent<{ text?: string }>).detail?.text;
-      if (typeof text === "string" && text.trim()) {
-        setMessageInput(text);
-      }
-    };
-    window.addEventListener("inbox-use-ai-suggestion", onSuggestion);
-    return () => window.removeEventListener("inbox-use-ai-suggestion", onSuggestion);
-  }, []);
   const [emailSubject, setEmailSubject] = useState("");
   /** PI / manual: compose a brand-new email thread (not reply to an existing Gmail thread). */
   const [forceNewEmailCompose, setForceNewEmailCompose] = useState(() => {
@@ -942,7 +970,6 @@ export function UnifiedInbox() {
   const [showDetailsSheet, setShowDetailsSheet] = useState(false);
   const [editContactForm, setEditContactForm] = useState({ name: "", phone: "", email: "" });
   const [saveToContactsForm, setSaveToContactsForm] = useState({ name: "", email: "" });
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<AIComposerHandle>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesInnerRef = useRef<HTMLDivElement>(null);
@@ -964,10 +991,6 @@ export function UnifiedInbox() {
     const run = () => {
       if (inboxScrollModeRef.current === "email-document-top") return;
       const c = messagesContainerRef.current;
-      const end = messagesEndRef.current;
-      if (end) {
-        end.scrollIntoView({ block: "end", behavior: "instant" });
-      }
       if (c) {
         c.scrollTop = Math.max(0, c.scrollHeight - c.clientHeight);
       }
@@ -998,6 +1021,13 @@ export function UnifiedInbox() {
     attachmentSource: "manual_upload" | "listing_recommendation";
   } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const attachmentScopeRef = useRef<symbol | undefined>(undefined);
+  const attachmentUploadRef = useRef<AbortController | null>(null);
+  const manualSendLockRef = useRef(false);
+  const previewUrl = pendingFile?.localPreview;
+  useEffect(() => {
+    if (previewUrl?.startsWith("blob:")) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
   /** Inline hint under composer (replaces toast for picker / type validation). */
   const [filePickerHint, setFilePickerHint] = useState<string | null>(null);
 
@@ -1034,36 +1064,9 @@ export function UnifiedInbox() {
     return `/app/inbox/${contactId}`;
   }, []);
 
-  useEffect(() => {
-    setFilePickerHint(null);
-    setPendingFile((prev) => {
-      if (prev?.localPreview) URL.revokeObjectURL(prev.localPreview);
-      return null;
-    });
-  }, [selectedContactId, selectedConversationId]);
-
   const propertyOutreach = usePropertyOutreach(selectedContactId, selectedConversationId,
     () => toast({ title: inboxText("inboxUi.propertyApprovalFailed"), variant: "destructive" }));
   const { attach: attachPropertyOutreach, cancel: cancelPropertyOutreach } = propertyOutreach;
-
-  const insertComposerDraftFromCopilot = useCallback(
-    (draft: CopilotComposerInsert): boolean => {
-      if (!selectedContactId || !composerRef.current) return false;
-      if (typeof draft !== "string" && draft.approvedProperty) {
-        const inserted = attachPropertyOutreach(draft);
-        if (inserted) setShowDetailsSheet(false);
-        return inserted;
-      }
-      const normalized = normalizeCopilotComposerInsert(draft);
-      const inserted = composerRef.current.insertExternalDraft(normalized.text, {
-        preserveAiMode: normalized.preserveAiMode,
-        primaryPhotoUrl: normalized.primaryPhotoUrl,
-      });
-      if (inserted) cancelPropertyOutreach();
-      return inserted;
-    },
-    [selectedContactId, attachPropertyOutreach, cancelPropertyOutreach],
-  );
 
   const attachComposerPendingMedia = useCallback(
     (media: { url: string; mediaType: "image" | "video"; filename?: string } | null) => {
@@ -1105,6 +1108,12 @@ export function UnifiedInbox() {
     refetchIntervalInBackground: true,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
+      const pendingPage = pageRequest.current;
+      if (pendingPage?.scope === recentScope) {
+        // Read the page chain after the append commits so refresh can retain its depth.
+        await pendingPage.settled;
+        signal.throwIfAborted();
+      }
       const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
       recordInboxTiming("inbox_recent_client_start", 0, {
         aborted: signal.aborted,
@@ -1173,37 +1182,46 @@ export function UnifiedInbox() {
 
   const loadNextInboxPage = useCallback(async () => {
     const state = getRecentPageState();
-    const existing = queryClient.getQueryData<InboxItem[]>(inboxRecentKey);
-    if (!state?.cursor || !existing || pageRequest.current || !sessionAligned ||
+    if (!state?.cursor || !queryClient.getQueryData(inboxRecentKey) || pageRequest.current || !sessionAligned ||
         queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return;
+    const cursor = state.cursor;
     const controller = new AbortController();
-    pageRequest.current = controller;
+    let useLegacy = false;
     setLoadingInboxPage(true);
     setInboxPageError(false);
+    const settled = (async () => {
+      try {
+        const page = await readInboxPage({
+          mine, after: cursor, diagnostics: isMobileDiagnosticsActive(),
+        }, controller.signal);
+        if (controller.signal.aborted || getRecentPageState() !== state) return;
+        if (page.nextCursor && state.pages.some(previous => previous.nextCursor === page.nextCursor)) {
+          throw new InboxPageUnavailable();
+        }
+        queryClient.setQueryData(pageStateKey, { pages: [...state.pages, page], cursor: page.nextCursor, legacy: false });
+        // Keep targeted WebSocket refreshes and local unread changes made during the request.
+        queryClient.setQueryData<InboxItem[]>(inboxRecentKey, current => current && distinctInboxRows([
+          ...current, ...page.rows.map(inboxItemFromListRow),
+        ]));
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof InboxPageUnavailable) {
+          queryClient.setQueryData(pageStateKey, { pages: [], cursor: null, legacy: true });
+          useLegacy = true;
+        } else setInboxPageError(true);
+      }
+    })();
+    pageRequest.current = { controller, scope: recentScope, settled };
     try {
-      const page = await readInboxPage({
-        mine: filterTab === "mine", after: state.cursor, diagnostics: isMobileDiagnosticsActive(),
-      }, controller.signal);
-      if (controller.signal.aborted || getRecentPageState() !== state ||
-          queryClient.getQueryData(inboxRecentKey) !== existing ||
-          queryClient.isFetching({ queryKey: inboxRecentKey, exact: true })) return;
-      queryClient.setQueryData(pageStateKey, { pages: [...state.pages, page], cursor: page.nextCursor, legacy: false });
-      queryClient.setQueryData<InboxItem[]>(inboxRecentKey, distinctInboxRows([
-        ...existing, ...page.rows.map(inboxItemFromListRow),
-      ]));
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      if (error instanceof InboxPageUnavailable) {
-        queryClient.setQueryData(pageStateKey, { pages: [], cursor: null, legacy: true });
-        await refetchInbox();
-      } else setInboxPageError(true);
+      await settled;
     } finally {
-      if (pageRequest.current === controller) {
+      if (pageRequest.current?.controller === controller) {
         pageRequest.current = null;
         setLoadingInboxPage(false);
+        if (useLegacy) void refetchInbox({ cancelRefetch: false });
       }
     }
-  }, [filterTab, getRecentPageState, inboxRecentKey, pageStateKey, queryClient, refetchInbox, sessionAligned]);
+  }, [getRecentPageState, inboxRecentKey, mine, pageStateKey, queryClient, recentScope, refetchInbox, sessionAligned]);
 
   refreshKnownContact.current = async (contactId, conversationId, signal) => {
     const state = getRecentPageState();
@@ -1638,6 +1656,29 @@ export function UnifiedInbox() {
     effectiveChannel,
   ]);
 
+  const replySnapshot = useInboxReplySnapshot(activeConversationId);
+  const whatsappDraft = (primaryConversation?.channel ?? effectiveChannel) === "whatsapp";
+  const draftContext = useMemo(() => ({
+    scope: composerScopeKey,
+    conversationId: activeConversationId,
+    aiEpoch: whatsappDraft ? replySnapshot?.aiEpoch : undefined,
+    whatsapp: whatsappDraft,
+  }), [composerScopeKey, activeConversationId, whatsappDraft, replySnapshot?.aiEpoch]);
+  const currentDraftContext = useRef(draftContext);
+  const draftSource = useRef<ComposerDraftSource>("manual");
+  useLayoutEffect(() => {
+    const previous = currentDraftContext.current;
+    currentDraftContext.current = draftContext;
+    if (previous.scope === draftContext.scope && previous.whatsapp &&
+        previous.conversationId === draftContext.conversationId &&
+        previous.aiEpoch !== draftContext.aiEpoch && isGeneratedComposerDraft(draftSource.current)) {
+      if (draftContext.scope) invalidateAiComposerDraft(draftContext.scope);
+      draftSource.current = "manual";
+      setMessageInput("");
+      setPendingFile(file => file?.attachmentSource === "listing_recommendation" ? null : file);
+    }
+  }, [draftContext]);
+
   const handleComposerChange = useCallback(
     (val: string, meta?: ComposerDraftMeta) => {
       if (
@@ -1651,6 +1692,14 @@ export function UnifiedInbox() {
       ) {
         return;
       }
+      const source = draftContext.whatsapp && val.trim() && (!meta?.source || meta.source === "manual") &&
+        isGeneratedComposerDraft(draftSource.current) ? draftSource.current : meta?.source ?? "manual";
+      if (draftContext.whatsapp && isGeneratedComposerDraft(source)) {
+        if (currentDraftContext.current !== draftContext || !draftContext.conversationId ||
+            draftContext.aiEpoch === undefined ||
+            queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(draftContext.conversationId))?.aiEpoch !== draftContext.aiEpoch) return;
+      }
+      draftSource.current = val.trim() ? source : "manual";
       setMessageInput(val);
       if (composerScopeKey) {
         if (val.trim()) {
@@ -1660,15 +1709,47 @@ export function UnifiedInbox() {
         }
       }
     },
-    [selectedContactId, primaryConversation?.id, composerScopeKey],
+    [selectedContactId, primaryConversation?.id, composerScopeKey, draftContext],
+  );
+
+  const insertComposerDraftFromCopilot = useCallback(
+    (draft: CopilotComposerInsert): boolean => {
+      if (!selectedContactId || !composerRef.current) return false;
+      if (typeof draft !== "string" && draft.approvedProperty) {
+        const inserted = attachPropertyOutreach(draft);
+        if (inserted) setShowDetailsSheet(false);
+        return inserted;
+      }
+      if (draftContext.whatsapp && (currentDraftContext.current !== draftContext ||
+          !draftContext.conversationId || draftContext.aiEpoch === undefined ||
+          queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(draftContext.conversationId))?.aiEpoch !== draftContext.aiEpoch)) return false;
+      const normalized = normalizeCopilotComposerInsert(draft);
+      const inserted = composerRef.current.insertExternalDraft(normalized.text, {
+        preserveAiMode: normalized.preserveAiMode,
+        primaryPhotoUrl: normalized.primaryPhotoUrl,
+      });
+      if (inserted) cancelPropertyOutreach();
+      return inserted;
+    },
+    [selectedContactId, attachPropertyOutreach, cancelPropertyOutreach, draftContext],
   );
 
   useEffect(() => {
+    const onSuggestion = (event: Event) => {
+      const text = (event as CustomEvent<{ text?: string }>).detail?.text;
+      if (text?.trim() && !whatsappDraft) handleComposerChange(text, { source: "copilot" });
+    };
+    window.addEventListener("inbox-use-ai-suggestion", onSuggestion);
+    return () => window.removeEventListener("inbox-use-ai-suggestion", onSuggestion);
+  }, [handleComposerChange, whatsappDraft]);
+
+  useLayoutEffect(() => {
     const prevScope = prevComposerScopeRef.current;
     if (prevScope && prevScope !== composerScopeKey) {
-      saveComposerDraft(prevScope, messageInputRef.current, "manual");
+      saveComposerDraft(prevScope, messageInputRef.current, draftSource.current);
     }
     prevComposerScopeRef.current = composerScopeKey;
+    draftSource.current = "manual";
 
     if (!composerScopeKey || !selectedContactId) {
       setMessageInput("");
@@ -1701,9 +1782,9 @@ export function UnifiedInbox() {
       return;
     }
 
-    const loaded = loadComposerDraft(composerScopeKey);
+    const loaded = loadComposerDraft(composerScopeKey, !whatsappDraft);
     setMessageInput(loaded);
-  }, [composerScopeKey, selectedContactId, primaryConversation?.id]);
+  }, [composerScopeKey, selectedContactId, primaryConversation?.id, whatsappDraft]);
 
   /** Immediate UI selection for outbound sends while PATCH /channel refetches; cleared when server state matches. */
   const [sendChannelUi, setSendChannelUi] = useState<Channel | null>(null);
@@ -1744,7 +1825,7 @@ export function UnifiedInbox() {
   /** Conversation actually being viewed — same as selection primary (sticky-aware). */
   const viewedConversation = primaryConversation;
 
-  /** Single source for POST /send `channel`: mirrors header label each render; mutation reads at request time. */
+  /** Mirrors the displayed channel. Media sends capture it before the mutation starts. */
   const displayedOutboundChannelRef = useRef<Channel | undefined>(undefined);
   const contactReachableChannelsRef = useRef<Channel[]>([]);
   displayedOutboundChannelRef.current = activeChannel;
@@ -1752,6 +1833,17 @@ export function UnifiedInbox() {
 
   const isWhatsAppContact = activeChannel === 'whatsapp';
   const isEmailChannel = activeChannel === 'email';
+  useLayoutEffect(() => {
+    attachmentScopeRef.current = Symbol();
+    setPendingFile(null);
+    setFilePickerHint(null);
+    setIsUploading(false);
+    return () => {
+      attachmentScopeRef.current = undefined;
+      attachmentUploadRef.current?.abort();
+      attachmentUploadRef.current = null;
+    };
+  }, [user?.id, selectedContactId, selectedConversationId, activeConversationId, activeChannel, composerScopeKey]);
   const conversationLayoutMode = resolveConversationLayoutMode(activeChannel);
   const inboxScrollMode = resolveInboxScrollMode(activeChannel);
   inboxScrollModeRef.current = inboxScrollMode;
@@ -1804,7 +1896,11 @@ export function UnifiedInbox() {
       if(!res.ok)throw new Error("Could not load conversation");
       const revision=res.headers.get("X-Inbox-Reply-Revision");
       const payload: Message[] | { messages: Message[]; senderProfiles: ReplySender[] } = await res.json();
-      if(revision)queryClient.setQueryData(replySnapshotKey(id),{revision,aiEpoch:Number(res.headers.get("X-Inbox-Ai-Epoch")||0)});
+      if (revision && !signal.aborted) {
+        const aiEpoch = Number(res.headers.get("X-Inbox-Ai-Epoch") || 0);
+        queryClient.setQueryData<ReplySnapshot>(replySnapshotKey(id), current =>
+          current && current.aiEpoch > aiEpoch ? current : { revision, aiEpoch });
+      }
       if (Array.isArray(payload)) return payload;
       const profiles = new Map(payload.senderProfiles.map(profile => [profile.id, profile]));
       return payload.messages.map(message => {
@@ -1829,7 +1925,6 @@ export function UnifiedInbox() {
   }, [forceNewEmailCompose, messagesEnabled, activeConversationId, messagesQueryData]);
 
   const collaborationScope=activeChannel==="email"?`${composerScopeKey}:email:${forceNewEmailCompose?"new":selectedConversationId||"primary"}`:composerScopeKey;
-  const replySnapshot = useInboxReplySnapshot(activeConversationId);
   const replyStateReady = forceNewEmailCompose || !activeConversationId || Boolean(replySnapshot);
   const collaboration=useInboxDraftClaim({actorId:user?.id,scope:collaborationScope,text:messageInput,conversationId:forceNewEmailCompose?null:activeConversationId,snapshot:forceNewEmailCompose?undefined:replySnapshot});
   useEffect(()=>{
@@ -2103,7 +2198,8 @@ export function UnifiedInbox() {
 
   const serverHeldDraft = useMemo(() => {
     const convId = primaryConversation?.id;
-    if (!convId || !tailInboundMessageId) return null;
+    // Held suggestion activities are generated by the webchat worker.
+    if (!convId || !tailInboundMessageId || whatsappDraft) return null;
     const match = [...handoffTimeline].reverse().find((event) => {
       if (event.eventType !== "ai_suggestion") return false;
       const data = event.eventData || {};
@@ -2124,7 +2220,7 @@ export function UnifiedInbox() {
       text: String(data.suggestion),
       reason: typeof data.holdReason === "string" ? data.holdReason : undefined,
     };
-  }, [handoffTimeline, primaryConversation?.id, tailInboundMessageId]);
+  }, [handoffTimeline, primaryConversation?.id, tailInboundMessageId, whatsappDraft]);
 
   // When a new inbound arrives, refetch timeline immediately so Copilot flips to Snoozed right away.
   useEffect(() => {
@@ -2253,38 +2349,44 @@ export function UnifiedInbox() {
   // Track pin state and hide banner when user scrolls near bottom (chat only).
   useEffect(() => {
     const container = messagesContainerRef.current;
-    if (!container) return;
+    const inner = messagesInnerRef.current;
+    if (!container || !inner) return;
+
+    let width = container.clientWidth;
+    let height = container.clientHeight;
+    let contentHeight = container.scrollHeight;
     const onScroll = () => {
       if (!inboxShouldTrackNearBottomPin(inboxScrollModeRef.current)) {
         shouldPinRef.current = false;
         return;
       }
-      const dist = container.scrollHeight - container.scrollTop - container.clientHeight;
-      const nearBottom = dist < 150;
+      // Browser zoom can emit a scroll event from reflow before ResizeObserver runs.
+      // Keep the user's prior scroll intent until the new geometry is reconciled.
+      if (width !== container.clientWidth || height !== container.clientHeight ||
+          contentHeight !== container.scrollHeight) return;
+      const nearBottom = contentHeight - container.scrollTop - height < 150;
       shouldPinRef.current = nearBottom;
       if (nearBottom) setShowNewMsgBanner(false);
     };
-    container.addEventListener("scroll", onScroll, { passive: true });
-    return () => container.removeEventListener("scroll", onScroll);
-  }, [selectedContactId, selectedConversationId, activeChannel]);
-
-  // ResizeObserver: chat re-pins when content grows; Email never follows to bottom.
-  useEffect(() => {
-    const inner = messagesInnerRef.current;
-    if (!inner) return;
     const ro = new ResizeObserver(() => {
-      if (
-        inboxShouldFollowResizeToBottom(inboxScrollModeRef.current, {
-          shouldPin: shouldPinRef.current,
-          justSent: justSentRef.current,
-        })
-      ) {
-        scrollToBottom();
+      width = container.clientWidth;
+      height = container.clientHeight;
+      contentHeight = container.scrollHeight;
+      if (inboxShouldFollowResizeToBottom(inboxScrollModeRef.current, {
+        shouldPin: shouldPinRef.current,
+        justSent: justSentRef.current,
+      })) {
+        container.scrollTop = Math.max(0, contentHeight - height);
       }
     });
+    container.addEventListener("scroll", onScroll, { passive: true });
     ro.observe(inner);
-    return () => ro.disconnect();
-  }, [selectedContactId, selectedConversationId, activeChannel, scrollToBottom]);
+    ro.observe(container);
+    return () => {
+      container.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+    };
+  }, [selectedContactId, selectedConversationId, activeChannel]);
 
   // Mark only the viewed conversation/thread as read. Sibling channels stay unread.
   // Row badge uses that conversation's unreadCount (not contact aggregate).
@@ -2376,8 +2478,11 @@ export function UnifiedInbox() {
       coordination?: ReturnType<typeof collaboration.prepare>;
       idempotencyKey?: string;
       emailSubject?: string;
+      attachmentScope?: symbol;
+      attachmentChannel?: Channel;
+      draftAiEpoch?: number;
     }) => {
-      const channel = clampOutboundChannel(
+      const channel = data.attachmentChannel ?? clampOutboundChannel(
         displayedOutboundChannelRef.current,
         contactReachableChannelsRef.current
       );
@@ -2399,6 +2504,7 @@ export function UnifiedInbox() {
         mediaFilename: data.mediaFilename,
         channel,
         source: data.source,
+        draftAiEpoch: data.draftAiEpoch,
       };
       if (data.idempotencyKey) body.idempotencyKey = data.idempotencyKey;
       if (channel === "email") {
@@ -2535,10 +2641,32 @@ export function UnifiedInbox() {
     },
     onSuccess: (_result,data)=>{
       if(data.source!=="ai_auto")collaboration.sent(data.coordination);
-      if(data.source!=="ai_auto"&&data.coordination?.storageKey===collaboration.storageKey&&messageInputRef.current===data.content){setMessageInput("");if(composerScopeKey)clearComposerDraft(composerScopeKey,"manual");setPendingFile(null);}
+      if (data.source === "ai_auto" || data.coordination?.storageKey !== collaboration.storageKey ||
+          (data.attachmentScope && data.attachmentScope !== attachmentScopeRef.current)) return;
+      if (data.mediaUrl) setPendingFile(file => file?.mediaUrl === data.mediaUrl ? null : file);
+      if (messageInputRef.current === data.content) {
+        draftSource.current = "manual";
+        setMessageInput("");
+        if (composerScopeKey) clearComposerDraft(composerScopeKey, "manual");
+      }
     },
     onError: (error: Error, data, context) => {
       const code=(error as any).sendPayload?.code;
+      const sendConversationId = data.coordination?.conversationId ?? context?.conversationId;
+      const mayRestoreDraft = data.draftAiEpoch === undefined &&
+        (!sendConversationId || sendConversationId === currentDraftContext.current.conversationId) &&
+        !(data.source === "ai_auto" && draftContext.whatsapp);
+      if (code === "ai_superseded" && data.draftAiEpoch !== undefined && context?.conversationId) {
+        if (currentDraftContext.current.conversationId === context.conversationId &&
+            messageInputRef.current === data.content && isGeneratedComposerDraft(draftSource.current)) {
+          handleComposerChange("", { source: "manual" });
+          setPendingFile(file => file?.attachmentSource === "listing_recommendation" ? null : file);
+        }
+        const key = ["/api/conversations", context.conversationId, "messages"];
+        queryClient.setQueryData<Message[]>(key, rows => rows?.filter(row => !row.id.startsWith("optimistic-")));
+        void queryClient.invalidateQueries({ queryKey: key });
+        return;
+      }
       if(code){
         if(data.coordination?.storageKey===collaboration.storageKey||!data.coordination&&code==="reply_state_unavailable"||data.source==="ai_auto"&&data.coordination?.conversationId===activeConversationId)collaboration.setConflict(code,(error as any).sendPayload?.latestReply);
         if(context?.conversationId&&context.previousMessages!==undefined)queryClient.setQueryData(["/api/conversations",context.conversationId,"messages"],context.previousMessages);
@@ -2548,6 +2676,8 @@ export function UnifiedInbox() {
       const isReplyWindow = isMetaReplyWindowExpiredError(errMsg);
       const isMediaValidation = isMediaChannelValidationError(errMsg);
       const isAutomatedAutoSend = isAutomatedInboxSendSource(data.source);
+      const isCurrentAttachment = data.attachmentScope !== undefined &&
+        data.attachmentScope === attachmentScopeRef.current;
 
       if (isAutomatedAutoSend) {
         if (context?.conversationId) {
@@ -2559,7 +2689,7 @@ export function UnifiedInbox() {
             queryClient.setQueryData(context.inboxKey, context.previousInbox);
           }
         }
-        if (data.contactId === selectedContactId) {
+        if (mayRestoreDraft && data.contactId === selectedContactId) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "auto_ai" });
         }
         console.info("[AI-AUTO-CLIENT]", {
@@ -2571,6 +2701,7 @@ export function UnifiedInbox() {
       }
 
       if (isReplyWindow && context?.conversationId) {
+        if (isCurrentAttachment) setFilePickerHint(inboxText("inboxUi.replyWindowUseTemplate"));
         const messagesKey = ["/api/conversations", context.conversationId, "messages"] as const;
         queryClient.setQueryData<Message[]>(messagesKey, (old) =>
           (old ?? []).filter((m) => !(m.id.startsWith("optimistic-") && m.status === "sending"))
@@ -2578,7 +2709,7 @@ export function UnifiedInbox() {
         if (context.previousInbox !== undefined) {
           queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
-        if (data.contactId === selectedContactId) {
+        if (mayRestoreDraft && data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
         }
         void queryClient.invalidateQueries({ queryKey: messagesKey });
@@ -2617,18 +2748,11 @@ export function UnifiedInbox() {
         if (context.previousInbox !== undefined) {
           queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
-        if (data.contactId === selectedContactId) {
+        if (mayRestoreDraft && data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
         }
-        if (data.mediaUrl && data.mediaType) {
-          setPendingFile({
-            localPreview: data.mediaUrl,
-            mediaUrl: data.mediaUrl,
-            mediaType: String(data.mediaType),
-            mediaFilename: data.mediaFilename || "Attachment",
-            mimeType: "",
-            attachmentSource: "manual_upload",
-          });
+        if (isCurrentAttachment && data.mediaType === "image") {
+          setFilePickerHint(inboxText("inboxUi.imageSendRejected"));
         }
         setTimeout(() => {
           justSentRef.current = true;
@@ -2664,7 +2788,7 @@ export function UnifiedInbox() {
         if (context.previousInbox !== undefined) {
           queryClient.setQueryData(context.inboxKey, context.previousInbox);
         }
-        if (data.contactId === selectedContactId) {
+        if (mayRestoreDraft && data.contactId === selectedContactId && (!data.attachmentScope || isCurrentAttachment)) {
           handleComposerChange(data.content, { contactId: data.contactId, source: "manual" });
         }
         setTimeout(() => {
@@ -2675,7 +2799,7 @@ export function UnifiedInbox() {
       }
       toast({
         title: inboxText("inboxUi.messageNotSent"),
-        description: formatOutboundSendErrorDescription(
+        description: data.mediaType === "image" ? inboxText("inboxUi.imageSendFailed") : formatOutboundSendErrorDescription(
           errMsg,
           (error as Error & { sendPayload?: { errorCode?: string } }).sendPayload?.errorCode,
         ),
@@ -2683,6 +2807,7 @@ export function UnifiedInbox() {
       });
     },
     onSettled: (_data, error, vars, context) => {
+      if (vars.source !== "ai_auto") manualSendLockRef.current = false;
       if (!error) {
         setForceNewEmailCompose(false);
         void queryClient.invalidateQueries({ queryKey: ["/api/growth-tools/prospect-intelligence"] });
@@ -3044,7 +3169,8 @@ export function UnifiedInbox() {
   }, [selectedContactId, updateContactMutation]);
 
   const handleSendMessage = () => {
-    if (sendMessageMutation.isPending || propertyOutreach.isSending) return;
+    if (manualSendLockRef.current || sendMessageMutation.isPending ||
+        attachmentUploadRef.current || propertyOutreach.isSending) return;
     if (propertyOutreach.composer) {
       if (displayedOutboundChannelRef.current !== "whatsapp" || !activeConversationId || pendingFile) {
         toast({ title: inboxText("inboxUi.propertyOutreachWhatsApp"), variant: "destructive" });
@@ -3084,11 +3210,15 @@ export function UnifiedInbox() {
       return;
     }
     setFilePickerHint(null);
+    const outboundChannel = clampOutboundChannel(
+      displayedOutboundChannelRef.current,
+      contactReachableChannelsRef.current
+    );
     if (pendingFile) {
-      const outboundChannel = clampOutboundChannel(
-        displayedOutboundChannelRef.current,
-        contactReachableChannelsRef.current
-      );
+      if (metaComposerWindowNotice?.variant === "expired") {
+        setFilePickerHint(metaComposerWindowNotice.text);
+        return;
+      }
       const docHint = outboundDocumentBlockHint(outboundChannel, pendingFile.mediaType);
       if (docHint) {
         setFilePickerHint(docHint);
@@ -3108,11 +3238,20 @@ export function UnifiedInbox() {
       });
       return;
     }
+    const draftAiEpoch = whatsappDraft && isGeneratedComposerDraft(draftSource.current)
+      ? draftContext.aiEpoch : undefined;
+    if (whatsappDraft && isGeneratedComposerDraft(draftSource.current) &&
+        (draftAiEpoch === undefined || !activeConversationId ||
+          queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(activeConversationId))?.aiEpoch !== draftAiEpoch)) return;
+    manualSendLockRef.current = true;
     sendMessageMutation.mutate({
       contactId: selectedContactId,
       content: messageInput,
+      draftAiEpoch,
       emailSubject: isEmailChannel ? emailSubject : undefined,
       ...(pendingFile ? {
+        attachmentScope: attachmentScopeRef.current,
+        attachmentChannel: outboundChannel ?? undefined,
         mediaUrl: pendingFile.mediaUrl,
         mediaType: pendingFile.mediaType,
         mediaFilename: pendingFile.mediaFilename,
@@ -3124,6 +3263,9 @@ export function UnifiedInbox() {
   const handleAutoSend = useCallback((message: string, meta?: { idempotencyKey?: string; sendAttemptId?:string; replyRevision?:string; aiEpoch?:number }) => {
     if (!message.trim() || !selectedContactId) return;
     if(!meta?.sendAttemptId||typeof meta.replyRevision!=="string"||typeof meta.aiEpoch!=="number")return;
+    if (draftContext.whatsapp && (currentDraftContext.current !== draftContext ||
+        !draftContext.conversationId ||
+        queryClient.getQueryData<ReplySnapshot>(replySnapshotKey(draftContext.conversationId))?.aiEpoch !== meta.aiEpoch)) return;
     if (contactReachableChannels.length === 0) {
       toast({
         title: inboxText("inboxUi.cannotSend"),
@@ -3153,7 +3295,7 @@ export function UnifiedInbox() {
           console.warn("[AI-AUTO-SEND]", "failed", err instanceof Error ? err.message : err),
       },
     );
-  }, [selectedContactId, activeConversationId, sendMessageMutation, contactReachableChannels.length, toast]);
+  }, [selectedContactId, activeConversationId, sendMessageMutation, contactReachableChannels.length, toast, draftContext]);
 
   const ACCEPTED_TYPES: Record<string, string> = {
     "image/jpeg": "image", "image/jpg": "image", "image/png": "image", "image/webp": "image",
@@ -3163,22 +3305,28 @@ export function UnifiedInbox() {
     "video/mp4": "video",
   };
 
-  const handleFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (e.target) e.target.value = "";
+  const uploadComposerAttachment = async (file: File, fromClipboard = false) => {
+    if (!selectedContactId || !attachmentScopeRef.current ||
+        attachmentUploadRef.current || manualSendLockRef.current) return;
+    if (fromClipboard && (pendingFile || propertyOutreach.composer)) {
+      setFilePickerHint(inboxText("inboxUi.removeAttachmentBeforePasting"));
+      return;
+    }
     setFilePickerHint(null);
 
     const mediaType = ACCEPTED_TYPES[file.type];
     if (!mediaType) {
       setFilePickerHint(
-        "That file type is not supported here. Use JPEG, PNG, WebP, PDF, MP3, M4A, OGG, or MP4.",
+        fromClipboard ? inboxText("inboxUi.unsupportedPastedImage") :
+          "That file type is not supported here. Use JPEG, PNG, WebP, PDF, MP3, M4A, OGG, or MP4.",
       );
       return;
     }
     const cap = waUploadFileSizeCheck(file.type, file.size);
     if (!cap.ok) {
-      setFilePickerHint(waUploadTooLargeMessage(cap.kind));
+      setFilePickerHint(mediaType === "image"
+        ? inboxText("inboxUi.imageTooLarge", { size: waMaxSizeLabelMb(cap.maxBytes) })
+        : waUploadTooLargeMessage(cap.kind));
       return;
     }
 
@@ -3186,6 +3334,14 @@ export function UnifiedInbox() {
       displayedOutboundChannelRef.current,
       contactReachableChannelsRef.current
     );
+    if (fromClipboard && (!outboundChannel || outboundChannel === "email" || whatsappNotReady)) {
+      setFilePickerHint(inboxText("inboxUi.imageChannelUnavailable"));
+      return;
+    }
+    if (fromClipboard && metaComposerWindowNotice?.variant === "expired") {
+      setFilePickerHint(metaComposerWindowNotice.text);
+      return;
+    }
     const docHint = outboundDocumentBlockHint(outboundChannel, mediaType);
     if (docHint) {
       setFilePickerHint(docHint);
@@ -3197,7 +3353,8 @@ export function UnifiedInbox() {
       return;
     }
 
-    const localPreview = URL.createObjectURL(file);
+    const upload = new AbortController();
+    attachmentUploadRef.current = upload;
     setIsUploading(true);
 
     try {
@@ -3207,25 +3364,51 @@ export function UnifiedInbox() {
         method: "POST",
         credentials: "include",
         body: formData,
+        signal: upload.signal,
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Upload failed");
+      if (!res.ok || !json.mediaUrl) throw new Error(json.error || "Upload failed");
+      if (upload.signal.aborted) return;
       setFilePickerHint(null);
       setPendingFile({
-        localPreview,
+        localPreview: URL.createObjectURL(file),
         mediaUrl: json.mediaUrl,
         mediaType: json.mediaType,
         mediaFilename: json.mediaFilename,
         mimeType: json.mimeType,
         attachmentSource: "manual_upload",
       });
-    } catch (err: any) {
-      URL.revokeObjectURL(localPreview);
-      toast({ title: inboxText("inboxUi.uploadFailed"), description: err.message, variant: "destructive" });
+    } catch (err: unknown) {
+      if (!upload.signal.aborted) {
+        if (fromClipboard) setFilePickerHint(inboxText("inboxUi.pastedImageUploadFailed"));
+        else toast({
+          title: inboxText("inboxUi.uploadFailed"),
+          description: err instanceof Error ? err.message : undefined,
+          variant: "destructive",
+        });
+      }
     } finally {
-      setIsUploading(false);
+      if (attachmentUploadRef.current === upload) {
+        attachmentUploadRef.current = null;
+        setIsUploading(false);
+      }
     }
-  }, [toast]);
+  };
+
+  const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (file) void uploadComposerAttachment(file);
+  };
+
+  const handleComposerPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const { files, items } = event.clipboardData;
+    const image = Array.from(files).find(file => file.type.startsWith("image/")) ??
+      Array.from(items).find(item => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile();
+    if (!image) return;
+    event.preventDefault();
+    void uploadComposerAttachment(image, true);
+  };
 
   const handleSaveToContacts = () => {
     const source = matchedContact || displayContact;
@@ -3544,7 +3727,7 @@ export function UnifiedInbox() {
   // messages is already selection-isolated (empty when no conversation / contact mismatch).
   const contactContext: ContactContext | undefined = useMemo(() => {
     if (!contact || contact.id !== selectedContactId) return undefined;
-    const msgList = messages.map(m => ({
+    const msgList = messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map(m => ({
       direction: m.direction,
       content: m.content || '',
       fromAddress: m.fromAddress,
@@ -3665,12 +3848,12 @@ export function UnifiedInbox() {
   }, [diagnosticsActionable, selectedContactId]);
 
   return (
-    <div className="flex h-full bg-white overflow-hidden w-full max-w-full" data-testid="unified-inbox">
+    <div className="flex flex-1 min-h-0 w-full max-w-full overflow-clip bg-white [container-type:inline-size]" data-testid="unified-inbox">
 
       {/* ── LEFT COLUMN: Conversation List ── */}
-      {!(isMobile && selectedContactId) && <div className="w-full md:w-72 md:min-w-[18rem] lg:w-80 lg:min-w-[20rem] border-e flex flex-col flex-shrink-0 bg-white dark:bg-gray-900">
+      {!(isMobile && selectedContactId) && <div className="w-full md:w-[clamp(15rem,calc(20cqw+8rem),20rem)] min-h-0 border-e flex flex-col shrink-0 bg-white dark:bg-gray-900">
         {/* Header */}
-        <div className="p-3 border-b border-gray-200">
+        <div className="px-3 py-3 md:py-2 border-b border-gray-200">
           <div className="flex items-center gap-2 mb-2">
             <h2 className="text-base font-semibold flex-1">{inboxText("inboxUi.inbox")}</h2>
             {/* Channel Filter */}
@@ -3912,7 +4095,7 @@ export function UnifiedInbox() {
         <div
           ref={restoreConversationListScroll}
           onScroll={(event) => { conversationListScrollTop.current = event.currentTarget.scrollTop; }}
-          className="flex-1 overflow-y-auto"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain"
           data-testid="inbox-conversation-list"
         >
           {showListError ? (
@@ -4014,7 +4197,9 @@ export function UnifiedInbox() {
                 (isEmailRow &&
                   (rowFormIdentity?.subjectLine ||
                     (item.conversation as Conversation | null)?.subject)) ||
-                item.lastMessage ||
+                (item.channel === "whatsapp" && item.lastMessage === WHATSAPP_DELETED_PREVIEW
+                  ? inboxText("inboxUi.deletedOutboundMessage")
+                  : item.lastMessage) ||
                 inboxText("inboxUi.noMessagesYet");
               const rowIsForm = Boolean(rowFormIdentity?.isWebsiteForm);
               return (
@@ -4177,7 +4362,10 @@ export function UnifiedInbox() {
               );
             })
           )}
-          {hasNextInboxPage && (
+          {discoveringFilteredInbox && hasNextInboxPage && !inboxPageError && filteredInbox.length === 0 && (
+            <span role="status" className="sr-only">{inboxText("common.loading")}</span>
+          )}
+          {hasNextInboxPage && (!discoveringFilteredInbox || inboxPageError) && (
             <div className="p-3 text-center">
               <Button variant="outline" size="sm" disabled={loadingInboxPage || inboxIsFetching}
                 data-testid="inbox-load-more" onClick={() => void loadNextInboxPage()}>
@@ -4190,13 +4378,13 @@ export function UnifiedInbox() {
 
       {/* ── CENTER COLUMN: Conversation View ── */}
       <div className={cn(
-        "flex-1 flex flex-col min-w-0 overflow-hidden border-e",
+        "flex-1 flex flex-col min-h-0 min-w-0 overflow-clip border-e",
         selectedContactId ? "flex" : "hidden md:flex"
       )}>
         {selectedContactId && contact ? (
           <>
             {/* Conversation Header */}
-            <div className="p-3 border-b border-gray-200 flex flex-wrap items-center gap-2 flex-shrink-0 bg-white">
+            <div className="px-3 py-3 md:py-2 border-b border-gray-200 flex flex-wrap items-center gap-2 flex-shrink-0 bg-white">
               <button onClick={() => setLocation('/app/inbox')} className="md:hidden size-11 shrink-0 inline-flex items-center justify-center text-gray-500" aria-label={inboxText("inboxUi.inbox")} data-testid="button-back-inbox">
                 <ChevronDown className="w-5 h-5 rotate-90 rtl:-rotate-90" />
               </button>
@@ -4410,7 +4598,8 @@ export function UnifiedInbox() {
                   <button
                     data-testid="banner-new-messages"
                     onClick={() => {
-                      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+                      const container = messagesContainerRef.current;
+                      container?.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
                       setShowNewMsgBanner(false);
                     }}
                     className="absolute bottom-3 end-3 z-20 flex items-center gap-1.5 bg-white text-gray-700 text-xs font-medium px-3 py-1.5 rounded-full shadow-md border border-gray-200 hover:bg-gray-50 transition-all"
@@ -4545,6 +4734,7 @@ export function UnifiedInbox() {
                           <div className="min-w-0 max-w-full [overflow-wrap:anywhere] break-words">
                             {(() => {
                             if (
+                              msg.errorCode !== WHATSAPP_REVOKED &&
                               isOut &&
                               msg.status === "failed" &&
                               msg.deliveryFailureKind === "media_validation" &&
@@ -4556,11 +4746,17 @@ export function UnifiedInbox() {
                                 </p>
                               );
                             }
+                            if (msg.errorCode === WHATSAPP_REVOKED) {
+                              return <p dir="auto" className="text-sm italic">{isOut
+                                ? inboxText("inboxUi.deletedOutboundMessage")
+                                : inboxText("inboxUi.deletedMessage")}</p>;
+                            }
                             const hasMedia = !!(msg.mediaUrl || msg.mediaFilename || msg.platformMediaId);
                             const isOptimistic = msg.id.startsWith('optimistic-');
                             const proxyUrl = `/api/media/proxy?messageId=${encodeURIComponent(msg.id)}`;
                             const useDirectMedia = !!(
                               msg.mediaUrl &&
+                              (activeChannel !== "whatsapp" || isOptimistic) &&
                               (isOptimistic ||
                                 msg.mediaUrl.startsWith("blob:") ||
                                 msg.mediaUrl.startsWith("/") ||
@@ -5022,11 +5218,11 @@ export function UnifiedInbox() {
                     );
                   })
                 )}
-                                <div ref={messagesEndRef} className="h-2 w-full shrink-0" aria-hidden />
+                                <div className="h-2 w-full shrink-0" aria-hidden />
             </UnifiedConversationMessagesPane>
 
             {filePickerHint && (
-              <div className="border-t border-amber-100 bg-amber-50/70 px-4 py-2.5 text-xs text-gray-800 flex gap-2 items-start shrink-0">
+              <div role="status" data-testid="inbox-attachment-hint" className="border-t border-amber-100 bg-amber-50/70 px-4 py-2.5 text-xs text-gray-800 flex gap-2 items-start shrink-0">
                 <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden />
                 <span>{filePickerHint}</span>
               </div>
@@ -5034,7 +5230,7 @@ export function UnifiedInbox() {
 
             {/* File preview strip */}
             {(pendingFile || isUploading) && (
-              <div className="border-t border-gray-100 bg-gray-50 px-4 py-2 flex items-center gap-3">
+              <div data-testid="inbox-attachment-preview" className="shrink-0 border-t border-gray-100 bg-gray-50 px-4 py-2 flex items-center gap-3">
                 {isUploading ? (
                   <div className="flex items-center gap-2 text-sm text-gray-500">
                     <Loader2 className="w-4 h-4 animate-spin text-gray-500" />{inboxText("inboxUi.uploading")}</div>
@@ -5060,9 +5256,9 @@ export function UnifiedInbox() {
                       onClick={() => {
                         setPendingFile(null);
                         setFilePickerHint(null);
-                        URL.revokeObjectURL(pendingFile.localPreview);
                       }}
-                      className="ml-auto p-1 rounded-full hover:bg-gray-200 text-gray-500"
+                      className="ms-auto p-1 rounded-full hover:bg-gray-200 text-gray-500"
+                      aria-label={inboxText("inboxUi.removeAttachment")}
                       title={inboxText("inboxUi.removeAttachment")}
                     >
                       <X className="w-4 h-4" />
@@ -5145,7 +5341,7 @@ export function UnifiedInbox() {
             <AIComposer
               key={
                 hasConversation && primaryConversation?.id
-                  ? `conv-${primaryConversation.id}`
+                  ? `conv-${primaryConversation.id}-${draftContext.aiEpoch ?? ""}`
                   : composerScopeKey ?? `contact-${selectedContactId}`
               }
               ref={composerRef}
@@ -5153,7 +5349,8 @@ export function UnifiedInbox() {
               onChange={handleComposerChange}
               onSend={handleSendMessage}
               onAutoSend={isEmailChannel ? undefined : handleAutoSend}
-              aiEnabled={aiEnabled}
+              aiEnabled={aiEnabled && (!whatsappDraft || draftContext.aiEpoch !== undefined)}
+              aiContextEpoch={draftContext.aiEpoch}
               hasFullAIBrain={hasFullAIBrain}
               capabilities={capabilities}
               businessAiMode={businessAiMode}
@@ -5167,7 +5364,7 @@ export function UnifiedInbox() {
               className={isEmailChannel ? "border-t border-gray-200 data-[composer-layout=email]:bg-white" : undefined}
               messages={
                 hasConversation
-                  ? messages.map((m) => ({
+                  ? messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map((m) => ({
                       role: m.direction === "inbound" ? "user" : "assistant",
                       direction: m.direction,
                       content: m.content || "",
@@ -5179,6 +5376,8 @@ export function UnifiedInbox() {
               onTemplate={isWhatsAppContact && hasConversation ? handleOpenTemplatePicker : undefined}
               fileInputRef={isEmailChannel ? undefined : fileInputRef}
               handleFileSelect={isEmailChannel ? undefined : handleFileSelect}
+              onPaste={isEmailChannel ? undefined : handleComposerPaste}
+              attachmentUploading={isUploading}
               metaReplyWindowNotice={hasConversation && !isEmailChannel ? metaComposerWindowNotice : null}
               hasPendingAttachment={!!pendingFile && !isEmailChannel}
               onAttachPendingMedia={isEmailChannel ? undefined : attachComposerPendingMedia}
@@ -5231,7 +5430,7 @@ export function UnifiedInbox() {
       {showDetailsColumn && (
         <aside
           className={cn(
-            "hidden h-full min-h-0 w-[272px] shrink-0 flex-col border-s border-gray-100 bg-white min-[1200px]:w-[400px]",
+            "hidden min-h-0 w-[clamp(248px,calc(18.75vw+56px),272px)] shrink-0 flex-col border-s border-gray-100 bg-white min-[1200px]:w-[clamp(272px,calc(53.333vw-368px),400px)]",
             selectedContactId && "lg:flex",
           )}
           data-testid="inbox-copilot-column"
@@ -5247,7 +5446,7 @@ export function UnifiedInbox() {
               contact={(formDisplayContact || contact) as InboxLeadDetailsPanelContact}
               primaryConversation={hasConversation ? (primaryConversation as InboxLeadDetailsPanelConversation) : undefined}
               teamMembers={teamMembers}
-              messages={hasConversation ? messages.map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
+              messages={hasConversation ? messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
               capabilities={capabilities}
               currentUserId={user?.id}
               handoffActive={!!activeHandoff && hasConversation}
@@ -5297,7 +5496,7 @@ export function UnifiedInbox() {
                   contact={(formDisplayContact || contact) as InboxLeadDetailsPanelContact}
                   primaryConversation={hasConversation ? (primaryConversation as InboxLeadDetailsPanelConversation) : undefined}
                   teamMembers={teamMembers}
-                  messages={hasConversation ? messages.map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
+                  messages={hasConversation ? messages.filter(m => m.errorCode !== WHATSAPP_REVOKED).map(m => ({ direction: m.direction, content: m.content || '', fromAddress: m.fromAddress })) : []}
                   capabilities={capabilities}
                   currentUserId={user?.id}
                   panelClassName="flex flex-col w-full bg-white"

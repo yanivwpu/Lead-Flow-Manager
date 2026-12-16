@@ -178,6 +178,17 @@ function runScopeKeyTests() {
   console.log("  scope key + shouldApply: OK");
 }
 
+// A revoke can arrive while another conversation is selected, or while the
+// socket is disconnected. Re-entry must not hydrate any prior WhatsApp AI draft.
+for (const source of ["suggest_reply", "auto_ai", "copilot"] as const) {
+  resetComposerDraftStoreForTests();
+  saveComposerDraft("wa-a", "Generated from old history", source);
+  saveComposerDraft("wa-b", "Agent's manual text", "manual");
+  assert.equal(loadComposerDraft("wa-b", false), "Agent's manual text");
+  assert.equal(loadComposerDraft("wa-a", false), "");
+  assert.equal(loadComposerDraft("wa-a"), "");
+}
+
 runScopeKeyTests();
 runCrossContactScenario("UnifiedInbox (contactId + channelAccount)");
 runLegacyChatsScenario();
