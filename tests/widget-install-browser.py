@@ -10,8 +10,10 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright, expect
 
-crm = "http://127.0.0.1:49191"
+backend = "http://127.0.0.1:49191"
+crm = "https://crm.example.test"
 shop = "https://merchant.example.test"
+external = "https://merchant.example.org"
 owner = json.load(sys.stdin)
 assert set(owner) == {"email", "password"} and owner["email"].endswith("@example.test")
 
@@ -24,14 +26,26 @@ with sync_playwright() as pw:
             viewport={"width": 1440, "height": 950}, service_workers="block"
         )
         context.grant_permissions(["clipboard-read", "clipboard-write"], origin=crm)
-        context.route("**/*", lambda r: r.continue_() if urlparse(r.request.url).netloc == "127.0.0.1:49191" else r.abort())
+        # Serve both HTTPS origins inside the browser. Only CRM requests
+        # reach the loopback server. Do not synthesize application responses.
+        def loopback(route):
+            url = route.request.url
+            if not url.startswith(crm + "/"):
+                return route.abort()
+            response = route.fetch(url=backend + url[len(crm):], max_redirects=0)
+            route.fulfill(response=response)
+        context.route("**/*", loopback)
         page = context.new_page()
         page.set_default_timeout(20000)
         page.on("pageerror", lambda e: errors.append(str(e)))
         return page
 
     agent = new_page()
-    assert agent.request.post(crm + "/api/auth/login", data=owner, max_redirects=0).status == 200
+    assert agent.request.post(backend + "/api/auth/login", data=owner, max_redirects=0).status == 200
+    agent.context.add_cookies([
+        {**cookie, "domain": urlparse(crm).hostname, "secure": True}
+        for cookie in agent.context.cookies(backend)
+    ])
     agent.goto(crm + "/app/widget")
     toggle = agent.get_by_test_id("switch-widget-enabled")
     origins = agent.get_by_test_id("input-allowed-origins")
@@ -48,9 +62,9 @@ with sync_playwright() as pw:
     if not origins.input_value():
         toggle.click()
         expect(origins).to_be_focused()
-        assert shop in save(lambda: origins.fill(shop))["allowedOrigins"]
+        assert shop in save(lambda: origins.fill(shop + "\n" + external))["allowedOrigins"]
     else:
-        assert shop in origins.input_value().splitlines()
+        assert {shop, external}.issubset(origins.input_value().splitlines())
     assert save(toggle.click)["enabled"] is True
     agent.reload()
     expect(toggle).to_have_attribute("aria-checked", "true")
@@ -59,7 +73,6 @@ with sync_playwright() as pw:
     assert "wgt_" in code and "/widget.js" in code
 
     visitor = new_page()
-    visitor.context.grant_permissions(["local-network-access"], origin=shop)
     visitor.add_init_script("""
         if (window !== window.top) {
             for (const key of ["localStorage", "sessionStorage"]) {
@@ -88,6 +101,33 @@ with sync_playwright() as pw:
     agent.get_by_test_id("input-message").fill("Reply " + message)
     agent.get_by_test_id("input-message").press("Enter")
     expect(frame.get_by_text("Reply " + message, exact=True)).to_be_visible(timeout=15000)
+    # Check a different registrable site as well. Report actual storage
+    # denial explicitly, never treat an unsent draft as delivery.
+    external_page = new_page()
+    external_page.route(external + "/fresh", lambda r: r.fulfill(
+        content_type="text/html", body="<!doctype html><html><body>External shop" + code
+    ))
+    external_page.goto(external + "/fresh")
+    external_page.get_by_test_id("wcw-launcher").click()
+    external_frame = external_page.frame_locator("iframe")
+    draft = external_frame.get_by_test_id("input-chat-message")
+    other = "External" + uuid.uuid4().hex[:10]
+    posts = []
+    external_page.on("request", lambda r: posts.append(r.method)
+                     if r.method == "POST" and "/api/webchat/" in r.url else None)
+    draft.fill(other)
+    external_frame.get_by_test_id("btn-send-chat").click()
+    external_page.wait_for_timeout(3500)
+    if not posts:
+        assert not draft.evaluate("""async () => {
+            try { await indexedDB.databases(); return true; } catch { return false; }
+        }""")
+        expect(draft).to_have_value(other)
+        print("BLOCKED: cross-site IndexedDB denied. Draft retained, no message sent.")
+    else:
+        assert len(posts) == 1
+        expect(agent.get_by_text(other, exact=False).first).to_be_visible(timeout=20000)
+        print("Cross-site inbound delivered")
     assert not errors, errors
-    print("Website Chat enablement, reload, copied installation and authenticated reply passed")
+    print("Same-site HTTPS origins: activation, reload, copied installation and authenticated reply passed")
     browser.close()
