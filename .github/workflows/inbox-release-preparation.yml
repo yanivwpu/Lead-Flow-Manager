@@ -58,6 +58,7 @@ jobs:
           tests/gmail-push-phase-1b.test.ts tests/gmail-inbound-poll-schedule.test.ts
           tests/prospect-ai-won.test.ts
           tests/ai-cost-guard.test.ts
+          tests/public-http-boundary.test.ts tests/email-image-proxy-security.test.ts
       - name: Reject new TypeScript diagnostics
         env:
           TYPECHECK_BASE_SHA: ${{ github.event.pull_request.base.sha }}
