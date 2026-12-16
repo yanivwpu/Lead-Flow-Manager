@@ -1286,7 +1286,7 @@
       },
       "troubleshoot": {
         "title": "Solucionar problemas",
-        "body": "Si el envío está bloqueado, revisa Gmail, la disponibilidad en el espacio de trabajo, el consentimiento, las supresiones y los límites. Consulta el historial de campañas. No reintentes un rebote permanente ni escribas a quien solicitó la baja."
+        "body": "Si el envío está bloqueado, revisa Gmail, la disponibilidad en el espacio de trabajo, el consentimiento, las supresiones y los límites. Consulta el historial de campañas. No reintentes un rebote permanente ni escribas a quien solicitó la baja. Empieza con un grupo pequeño de destinatarios que hayan dado su consentimiento. Revisa los rebotes, las bajas y los avisos de spam antes de aumentar el volumen. La aceptación de Gmail no garantiza que el mensaje llegue a la bandeja de entrada."
       }
     },
     "addDrafts": "Añadir {{count}} a la campaña",
@@ -3628,7 +3628,7 @@
       "productionWorkspace": "El marketing del espacio de trabajo en producción está activo para destinatarios aptos con consentimiento documentado.",
       "pilot": "El correo de Prospect AI está disponible para los destinatarios aprobados del piloto. Se comprueban la campaña y el destinatario antes del envío.",
       "test": "El correo de marketing se limita al destinatario de prueba aprobado.",
-      "releaseHold": "Un administrador de la plataforma debe aprobar y activar el piloto de marketing.",
+      "releaseHold": "El envío de marketing está pausado en la plataforma. Puedes seguir preparando contactos y borradores.",
       "pilotSetup": "Pide a un administrador de la plataforma que revise el alcance, la caducidad y la lista de destinatarios aprobados del piloto.",
       "workspaceRestricted": "Este espacio de trabajo o su remitente principal queda fuera del alcance de envío aprobado.",
       "testSetup": "Pide a un administrador de la plataforma que configure las identidades aprobadas para las pruebas de marketing.",

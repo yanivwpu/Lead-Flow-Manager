@@ -1285,7 +1285,7 @@
       },
       "troubleshoot": {
         "title": "Troubleshoot",
-        "body": "If Start Sending is blocked, check Gmail, workspace sending availability, consent, suppression and sending limits. Check Campaign History for details. Do not retry a permanent bounce or an opted-out address."
+        "body": "If Start Sending is blocked, check Gmail, workspace sending availability, consent, suppression and sending limits. Check Campaign History for details. Do not retry a permanent bounce or an opted-out address. Start with a small batch of recipients who opted in and review bounces, unsubscribe requests and spam reports before increasing volume. Gmail acceptance does not guarantee inbox placement."
       }
     },
     "addDrafts": "Add {{count}} to Campaign",
@@ -3617,7 +3617,7 @@
       "productionWorkspace": "Production workspace marketing is active for eligible recipients with documented consent.",
       "pilot": "Prospect AI email is available for approved pilot recipients. Campaign and recipient checks apply before delivery.",
       "test": "Marketing email is limited to the approved test recipient.",
-      "releaseHold": "A platform administrator must approve and enable the marketing pilot.",
+      "releaseHold": "Marketing sending is paused across the platform. You can still prepare prospects and drafts.",
       "pilotSetup": "Ask a platform administrator to check the pilot scope, expiry, and reviewed recipient list.",
       "workspaceRestricted": "This workspace or its primary sender is outside the approved sending scope.",
       "testSetup": "Ask a platform administrator to configure the approved marketing test identities.",
