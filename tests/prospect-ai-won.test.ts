@@ -168,9 +168,11 @@ async function testWonRoutesUseAuthenticatedWorkspace() {
     const route = routes.get(`/api/growth-engines/prospect-ai/won/${endpoint}`);
     assert.ok(route);
     assert.equal(route.middleware, requireAuth);
-    await route.handler({user: {id:"new-workspace"}, query:{workspaceUserId:"other-workspace"}}, {json: () => {}});
+    for (const workspace of ["workspace-a", "workspace-b", "unactivated-workspace"]) {
+      await route.handler({user: {id: workspace}, query:{workspaceUserId:"legacy-workspace"}}, {json: () => {}});
+    }
   }
-  assert.deepEqual(workspaces, ["new-workspace", "new-workspace"]);
+  assert.deepEqual(workspaces, ["workspace-a", "workspace-b", "unactivated-workspace", "workspace-a", "workspace-b", "unactivated-workspace"]);
 }
 
 function main() {
@@ -184,3 +186,44 @@ function main() {
 
 main();
 await testWonRoutesUseAuthenticatedWorkspace();
+
+async function testLegacyScopeRequiresIndependentAuthorization() {
+  const source = readFileSync("server/prospectImport/prospectWorkspaceScope.ts", "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  type Actor = { email?: string; isAdmin?: boolean };
+  const exports: {
+    resolveProspectWorkspaceUserId: (id: string, actor?: Actor) => Promise<string>;
+    canAccessProspectWorkspaceTools: (actor: Actor & { userId: string }) => Promise<boolean>;
+  } = {} as typeof exports;
+  const active = new Set(["workspace-a", "workspace-b"]);
+  const modules = {
+    "drizzle-orm": { eq: (_column: unknown, id: string) => id },
+    "@shared/schema": { prospectAiActivations: {} },
+    "@shared/prospectAI": { isProspectAiPlanEligible: (plan: string) => plan === "pro" },
+    "../../drizzle/db": {
+      db: { select: () => ({ from: () => ({
+        where: (id: string) => ({ limit: async () => active.has(id) ? [{ status: "active" }] : [] }),
+      }) }) },
+    },
+    "../subscriptionService": { subscriptionService: { getUserLimits: async () => ({ plan: "pro" }) } },
+    "@shared/prospectImportAccess": {
+      canAccessProspectImportTools: (actor: Actor, session: Actor) =>
+        actor.email === "staff@example.test" || session.isAdmin === true,
+    },
+    "./prospectImportService": { resolveProspectImportDestinationUserId: async () => "legacy-workspace" },
+  };
+  runInNewContext(compiled, {exports, require: (name: keyof typeof modules) => modules[name]});
+  for (const workspace of ["workspace-a", "workspace-b"]) {
+    assert.equal(await exports.canAccessProspectWorkspaceTools({userId: workspace}), true);
+    assert.equal(await exports.resolveProspectWorkspaceUserId(workspace), workspace);
+  }
+  assert.equal(await exports.canAccessProspectWorkspaceTools({userId: "unactivated"}), false);
+  assert.equal(await exports.resolveProspectWorkspaceUserId("unactivated"), "unactivated");
+  active.delete("workspace-a");
+  assert.equal(await exports.resolveProspectWorkspaceUserId("workspace-a"), "workspace-a");
+  assert.equal(await exports.resolveProspectWorkspaceUserId("staff", {email: "staff@example.test"}), "legacy-workspace");
+}
+
+await testLegacyScopeRequiresIndependentAuthorization();

@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import { canAccessProspectWorkspaceTools } from "../prospectImport/prospectWorkspaceScope";
+import { canAccessProspectWorkspaceTools, resolveProspectWorkspaceUserId } from "../prospectImport/prospectWorkspaceScope";
 
 export function requireProspectImportAccess(req: Request, res: Response, next: NextFunction): void {
   if (!req.isAuthenticated?.() || !req.user) {
@@ -26,4 +26,10 @@ export function requireProspectImportAccess(req: Request, res: Response, next: N
       console.error("[ProspectAccess] access check failed:", err);
       res.status(500).json({ error: "Failed to verify Prospect AI access" });
     });
+}
+
+export function resolveProspectRequestWorkspace(req: Request): Promise<string> {
+  const user = req.user as { id: string; email?: string | null };
+  const session = req.session as { isAdmin?: boolean } | undefined;
+  return resolveProspectWorkspaceUserId(user.id, { email: user.email, isAdmin: session?.isAdmin === true });
 }
