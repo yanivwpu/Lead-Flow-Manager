@@ -151,6 +151,10 @@ async function testWonRoutesUseAuthenticatedWorkspace() {
   const exports: {registerProspectAiRoutes?: (app: unknown) => void} = {};
   const modules = {
     "../auth": { requireAuth },
+    "../prospectAI/prospectAIService": {
+      getActiveUnsentDiscoveryBatch: async (workspace: string) => { workspaces.push(workspace); return {}; },
+      getProspectAiActivity: async (workspace: string) => { workspaces.push(workspace); return {}; },
+    },
     "../prospectAI/prospectAiOutcomeService": {
       getProspectAiWonStats: async (workspace: string) => { workspaces.push(workspace); return {}; },
       listWonCustomers: async ({workspaceUserId}: {workspaceUserId: string}) => { workspaces.push(workspaceUserId); return []; },
@@ -164,15 +168,15 @@ async function testWonRoutesUseAuthenticatedWorkspace() {
     put: () => {},
     patch: () => {},
   });
-  for (const endpoint of ["stats", "customers"]) {
-    const route = routes.get(`/api/growth-engines/prospect-ai/won/${endpoint}`);
+  for (const endpoint of ["discover/active", "activity", "won/stats", "won/customers"]) {
+    const route = routes.get(`/api/growth-engines/prospect-ai/${endpoint}`);
     assert.ok(route);
     assert.equal(route.middleware, requireAuth);
     for (const workspace of ["workspace-a", "workspace-b", "unactivated-workspace"]) {
       await route.handler({user: {id: workspace}, query:{workspaceUserId:"legacy-workspace"}}, {json: () => {}});
     }
   }
-  assert.deepEqual(workspaces, ["workspace-a", "workspace-b", "unactivated-workspace", "workspace-a", "workspace-b", "unactivated-workspace"]);
+  assert.deepEqual(workspaces, Array.from({ length: 4 }, () => ["workspace-a", "workspace-b", "unactivated-workspace"]).flat());
 }
 
 function main() {
@@ -227,3 +231,86 @@ async function testLegacyScopeRequiresIndependentAuthorization() {
 }
 
 await testLegacyScopeRequiresIndependentAuthorization();
+
+async function testReviewCampaignAndInboxRoutes() {
+  type Request = {
+    user: { id: string };
+    query: Record<string, string>;
+    params: Record<string, string>;
+  };
+  type Handler = (req: Request, res: Response) => Promise<void>;
+  type Response = {
+    json: (body: unknown) => void;
+    status: (status: number) => Response;
+    set: () => void;
+  };
+  const routes = new Map<string, { guard: unknown; handler: Handler }>();
+  const requireProspectImportAccess = () => {};
+  const resolveProspectRequestWorkspace = async (req: Request) => req.user.id;
+  const modules = {
+    "./prospectImportAccess": { requireProspectImportAccess, resolveProspectRequestWorkspace },
+    "../prospectImport/prospectIntelligenceService": {
+      prospectIntelligenceService: {
+        listProspectIntelligence: async (_filters: unknown, workspace: string) => [workspace],
+        getProspectIntelligenceJob: async (jobId: string, workspace: string) =>
+          jobId === workspace ? { id: jobId } : null,
+      },
+      listUnreadProspectConversations: async (workspace: string) => [workspace],
+    },
+    "../prospectImport/prospectOutreachQueueService": {
+      prospectOutreachQueueService: {
+        listQueueItems: async ({ workspaceUserId }: { workspaceUserId: string }) => [workspaceUserId],
+      },
+    },
+  };
+  const app = {
+    get: (path: string, guard: unknown, handler: Handler) => routes.set(path, { guard, handler }),
+    post: () => {},
+    patch: () => {},
+  };
+  for (const [file, register] of [
+    ["prospectIntelligence", "registerProspectIntelligenceRoutes"],
+    ["prospectBulkOutreach", "registerProspectBulkOutreachRoutes"],
+  ]) {
+    const source = readFileSync(`server/routes/${file}.ts`, "utf8");
+    const compiled = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const exports: Record<string, (app: unknown) => void> = {};
+    runInNewContext(compiled, {exports, require: (name: keyof typeof modules) => modules[name] ?? {}});
+    exports[register](app);
+  }
+  async function request(path: string, workspace: string, jobId = workspace) {
+    const route = routes.get(`/api/growth-tools/${path}`);
+    assert.ok(route, path);
+    assert.equal(route.guard, requireProspectImportAccess);
+    let status = 200;
+    let body: unknown;
+    const res: Response = {
+      json: (value) => { body = value; },
+      status: (code) => { status = code; return res; },
+      set: () => {},
+    };
+    await route.handler({
+      user: { id: workspace },
+      query: { workspaceUserId: "legacy-workspace" },
+      params: { jobId },
+    }, res);
+    return { status, body: JSON.stringify(body) };
+  }
+  for (const [workspace, other] of [["workspace-a", "workspace-b"], ["workspace-b", "workspace-a"]]) {
+    for (const [path, field] of [
+      ["prospect-intelligence", "items"],
+      ["prospect-intelligence/inbox-unread", "conversations"],
+      ["prospect-outreach/queue", "items"],
+    ]) {
+      assert.deepEqual(await request(path, workspace), {
+        status: 200, body: JSON.stringify({ [field]: [workspace] }),
+      });
+    }
+    assert.equal((await request("prospect-intelligence/jobs/:jobId", workspace)).status, 200);
+    assert.equal((await request("prospect-intelligence/jobs/:jobId", workspace, other)).status, 404);
+  }
+}
+
+await testReviewCampaignAndInboxRoutes();

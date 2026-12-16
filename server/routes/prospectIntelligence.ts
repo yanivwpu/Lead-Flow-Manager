@@ -564,7 +564,6 @@ export function registerProspectIntelligenceRoutes(app: Express): void {
     requireProspectImportAccess,
     async (req, res) => {
       try {
-        const userId = (req.user as { id: string }).id;
         const workspaceUserId = await resolveProspectRequestWorkspace(req);
         const websiteUrl = String((req.body as { websiteUrl?: string })?.websiteUrl || "").trim();
         const { saveProspectOfficialWebsite } = await import(
