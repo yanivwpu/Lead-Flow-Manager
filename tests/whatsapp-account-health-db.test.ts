@@ -10,6 +10,8 @@ test("WhatsApp health isolates WABAs, preserves restrictions on failure and dedu
   process.env = {
     ...originalEnvironment,
     NODE_ENV: "production",
+    CHANNEL_V2_WRITES_ENABLED: "true",
+    META_ENCRYPTION_KEY: "synthetic-whatsapp-health-test-only-000",
     WHATSAPP_HEALTH_MONITORING_ENABLED: "true",
     WHATSAPP_HEALTH_EMAILS_ENABLED: "false",
     RESEND_API_KEY: "mock-resend-key",
