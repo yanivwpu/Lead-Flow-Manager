@@ -6,6 +6,12 @@ import {
   scryptSync,
 } from "node:crypto";
 const prefix = "channel-v2:";
+
+// First release and rollback use the same reader. Never downgrade a protected
+// value to plaintext or silently select a different key to enable writes.
+export function channelWritesEnabled() {
+  return process.env.CHANNEL_V2_WRITES_ENABLED === "true";
+}
 function key(domain: string) {
   const dedicated =
     domain === "telegram"
@@ -21,6 +27,7 @@ function key(domain: string) {
   );
 }
 function seal(value: string, domain: string, aad: string) {
+  if (!channelWritesEnabled()) throw Error("Credential updates paused during reader rollout");
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key(domain), iv);
   cipher.setAAD(Buffer.from(aad));
@@ -30,7 +37,11 @@ function seal(value: string, domain: string, aad: string) {
   );
 }
 function open(value: string, domain: string, aad: string) {
-  const bytes = Buffer.from(value.slice(prefix.length), "base64");
+  const encoded = value.slice(prefix.length);
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.length < 29 || bytes.toString("base64") !== encoded) {
+    throw Error("Invalid channel credential envelope");
+  }
   const decipher = createDecipheriv(
     "aes-256-gcm",
     key(domain),
@@ -71,6 +82,7 @@ function transform(
   for (const field of protectedFields) {
     const value = result[field];
     if (typeof value !== "string" || !value) continue;
+    if (/^channel-v\d+:/.test(value) && !value.startsWith(prefix)) throw Error("Unknown channel credential version");
     const aad = JSON.stringify([owner, channel, field]);
     if (value.startsWith(prefix)) {
       const decoded = open(value, channel, aad);
@@ -96,12 +108,13 @@ export function encryptCredential(value: string) {
 }
 export function isEncrypted(value: string) {
   return (
-    value.startsWith(prefix) ||
+    /^channel-v\d+:/.test(value) ||
     /^[a-f0-9]{32}:[a-f0-9]{32}:[a-f0-9]+$/i.test(value)
   );
 }
 export function decryptCredential(value: string) {
   if (value.startsWith(prefix)) return open(value, "twilio", "integration");
+  if (/^channel-v\d+:/.test(value)) throw Error("Unknown integration credential version");
   if (!isEncrypted(value)) return value;
   const [iv, tag, body] = value.split(":").map((s) => Buffer.from(s, "hex"));
   for (const secret of new Set([
