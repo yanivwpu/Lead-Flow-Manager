@@ -90,10 +90,17 @@ export function isBlockedIpAddress(ip: string): boolean {
     return false;
   }
 
-  if (net.isIP(v) === 6) {
+  if (net.isIP(v) === 6 && !v.includes("%")) {
+    const canonical = new URL(`http://[${v}]/`).hostname.slice(1, -1);
+    const mapped = /^::ffff:([a-f0-9]{1,4}):([a-f0-9]{1,4})$/.exec(canonical);
+    if (mapped) {
+      const first = Number.parseInt(mapped[1], 16);
+      const second = Number.parseInt(mapped[2], 16);
+      return isBlockedIpAddress(`${first >> 8}.${first & 255}.${second >> 8}.${second & 255}`);
+    }
     // Accept only global unicast. Exclude translation/tunnel and special-use ranges.
-    if (!/^[23][0-9a-f]{3}:/.test(v)) return true;
-    if (/^(?:2001:(?:0{0,3}0|db8):|2002:)/.test(v)) return true;
+    if (!/^[23][0-9a-f]{3}:/.test(canonical)) return true;
+    if (/^(?:2001:(?::|db8:)|2002:)/.test(canonical)) return true;
     return false;
   }
 
