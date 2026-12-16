@@ -91,18 +91,9 @@ export function isBlockedIpAddress(ip: string): boolean {
   }
 
   if (net.isIP(v) === 6) {
-    if (v === "::1") return true;
-    if (v === "::") return true;
-    if (v.startsWith("::ffff:")) {
-      const mapped = v.slice("::ffff:".length);
-      if (net.isIP(mapped) === 4) return isBlockedIpAddress(mapped);
-    }
-    // Unique local fc00::/7, link-local fe80::/10, multicast ff00::/8
-    if (v.startsWith("fc") || v.startsWith("fd")) return true;
-    if (v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb")) {
-      return true;
-    }
-    if (v.startsWith("ff")) return true;
+    // Accept only global unicast. Exclude translation/tunnel and special-use ranges.
+    if (!/^[23][0-9a-f]{3}:/.test(v)) return true;
+    if (/^(?:2001:(?:0{0,3}0|db8):|2002:)/.test(v)) return true;
     return false;
   }
 

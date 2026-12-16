@@ -1,3 +1,4 @@
+import { publicHttpGet } from "./publicHttpGet";
 import { recordWhatsAppSendError } from "./whatsappAccountHealth";
 import { assertInboxFence } from "./inboxDispatchFence";
 import { beforeInboxProviderDispatch } from "./inboxSendCoordination";
@@ -1261,22 +1262,21 @@ export async function getMediaUrl(
 
 export async function downloadMedia(
   userId: string,
-  mediaUrl: string
+  mediaUrl: string,
 ): Promise<Buffer | null> {
-  const accessToken = await getMetaAccessToken(userId);
-  if (!accessToken) return null;
-
   try {
-    const response = await fetch(mediaUrl, {
-      headers: {
-        "Authorization": `Bearer ${accessToken}`,
-      },
+    const url = new URL(mediaUrl);
+    if (url.protocol !== "https:" ||
+        !["lookaside.fbsbx.com", "graph.facebook.com"].includes(url.hostname)) return null;
+    const accessToken = await getMetaAccessToken(userId);
+    if (!accessToken) return null;
+    const response = await publicHttpGet(url.href, {
+      signal: AbortSignal.timeout(120_000),
+      maxBytes: 100 * 1024 * 1024,
+      maxRedirects: 4,
+      headers: { Authorization: `Bearer ${accessToken}` },
     });
-
-    if (!response.ok) return null;
-
-    const arrayBuffer = await response.arrayBuffer();
-    return Buffer.from(arrayBuffer);
+    return response.ok ? response.body : null;
   } catch {
     return null;
   }
