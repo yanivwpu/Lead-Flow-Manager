@@ -1,4 +1,15 @@
 {
+  "connectionState": {
+    "disconnected": "Disconnected",
+    "authorization_pending": "Authorization pending",
+    "setup_incomplete": "Finish setup",
+    "connected": "Connected",
+    "needs_attention": "Needs attention",
+    "account_conflict": "Account conflict",
+    "provider_restricted": "Provider restricted",
+    "temporarily_unavailable": "Temporarily unavailable",
+    "check": "Check connections"
+  },
   "propertyTimeline": {
     "prepared": "Property recommendations prepared",
     "approved": "Approved and sent by Realtor",

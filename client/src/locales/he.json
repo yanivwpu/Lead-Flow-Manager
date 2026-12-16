@@ -1,4 +1,15 @@
 {
+  "connectionState": {
+    "disconnected": "מנותק",
+    "authorization_pending": "ממתין לאישור",
+    "setup_incomplete": "יש להשלים את ההגדרה",
+    "connected": "מחובר",
+    "needs_attention": "נדרשת פעולה",
+    "account_conflict": "התנגשות בין חשבונות",
+    "provider_restricted": "הגבלת ספק",
+    "temporarily_unavailable": "לא זמין זמנית",
+    "check": "בדיקת חיבורים"
+  },
   "propertyTimeline": {
     "prepared": "המלצות נכסים הוכנו",
     "approved": "אושר ונשלח על ידי המתווך",

@@ -1,4 +1,15 @@
 {
+  "connectionState": {
+    "disconnected": "Desconectado",
+    "authorization_pending": "Autorización pendiente",
+    "setup_incomplete": "Completa la configuración",
+    "connected": "Conectado",
+    "needs_attention": "Requiere atención",
+    "account_conflict": "Conflicto de cuenta",
+    "provider_restricted": "Restricción del proveedor",
+    "temporarily_unavailable": "Temporalmente no disponible",
+    "check": "Comprobar conexiones"
+  },
   "propertyTimeline": {
     "prepared": "Recomendaciones preparadas",
     "approved": "Aprobadas y enviadas por el agente",
