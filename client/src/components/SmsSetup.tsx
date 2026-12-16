@@ -36,7 +36,10 @@ export function SmsSetup({
       });
       const data = await r.json();
       if (!r.ok) {
-        fail(t("connectionState." + data.error));
+        fail(data.error === "account_conflict" ? t("connectionState.account_conflict") :
+                data.error === "setup_incomplete" ? t("connectionState.setup_incomplete") :
+                data.error === "needs_attention" ? t("connectionState.needs_attention") :
+                data.error === "provider_restricted" ? t("connectionState.provider_restricted") : t("connectionState.temporarily_unavailable"));
         return;
       }
       if (action === "numbers") {
@@ -60,11 +63,11 @@ export function SmsSetup({
     >
       <DialogContent dir={i18n.dir()} className="max-h-[90dvh] overflow-auto">
         <DialogTitle>
-          SMS · Twilio <bdi dir="ltr">{current}</bdi>
+          {t("smsFields.title")} <bdi dir="ltr">{current}</bdi>
         </DialogTitle>
         <DialogDescription>{t("smsSetup.help")}</DialogDescription>
         <label>
-          Account SID
+          {t("smsFields.sid")}
           <Input
             dir="ltr"
             disabled={busy}
@@ -76,7 +79,7 @@ export function SmsSetup({
           />
         </label>
         <label>
-          Auth Token
+          {t("smsFields.token")}
           <Input
             type="password"
             autoComplete="off"

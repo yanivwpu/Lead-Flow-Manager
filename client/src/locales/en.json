@@ -1,4 +1,9 @@
 {
+  "smsFields": {
+    "title": "SMS · Twilio",
+    "sid": "Account SID",
+    "token": "Auth Token"
+  },
   "smsSetup": {
     "help": "Use an existing SMS number with recipient consent. Twilio may require A2P or toll-free approval. Carrier charges may apply.",
     "find": "Find SMS numbers",
