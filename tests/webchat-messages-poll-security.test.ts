@@ -308,7 +308,7 @@ test("strictOrigin:false is only on public reads; POST inbound stays strict", ()
   const writes = [...webhooks.matchAll(/app\.post\("/g)];
   for (const m of writes) {
     const slice = webhooks.slice(m.index!, m.index! + 900);
-    if (slice.includes('"/api/webchat/:userId"')) {
+    if (slice.startsWith('app.post("/api/webchat/:userId"')) {
       assert.match(slice, /strictOrigin:\s*true/);
     }
   }
