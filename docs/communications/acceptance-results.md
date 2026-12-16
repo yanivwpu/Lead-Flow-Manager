@@ -1,5 +1,7 @@
 # Controlled QA handoff • 16 December 2026
 
+**Updated candidate** — see [Website Chat recovery and deployment gates](widget-recovery.md) for the replacement revision and browser evidence. The following results describe the earlier revision.
+
 **Release hold.** Synthetic acceptance only. The combined [review branch](https://github.com/yanivwpu/Lead-Flow-Manager/tree/qa/communications-acceptance) is not deployed. Production main remained at `0c48b273`. No services, variables, credentials or customer connections were changed. No real messages or verification emails were sent.
 
 ## Decision on candidate 368a6dc8
