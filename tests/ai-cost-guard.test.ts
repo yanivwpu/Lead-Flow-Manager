@@ -63,7 +63,10 @@ test("only reliable envelope signals skip automatic email assistance", () => {
   assert.equal(automaticEmailNoReplyReason({selectedHeaders:{"auto-submitted":"auto-replied"},subject:"Fuera de la oficina"}), "auto_submitted");
   assert.equal(automaticEmailNoReplyReason({selectedHeaders:{"content-type":"multipart/report; report-type=delivery-status"}}), "delivery_status");
   assert.equal(automaticEmailNoReplyReason({sourceType:"website_form",selectedHeaders:{"auto-submitted":"auto-generated"}}), null);
-  assert.equal(automaticEmailNoReplyReason({subject:"Fwd: Delivery Status Notification",fromAddress:"human@example.test"}), null);
+  assert.equal(automaticEmailNoReplyReason({subject:"Fwd: Delivery Status Notification",fromAddress:"human@example.test",
+    selectedHeaders:{"auto-submitted":"auto-generated"}}), null);
+  assert.equal(automaticEmailNoReplyReason({subject:"Solicitud",fromAddress:"notification@example.test",
+    selectedHeaders:{"auto-submitted":"auto-generated","reply-to":"buyer@example.test"}}), null);
   assert.equal(automaticEmailNoReplyReason({subject:"¿Me puede dar un presupuesto?",fromAddress:"notifications@example.test"}), null);
   assert.equal(automaticEmailNoReplyReason({subject:"אפשר לקבוע פגישה?"}), null);
 });
