@@ -13,13 +13,16 @@ test("Sheets reconciles stable private inventory and fences independent PostgreS
   const schema = "rge_sheets_" + randomUUID().replaceAll("-", "");
   await pool.query(`CREATE SCHEMA "${schema}"`);
   const scopedUrl = new URL(databaseUrl);
-  scopedUrl.searchParams.set("options", "-c search_path=" + schema);
+  scopedUrl.searchParams.set("options", "-c timezone=UTC -c search_path=" + schema);
   const fixture = new Pool({ connectionString: scopedUrl.toString() });
+  const original = process.env;
+  process.env = { ...original, CHANNEL_V2_WRITES_ENABLED: "true" };
+  t.after(() => { process.env = original; });
   process.env.DATABASE_URL = scopedUrl.toString();
   process.env.INVENTORY_CONNECTOR_ENABLED = "true";
   process.env.RGE_GOOGLE_SHEETS_CLIENT_ID = "fixture-id";
   process.env.RGE_GOOGLE_SHEETS_CLIENT_SECRET = "fixture-secret";
-  process.env.TWILIO_ENCRYPTION_KEY = "synthetic-fixture-key";
+  process.env.TWILIO_ENCRYPTION_KEY = "synthetic-sheets-sync-fixture-only-000";
   const owner = randomUUID();
   const other = randomUUID();
   process.env.RGE_GOOGLE_SHEETS_PILOT_WORKSPACE_IDS = owner;

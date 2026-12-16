@@ -41,11 +41,11 @@ run("Activation tab wires defaults, full-header chevron triggers, and keeps data
   const firstCollapsibleAt = tab.indexOf("<ActivationSection");
   assert.ok(overviewAt > 0 && firstCollapsibleAt > overviewAt, "overview stays above collapsible sections");
 
-  assert.match(tab, /useState\(ACTIVATION_SECTION_DEFAULT_OPEN\.channels\)/);
-  assert.match(tab, /useState\(ACTIVATION_SECTION_DEFAULT_OPEN\.usage\)/);
-  assert.match(tab, /useState\(ACTIVATION_SECTION_DEFAULT_OPEN\.funnel\)/);
-  assert.match(tab, /useState\(ACTIVATION_SECTION_DEFAULT_OPEN\.unmatchedGhl\)/);
-  assert.match(tab, /useState\(ACTIVATION_SECTION_DEFAULT_OPEN\.accounts\)/);
+  assert.match(tab, /useState<boolean>\(ACTIVATION_SECTION_DEFAULT_OPEN\.channels\)/);
+  assert.match(tab, /useState<boolean>\(ACTIVATION_SECTION_DEFAULT_OPEN\.usage\)/);
+  assert.match(tab, /useState<boolean>\(ACTIVATION_SECTION_DEFAULT_OPEN\.funnel\)/);
+  assert.match(tab, /useState<boolean>\(ACTIVATION_SECTION_DEFAULT_OPEN\.unmatchedGhl\)/);
+  assert.match(tab, /useState<boolean>\(ACTIVATION_SECTION_DEFAULT_OPEN\.accounts\)/);
 
   for (const testId of [
     "activation-section-channels",

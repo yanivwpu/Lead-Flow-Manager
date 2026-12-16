@@ -79,7 +79,7 @@ export async function dispatchExplicitApprovedAssetTurn(params: {
     inboundText: params.inboundText,
     locale: params.locale,
   });
-  if (!isServerOwnedExplicitApprovedAssetAction(resolution)) {
+  if (resolution.kind === "none" || !isServerOwnedExplicitApprovedAssetAction(resolution)) {
     return { handled: false };
   }
 

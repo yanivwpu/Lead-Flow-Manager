@@ -1464,6 +1464,7 @@ export function markdownToHtml(markdown: string): string {
     html.push(`<p style="margin:16px 0;">${renderMarkdownInline(paragraph.join(" "))}</p>`);
     paragraph = [];
   };
+  const listKind = () => list?.type;
   const flushList = () => {
     if (!list) return;
     html.push(
@@ -1499,7 +1500,7 @@ export function markdownToHtml(markdown: string): string {
     if (unordered || ordered) {
       flushParagraph();
       const type = unordered ? "ul" : "ol";
-      if (list?.type !== type) {
+      if (!list || listKind() !== type) {
         flushList();
         list = { type, items: [] };
       }

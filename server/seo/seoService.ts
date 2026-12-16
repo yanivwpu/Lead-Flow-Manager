@@ -45,7 +45,7 @@ export function runSeoSync(trigger: "manual" | "scheduled" = "scheduled", now = 
         loseLease(error);
       }
     }, SEO_SCHEDULED_HEARTBEAT_MINUTES * 60_000);
-    const fencedMutation = <T>(work: (tx: typeof db) => Promise<T>) => {
+    const fencedMutation = <T>(work: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>) => {
       if (leaseLost) throw new SeoExecutionLeaseLostError("SEO synchronization lease ownership was lost");
       return withSeoExecutionLease(executionLease, work);
     };

@@ -220,7 +220,7 @@ export function shouldOrphanRequeueFailedAnalysis(input: {
   if (classified.kind === "configuration" || classified.kind === "missing_data") return false;
   if (classified.autoRetryable || classified.userRetryable) return true;
   // Unknown / unexpected: allow user-driven orphan recovery once (not config).
-  return classified.kind !== "configuration";
+  return true;
 }
 
 export type ProspectAiKeyPrefixClass = "sk-" | "re_" | "missing" | "unknown";

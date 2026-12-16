@@ -226,7 +226,7 @@ export const AIComposer = forwardRef<AIComposerHandle, AIComposerProps>(function
   const textareaBounds = useMemo(() => composerTextareaBounds(channel), [channel]);
   const isEmailComposer = textareaBounds.kind === "email";
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [textareaLayout, setTextareaLayout] = useState(() => ({
+  const [textareaLayout, setTextareaLayout] = useState<{ heightPx: number; overflowY: "hidden" | "auto" }>(() => ({
     heightPx: composerTextareaBounds(channel).minPx,
     overflowY: "hidden" as const,
   }));

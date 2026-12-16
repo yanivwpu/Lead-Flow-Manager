@@ -984,7 +984,7 @@ export function registerWhatsappIntegrationRoutes(app: Express): void {
           connectedPhoneClassification.kind !== "test" &&
           isMetaPhoneCloudApiRegistrationRequired(regFields, {
             coexistence: false,
-            isTestNumber: connectedPhoneClassification.kind === "test",
+            isTestNumber: false,
           }));
 
       res.json(

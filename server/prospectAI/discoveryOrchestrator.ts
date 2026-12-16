@@ -525,8 +525,7 @@ export async function runProspectAiDiscoveryOrchestrator(
     stopReason !== "rate_limited" &&
     stopReason !== "provider_error" &&
     stopReason !== "user_cancelled" &&
-    stopReason !== "max_provider_calls" &&
-    stopReason !== "quota_exhausted"
+    stopReason !== "max_provider_calls"
   ) {
     stopReason =
       usable.length === 0 ? "source_exhausted" : "no_more_unique_results";

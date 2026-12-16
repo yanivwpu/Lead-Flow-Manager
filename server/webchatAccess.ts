@@ -3,9 +3,10 @@
  * Origin allowlist is an abuse control — not the only security boundary.
  */
 
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import {
   normalizeAllowedOriginsList,
+  canonicalizeOriginInput,
   originMatchesAllowlist,
   parseAllowAnyOrigin,
   publicWidgetEmbedDecision,
@@ -321,4 +322,20 @@ export async function resolvePublicWidgetAccess(
     }
   }
   return { ok: true, owner, allowedOrigins };
+}
+
+// The merchant loader fetches public settings without cookies. Trust only
+// the actual browser Origin here, never the caller-supplied href.
+export function applyWidgetSettingsCors(
+  req: Request,
+  res: Response,
+  access: Extract<ResolvedWidgetAccess, { ok: true }>,
+): void {
+  const origin = req.get("origin");
+  if (!origin || canonicalizeOriginInput(origin)?.origin !== origin) return;
+  if (!originMatchesAllowlist(access.allowedOrigins, origin) &&
+      !parseAllowAnyOrigin(access.owner.widgetSettings)) return;
+  res.vary("Origin");
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.removeHeader("Access-Control-Allow-Credentials");
 }

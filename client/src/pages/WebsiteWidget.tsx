@@ -703,11 +703,11 @@ export function WebsiteWidget() {
   const updateSettings = (updates: Partial<WidgetSettings>) => {
     clearPageRulesSaveDebounce();
     clearBrandingTextDebounce();
-    let next!: WidgetSettings;
-    setSettings((prev) => {
-      next = { ...prev, ...updates };
-      return next;
-    });
+    // React may defer updater callbacks. Save exactly the snapshot being
+    // rendered, including preceding edits made before the next render.
+    const next = { ...settingsRef.current, ...updates };
+    settingsRef.current = next;
+    setSettings(next);
     persistWidgetSettings(next);
   };
 
@@ -848,7 +848,7 @@ export function WebsiteWidget() {
         ...prev,
         pageRules: [
           ...prev.pageRules,
-          { id: newRuleId(), urlContains: "", matchType: "pathname", greeting: "", prefilledMessage: "" },
+          { id: newRuleId(), urlContains: "", matchType: "pathname" as const, greeting: "", prefilledMessage: "" },
         ],
       };
       schedulePageRulesDebouncedSave(next);

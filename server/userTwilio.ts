@@ -5,9 +5,9 @@ import { withGlobalDncPhoneBoundary } from "./marketingCompliance/store";
 import twilio from "twilio";
 import { encryptCredential, decryptCredential, isEncrypted } from "./channelSecrets";
 export { encryptCredential, decryptCredential, isEncrypted };
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
-import { users, registeredPhones, chats } from "@shared/schema";
+import { users, registeredPhones, chats, channelSettings } from "@shared/schema";
 import { storage } from "./storage";
 import type { User, Chat } from "@shared/schema";
 
@@ -63,7 +63,7 @@ export async function verifyUserTwilioConnection(userId: string): Promise<boolea
     await client.api.accounts.list({ limit: 1 });
     return true;
   } catch (error) {
-    console.error("User Twilio verification failed:", error);
+    console.error("Twilio verification failed");
     return false;
   }
 }
@@ -90,7 +90,6 @@ export async function sendUserWhatsAppMessage(
     body: message,
   }));
 
-  console.log(`[TwilioSend] Sent from ${actualFrom} to ${toPhone}, sid: ${result.sid}`);
   return { sid: result.sid, status: result.status };
 
  });
@@ -138,20 +137,21 @@ export interface TwilioCredentials {
 
 export async function validateTwilioCredentials(credentials: TwilioCredentials): Promise<{ valid: boolean; error?: string }> {
   try {
-    const client = twilio(credentials.accountSid, credentials.authToken);
-    await client.api.accounts.list({ limit: 1 });
-
-    const phoneNumber = credentials.whatsappNumber.replace(/[^\d+]/g, "");
-    if (!phoneNumber.startsWith("+")) {
-      return { valid: false, error: "Phone number must start with + and include country code" };
+    const phone = credentials.whatsappNumber.replace(/[^\d+]/g, "");
+    if (!/^\+[1-9]\d{6,14}$/.test(phone) || !/^AC[0-9a-f]{32}$/i.test(credentials.accountSid)) {
+      return {valid:false, error:"Check the Account SID and international number."};
     }
-
+    const client = twilio(credentials.accountSid, credentials.authToken, {timeout:8000});
+    const senders = await client.messaging.v2.channelsSenders.list({channel:"whatsapp"});
+    if (!senders.some(s => s.senderId === "whatsapp:" + phone && s.status === "ONLINE")) {
+      return {valid:false, error:"Select an online WhatsApp sender owned by this Twilio account."};
+    }
     return { valid: true };
   } catch (error: any) {
     if (error.code === 20003) {
       return { valid: false, error: "Invalid Account SID or Auth Token" };
     }
-    return { valid: false, error: error.message || "Failed to validate credentials" };
+    return { valid: false, error: "Could not verify the WhatsApp sender. Check account permissions." };
   }
 }
 
@@ -198,22 +198,27 @@ export async function connectUserTwilio(
 
   const encryptedAuthToken = encryptCredential(credentials.authToken);
 
-  // Normalise phone number: strip everything except digits and leading '+'
-  let phoneNumber = credentials.whatsappNumber.replace(/[^\d+]/g, "");
-  // Enforce '+' prefix so findUserByTwilioCredentials can match the webhook "To" field
-  if (!phoneNumber.startsWith("+")) {
-    phoneNumber = `+${phoneNumber}`;
-    console.warn(`[connectUserTwilio] Phone number missing '+' prefix — auto-corrected to: ${phoneNumber}`);
-  }
-
-  console.log(`[connectUserTwilio] Saving Twilio credentials — userId: ${userId}, number: ${phoneNumber}`);
-
-  await storage.updateUser(userId, {
-    twilioAccountSid: credentials.accountSid,
-    twilioAuthToken: encryptedAuthToken,
-    twilioWhatsappNumber: phoneNumber,
-    twilioConnected: true,
+  const phoneNumber = credentials.whatsappNumber.replace(/[^\d+]/g, "");
+  const linked = await db.transaction(async tx => {
+    // Same lock order and namespace as dedicated SMS setup.
+    for (const key of ["owner:"+userId, "sender:"+phoneNumber]) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sms'),hashtext(${key}))`);
+    }
+    const [other] = await tx.select({id:users.id}).from(users).where(and(
+      eq(users.twilioConnected,true),eq(users.twilioWhatsappNumber,phoneNumber),sql`${users.id}<>${userId}`));
+    const [secondary] = await tx.select({id:registeredPhones.id}).from(registeredPhones).where(and(
+      eq(registeredPhones.phoneNumber,phoneNumber),sql`${registeredPhones.userId}<>${userId}`));
+    const [sms] = await tx.select({id:channelSettings.id}).from(channelSettings).where(and(
+      eq(channelSettings.channel,"sms"),eq(channelSettings.isConnected,true),
+      sql`${channelSettings.userId}<>${userId} AND ${channelSettings.config}->>'sender'=${phoneNumber}`));
+    if (other || secondary || sms) return false;
+    const [updated] = await tx.update(users).set({
+      twilioAccountSid: credentials.accountSid, twilioAuthToken: encryptedAuthToken,
+      twilioWhatsappNumber: phoneNumber, twilioConnected: true,
+    }).where(eq(users.id,userId)).returning({id:users.id});
+    return Boolean(updated);
   });
+  if (!linked) return {success:false,error:"Check the sender's workspace ownership."};
 
   // Try to auto-configure webhooks
   let webhooksConfigured = false;
@@ -223,7 +228,7 @@ export async function connectUserTwilio(
       const result = await configureWebhooks(client, phoneNumber, webhookBaseUrl);
       webhooksConfigured = result.configured;
     } catch (e) {
-      console.log('Failed to auto-configure webhooks:', e);
+      console.warn('Configure WhatsApp webhooks manually in Twilio.');
     }
   }
 

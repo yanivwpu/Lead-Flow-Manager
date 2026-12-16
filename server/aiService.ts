@@ -38,7 +38,7 @@ import {
   canonicalPricingCompareEvidence,
   parentUrlAllowsCanonicalWhachatCatalog,
 } from "@shared/webchatPricingCompare";
-import { pageActionKindToVisitorIntent } from "@shared/webchatPageRuleAction";
+import { isPageRuleActionKind, pageActionKindToVisitorIntent } from "@shared/webchatPageRuleAction";
 import {
   trustedPageRuleBookDemoReply,
   trustedPageRuleFindSolutionReply,
@@ -247,7 +247,7 @@ export class AIService {
       routing = { ...routing, subIntents: [...routing.subIntents, "pricing_question"] };
     }
 
-    const fromPage = pageActionKindToVisitorIntent(contactContext?.pageActionKind);
+    const fromPage = pageActionKindToVisitorIntent(isPageRuleActionKind(contactContext?.pageActionKind) ? contactContext.pageActionKind : undefined);
     const compareJourney =
       contactContext?.journeyTrusted === true && contactContext.journeyKind === "pricing_compare";
     if (
@@ -489,7 +489,7 @@ export class AIService {
       liveBusinessDataBlock,
       greetingTurn,
       {
-        websiteText: turnEvidence.promptWebsiteText,
+        text: turnEvidence.promptWebsiteText,
         structuredPricesSelected,
       },
       lastUserMessage,
@@ -665,7 +665,7 @@ export class AIService {
         })),
       ];
       const response = await aiProvider.complete("reply", messages, { jsonMode: true });
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       const modelConfidence = typeof result.confidence === "number" ? result.confidence : null;
       const replyText = stripApprovedAssetActionMarkup(sanitizeRoboticBuyerReply(result.reply || ""));
       const fromField = parseSendApprovedAssetId(result.sendApprovedAssetId, marketingCatalogIds);
@@ -1009,7 +1009,7 @@ Return only valid JSON.`;
         { role: "user", content: extractionPrompt }
       ], { jsonMode: true });
 
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       return {
         name: result.name || undefined,
         email: result.email || undefined,
@@ -1053,7 +1053,7 @@ Return JSON: { "question": "your question" } or { "question": null }`;
         { role: "user", content: questionPrompt }
       ], { jsonMode: true });
 
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       return result.question || null;
     } catch (error) {
       console.error(
@@ -1102,7 +1102,7 @@ Return JSON with:
         { role: "user", content: automationPrompt }
       ], { jsonMode: true });
 
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       return {
         triggers: result.triggers || [],
         actions: result.actions || [],
@@ -1143,7 +1143,7 @@ Return JSON: { "summary": "your summary" }`;
         { role: "user", content: summaryPrompt }
       ], { jsonMode: true });
 
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       return result.summary || "Unable to generate summary.";
     } catch (error) {
       console.error(
@@ -1233,7 +1233,7 @@ Write a short natural summary. Only attribute intent to the prospect when Lead (
         { role: "user",   content: userPrompt },
       ]);
 
-      const text = (response || '').trim();
+      const text = (typeof response === "string" ? response : response.content).trim();
       let summary = text;
       if (text.startsWith('{')) {
         try {
@@ -1301,7 +1301,7 @@ Return JSON only: { "summary": "..." }`;
         ],
         { jsonMode: true, maxTokens: 2000 },
       );
-      const trimmed = (response || "").trim();
+      const trimmed = (typeof response === "string" ? response : response.content).trim();
       let parsed: unknown;
       try {
         parsed = JSON.parse(trimmed || "{}");

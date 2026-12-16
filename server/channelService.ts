@@ -38,7 +38,7 @@ import {
   type PersistInboundMediaAuth,
 } from "./mediaStorageService";
 import { sanitizeCalendlyBookingLinks } from "@shared/calendlyBookingMessage";
-import { decryptCredential, isEncrypted } from "./userTwilio";
+import { decryptCredential, isEncrypted, readTwilioProvider } from "./userTwilio";
 import {
   coerceReplyWindowErrorToUserMessage,
   errorLooksLikeReplyWindowOrTemplateBlock,
@@ -1032,13 +1032,15 @@ class ChannelService {
     } else if (p.telegramMedia?.botToken && p.telegramMedia.fileId) {
       auth = { kind: "telegram", botToken: p.telegramMedia.botToken, fileId: p.telegramMedia.fileId };
     } else if ((p.channel === "whatsapp" || p.channel === "sms") && rawMediaUrl && /twilio\.com/i.test(rawMediaUrl)) {
-      const user = await storage.getUser(p.userId);
-      if (user?.twilioAccountSid && user?.twilioAuthToken) {
-        auth = {
-          kind: "twilio-basic",
-          accountSid: user.twilioAccountSid,
-          authToken: isEncrypted(user.twilioAuthToken) ? decryptCredential(user.twilioAuthToken) : user.twilioAuthToken,
-        };
+      const url = new URL(rawMediaUrl);
+      if (url.protocol !== "https:" || !/^api(?:\.[a-z0-9-]+)*\.twilio\.com$/i.test(url.hostname)) return {};
+      const sms = p.channel === "sms" ? await storage.getChannelSetting(p.userId,"sms") : undefined;
+      const cfg = sms?.config as {accountSid?:string; authToken?:string} | undefined;
+      const user = await readTwilioProvider(p.userId);
+      const accountSid = sms?.isConnected && sms.isEnabled ? cfg?.accountSid : user?.twilioAccountSid;
+      const token = sms?.isConnected && sms.isEnabled ? cfg?.authToken : user?.twilioAuthToken;
+      if (accountSid && token && url.pathname.includes("/Accounts/" + accountSid + "/")) {
+        auth = {kind:"twilio-basic",accountSid,authToken:isEncrypted(token)?decryptCredential(token):token};
       }
     }
 
@@ -1933,7 +1935,8 @@ class ChannelService {
           locale: conversationLanguage,
         });
         if (chatbotWillFire || bookingIntent) {
-          nextJourney = markJourneyStatus(nextJourney, "paused");
+          const active = readActiveJourney(nextJourney);
+          if (active) nextJourney = markJourneyStatus(active, "paused");
         }
       } else if (
         validatedPageRuleAction?.kind === "compare_plans" ||
@@ -1949,7 +1952,8 @@ class ChannelService {
           locale: conversationLanguage,
         });
         if (chatbotWillFire || bookingIntent) {
-          nextJourney = markJourneyStatus(nextJourney, "paused");
+          const active = readActiveJourney(nextJourney);
+          if (active) nextJourney = markJourneyStatus(active, "paused");
         }
       } else if (validatedPageRuleAction?.kind === "find_solution" ||
         (askJourney.trusted && askJourney.kind === "find_solution")) {

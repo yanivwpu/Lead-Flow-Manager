@@ -1,3 +1,6 @@
+import {db} from "../drizzle/db";
+import {users} from "@shared/schema";
+import {eq} from "drizzle-orm";
 import type { Contact, Conversation } from "@shared/schema";
 import { storage } from "./storage";
 import { isPublicWebchatVisitorId } from "@shared/webchatVisitorId";
@@ -40,14 +43,9 @@ export function contactHasWebchatSessionSignals(
 }
 
 export async function isWebchatConfiguredForWorkspace(userId: string): Promise<boolean> {
-  const settings = await storage.getChannelSettings(userId);
-  const webchatSetting = settings.find((s) => s.channel === "webchat");
-  if (webchatSetting?.isEnabled && webchatSetting?.isConnected) return true;
-
-  const user = await storage.getUser(userId);
-  const ws = (user?.widgetSettings as Record<string, unknown> | null | undefined) || {};
-  if (ws.enabled === false) return false;
-  return true;
+  // Match the public widget gate even if the channel mirror is stale.
+  const [user] = await db.select({widgetSettings:users.widgetSettings}).from(users).where(eq(users.id,userId)).limit(1);
+  return (user?.widgetSettings as {enabled?:boolean} | null)?.enabled === true;
 }
 
 /**

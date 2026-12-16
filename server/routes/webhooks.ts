@@ -5,6 +5,7 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import {
   applyWebchatPublicCacheHeaders,
+  applyWidgetSettingsCors,
   consumeWebchatContactCap,
   consumeWebchatMediaGetRateLimits,
   consumeWebchatMediaUploadRateLimits,
@@ -153,7 +154,7 @@ export function registerWebhookRoutes(app: Express): void {
       console.log(`[Inbound] Webhook returned 200 — channel: telegram, userId: ${userId}`);
       res.status(200).json({ ok: true });
     } catch (error) {
-      console.error("[Inbound] Telegram webhook error:", error);
+      console.error("[Inbound] Telegram webhook error");
       if (!res.headersSent) res.status(503).json({ ok: false });
     }
   });
@@ -385,6 +386,7 @@ export function registerWebhookRoutes(app: Express): void {
         localizedLauncher.launcherAriaLabel = chromeCopy.launcherAriaLabel;
       }
       const leadForm = sanitizeWebchatFormDefinition(ws.leadForm);
+      applyWidgetSettingsCors(req, res, access);
       return sendWebchatPublicJson(res, 200, {
         ...toVisitorSafePublicWebchatPayload(localizedPresentation),
         launcher: localizedLauncher,

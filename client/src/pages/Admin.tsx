@@ -629,7 +629,7 @@ export function Admin() {
   const derivedUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
 
-    function deriveStatus(u: AdminUser): UserStatusFilter {
+    function deriveStatus(u: AdminUser) {
       return deriveAdminUserStatus(u);
     }
 

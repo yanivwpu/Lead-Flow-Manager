@@ -172,7 +172,8 @@ test("UI-selected Auto cannot silently disagree with unattended eligibility", ()
   });
   const brain = read("client/src/pages/AIBrain.tsx");
   assert.match(brain, /text-unattended-auto-paused/);
-  assert.match(brain, /Web Chat replies while Inbox is closed are paused/);
+  assert.match(brain, /unattendedEligible !== true[\s\S]*brain3d\.autoPaused/);
+  assert.match(JSON.parse(read("client/src/locales/en.json")).brain3d.autoPaused, /Web Chat replies while Inbox is closed are paused/);
   assert.doesNotMatch(brain, /WEBCHAT_SERVER_AI_AUTO/);
   const website = read("client/src/pages/WebsiteWidget.tsx");
   assert.match(website, /unattendedEligible !== true/);

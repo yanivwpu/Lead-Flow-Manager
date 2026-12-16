@@ -299,3 +299,27 @@ export function localizeWebchatPresentationStrings<T extends {
     teaserGreeting: localizeDefaultChromeText(presentation.teaserGreeting, locale, "teaserGreeting"),
   };
 }
+
+export const recoveryCopy = {
+  en: {
+    blocked: "This browser can’t save the message here. Keep this tab open until the chat opens.",
+    open: "Open chat in a new tab and send",
+    waiting: "Opening secure chat…",
+    moved: "Continue in the new chat tab.",
+    retry: "Chat could not open. Allow pop-ups and site storage, then retry from the original tab.",
+  },
+  es: {
+    blocked: "Este navegador no puede guardar el mensaje aquí. Mantén esta pestaña abierta hasta que se abra el chat.",
+    open: "Abrir el chat en otra pestaña y enviar",
+    waiting: "Abriendo el chat seguro…",
+    moved: "Continúa en la nueva pestaña del chat.",
+    retry: "No se pudo abrir el chat. Permite ventanas emergentes y almacenamiento del sitio e inténtalo desde la pestaña original.",
+  },
+  he: {
+    blocked: "הדפדפן לא יכול לשמור כאן את ההודעה. יש להשאיר את הכרטיסייה פתוחה עד לפתיחת הצ׳אט.",
+    open: "פתיחת הצ׳אט בכרטיסייה חדשה ושליחת ההודעה",
+    waiting: "פותחים צ׳אט מאובטח…",
+    moved: "אפשר להמשיך בכרטיסיית הצ׳אט החדשה.",
+    retry: "לא ניתן לפתוח את הצ׳אט. יש לאפשר חלונות קופצים ואחסון באתר ולנסות שוב מהכרטיסייה המקורית.",
+  },
+};
