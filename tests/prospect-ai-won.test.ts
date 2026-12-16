@@ -3,6 +3,9 @@
  * Run: npx tsx tests/prospect-ai-won.test.ts
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
 import {
   buildProspectAiWonStats,
   computeProspectAiOutreachFlags,
@@ -135,6 +138,41 @@ function testTimeRange() {
   assert.equal(last30!.getTime(), now.getTime() - 30 * 24 * 60 * 60 * 1000);
 }
 
+async function testWonRoutesUseAuthenticatedWorkspace() {
+  const source = readFileSync("server/routes/prospectAI.ts", "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  type Request = { user: { id: string }; query: Record<string, string> };
+  type Handler = (req: Request, res: { json: (body: unknown) => void }) => Promise<void>;
+  const routes = new Map<string, { middleware: unknown; handler: Handler }>();
+  const workspaces: string[] = [];
+  const requireAuth = () => {};
+  const exports: {registerProspectAiRoutes?: (app: unknown) => void} = {};
+  const modules = {
+    "../auth": { requireAuth },
+    "../prospectAI/prospectAiOutcomeService": {
+      getProspectAiWonStats: async (workspace: string) => { workspaces.push(workspace); return {}; },
+      listWonCustomers: async ({workspaceUserId}: {workspaceUserId: string}) => { workspaces.push(workspaceUserId); return []; },
+    },
+    "../prospectImport/prospectWorkspaceScope": { resolveProspectWorkspaceUserId: async () => "legacy-workspace" },
+  };
+  runInNewContext(compiled, {exports, require: (name: keyof typeof modules) => modules[name] ?? {}});
+  exports.registerProspectAiRoutes?.({
+    get: (path: string, middleware: unknown, handler: Handler) => routes.set(path, {middleware, handler}),
+    post: () => {},
+    put: () => {},
+    patch: () => {},
+  });
+  for (const endpoint of ["stats", "customers"]) {
+    const route = routes.get(`/api/growth-engines/prospect-ai/won/${endpoint}`);
+    assert.ok(route);
+    assert.equal(route.middleware, requireAuth);
+    await route.handler({user: {id:"new-workspace"}, query:{workspaceUserId:"other-workspace"}}, {json: () => {}});
+  }
+  assert.deepEqual(workspaces, ["new-workspace", "new-workspace"]);
+}
+
 function main() {
   testOutcomesEnum();
   testRates();
@@ -145,3 +183,4 @@ function main() {
 }
 
 main();
+await testWonRoutesUseAuthenticatedWorkspace();
