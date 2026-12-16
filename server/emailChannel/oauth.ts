@@ -61,11 +61,7 @@ export async function startGmailOAuth(params: {
   connectedByUserId: string;
 }): Promise<{ url: string }> {
   assertEmailEncryptionConfigured();
-  const existing = await countEmailMailboxes(params.workspaceUserId);
-  if (existing > 0) {
-    throw new Error("WhachatCRM supports one mailbox per workspace. Disconnect the existing mailbox first.");
-  }
-
+  const existing = await getPrimaryEmailMailbox(params.workspaceUserId);
   const state = crypto.randomBytes(24).toString("hex");
   const { verifier, challenge } = pkce();
   const redirectUri = getGmailOAuthRedirectUri();
@@ -73,7 +69,8 @@ export async function startGmailOAuth(params: {
     state,
     workspaceUserId: params.workspaceUserId,
     connectedByUserId: params.connectedByUserId,
-    codeVerifier: verifier,
+    // Bind a reconnect to the original mailbox using the server-only PKCE record.
+    codeVerifier: existing ? verifier + ":" + existing.id : verifier,
     redirectUri,
     expiresAt: new Date(Date.now() + 15 * 60 * 1000),
   });
@@ -101,19 +98,12 @@ export async function completeGmailOAuth(params: {
     );
   }
 
-  const existing = await countEmailMailboxes(oauthState.workspaceUserId);
-  if (existing > 0) {
-    throw new GmailOAuthDiagnosticError(
-      "mailbox_already_connected",
-      "A mailbox is already connected for this workspace",
-    );
-  }
-
+  const [verifier, target] = (oauthState.codeVerifier || "").split(":");
   const provider = getEmailProvider("gmail");
   const exchanged = await provider.exchangeAuthorizationCode({
     code: params.code,
     redirectUri: oauthState.redirectUri || getGmailOAuthRedirectUri(),
-    codeVerifier: oauthState.codeVerifier || undefined,
+    codeVerifier: verifier || undefined,
   });
 
   if (!exchanged.refreshToken) {
@@ -161,7 +151,7 @@ export async function completeGmailOAuth(params: {
       visibility: "workspace",
       syncFromDate,
       initialSyncMode: EMAIL_DEFAULT_INITIAL_SYNC_MODE,
-    });
+    }, target);
 
     await storage.upsertChannelSetting(oauthState.workspaceUserId, "email", {
       isConnected: true,
@@ -179,6 +169,13 @@ export async function completeGmailOAuth(params: {
       baselineHistoryIdPresent: Boolean(baselineHistoryId),
     });
 
+    if (target) {
+      // Preserve the stored history cursor during watch renewal.
+      void import("./gmailWatch").then(({ensureGmailWatch}) => ensureGmailWatch(mailbox.id))
+        .catch(() => console.warn("[EmailOAuth] watch renewal deferred"));
+      return { mailboxId: mailbox.id, emailAddress: mailbox.emailAddress };
+    }
+
     // Live-first: ensure cursor (profile refresh if missing) + watch, then small bootstrap.
     void import("./syncService")
       .then(async ({ establishGmailLiveSyncBaseline, runRecentEmailBootstrap }) => {
@@ -195,6 +192,9 @@ export async function completeGmailOAuth(params: {
     return { mailboxId: mailbox.id, emailAddress: mailbox.emailAddress };
   } catch (err) {
     if (err instanceof GmailOAuthDiagnosticError) throw err;
+    if (err instanceof Error && err.message === "Mailbox already connected") {
+      throw new GmailOAuthDiagnosticError("mailbox_already_connected", "Authorize the original mailbox in its own workspace.");
+    }
     logGmailOAuthDiag("mailbox_persist_failed", {
       message: err instanceof Error ? err.message.slice(0, 200) : "persist_failed",
     });

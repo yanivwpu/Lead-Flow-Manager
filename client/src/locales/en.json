@@ -1,4 +1,10 @@
 {
+  "gmailRecovery": {
+    "same": "Reconnect the same Gmail mailbox",
+    "failed": "Check access and try reconnecting the original mailbox.",
+    "importing": "Importing recent conversations…",
+    "last": "Last sync"
+  },
   "twilioGuide": {
     "failed": "Check the SID, token and enabled sender in Twilio. Retry the connection.",
     "saved": "WhatsApp settings saved",

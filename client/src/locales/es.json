@@ -1,4 +1,10 @@
 {
+  "gmailRecovery": {
+    "same": "Volver a conectar el mismo buzón de Gmail",
+    "failed": "Verifica el acceso y vuelve a conectar el buzón original.",
+    "importing": "Importando conversaciones recientes…",
+    "last": "Última sincronización"
+  },
   "twilioGuide": {
     "failed": "Revisa el SID, el token y el remitente en Twilio. Vuelve a conectar.",
     "saved": "Configuración guardada",

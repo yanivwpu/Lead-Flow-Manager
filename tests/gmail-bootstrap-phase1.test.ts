@@ -177,7 +177,8 @@ describe("honest progress UI", () => {
       path.join(process.cwd(), "client/src/components/ChannelSettings.tsx"),
       "utf8",
     );
-    assert.match(ui, /importing recent conversations/i);
+    assert.match(ui, /gmailRecovery\.importing/);
+    assert.match(JSON.parse(fs.readFileSync("client/src/locales/en.json","utf8")).gmailRecovery.importing, /importing recent conversations/i);
     assert.match(ui, /integrationSettings\.gmailAutoSync/);
     assert.equal(JSON.parse(fs.readFileSync("client/src/locales/en.json","utf8")).integrationSettings.gmailAutoSync,"New emails sync automatically");
     assert.match(ui, /recentImported/);

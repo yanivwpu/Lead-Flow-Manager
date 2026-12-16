@@ -2054,7 +2054,7 @@ export function ChannelSettings() {
                     ? "connected"
                     : emailStatus.mailbox.syncStatus.replace(/_/g, " ")}
                   {emailStatus.mailbox.lastSyncAt
-                    ? ` · Last sync ${new Date(emailStatus.mailbox.lastSyncAt).toLocaleString()}`
+                    ? ` · ${t("gmailRecovery.last")} ${new Date(emailStatus.mailbox.lastSyncAt).toLocaleString()}`
                     : ""}
                 </p>
                 {emailStatus.mailbox.syncModeLabel ? (
@@ -2063,9 +2063,7 @@ export function ChannelSettings() {
                 {emailStatus.mailbox.bootstrapInProgress ||
                 Number(emailStatus.mailbox.syncProgressTotal) === -1 ? (
                   <p className="text-xs text-amber-800">
-                    {emailStatus.mailbox.syncProgressCurrent > 0
-                      ? `Gmail connected — importing recent conversations (${emailStatus.mailbox.syncProgressCurrent} imported)…`
-                      : "Gmail connected — importing recent conversations…"}
+                    {t("gmailRecovery.importing")}
                   </p>
                 ) : emailStatus.mailbox.syncStatus === "connected" ? (
                   <div className="space-y-0.5">
@@ -2111,7 +2109,7 @@ export function ChannelSettings() {
                       window.location.href = json.url;
                     } catch (err) {
                       toast({
-                        title: "Could not start Gmail connect",
+                        title: t("gmailRecovery.failed"),
                         description: t("integrationSettings.tryAgain"),
                         variant: "destructive",
                       });
@@ -2120,7 +2118,7 @@ export function ChannelSettings() {
                   }}
                 >
                   {emailBusy ? <Loader2 className="h-4 w-4 animate-spin me-2" /> : null}
-                  {t("integrationSettings.gmailConnect")}
+                  {emailStatus?.mailbox ? t("gmailRecovery.same") : t("integrationSettings.gmailConnect")}
                 </Button>
               ) : (
                 <>
