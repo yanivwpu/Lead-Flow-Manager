@@ -7,6 +7,7 @@ import {
   encryptCredential,
   decryptCredential,
 } from "../server/channelSecrets";
+process.env.CHANNEL_V2_WRITES_ENABLED = "true";
 process.env.META_ENCRYPTION_KEY = "fixture-".repeat(6);
 for (const channel of ["telegram", "instagram", "facebook", "sms"]) {
   test(
@@ -27,6 +28,24 @@ for (const channel of ["telegram", "instagram", "facebook", "sms"]) {
     },
   );
 }
+test("reader-first and rollback refuse new secrets but read mixed rows", () => {
+  const row = {userId:"a", channel:"telegram", config:{botToken:"fixture"}};
+  const stored = sealConfig(row.userId,row.channel,row.config);
+  const integration = encryptCredential("fixture");
+  delete process.env.CHANNEL_V2_WRITES_ENABLED;
+  try {
+    assert.deepEqual(reveal(row),row);
+    assert.deepEqual(reveal({...row,config:stored}),row);
+    assert.equal(decryptCredential(integration),"fixture");
+    assert.throws(()=>sealConfig(row.userId,row.channel,row.config),/paused/);
+    assert.throws(()=>encryptCredential("fixture"),/paused/);
+    assert.throws(()=>decryptCredential("channel-v3:invalid"),/Unknown/);
+    assert.throws(()=>decryptCredential(integration+"!"),/Invalid/);
+    assert.deepEqual(sealConfig("a","telegram",stored),stored);
+  } finally {
+    process.env.CHANNEL_V2_WRITES_ENABLED = "true";
+  }
+});
 test("Twilio legacy read, key failure and session fallback prevention", () => {
   process.env.SESSION_SECRET = "legacy-fixture";
   const iv = Buffer.alloc(16),
