@@ -740,7 +740,9 @@ export function ChannelSettings() {
       toast({ title: t("integrationSettings.telegramConnectedAs", { name: data.username }) });
     },
     onError: (err:Error) => {
-      setTelegramError(t("providerSetup."+ (["invalid_bot","bot_conflict","webhook_conflict"].includes(err.message)?err.message:"unavailable")));
+      setTelegramError(err.message === "invalid_bot" ? t("providerSetup.invalid_bot") :
+                err.message === "bot_conflict" ? t("providerSetup.bot_conflict") :
+                err.message === "webhook_conflict" ? t("providerSetup.webhook_conflict") : t("providerSetup.unavailable"));
     },
   });
 
