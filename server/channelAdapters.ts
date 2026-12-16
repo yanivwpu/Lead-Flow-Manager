@@ -1,3 +1,4 @@
+import { telegramReceipt } from "./telegramReceipt";
 import {directGraph,instagramEnabled} from "./instagramDirectApi";
 import { getMetaGraphApiBase } from "./metaGraphVersion";
 import { MetaWhatsAppTextSendError } from "./userMeta";
@@ -731,7 +732,7 @@ class TiktokAdapter implements ChannelAdapter {
   }): Promise<{ success: boolean; externalMessageId?: string; error?: string }> {
     return { 
       success: false, 
-      error: "TikTok does not support direct messaging. Please reach out via WhatsApp or SMS." 
+      error: "TikTok is configured for lead intake only. Choose a channel with recipient consent."
     };
   }
 
@@ -756,14 +757,14 @@ class TelegramAdapter implements ChannelAdapter {
       }
 
       const contact = await storage.getContact(params.contactId);
-      if (!contact || !contact.telegramId) {
+      if (!contact || contact.userId !== conversation.userId || conversation.contactId !== contact.id || !contact.telegramId) {
         return { success: false, error: "Contact Telegram ID not found" };
       }
 
       const settings = await storage.getChannelSettings(conversation.userId);
       const telegramSettings = settings.find(s => s.channel === 'telegram');
       
-      if (!telegramSettings?.config || !(telegramSettings.config as any).botToken) {
+      if (!telegramSettings?.isConnected || !telegramSettings.isEnabled || !telegramSettings.config || !(telegramSettings.config as any).botToken) {
         return { success: false, error: "Telegram bot not configured" };
       }
 
@@ -784,27 +785,16 @@ class TelegramAdapter implements ChannelAdapter {
 
       const result = await readProviderDeliveryJson(response);
 
-      if (!result.ok) {
-        return { success: false, error: result.description || "Telegram API error" };
-      }
-
-      return {
-        success: true,
-        externalMessageId: String(result.result.message_id),
-      };
-    } catch (error: any) {
-      console.error("Telegram send error:", error);
-      return {
-        success: false,
-        error: error.message || "Failed to send Telegram message",
-      };
+      return telegramReceipt(response.ok, result);
+    } catch {
+      return { success: false, error: "Telegram delivery is uncertain. Check the chat before retrying." };
     }
   }
 
   async isAvailable(userId: string): Promise<boolean> {
     const settings = await storage.getChannelSettings(userId);
     const telegramSettings = settings.find(s => s.channel === 'telegram');
-    return !!(telegramSettings?.isConnected && (telegramSettings.config as any)?.botToken);
+    return !!(telegramSettings?.isConnected && telegramSettings.isEnabled && (telegramSettings.config as any)?.botToken);
   }
 }
 
