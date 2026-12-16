@@ -751,7 +751,9 @@ export function ChannelSettings() {
       toast({ title: t("integrationSettings.telegramConnectedAs", { name: data.username }) });
     },
     onError: (err:Error) => {
-      setTelegramError(t("providerSetup."+ (["invalid_bot","bot_conflict","webhook_conflict"].includes(err.message)?err.message:"unavailable")));
+      setTelegramError(err.message === "invalid_bot" ? t("providerSetup.invalid_bot") :
+                err.message === "bot_conflict" ? t("providerSetup.bot_conflict") :
+                err.message === "webhook_conflict" ? t("providerSetup.webhook_conflict") : t("providerSetup.unavailable"));
     },
   });
 
@@ -1244,7 +1246,12 @@ export function ChannelSettings() {
             const state = checks.data?.find(c => c.channel === channel)?.state;
             if (channel !== "webchat" && row.pill === "connected" && state !== "connected") {
               row.pill = checks.isFetching ? "loading" : "needs_attention";
-              row.pillLabel = t("connectionState." + (state || "temporarily_unavailable"));
+              row.pillLabel = state === "disconnected" ? t("connectionState.disconnected") :
+                state === "authorization_pending" ? t("connectionState.authorization_pending") :
+                state === "setup_incomplete" ? t("connectionState.setup_incomplete") :
+                state === "needs_attention" ? t("connectionState.needs_attention") :
+                state === "account_conflict" ? t("connectionState.account_conflict") :
+                state === "provider_restricted" ? t("connectionState.provider_restricted") : t("connectionState.temporarily_unavailable");
             }
 
             return (

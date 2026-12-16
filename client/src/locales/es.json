@@ -12,6 +12,11 @@
     "subscription": "No se verificó la suscripción. Revisa los permisos de mensajes.",
     "success": "Autorización de Instagram verificada."
   },
+  "smsFields": {
+    "title": "SMS · Twilio",
+    "sid": "SID de la cuenta",
+    "token": "Token de autenticación"
+  },
   "smsSetup": {
     "help": "Usa un número SMS existente con consentimiento. Twilio puede requerir registro A2P o aprobación de números gratuitos. Pueden aplicarse cargos.",
     "find": "Buscar números SMS",
