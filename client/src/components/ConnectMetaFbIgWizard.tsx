@@ -265,7 +265,7 @@ export function ConnectMetaFbIgWizard({
           : "metaFailure";
         throw new Error(isFacebook
           ? discoveryMessages[key]
-          : t(result.failedAt==="webhook"?"igLogin.subscription":"igLogin.permissions"));
+          : (result.failedAt==="webhook" ? t("igLogin.subscription") : t("igLogin.permissions")));
       }
     } catch (e: any) {
       setProgress({
@@ -343,7 +343,7 @@ export function ConnectMetaFbIgWizard({
   const channelTitle = isFacebook ? "Facebook Messenger" : "Instagram DMs";
   const idleDescription = isFacebook
     ? "Sign in with your personal Facebook account to authorize a Facebook Page. Personal Messenger inboxes cannot connect."
-    : t(direct?"igLogin.choice":"igLogin.linked");
+    : direct ? t("igLogin.choice") : t("igLogin.linked");
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
