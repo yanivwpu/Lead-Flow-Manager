@@ -63,7 +63,7 @@ export async function startGmailOAuth(params: {
   assertEmailEncryptionConfigured();
   const existing = await countEmailMailboxes(params.workspaceUserId);
   if (existing > 0) {
-    throw new Error("Phase 1A supports one mailbox per workspace. Disconnect the existing mailbox first.");
+    throw new Error("WhachatCRM supports one mailbox per workspace. Disconnect the existing mailbox first.");
   }
 
   const state = crypto.randomBytes(24).toString("hex");
@@ -89,11 +89,12 @@ export async function startGmailOAuth(params: {
 
 export async function completeGmailOAuth(params: {
   code: string;
+  caller: string;
   state: string;
 }): Promise<{ mailboxId: string; emailAddress: string }> {
   assertEmailEncryptionConfigured();
   const oauthState = await consumeOauthState(params.state);
-  if (!oauthState) {
+  if (!oauthState || oauthState.connectedByUserId !== params.caller || oauthState.workspaceUserId !== params.caller) {
     throw new GmailOAuthDiagnosticError(
       "invalid_or_expired_oauth_state",
       "Invalid or expired OAuth state",

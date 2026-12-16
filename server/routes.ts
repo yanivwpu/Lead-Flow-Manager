@@ -6664,80 +6664,20 @@ export async function registerRoutes(
   // ─── Telegram Connect ─────────────────────────────────────────────────────
   // Validates a bot token via Telegram's getMe API, auto-sets the webhook,
   // then saves the channel config. Returns bot info on success.
-  app.post("/api/integrations/telegram/connect", async (req, res) => {
-    try {
-      if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-
-      const { botToken } = req.body as { botToken?: string };
-      if (!botToken?.trim()) return res.status(400).json({ error: "botToken is required" });
-
-      const token = botToken.trim();
-
-      // 1. Validate token via getMe
-      const getMeResp = await fetch(`https://api.telegram.org/bot${token}/getMe`);
-      const getMeData = (await getMeResp.json()) as any;
-
-      if (!getMeResp.ok || !getMeData.ok) {
-        return res.status(400).json({
-          error: getMeData?.description ?? "Invalid bot token. Please check it and try again.",
-        });
+  for (const action of ["connect","disconnect"]) {
+    app.post("/api/integrations/telegram/"+action, async (req,res)=>{
+      if(!req.user)return res.sendStatus(401);
+      const token=action==="connect" ? String(req.body?.botToken??"").trim() : null;
+      try {
+        const {manageTelegram}=await import("./manageTelegram");
+        return res.json(await manageTelegram(req.user.id,token));
+      } catch (error) {
+        const code=error instanceof Error?error.message:"";
+        return res.status(code==="invalid_bot"?400:code.endsWith("_conflict")?409:503)
+          .json({error:["invalid_bot","bot_conflict","webhook_conflict"].includes(code)?code:"unavailable"});
       }
-
-      const botInfo = getMeData.result;
-      const botUsername = botInfo.username as string;
-      const botFirstName = botInfo.first_name as string;
-      const botId = botInfo.id as number;
-
-      // 2. Auto-set webhook to this server's endpoint
-      const { ensureTelegramIngress } = await import("./ingressPublicTokens");
-      const telegramIngress = await ensureTelegramIngress(req.user.id);
-      const protocol = req.headers['x-forwarded-proto'] ?? req.protocol;
-      const host     = req.headers['x-forwarded-host']  ?? req.get('host');
-      const webhookUrl = `${protocol}://${host}/api/webhook/telegram/${telegramIngress.publicId}`;
-
-      const setWebhookResp = await fetch(
-        `https://api.telegram.org/bot${token}/setWebhook`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            url: webhookUrl,
-            drop_pending_updates: true,
-            secret_token: telegramIngress.secret,
-          }),
-        }
-      );
-      const setWebhookData = (await setWebhookResp.json()) as any;
-
-      if (!setWebhookResp.ok || !setWebhookData.ok) {
-        console.error("[Telegram Connect] setWebhook failed:", setWebhookData);
-        return res.status(500).json({
-          error: `Bot token is valid but webhook setup failed: ${setWebhookData?.description ?? "unknown error"}`,
-        });
-      }
-
-      console.log(`[Telegram Connect] Webhook set for @${botUsername} → ${webhookUrl}`);
-
-      // 3. Save to channel settings
-      const configData = { botToken: token, botUsername, botFirstName, botId, webhookUrl };
-      await storage.upsertChannelSetting(req.user.id, 'telegram', {
-        isConnected: true,
-        isEnabled: true,
-        config: configData,
-      });
-
-      res.json({
-        username: botUsername,
-        firstName: botFirstName,
-        botId,
-        botLink: `https://t.me/${botUsername}`,
-        webhookUrl,
-      });
-    } catch (err: any) {
-      console.error("[Telegram Connect] error:", err);
-      res.status(500).json({ error: err.message ?? "Unexpected error" });
-    }
-  });
+    });
+  }
 
   // ─── WooCommerce (REST API keys) ───────────────────────────────────────────
   app.post("/api/integrations/woocommerce/connect", async (req, res) => {
@@ -6867,7 +6807,7 @@ export async function registerRoutes(
       const protocol = req.headers["x-forwarded-proto"] ?? req.protocol;
       const host = req.headers["x-forwarded-host"] ?? req.get("host");
       res.json({
-        webhookUrl: `${protocol}://${host}/api/webhook/telegram/${ingress.publicId}`,
+        webhookUrl: `${getAppOrigin()}/api/webhook/telegram/${ingress.publicId}`,
         secretConfigured: ingress.secretConfigured,
       });
     } catch (error) {
@@ -6887,7 +6827,7 @@ export async function registerRoutes(
       const protocol = req.headers["x-forwarded-proto"] ?? req.protocol;
       const host = req.headers["x-forwarded-host"] ?? req.get("host");
       res.json({
-        webhookUrl: `${protocol}://${host}/api/webhook/tiktok/lead/${publicId}`,
+        webhookUrl: `${getAppOrigin()}/api/webhook/tiktok/lead/${publicId}`,
       });
     } catch (error) {
       console.error("TikTok lead URL error:", error);
@@ -6909,8 +6849,8 @@ export async function registerRoutes(
         name: randomName,
         phone: randomPhone,
         email: `test.${baseName.toLowerCase().replace(" ", ".")}@example.com`,
-        primaryChannel: 'whatsapp',
-        source: 'tiktok',
+        primaryChannel: "tiktok",
+        source: "tiktok_test",
         notes: '⚠️ This is a test lead created from Settings. You can safely delete it.',
       });
 
@@ -6921,10 +6861,6 @@ export async function registerRoutes(
         metadata: { isTest: true },
       });
 
-      // Auto-activate the channel — same as a real lead arriving
-      await storage.upsertChannelSetting(req.user.id, 'tiktok', { isConnected: true, isEnabled: true });
-
-      console.log(`[TikTok Test Lead] Created test contact ${contact.id} for user ${req.user.id}`);
       res.status(201).json({ success: true, contactId: contact.id, name: randomName });
     } catch (err: any) {
       console.error("[TikTok Test Lead] error:", err);

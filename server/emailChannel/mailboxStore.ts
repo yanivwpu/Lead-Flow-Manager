@@ -42,8 +42,20 @@ export async function countEmailMailboxes(workspaceUserId: string): Promise<numb
 }
 
 export async function insertEmailMailbox(row: InsertEmailMailbox): Promise<EmailMailbox> {
-  const [created] = await db.insert(emailMailboxes).values(row).returning();
-  return created;
+  return db.transaction(async tx=>{
+    const email=row.emailAddress.trim().toLowerCase();
+    const keys=["owner:"+row.workspaceUserId,"mail:"+email];
+    if(row.providerAccountId)keys.push("provider:"+row.providerAccountId);
+    for(const key of keys.sort())await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mailbox'),hashtext(${key}))`);
+    const [taken]=await tx.select({id:emailMailboxes.id}).from(emailMailboxes).where(or(
+      eq(emailMailboxes.workspaceUserId,row.workspaceUserId),
+      sql`lower(${emailMailboxes.emailAddress})=${email}`,
+      row.providerAccountId?eq(emailMailboxes.providerAccountId,row.providerAccountId):undefined
+    )).limit(1);
+    if(taken)throw Error("Mailbox already connected. Reconnect from its original workspace.");
+    const [created]=await tx.insert(emailMailboxes).values(row).returning();
+    return created;
+  });
 }
 
 export async function updateEmailMailbox(
@@ -304,8 +316,8 @@ export async function findActiveGmailMailboxByEmail(
       ),
     )
     .orderBy(desc(emailMailboxes.isPrimary), desc(emailMailboxes.updatedAt))
-    .limit(1);
-  return rows[0];
+    .limit(2);
+  return rows.length===1 ? rows[0] : undefined;
 }
 
 export async function listGmailMailboxesForWatchRenewal(limit = 100): Promise<EmailMailbox[]> {

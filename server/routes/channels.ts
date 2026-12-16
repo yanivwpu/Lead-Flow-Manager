@@ -461,6 +461,11 @@ export function registerChannelRoutes(app: Express): void {
       if (!CHANNELS.includes(channel as any)) {
         return res.status(400).json({ error: "Invalid channel" });
       }
+      if (channel === "tiktok" && req.body?.isConnected === false && req.body?.isEnabled === false) {
+        const {disableLeadIntake}=await import("../tiktokLead");
+        await disableLeadIntake(req.user.id);
+        return res.json({isConnected:false,isEnabled:false});
+      }
       // A generic channel PATCH cannot bypass verified Meta OAuth ownership.
       // Existing notification preferences may still be changed normally.
       if (channel === "instagram" && (
