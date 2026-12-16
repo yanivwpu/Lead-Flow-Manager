@@ -135,7 +135,7 @@ test("GoHighLevel and Shopify imports keep consent, selection and payloads acros
       await checkLayout(alternate);
       await switchTo(locale);
       await page.getByRole("button", { name: labels.startImport, exact: true }).click();
-      await page.getByText(labels.qualificationStarted, { exact: true }).waitFor();
+      await page.getByText(dict.prospectAiUx.addedToReview, { exact: true }).waitFor();
 
       await load("shopify", locale);
       await page.getByRole("button", { name: labels.previewSyncedShopifyCustomers }).click();
