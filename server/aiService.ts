@@ -1,4 +1,4 @@
-import { currentAiCallContext } from "./aiBudget/context";
+import { currentAiCallContext, withAiCallContext } from "./aiBudget/context";
 import { validateCommerceDraft } from "@shared/commerceGrounding";
 import { isExplicitRealEstateShoppingOverride } from "@shared/aiDomainEligibility";
 import { aiProvider } from "./aiProvider";
@@ -658,7 +658,12 @@ export class AIService {
     }
 
     let replyAttempt = 0;
-    const runCompletion = async (prompt: string) => {
+    const turnContext = currentAiCallContext();
+    const runCompletion = (prompt: string) => withAiCallContext({
+      feature: "inbox_reply", mode: "background", ...turnContext,
+      workspaceId: userId, conversationId: chatId || undefined,
+      requestKey: turnContext?.requestKey ? `${turnContext.requestKey}:reply:${++replyAttempt}` : undefined,
+    }, async () => {
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
         { role: "system", content: prompt },
         ...conversationHistory.map((m) => ({
@@ -666,13 +671,8 @@ export class AIService {
           content: m.content,
         })),
       ];
-      const turnKey = currentAiCallContext()?.requestKey;
-      const response = await aiProvider.complete("reply", messages, {
-        jsonMode: true,
-        context: { workspaceId: userId, conversationId: chatId || undefined,
-          requestKey: turnKey ? `${turnKey}:reply:${++replyAttempt}` : undefined },
-      });
-      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
+      const response = await aiProvider.complete("reply", messages, { jsonMode: true });
+      const result = JSON.parse(response || "{}");
       const modelConfidence = typeof result.confidence === "number" ? result.confidence : null;
       const replyText = stripApprovedAssetActionMarkup(sanitizeRoboticBuyerReply(result.reply || ""));
       const fromField = parseSendApprovedAssetId(result.sendApprovedAssetId, marketingCatalogIds);
@@ -686,7 +686,7 @@ export class AIService {
         confidenceProvided: modelConfidence !== null,
         sendApprovedAssetId: fromField || fromMarkup,
       };
-    };
+    });
 
     try {
       let { suggestion, confidence: rawConfidence, confidenceProvided, sendApprovedAssetId } =
