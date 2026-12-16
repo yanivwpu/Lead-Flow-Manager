@@ -44,10 +44,7 @@ export type DiscoveryWorkspaceIndex = {
 export async function loadDiscoveryWorkspaceIndex(
   workspaceUserId: string,
 ): Promise<DiscoveryWorkspaceIndex> {
-  const byPlaceId = new Map<
-    string,
-    { recordId: string; recordKind: WorkspaceIdentityHit["recordKind"]; label: string }
-  >();
+  const byPlaceId: DiscoveryWorkspaceIndex["byPlaceId"] = new Map();
   const entries: DiscoveryWorkspaceIndex["entries"] = [];
 
   const existingContacts = await storage.getContacts(workspaceUserId, 5000, INCLUDE_INBOX_IDENTITIES);

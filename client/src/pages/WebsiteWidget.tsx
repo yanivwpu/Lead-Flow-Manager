@@ -848,7 +848,7 @@ export function WebsiteWidget() {
         ...prev,
         pageRules: [
           ...prev.pageRules,
-          { id: newRuleId(), urlContains: "", matchType: "pathname", greeting: "", prefilledMessage: "" },
+          { id: newRuleId(), urlContains: "", matchType: "pathname" as const, greeting: "", prefilledMessage: "" },
         ],
       };
       schedulePageRulesDebouncedSave(next);

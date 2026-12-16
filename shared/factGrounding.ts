@@ -12,6 +12,7 @@
 import {
   formatFactMoney,
   formatFactValue,
+  type FactMoney,
   type FactType,
   type KnowledgeFact,
 } from "./businessKnowledgeFacts";
@@ -249,7 +250,7 @@ function extractAnswerableFacts(
     if (fact.factType === "pricing_plan") {
       const d = fact.data as {
         name: string;
-        price: { amount: number; currency: string; billingPeriod: string };
+        price: FactMoney;
         benefits?: string[];
       };
       const rendered = formatFactValue(fact);
@@ -599,7 +600,7 @@ export function assembleDeterministicGroundedDraft(params: {
     if (item.entry.fact.factType === "pricing_plan") {
       const d = item.entry.fact.data as {
         name: string;
-        price: { amount: number; currency: string; billingPeriod: string };
+        price: FactMoney;
         priceQualifier?: string;
         benefits: string[];
         planUrl?: string | null;

@@ -262,13 +262,20 @@ test("blank token omits credentials on update so the stored secret is preserved"
   assert.equal(omitted, undefined);
 });
 
-test("replacement token is encrypted through the existing path and never returned publicly", () => {
+test("replacement token is encrypted through the existing path and never returned publicly", (t) => {
   const existingPlain = { serverToken: PLAIN_TOKEN };
   const merged = mergeCredentialsPatch("bridge_interactive", existingPlain, {
     serverToken: REPLACEMENT_TOKEN,
   });
   assert.deepEqual(merged, { serverToken: REPLACEMENT_TOKEN });
 
+  const original = process.env;
+  process.env = {
+    ...original,
+    CHANNEL_V2_WRITES_ENABLED: "true",
+    TWILIO_ENCRYPTION_KEY: "synthetic-inventory-form-fixture-only-000",
+  };
+  t.after(() => { process.env = original; });
   const encrypted = encryptSourceCredentials(merged!);
   assert.equal(typeof encrypted.serverToken, "string");
   assert.notEqual(encrypted.serverToken, REPLACEMENT_TOKEN);

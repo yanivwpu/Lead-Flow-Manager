@@ -374,6 +374,7 @@ export type ProspectIntelligence = {
   lastRefreshFailedAt?: string | null;
   lastRefreshFailureMessage?: string | null;
   createdAt?: string;
+  updatedAt?: string;
   /** Phase 2 website enrichment */
   enrichmentStatus?: string;
   enrichmentProvider?: string | null;

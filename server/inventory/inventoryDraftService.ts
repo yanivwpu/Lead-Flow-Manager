@@ -162,7 +162,7 @@ ${input.opportunityType === "price_reduced" ? "Highlight the price reduction nat
       ],
       { jsonMode: true, maxTokens: 350 },
     );
-    const parsed = JSON.parse(raw || "{}") as { draft?: string; matchBullets?: string[] };
+    const parsed = JSON.parse((typeof raw === "string" ? raw : raw.content) || "{}") as { draft?: string; matchBullets?: string[] };
     const draft = typeof parsed.draft === "string" ? parsed.draft.trim() : "";
     if (!draft) return null;
     const bullets = filterReasonsToVerifiedListingFacts(

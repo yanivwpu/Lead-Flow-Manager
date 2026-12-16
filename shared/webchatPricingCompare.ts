@@ -59,7 +59,7 @@ function formatOfferPrice(
 }
 
 export function formatCanonicalPlanPrices(
-  planId: "free" | "pro",
+  planId: ReturnType<typeof subscriptionOffers>[number]["id"],
   locale?: string | null,
 ): string {
   const loc = localeOf(locale);

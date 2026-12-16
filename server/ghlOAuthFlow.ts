@@ -58,10 +58,14 @@ export function appendStateToInstallUrl(installUrl: string, state: string): stri
   return url.toString();
 }
 
-export async function saveSessionValue(
-  req: { session?: Record<string, unknown> & { save?: (cb: (err?: Error) => void) => void } },
-  key: string,
-  value: unknown,
+type OAuthStateFields = { ghlOAuthUserId?: string; ghlOAuthStartedAt?: number; ghlMarketplaceInstallPending?: boolean };
+declare module "express-session" {
+  interface SessionData extends OAuthStateFields {}
+}
+export async function saveSessionValue<K extends keyof OAuthStateFields>(
+  req: { session?: OAuthStateFields & { save?: (cb: (err?: Error) => void) => void } },
+  key: K,
+  value: OAuthStateFields[K],
 ): Promise<void> {
   if (!req.session) return;
   req.session[key] = value;
@@ -73,7 +77,7 @@ export async function saveSessionValue(
 }
 
 export function readGhlOAuthSessionUserId(req: {
-  session?: Record<string, unknown>;
+  session?: OAuthStateFields;
   query?: Record<string, unknown>;
 }): string | undefined {
   const fromSession = req.session?.ghlOAuthUserId;
@@ -86,13 +90,13 @@ export function readGhlOAuthSessionUserId(req: {
   return undefined;
 }
 
-export function clearGhlOAuthSession(req: { session?: Record<string, unknown> }): void {
+export function clearGhlOAuthSession(req: { session?: OAuthStateFields }): void {
   if (!req.session) return;
   delete req.session.ghlOAuthUserId;
   delete req.session.ghlOAuthStartedAt;
 }
 
-export function clearGhlOAuthPending(req: { session?: Record<string, unknown> }): void {
+export function clearGhlOAuthPending(req: { session?: OAuthStateFields }): void {
   if (!req.session) return;
   delete req.session.ghlMarketplaceInstallPending;
 }
