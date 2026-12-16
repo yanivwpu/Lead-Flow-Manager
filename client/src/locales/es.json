@@ -892,6 +892,16 @@
     "metaRedirect": "Redirigiendo a Facebook…",
     "metaContinue": "Continuar con Facebook",
     "instagramId": "ID de la cuenta de Instagram",
+    "facebookDiscovery": {
+      "noPages": "Meta no devolvió ninguna página autorizada. Vuelve a conectar con el perfil de Facebook que administra la página, revisa qué páginas compartes con WhachatCRM y selecciona la que quieres conectar. Si la página pertenece a un negocio, confirma tu rol en su portafolio comercial.",
+      "missingPermissions": "Facebook no concedió todos los permisos necesarios para encontrar tus páginas. Vuelve a conectar y concede los permisos de página y el acceso empresarial solicitados. Si Meta no ofrece acceso empresarial, contacta con soporte.",
+      "declinedPermissions": "Se rechazó un permiso solicitado a Facebook. Selecciona Volver a autorizar con Facebook para revisar la solicitud y conceder el acceso necesario para encontrar tus páginas.",
+      "incomplete": "Meta no devolvió un resultado completo. Puedes conectar cualquier página de la lista o volver a intentarlo para encontrar más páginas.",
+      "metaFailure": "No pudimos verificar el acceso ni cargar tus páginas desde Meta. Vuelve a autorizar con Facebook para intentarlo de nuevo. Si el problema persiste, contacta con soporte.",
+      "workspaceConflict": "Esta página de Facebook ya está conectada a otro espacio de trabajo. Cambia a ese espacio para gestionar la conexión o contacta con soporte.",
+      "webhookFailure": "Meta no pudo suscribir esta página a Messenger. Vuelve a autorizar con Facebook e inténtalo de nuevo.",
+      "reauthorize": "Volver a autorizar con Facebook"
+    },
     "metaLoadFailed": "No se pudieron cargar tus páginas. Vuelve a conectar para intentarlo de nuevo.",
     "inboxOpen": "Ir a la bandeja de entrada",
     "hubspotDialogHelp": "Vincula tu aplicación privada de HubSpot para sincronizar contactos.",

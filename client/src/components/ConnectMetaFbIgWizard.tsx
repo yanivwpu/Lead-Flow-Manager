@@ -26,15 +26,7 @@ import { useAuth } from "@/lib/auth-context";
 import { instagramAccountHintStorageKey, LEGACY_IG_ACCOUNT_HINT_KEY } from "@/lib/accountQueryScope";
 import { trackFacebookConnected, trackInstagramConnected } from "@/lib/ga4Events";
 
-export interface MetaPage {
-  id: string;
-  name: string;
-  category: string;
-  picture?: string;
-  accessToken: string;
-  instagramAccountId?: string;
-  instagramUsername?: string;
-}
+import type { FacebookDiscoveryIssue, MetaPageDisplay as MetaPage } from "@shared/metaPageDiscovery";
 
 interface ConnectPageResult {
   success: boolean;
@@ -50,6 +42,8 @@ interface ConnectPageResult {
   };
   warnings: string[];
   error?: string;
+  code?: string;
+  failedAt?: "token" | "permissions" | "webhook";
 }
 
 type WizardStage = "idle" | "page_select" | "ig_account_id" | "connecting" | "success";
@@ -117,6 +111,7 @@ export interface ConnectMetaFbIgWizardProps {
   onOpenChange: (open: boolean) => void;
   channel: "facebook" | "instagram";
   initialStage?: "idle" | "page_select";
+  attemptId?: string;
   existingInstagramAccountId?: string;
 }
 
@@ -125,9 +120,19 @@ export function ConnectMetaFbIgWizard({
   onOpenChange,
   channel,
   initialStage = "idle",
+  attemptId,
   existingInstagramAccountId,
 }: ConnectMetaFbIgWizardProps) {
   const { t, i18n } = useTranslation();
+  const discoveryMessages = {
+    noPages: t("integrationSettings.facebookDiscovery.noPages"),
+    missingPermissions: t("integrationSettings.facebookDiscovery.missingPermissions"),
+    declinedPermissions: t("integrationSettings.facebookDiscovery.declinedPermissions"),
+    incomplete: t("integrationSettings.facebookDiscovery.incomplete"),
+    metaFailure: t("integrationSettings.facebookDiscovery.metaFailure"),
+    workspaceConflict: t("integrationSettings.facebookDiscovery.workspaceConflict"),
+    webhookFailure: t("integrationSettings.facebookDiscovery.webhookFailure"),
+  };
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const isFacebook = channel === "facebook";
@@ -138,8 +143,10 @@ export function ConnectMetaFbIgWizard({
     initialStage === "page_select" ? "page_select" : "idle"
   );
   const [pages, setPages] = useState<MetaPage[]>([]);
-  const [pagesLoading, setPagesLoading] = useState(false);
+  const [pagesLoading, setPagesLoading] = useState(initialStage === "page_select");
+  const [discoveryIssues, setDiscoveryIssues] = useState<FacebookDiscoveryIssue[]>([]);
   const [pagesError, setPagesError] = useState<string | null>(null);
+  const [failedPagePictures, setFailedPagePictures] = useState<string[]>([]);
   const [missingPageHelpOpen, setMissingPageHelpOpen] = useState(false);
   const [redirectLoading, setRedirectLoading] = useState(false);
   const [selectedPage, setSelectedPage] = useState<MetaPage | null>(null);
@@ -159,28 +166,35 @@ export function ConnectMetaFbIgWizard({
     setPagesLoading(true);
     setPagesError(null);
     try {
-      const resp = await fetch("/api/integrations/meta/oauth-pages", { credentials: "include" });
+      const query = new URLSearchParams({ attempt: attemptId ?? "" });
+      const resp = await fetch(`/api/integrations/meta/oauth-pages?${query}`, { credentials: "include" });
       if (!resp.ok) {
         setPagesError(t("integrationSettings.metaLoadFailed"));
         setStage("idle");
         return;
       }
-      const data = (await resp.json()) as { channel: string; pages: MetaPage[] };
-      const pageList = data.pages || [];
-      setPages(pageList);
+      const data = (await resp.json()) as { channel: string; pages: MetaPage[]; issues: FacebookDiscoveryIssue[] };
+      if (data.channel !== channel) {
+        setPagesError(t("integrationSettings.metaLoadFailed"));
+        setStage("idle");
+        return;
+      }
+      setPages(data.pages);
+      setDiscoveryIssues(data.issues);
     } catch (e: any) {
-      setPagesError(e.message || "Failed to load pages");
+      setPagesError(t("integrationSettings.metaLoadFailed"));
       setStage("idle");
     } finally {
       setPagesLoading(false);
     }
   };
 
-  const handleConnect = async () => {
+  const handleConnect = async (rerequest = false) => {
     setRedirectLoading(true);
     try {
+      const query = new URLSearchParams({ channel, ...(rerequest ? { rerequest: "1" } : {}) });
       const resp = await fetch(
-        `/api/integrations/meta/auth-url?channel=${channel}`,
+        `/api/integrations/meta/auth-url?${query}`,
         { credentials: "include" }
       );
       if (!resp.ok) {
@@ -244,12 +258,19 @@ export function ConnectMetaFbIgWizard({
         credentials: "include",
         body: JSON.stringify({
           pageId: page.id,
+          attemptId,
           ...(manualIgId ? { manualInstagramAccountId: manualIgId } : {}),
         }),
       });
       result = (await resp.json()) as ConnectPageResult;
       if (!resp.ok || !result.success) {
-        throw new Error(result.error || "Connection could not be completed");
+        const key = result.code === "FACEBOOK_WORKSPACE_CONFLICT" ? "workspaceConflict"
+          : result.failedAt === "permissions" ? "missingPermissions"
+          : result.failedAt === "webhook" ? "webhookFailure"
+          : "metaFailure";
+        throw new Error(isFacebook
+          ? discoveryMessages[key]
+          : result.error || "Connection could not be completed");
       }
     } catch (e: any) {
       setProgress({
@@ -259,7 +280,7 @@ export function ConnectMetaFbIgWizard({
         instagram: "error",
         saving: "error",
       });
-      setConnectError(e.message || "Connection could not be completed. Please try again.");
+      setConnectError(e.message || t("integrationSettings.tryAgain"));
       return;
     }
 
@@ -312,6 +333,8 @@ export function ConnectMetaFbIgWizard({
     setTimeout(() => {
       setStage("idle");
       setPages([]);
+      setFailedPagePictures([]);
+      setDiscoveryIssues([]);
       setSelectedPage(null);
       setConnectResult(null);
       setConnectError(null);
@@ -418,7 +441,7 @@ export function ConnectMetaFbIgWizard({
             <Button
               className="w-full text-white font-medium"
               style={{ backgroundColor: iconColor }}
-              onClick={handleConnect}
+              onClick={() => void handleConnect()}
               disabled={redirectLoading}
               data-testid="button-connect-meta-oauth"
             >
@@ -444,6 +467,14 @@ export function ConnectMetaFbIgWizard({
         {/* ── PAGE SELECT ── */}
         {stage === "page_select" && (
           <div className="space-y-3">
+            {!pagesLoading && isFacebook && discoveryIssues.length > 0 && (
+              <div role="status" className="flex gap-2 rounded-lg border border-amber-100 bg-amber-50 p-3 text-start text-xs text-amber-800">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <div className="space-y-2">
+                  {discoveryIssues.map(issue => <p key={issue}>{discoveryMessages[issue]}</p>)}
+                </div>
+              </div>
+            )}
             {pagesLoading ? (
               <div className="flex items-center justify-center py-10 gap-2 text-gray-500">
                 <Loader2 className="h-5 w-5 animate-spin" />
@@ -451,31 +482,27 @@ export function ConnectMetaFbIgWizard({
               </div>
             ) : pages.length === 0 ? (
               <div className="space-y-3">
-                <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-100 rounded-lg">
-                  <AlertCircle className="h-4 w-4 text-amber-500 flex-shrink-0 mt-0.5" />
-                  <div className="text-xs text-amber-800 space-y-2">
-                    <p className="font-medium">
-                      No authorized Facebook Pages were returned.
-                    </p>
-                    {isFacebook && (
-                      <p>
-                        If you only have a personal Facebook profile, you need to create a Facebook
-                        Page first. Personal Messenger conversations cannot be connected.
+                {!isFacebook && (
+                  <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-100 rounded-lg">
+                    <AlertCircle className="h-4 w-4 text-amber-500 flex-shrink-0 mt-0.5" />
+                    <div className="text-xs text-amber-800 space-y-2">
+                      <p className="font-medium">
+                        No authorized Facebook Pages were returned.
                       </p>
-                    )}
-                    <p>
-                      Meta only shows Pages that were shared with WhachatCRM during Facebook
-                      authorization. Managing a Page in Facebook does not automatically make it
-                      available here.
-                    </p>
-                    <p>
-                      Reconnect and grant access to the missing Page, or choose{" "}
-                      <span className="font-medium">&quot;All current and future Pages&quot;</span>{" "}
-                      during Facebook authorization. Granting access does not connect every Page —
-                      only the Page you select next will be connected to this workspace.
-                    </p>
+                      <p>
+                        Meta only shows Pages that were shared with WhachatCRM during Facebook
+                        authorization. Managing a Page in Facebook does not automatically make it
+                        available here.
+                      </p>
+                      <p>
+                        Reconnect and grant access to the missing Page, or choose{" "}
+                        <span className="font-medium">&quot;All current and future Pages&quot;</span>{" "}
+                        during Facebook authorization. Granting access does not connect every Page —
+                        only the Page you select next will be connected to this workspace.
+                      </p>
+                    </div>
                   </div>
-                </div>
+                )}
                 {isFacebook && (
                   <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 space-y-2">
                     <p className="text-sm font-semibold text-slate-900">Don't have a Facebook Page?</p>
@@ -498,11 +525,15 @@ export function ConnectMetaFbIgWizard({
                 <Button
                   variant="outline"
                   className="w-full"
-                  onClick={() => setStage("idle")}
+                  onClick={() => {
+                    if (isFacebook) void handleConnect(discoveryIssues.includes("declinedPermissions"));
+                    else setStage("idle");
+                  }}
+                  disabled={redirectLoading}
                   data-testid="button-try-again"
                 >
                   <RefreshCcw className="h-4 w-4 me-2" />
-                  Authorize additional Facebook Pages
+                  {isFacebook ? t("integrationSettings.facebookDiscovery.reauthorize") : "Authorize additional Facebook Pages"}
                 </Button>
               </div>
             ) : (
@@ -523,9 +554,10 @@ export function ConnectMetaFbIgWizard({
                       onClick={() => handlePageSelect(page)}
                       data-testid={`button-select-page-${page.id}`}
                     >
-                      {page.picture ? (
+                      {page.picture && !failedPagePictures.includes(page.id) ? (
                         <img
                           src={page.picture}
+                          onError={() => setFailedPagePictures(current => [...current, page.id])}
                           alt={page.name}
                           className="h-9 w-9 rounded-full object-cover flex-shrink-0"
                         />
@@ -598,11 +630,15 @@ export function ConnectMetaFbIgWizard({
                     variant="outline"
                     size="sm"
                     className="w-full"
-                    onClick={() => setStage("idle")}
+                    onClick={() => {
+                      if (isFacebook) void handleConnect(discoveryIssues.includes("declinedPermissions"));
+                      else setStage("idle");
+                    }}
+                    disabled={redirectLoading}
                     data-testid="button-authorize-additional-pages"
                   >
                     <RefreshCcw className="h-3.5 w-3.5 me-2" />
-                    Authorize additional Facebook Pages
+                    {isFacebook ? t("integrationSettings.facebookDiscovery.reauthorize") : "Authorize additional Facebook Pages"}
                   </Button>
                 </div>
               </>

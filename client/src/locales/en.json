@@ -891,6 +891,16 @@
     "metaRedirect": "Redirecting to Facebook…",
     "metaContinue": "Continue with Facebook",
     "instagramId": "Instagram Account ID",
+    "facebookDiscovery": {
+      "noPages": "Meta returned no authorized Pages. Reconnect with the Facebook profile that manages the Page, review the Pages shared with WhachatCRM, and select the Page you want. For a business-owned Page, confirm your role in its Business Portfolio.",
+      "missingPermissions": "Facebook has not granted every permission needed to find your Pages. Reconnect and grant the requested Page permissions and business access. If Meta does not offer business access, contact support.",
+      "declinedPermissions": "A requested Facebook permission was declined. Choose Reauthorize with Facebook to review the request and grant the access needed to find your Pages.",
+      "incomplete": "Meta did not return a complete result. You can connect any Page listed here or retry to find additional Pages.",
+      "metaFailure": "We could not verify access or load your Pages from Meta. Reauthorize with Facebook to try again. If the issue persists, contact support.",
+      "workspaceConflict": "This Facebook Page is already connected to another workspace. Switch to that workspace to manage the connection or contact support.",
+      "webhookFailure": "Meta could not subscribe this Page to Messenger. Reauthorize with Facebook and try again.",
+      "reauthorize": "Reauthorize with Facebook"
+    },
     "metaLoadFailed": "Could not load your pages. Reconnect to try again.",
     "inboxOpen": "Go to Inbox",
     "hubspotDialogHelp": "Link your HubSpot private app to sync contacts.",

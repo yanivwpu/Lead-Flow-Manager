@@ -3,7 +3,7 @@
  * Emits JSON lines to stdout for Railway — never logs raw tokens or token-bearing URLs.
  */
 
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 
 export const FB_RECONNECT_DIAG_TAG = "[FB_RECONNECT_DIAG]";
 
@@ -15,13 +15,6 @@ export type MetaErrorSanitized = {
   fbtraceId: string | null;
   message: string | null;
 };
-
-/** Short one-way fingerprint — never reversible to the token. */
-export function facebookTokenFingerprint(token: unknown): string | null {
-  const t = typeof token === "string" ? token.trim() : "";
-  if (!t) return null;
-  return createHash("sha256").update(t).digest("hex").slice(0, 12);
-}
 
 export function newFacebookReconnectCorrelationId(): string {
   return `fbrec_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
@@ -43,15 +36,9 @@ export function sanitizeMetaUrlForLog(url: string): string {
   }
 }
 
-function redactTokenFragments(value: string): string {
-  return value
-    .replace(/access_token=[^\s&"]+/gi, "access_token=[REDACTED]")
-    .replace(/input_token=[^\s&"]+/gi, "input_token=[REDACTED]");
-}
-
 /**
- * Extract Meta Graph error fields from a response body, a bare error object,
- * or a truncated errorText string (legacy health-fetch path).
+ * Keep Graph error identifiers for diagnostics. Provider error text can include
+ * request URLs, credentials, or other values supplied with the request.
  */
 export function sanitizeMetaError(
   httpStatus: number | null | undefined,
@@ -76,20 +63,15 @@ export function sanitizeMetaError(
       // errorText may be truncated JSON or a plain http_400 marker — keep message fallback below
     }
   }
-  const rawMessage =
-    typeof err?.message === "string"
-      ? err.message
-      : !err && typeof errorTextFallback === "string" && errorTextFallback.trim() && !errorTextFallback.startsWith("http_")
-        ? errorTextFallback
-        : null;
-  const message = rawMessage ? redactTokenFragments(rawMessage).slice(0, 220) : null;
+  const numericCode = (value: unknown) =>
+    typeof value === "number" || (typeof value === "string" && /^\d{1,8}$/.test(value)) ? value : null;
   return {
     httpStatus: typeof httpStatus === "number" ? httpStatus : null,
-    code: (err?.code as number | string | null | undefined) ?? null,
-    errorSubcode: (err?.error_subcode as number | string | null | undefined) ?? null,
-    type: typeof err?.type === "string" ? err.type : null,
-    fbtraceId: typeof err?.fbtrace_id === "string" ? err.fbtrace_id : null,
-    message,
+    code: numericCode(err?.code),
+    errorSubcode: numericCode(err?.error_subcode),
+    type: typeof err?.type === "string" && /^[A-Za-z]{1,50}Exception$/.test(err.type) ? err.type : null,
+    fbtraceId: typeof err?.fbtrace_id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(err.fbtrace_id) ? err.fbtrace_id : null,
+    message: null,
   };
 }
 
