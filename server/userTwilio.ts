@@ -10,6 +10,19 @@ import { users, registeredPhones, chats } from "@shared/schema";
 import { storage } from "./storage";
 import type { User, Chat } from "@shared/schema";
 
+// The authentication projection deliberately excludes provider configuration.
+export async function readTwilioProvider(userId: string) {
+  const [row] = await db.select({
+    twilioAccountSid: users.twilioAccountSid,
+    twilioAuthToken: users.twilioAuthToken,
+    twilioWhatsappNumber: users.twilioWhatsappNumber,
+    twilioConnected: users.twilioConnected,
+    metaConnected: users.metaConnected,
+    whatsappProvider: users.whatsappProvider,
+  }).from(users).where(eq(users.id, userId));
+  return row;
+}
+
 export interface WhatsAppMessage {
   id: string;
   text: string;
@@ -59,19 +72,6 @@ export function decryptCredential(encryptedText: string): string {
 export function isEncrypted(text: string): boolean {
   const parts = text.split(":");
   return parts.length === 3 && parts[0].length === 32;
-}
-
-// The authentication projection deliberately excludes provider configuration.
-export async function readTwilioProvider(userId: string) {
-  const [row] = await db.select({
-    twilioAccountSid: users.twilioAccountSid,
-    twilioAuthToken: users.twilioAuthToken,
-    twilioWhatsappNumber: users.twilioWhatsappNumber,
-    twilioConnected: users.twilioConnected,
-    metaConnected: users.metaConnected,
-    whatsappProvider: users.whatsappProvider,
-  }).from(users).where(eq(users.id, userId));
-  return row;
 }
 
 export async function getUserTwilioClient(userId: string): Promise<ReturnType<typeof twilio> | null> {
