@@ -1,3 +1,4 @@
+import { withAiCallContext } from "../aiBudget/context";
 import { runScheduledWork, runtimeDrain } from '../runtimeDrain';
 /**
  * DB-polled durable worker for prospect bulk AI analysis jobs.
@@ -151,7 +152,7 @@ async function tick(): Promise<void> {
           }),
         ),
       );
-      await processClaimedBulkAnalysisJob(job, workerId);
+      await withAiCallContext({ workspaceId: job.workspaceUserId, feature: "prospect_analysis", mode: "background" }, () => processClaimedBulkAnalysisJob(job, workerId));
     } else {
       let claimable = 0;
       try {

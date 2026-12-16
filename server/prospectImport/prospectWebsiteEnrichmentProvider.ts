@@ -225,7 +225,7 @@ Return JSON:
 }`,
         },
       ],
-      { jsonMode: true, maxTokens: 1200, returnUsage: true },
+      { jsonMode: true, maxTokens: 1200, returnUsage: true, context: { workspaceId: params.workspaceUserId, feature: "prospect_enrichment" } },
     );
     const content = typeof response === "string" ? response : response.content;
     const raw = JSON.parse(content || "{}") as Record<string, unknown>;
