@@ -23,7 +23,7 @@ jobs:
           node --import tsx --test tests/compiled-qa-startup.test.ts
           node --import tsx tests/marketing-compliance.test.ts
           node --import tsx tests/marketing-compliance-db.test.ts
-          node --import tsx --test tests/{gmail-push-phase-1b,privacy-policy-gmail-scopes}.test.ts
+          node --import tsx --test tests/{email-attachments,gmail-push-phase-1b,privacy-policy-gmail-scopes}.test.ts
           node --import tsx tests/marketing-send-boundary.test.ts
           node --import tsx tests/marketing-inbound-retry.test.ts
           node --import tsx tests/marketing-queue-accounting.test.ts

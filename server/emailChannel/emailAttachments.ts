@@ -13,7 +13,8 @@ import {
 } from "@shared/emailAttachmentPolicy";
 import { isEmailSafeImageMime } from "@shared/emailImagePolicy";
 import { db } from "../../drizzle/db";
-import { getEmailMessageDetail, getEmailMailboxById } from "./mailboxStore";
+import { getEmailMessageDetail } from "./mailboxStore";
+import { resolveEmailAttachmentMailbox } from "./gmailAttachmentAccess";
 import { getValidMailboxAccessToken } from "./oauth";
 import { getEmailProvider } from "./gmailProvider";
 
@@ -79,7 +80,11 @@ export async function fetchEmailAttachmentForUser(params: {
     })
     .from(messages)
     .innerJoin(conversations, eq(messages.conversationId, conversations.id))
-    .where(and(eq(messages.id, params.messageId), eq(messages.userId, params.workspaceUserId)))
+    .where(and(
+      eq(messages.id, params.messageId),
+      eq(messages.userId, params.workspaceUserId),
+      eq(conversations.userId, params.workspaceUserId),
+    ))
     .limit(1);
 
   const row = rows[0];
@@ -91,18 +96,19 @@ export async function fetchEmailAttachmentForUser(params: {
     return { ok: false, code: "not_email", status: 400 };
   }
 
-  const mailbox = await getEmailMailboxById(row.channelAccountId);
-  if (!mailbox || mailbox.workspaceUserId !== params.workspaceUserId) {
+  const detail = await getEmailMessageDetail(params.messageId);
+  if (!detail) return { ok: false, code: "not_found", status: 404 };
+  const resolved = await resolveEmailAttachmentMailbox(params.workspaceUserId, {
+    channelAccountId: row.channelAccountId,
+    externalMessageId: row.externalMessageId,
+  }, detail);
+  if (!resolved) {
     logAtt("denied", { reason: "mailbox_forbidden" });
     return { ok: false, code: "forbidden", status: 403 };
   }
+  const { mailbox, verifiedAttachments } = resolved;
 
-  const detail = await getEmailMessageDetail(params.messageId);
-  if (!detail) {
-    return { ok: false, code: "not_found", status: 404 };
-  }
-
-  const attachments = parseAttachmentMeta(detail.attachmentMetadata);
+  const attachments = verifiedAttachments ?? parseAttachmentMeta(detail.attachmentMetadata);
   const match = attachments.find(
     (a) => String(a.providerAttachmentId || "") === providerAttachmentId,
   );

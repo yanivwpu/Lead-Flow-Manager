@@ -119,7 +119,8 @@ describe("secure fetch route + authz contracts", () => {
     assert.match(routes, /nosniff/);
     assert.match(routes, /Content-Disposition/);
     assert.match(svc, /workspaceUserId/);
-    assert.match(svc, /mailbox\.workspaceUserId/);
+    assert.match(svc, /resolveEmailAttachmentMailbox\(params\.workspaceUserId/);
+    assert.match(read("server/emailChannel/gmailAttachmentAccess.ts"), /original\.workspaceUserId === workspaceUserId/);
     assert.match(svc, /attachment_mismatch|attachment_not_on_message/);
     assert.match(svc, /providerAttachmentId/);
     assert.match(svc, /externalMessageId/);
@@ -152,4 +153,74 @@ describe("regression: channel-adaptive + phase2 paths", () => {
     assert.match(phase2, /email-inline/);
     assert.match(phase2, /EMAIL_IMAGE_PROXY_PATH|image-proxy/);
   });
+});
+
+it("lists a standalone Gmail PDF with embedded data or a Content-ID", async () => {
+  const { normalizeGmailApiMessage } = await import("../server/emailChannel/gmailProvider");
+  const parsed = normalizeGmailApiMessage({
+    id: "fixture-message",
+    threadId: "fixture-thread",
+    payload: {
+      mimeType: "multipart/mixed",
+      parts: [
+        { partId: "1", filename: "embedded.pdf", mimeType: "application/pdf", body: { size: 50 } },
+        {
+          partId: "2", filename: "standalone.pdf", mimeType: "application/pdf",
+          headers: [
+            { name: "Content-ID", value: "<pdf-cid>" },
+            { name: "Content-Disposition", value: 'attachment; filename="standalone.pdf"' },
+          ],
+          body: { attachmentId: "gmail-pdf", size: 60 },
+        },
+        {
+          partId: "3", filename: "inline.png", mimeType: "image/png",
+          headers: [{ name: "Content-ID", value: "<image-cid>" }],
+          body: { attachmentId: "gmail-image", size: 70 },
+        },
+      ],
+    },
+  });
+  assert.ok(parsed);
+  assert.deepEqual(listRegularEmailAttachments(parsed.attachments).map(a => [a.filename, a.providerAttachmentId]), [
+    ["embedded.pdf", "mime-part:1"],
+    ["standalone.pdf", "gmail-pdf"],
+  ]);
+  assert.equal(parsed.attachments[2].contentId, "image-cid");
+});
+
+it("reads Gmail attachment manifests without requesting MIME data", async () => {
+  const { GmailEmailProvider } = await import("../server/emailChannel/gmailProvider");
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const fields = new URL(String(input)).searchParams.get("fields");
+    assert.match(fields ?? "", /body\(size,attachmentId\)/);
+    assert.doesNotMatch(fields ?? "", /\bdata\b/);
+    return Response.json({
+      id: "fixture-message", threadId: "fixture-thread",
+      payload: {
+        headers: [{name: "Message-ID", value: "<fixture@example.test>"}],
+        parts: [{ partId: "1", filename: "fixture.pdf", mimeType: "application/pdf", body: { size: 98 } }],
+      },
+    });
+  };
+  try {
+    const manifest = await new GmailEmailProvider().getAttachmentMetadata("fixture-token", "fixture-message");
+    assert.equal(manifest?.rfcMessageId, "<fixture@example.test>");
+    assert.equal(manifest?.attachments[0].providerAttachmentId, "mime-part:1");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+it("requires the provider message, thread and RFC message identity for historical attachments", async () => {
+  const { matchesGmailAttachmentMessage } = await import("../server/emailChannel/gmailAttachmentAccess");
+  const message = {channelAccountId: "old-mailbox", externalMessageId: "message"};
+  const detail = {
+    messageId: "local", providerThreadId: "thread", rfcMessageId: "<abc@example.test>", selectedHeaders: {},
+  };
+  const remote = {id: "message", threadId: "thread", rfcMessageId: "<abc@example.test>"};
+  assert.equal(matchesGmailAttachmentMessage(message, detail, remote), true);
+  assert.equal(matchesGmailAttachmentMessage(message, detail, {...remote, id: "other"}), false);
+  assert.equal(matchesGmailAttachmentMessage(message, detail, {...remote, threadId: "other"}), false);
+  assert.equal(matchesGmailAttachmentMessage(message, detail, {...remote, rfcMessageId: null}), false);
 });

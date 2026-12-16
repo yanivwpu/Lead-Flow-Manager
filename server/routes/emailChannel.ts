@@ -316,11 +316,11 @@ export function registerEmailChannelRoutes(app: Express): void {
       const { resolveEmailReplyTarget } = await import("@shared/emailReplyTarget");
       const { getEmailMailboxById } = await import("../emailChannel/mailboxStore");
 
+      const conv = msg.conversationId
+        ? await (await import("../storage")).storage.getConversation(msg.conversationId).catch(() => null)
+        : null;
       let mailboxEmail: string | null = null;
       try {
-        const conv = msg.conversationId
-          ? await (await import("../storage")).storage.getConversation(msg.conversationId)
-          : null;
         if (conv?.channelAccountId) {
           const mailbox = await getEmailMailboxById(conv.channelAccountId);
           mailboxEmail = mailbox?.emailAddress || null;
@@ -336,6 +336,21 @@ export function registerEmailChannelRoutes(app: Express): void {
         replyToName: detail.replyToName || formMeta?.replyTargetName,
         mailboxEmail,
       });
+
+      let attachmentMetadata = detail.attachmentMetadata;
+      let hasAttachments = detail.hasAttachments;
+      if (conv?.userId === inboxWorkspaceId(req) &&
+          conv.channel === "email" && conv.channelAccountId && msg.externalMessageId) {
+        const { refreshGmailAttachmentMetadata } = await import("../emailChannel/gmailAttachmentAccess");
+        const refreshed = await refreshGmailAttachmentMetadata(inboxWorkspaceId(req), {
+          channelAccountId: conv.channelAccountId,
+          externalMessageId: msg.externalMessageId,
+        }, detail).catch(() => null);
+        if (refreshed) {
+          attachmentMetadata = refreshed;
+          hasAttachments = refreshed.length > 0;
+        }
+      }
 
       // Defense-in-depth: rewrite leftover cid:/http(s) imgs and refresh expired
       // signed proxy URLs. Response-only — do not persist rewritten HTML.
@@ -389,6 +404,8 @@ export function registerEmailChannelRoutes(app: Express): void {
       res.json({
         detail: {
           ...detail,
+          attachmentMetadata,
+          hasAttachments,
           htmlBody,
           sourceType: detail.sourceType || formMeta?.sourceType || null,
           formMeta: formMeta || null,
