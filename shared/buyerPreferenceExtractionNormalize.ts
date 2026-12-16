@@ -747,10 +747,10 @@ export function heuristicPatchFromTranscript(
 
   const normalizedForBudget = text.replace(/,/g, "").replace(/\s+/g, " ");
   const betweenRangeM = normalizedForBudget.match(
-    /\bbetween\s+\$?\s*([\d.]+)\s*(k|m|million|mil)?\s*(?:and\s+|[-–]|to\s+)\$?\s*([\d.]+)\s*(k|m|million|mil)?(?:\s+dollars?)?/i,
+    /\bbetween \$? ?([\d.]+) ?(k|m|million|mil)? ?(?:and |[-–]|to )\$? ?([\d.]+) ?(k|m|million|mil)?(?: dollars?)?/i,
   );
   const dashRangeM = normalizedForBudget.match(
-    /\$\s*([\d.]+)\s*(k|m|million|mil)?\s*(?:-|–|to)\s*\$?\s*([\d.]+)\s*(k|m|million|mil)?/i,
+    /\$ ?([\d.]+) ?(k|m|million|mil)? ?(?:-|–|to) ?\$? ?([\d.]+) ?(k|m|million|mil)?/i,
   );
   const verbalRangeM = lower.match(
     /\bbetween\s+([\d.]+)\s*(k|m|million|mil)\s+(?:and|to|-)\s+([\d.]+)\s*(k|m|million|mil)\b/i,
