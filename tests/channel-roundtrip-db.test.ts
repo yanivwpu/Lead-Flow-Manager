@@ -82,6 +82,21 @@ test(
     const address = server.address();
     assert.ok(address && typeof address !== "string");
     const base = "http://127.0.0.1:" + address.port + "/api/webchat/";
+    const settings = (site: string) => fetch(
+      base + a.widgetPublicId + "/settings?href=" + encodeURIComponent(origin + "/shop"),
+      { headers: { origin: site } },
+    );
+    const merchant = await settings(origin);
+    assert.equal(merchant.status, 200);
+    assert.equal(merchant.headers.get("access-control-allow-origin"), origin);
+    assert.match(merchant.headers.get("vary") ?? "", /origin/i);
+    assert.equal(merchant.headers.get("access-control-allow-credentials"), null);
+    const publicSettings = await merchant.json();
+    assert.ok(!("allowedOrigins" in publicSettings));
+    assert.ok(!("allowAnyOrigin" in publicSettings));
+    for (const site of ["https://unrelated.example.test", "null"]) {
+      assert.equal((await settings(site)).headers.get("access-control-allow-origin"), null);
+    }
     const visitorId = randomUUID(),
       clientMessageId = randomUUID();
     const post = () =>
