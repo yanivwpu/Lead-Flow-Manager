@@ -1,3 +1,7 @@
+import { authenticatedTwilio } from "./userTwilio";
+import { receipt } from "./deliveryPolicy";
+import { messages as receiptMessages } from "@shared/schema";
+import { inArray } from "drizzle-orm";
 import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { projectFollowUpList } from "./followUpList";
 import { inboxConversationRowsPage, parseInboxRowCursor } from "@shared/inboxConversationRows";
@@ -2285,87 +2289,14 @@ export async function registerRoutes(
   // Twilio webhook for incoming WhatsApp messages
   // Routes messages to the correct user based on Account SID + phone number
   app.post("/api/webhook/twilio/incoming", async (req, res) => {
-    const webhookTimestamp = new Date().toISOString();
-    console.log(`[Twilio Webhook] ===== INBOUND WEBHOOK RECEIVED at ${webhookTimestamp} =====`);
-    console.log(`[Twilio Webhook] Headers: x-twilio-signature=${req.headers["x-twilio-signature"] ? "present" : "MISSING"}, content-type=${req.headers["content-type"]}`);
-    console.log(`[Twilio Webhook] Raw body: ${JSON.stringify(req.body).substring(0, 600)}`);
-
     try {
       const parsed = parseIncomingWebhook(req.body);
       const isWhatsApp = req.body.From?.startsWith("whatsapp:");
       const channel = isWhatsApp ? 'whatsapp' : 'sms';
 
-      console.log(`[Twilio Webhook] Parsed — from: ${parsed.from}, to: ${parsed.to}, accountSid: ${parsed.accountSid}, channel: ${channel}, messageSid: ${parsed.messageSid}`);
-
-      // Find user by their Twilio Account SID and receiving phone number (primary or secondary registered number)
-      const twilioMatch = await findUserByTwilioCredentials(parsed.accountSid, parsed.to);
-      
-      if (!twilioMatch) {
-        console.warn(`[Twilio Webhook] WARNING: No user found — accountSid: ${parsed.accountSid}, to: ${parsed.to}. Message dropped.`);
-        console.warn(`[Twilio Webhook] Hint: Ensure the user has connected Twilio with matching Account SID and WhatsApp number.`);
-        return res.status(200).send("");
-      }
-
-      const { user, matchedPhone } = twilioMatch;
-      console.log(`[Twilio Webhook] User matched — userId: ${user.id} (email: ${user.email}), matchedPhone: ${matchedPhone})`);
-
-      // Environment mode — drives strict vs. permissive behaviour
-      const isProduction = process.env.NODE_ENV === "production";
-
-      // Validate Twilio request signature using the user's auth token
-      // In production: missing or invalid signature → 403 immediately
-      // In dev/staging: warn and allow through for easier local testing
-      const twilioSignature = req.headers["x-twilio-signature"] as string;
-
-      if (!twilioSignature) {
-        if (isProduction) {
-          console.error(`[Twilio Webhook] REJECTED (production): Missing X-Twilio-Signature header — request refused`);
-          return res.status(403).send("Missing signature");
-        } else {
-          console.warn(`[Twilio Webhook] DEV BYPASS: No X-Twilio-Signature header — allowed in non-production. This would be rejected in production.`);
-        }
-      } else if (user.twilioAuthToken) {
-        try {
-          const twilioClient = (await import("twilio")).default;
-          const authToken = isEncrypted(user.twilioAuthToken)
-            ? decryptCredential(user.twilioAuthToken)
-            : user.twilioAuthToken;
-          // IMPORTANT: must use the same base URL that was used when configuring
-          // the Twilio webhook (connectUserTwilio / configureWebhooks). That code
-          // uses APP_URL first, falling back to REPLIT_DOMAINS. The signature
-          // Twilio sends is computed against the URL they actually POST to, so
-          // any mismatch here causes every production signature check to fail.
-          const webhookBaseUrl = getAppOrigin();
-          const fullUrl = `${webhookBaseUrl}/api/webhook/twilio/incoming`;
-          const isValid = twilioClient.validateRequest(authToken, twilioSignature, fullUrl, req.body);
-
-          if (isValid) {
-            console.log(`[Twilio Webhook] Signature validation: PASSED ✓`);
-          } else {
-            if (isProduction) {
-              console.error(`[Twilio Webhook] REJECTED (production): Signature validation failed. URL used: ${fullUrl}`);
-              return res.status(403).send("Invalid signature");
-            } else {
-              console.warn(`[Twilio Webhook] DEV BYPASS: Signature validation failed (URL: ${fullUrl}) — allowed in non-production. This would be rejected in production.`);
-            }
-          }
-        } catch (sigErr: any) {
-          if (isProduction) {
-            console.error(`[Twilio Webhook] REJECTED (production): Signature validation threw error: ${sigErr.message}`);
-            return res.status(403).send("Signature validation error");
-          } else {
-            console.warn(`[Twilio Webhook] DEV BYPASS: Signature validation error: ${sigErr.message} — allowed in non-production.`);
-          }
-        }
-      } else {
-        if (isProduction) {
-          console.error(`[Twilio Webhook] REJECTED (production): User has no auth token stored — cannot validate signature`);
-          return res.status(403).send("Cannot validate signature");
-        } else {
-          console.warn(`[Twilio Webhook] DEV BYPASS: User has no auth token stored — skipping validation in non-production.`);
-        }
-      }
-
+      const match = await findUserByTwilioCredentials(parsed.accountSid, parsed.to);
+      if (!match || !authenticatedTwilio(req, match.user)) return res.sendStatus(403);
+      const {user, matchedPhone} = match;
       const userId = user.id;
       return await withInboundEvent(userId, channel, parsed.messageSid, async () => {
       const existing = await storage.getMessageByUserExternalId(userId, parsed.messageSid, channel);
@@ -2570,13 +2501,26 @@ export async function registerRoutes(
   // Twilio webhook for message status updates
   app.post("/api/webhook/twilio/status", async (req, res) => {
     try {
-      const parsed = parseStatusWebhook(req.body);
-      console.log("Message status update:", parsed);
-
-      res.status(200).send("");
-    } catch (error) {
-      console.error("Status webhook error:", error);
-      res.status(200).send("");
+      const { AccountSid, From, MessageSid, MessageStatus } = req.body;
+      const match = await findUserByTwilioCredentials(AccountSid, String(From || ""));
+      if (!match || !authenticatedTwilio(req, match.user)) return res.sendStatus(403);
+      const change = receipt(MessageStatus);
+      if (change) {
+        const owner = match.user.id;
+        const row = await storage.getMessageByUserExternalId(owner, MessageSid, From.startsWith("whatsapp:") ? "whatsapp" : "sms");
+        if (!row) return res.sendStatus(503);
+        const now = new Date();
+        await db.update(receiptMessages).set({
+          status: change.status,
+          ...(change.status === "delivered" || change.status === "read" ? { deliveredAt: sql`coalesce(${receiptMessages.deliveredAt}, ${now.toISOString()}::timestamp)` } : {}),
+          ...(change.status === "read" ? { readAt: now } : {}),
+          ...(change.status === "failed" ? { errorCode: "twilio_delivery_failed", errorMessage: "Twilio could not deliver this message." } : {}),
+        }).where(and(eq(receiptMessages.userId, owner), eq(receiptMessages.id, row.id),
+          eq(receiptMessages.direction, "outbound"), inArray(receiptMessages.status, change.from)));
+      }
+      res.sendStatus(204);
+    } catch {
+      res.sendStatus(503);
     }
   });
 

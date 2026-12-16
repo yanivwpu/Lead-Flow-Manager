@@ -1,3 +1,4 @@
+import { channelPreference } from "../deliveryPolicy";
 import type { Express } from "express";
 import { storage } from "../storage";
 import {
@@ -470,10 +471,12 @@ export function registerChannelRoutes(app: Express): void {
           error: "Connect Instagram through Meta authorization in Channel Settings.",
         });
       }
+      const allowed = channelPreference(channel, req.body);
+      if (!allowed) return res.status(403).json({ error: "Use provider setup to change a connection." });
       const setting = await storage.upsertChannelSetting(
         req.user.id,
         channel as any,
-        req.body
+        allowed
       );
       res.json(toPublicChannelSetting(setting as unknown as Record<string, unknown>));
     } catch (error) {
