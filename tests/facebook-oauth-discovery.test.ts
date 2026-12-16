@@ -69,7 +69,7 @@ function graph(
   return options.account(url.searchParams.get("after"));
 }
 
-test("Facebook requests business access and re-asks explicitly, while Instagram and callback URI stay stable", t => {
+test("Facebook requests business access and re-asks explicitly, with separate Instagram permissions and stable callback URI", t => {
   setup(t, () => { throw new Error("Unexpected request"); });
   const uri = "https://www.whachatcrm.com/api/integrations/facebook/callback";
   const regular = new URL(buildMetaOAuthUrl("nonce:facebook", uri));
@@ -79,7 +79,7 @@ test("Facebook requests business access and re-asks explicitly, while Instagram 
   assert.equal(regular.searchParams.has("auth_type"), false);
   assert.equal(new URL(buildMetaOAuthUrl("nonce:facebook", uri, "facebook", true)).searchParams.get("auth_type"), "rerequest");
   const instagram = new URL(buildMetaOAuthUrl("nonce:instagram", uri, "instagram", true));
-  assert.deepEqual(instagram.searchParams.get("scope")?.split(","), [...requiredPages, "pages_read_engagement"]);
+  assert.deepEqual(instagram.searchParams.get("scope")?.split(","), ["pages_show_list","pages_manage_metadata","pages_read_engagement","instagram_basic","instagram_manage_messages"]);
   assert.equal(instagram.searchParams.has("auth_type"), false);
 });
 
@@ -210,7 +210,7 @@ test("failed Facebook Messenger subscriptions cannot replace an existing connect
   let subscribe = false;
   setup(t, url => url.pathname.endsWith("/debug_token")
     ? Response.json({ data: { is_valid: true, app_id: appId, type: "PAGE", profile_id: page.id, scopes } })
-    : subscribe ? Response.json({ success: true })
+    : subscribe ? Response.json({ success: true, data:[{id:appId,subscribed_fields:["messages"]}] })
       : Response.json({ error: { code: 100, message: page.accessToken } }, { status: 400 }));
   const failed = await connectPage("workspace-a", "facebook", page);
   assert.equal(failed.success, false);

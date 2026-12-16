@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth-context";
-import { instagramAccountHintStorageKey, LEGACY_IG_ACCOUNT_HINT_KEY } from "@/lib/accountQueryScope";
+
 import { trackFacebookConnected, trackInstagramConnected } from "@/lib/ga4Events";
 
 import type { FacebookDiscoveryIssue, MetaPageDisplay as MetaPage } from "@shared/metaPageDiscovery";
@@ -46,7 +46,7 @@ interface ConnectPageResult {
   failedAt?: "token" | "permissions" | "webhook";
 }
 
-type WizardStage = "idle" | "page_select" | "ig_account_id" | "connecting" | "success";
+type WizardStage = "idle" | "page_select" | "connecting" | "success";
 
 type ProgressStatus = "pending" | "running" | "done" | "warn" | "error";
 
@@ -153,7 +153,23 @@ export function ConnectMetaFbIgWizard({
   const [connectResult, setConnectResult] = useState<ConnectPageResult | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgressState>(BLANK_PROGRESS);
-  const [manualInstagramId, setManualInstagramId] = useState("");
+  const [direct,setDirect]=useState(false);
+  useEffect(()=>{
+    if(!open||isFacebook)return;
+    const controller=new AbortController();
+    fetch("/api/integrations/instagram/direct/status",{signal:controller.signal})
+      .then(r=>r.ok?r.json():null).then(data=>setDirect(data?.enabled===true)).catch(()=>setDirect(false));
+    return ()=>controller.abort();
+  },[open,isFacebook]);
+  async function connectDirect(){
+    if(existingInstagramAccountId&&!window.confirm(t("igLogin.switch")))return;
+    setRedirectLoading(true);
+    try{
+      const response=await fetch("/api/integrations/instagram/direct/start",{method:"POST"});
+      if(!response.ok)throw Error();
+      window.location.assign((await response.json()).url);
+    }catch{setRedirectLoading(false);setPagesError(t("igLogin.restart"))}
+  }
 
   // Fetch pending pages from session when opened in page_select stage
   useEffect(() => {
@@ -214,36 +230,15 @@ export function ConnectMetaFbIgWizard({
     }
   };
 
-  // Called when user picks a page. For Instagram without auto-detected IG account
-  // ID, we first collect it manually before proceeding to the connecting stage.
-  const igHintKey = instagramAccountHintStorageKey(user?.id);
-
-  const handlePageSelect = (page: MetaPage) => {
+  const handlePageSelect=(page:MetaPage)=>{
     setSelectedPage(page);
+    if(!isFacebook&&!page.instagramAccountId){setPagesError(t("igLogin.identity"));return}
+    if(!isFacebook&&existingInstagramAccountId&&!window.confirm(t("igLogin.switch")))return;
     setConnectError(null);
-    if (channel === "instagram" && !page.instagramAccountId) {
-      // Pre-fill order: server-stored ID → scoped localStorage hint → legacy hint → empty
-      const hint =
-        existingInstagramAccountId ||
-        (typeof localStorage !== "undefined"
-          ? localStorage.getItem(igHintKey) || localStorage.getItem(LEGACY_IG_ACCOUNT_HINT_KEY) || ""
-          : "");
-      setManualInstagramId(hint);
-      setStage("ig_account_id");
-    } else {
-      void handleDoConnect(page, undefined);
-    }
+    void handleDoConnect(page);
   };
-
-  const handleDoConnect = async (page: MetaPage, manualIgId: string | undefined) => {
+  const handleDoConnect=async(page:MetaPage)=>{
     setStage("connecting");
-
-    // Persist the entered Instagram account ID so reconnects are pre-filled
-    if (manualIgId && typeof localStorage !== "undefined") {
-      localStorage.setItem(igHintKey, manualIgId);
-      localStorage.removeItem(LEGACY_IG_ACCOUNT_HINT_KEY);
-    }
-
     // Animate steps optimistically, fire request in background
     setProgress({ ...BLANK_PROGRESS, token: "running" });
     await delay(500);
@@ -259,7 +254,7 @@ export function ConnectMetaFbIgWizard({
         body: JSON.stringify({
           pageId: page.id,
           attemptId,
-          ...(manualIgId ? { manualInstagramAccountId: manualIgId } : {}),
+
         }),
       });
       result = (await resp.json()) as ConnectPageResult;
@@ -270,7 +265,7 @@ export function ConnectMetaFbIgWizard({
           : "metaFailure";
         throw new Error(isFacebook
           ? discoveryMessages[key]
-          : result.error || "Connection could not be completed");
+          : t(result.failedAt==="webhook"?"igLogin.subscription":"igLogin.permissions"));
       }
     } catch (e: any) {
       setProgress({
@@ -340,7 +335,7 @@ export function ConnectMetaFbIgWizard({
       setConnectError(null);
       setPagesError(null);
       setProgress(BLANK_PROGRESS);
-      setManualInstagramId("");
+
     }, 300);
   };
 
@@ -348,7 +343,7 @@ export function ConnectMetaFbIgWizard({
   const channelTitle = isFacebook ? "Facebook Messenger" : "Instagram DMs";
   const idleDescription = isFacebook
     ? "Sign in with your personal Facebook account to authorize a Facebook Page. Personal Messenger inboxes cannot connect."
-    : "Instagram business messaging is managed through Meta Business and connected Facebook Pages. Continue with Facebook to securely connect your Instagram DMs.";
+    : t(direct?"igLogin.choice":"igLogin.linked");
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
@@ -438,6 +433,7 @@ export function ConnectMetaFbIgWizard({
               </ul>
             </div>
 
+            {!isFacebook&&direct&&<Button className="w-full" disabled={redirectLoading} onClick={connectDirect}>{t("igLogin.direct")}</Button>}
             <Button
               className="w-full text-white font-medium"
               style={{ backgroundColor: iconColor }}
@@ -646,78 +642,6 @@ export function ConnectMetaFbIgWizard({
           </div>
         )}
 
-        {/* ── IG ACCOUNT ID ── */}
-        {stage === "ig_account_id" && selectedPage && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-              {selectedPage.picture ? (
-                <img
-                  src={selectedPage.picture}
-                  alt={selectedPage.name}
-                  className="h-8 w-8 rounded-full object-cover"
-                />
-              ) : (
-                <div
-                  className="h-8 w-8 rounded-full flex items-center justify-center flex-shrink-0"
-                  style={{ backgroundColor: "#E4405F18" }}
-                >
-                  <Instagram className="h-4 w-4" style={{ color: "#E4405F" }} />
-                </div>
-              )}
-              <div className="min-w-0">
-                <p className="font-medium text-sm text-gray-900 truncate">{selectedPage.name}</p>
-                <p className="text-xs text-gray-500">Facebook Page selected</p>
-              </div>
-            </div>
-
-            <div className="p-3 bg-blue-50 border border-blue-100 rounded-lg space-y-1.5">
-              <p className="text-xs font-medium text-blue-800">{t("integrationSettings.instagramId")}</p>
-              {manualInstagramId ? (
-                <p className="text-xs text-blue-700">
-                  Your Instagram Account ID has been pre-filled from a previous connection. Click <strong>Connect</strong> to continue, or paste a different ID below.
-                </p>
-              ) : (
-                <p className="text-xs text-blue-700">
-                  We couldn't auto-detect the linked Instagram account. Paste your Instagram Business Account ID below.
-                  Find it in <strong>Meta Business Suite → Settings → Instagram Accounts</strong> or in your Business Manager.
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-gray-700">{t("integrationSettings.instagramId")}</label>
-              <input
-                type="text"
-                className="w-full border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-300 focus:border-pink-400"
-                placeholder="17841480019232860" dir="ltr"
-                value={manualInstagramId}
-                onChange={(e) => setManualInstagramId(e.target.value.trim())}
-                data-testid="input-instagram-account-id"
-              />
-            </div>
-
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                className="flex-1"
-                onClick={() => setStage("page_select")}
-                data-testid="button-ig-id-back"
-              >
-                {t("common.back")}
-              </Button>
-              <Button
-                className="flex-1 text-white"
-                style={{ backgroundColor: "#E4405F" }}
-                disabled={!manualInstagramId}
-                onClick={() => void handleDoConnect(selectedPage, manualInstagramId)}
-                data-testid="button-ig-id-connect"
-              >
-                {t("integrationSettings.connect")}
-              </Button>
-            </div>
-          </div>
-        )}
-
         {/* ── CONNECTING ── */}
         {stage === "connecting" && (
           <div className="space-y-4">
@@ -770,12 +694,12 @@ export function ConnectMetaFbIgWizard({
                   <button
                     className="text-xs text-blue-600 hover:underline mt-0.5"
                     onClick={() => {
-                      setStage("page_select");
+                      setStage("idle");
                       setConnectError(null);
                       setProgress(BLANK_PROGRESS);
                     }}
                   >
-                    Go back and try a different page
+                    {t("integrationSettings.tryAgain")}
                   </button>
                 </div>
               </div>
