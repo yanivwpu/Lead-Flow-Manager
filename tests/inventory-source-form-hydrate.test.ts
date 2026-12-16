@@ -269,7 +269,15 @@ test("replacement token is encrypted through the existing path and never returne
   });
   assert.deepEqual(merged, { serverToken: REPLACEMENT_TOKEN });
 
-  const encrypted = encryptSourceCredentials(merged!);
+  const previous = process.env.CHANNEL_V2_WRITES_ENABLED;
+  process.env.CHANNEL_V2_WRITES_ENABLED = "true";
+  const encrypted = (() => {
+    try { return encryptSourceCredentials(merged!); }
+    finally {
+      if (previous === undefined) delete process.env.CHANNEL_V2_WRITES_ENABLED;
+      else process.env.CHANNEL_V2_WRITES_ENABLED = previous;
+    }
+  })();
   assert.equal(typeof encrypted.serverToken, "string");
   assert.notEqual(encrypted.serverToken, REPLACEMENT_TOKEN);
   assert.notEqual(encrypted.serverToken, PLAIN_TOKEN);

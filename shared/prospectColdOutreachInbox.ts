@@ -84,7 +84,7 @@ export function toHiddenConversationIdSet(
 ): Set<string> {
   if (!ids) return new Set();
   if (ids instanceof Set) return ids;
-  return new Set(ids.map((id) => String(id || "").trim()).filter(Boolean));
+  return new Set(Array.from(ids).map((id) => String(id || "").trim()).filter(Boolean));
 }
 
 /**

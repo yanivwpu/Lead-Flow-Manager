@@ -150,6 +150,7 @@ function mapIntelligenceRow(row: ProspectIntelligenceRow): ProspectIntelligence 
       return undefined;
     })(),
     createdAt: row.createdAt?.toISOString(),
+    updatedAt: row.updatedAt?.toISOString(),
     enrichmentStatus: row.enrichmentStatus ?? undefined,
     enrichmentProvider: row.enrichmentProvider ?? undefined,
     enrichmentTriggeredBy: row.enrichmentTriggeredBy ?? undefined,

@@ -352,8 +352,9 @@ test("reuses existing storage and never duplicates an upload system", () => {
   assert.match(ui, /btn-marketing-delete-confirm/);
   const brain = read("client/src/pages/AIBrain.tsx");
   assert.match(brain, /MarketingMaterialsSettings/);
-  const settings = read("client/src/pages/Settings.tsx");
-  assert.match(settings, /MarketingMaterialsSettings/);
+  const layout = read("client/src/pages/AppLayout.tsx");
+  assert.ok(layout.includes('<Route path="/app/ai-brain" component={AIBrain}'));
+  assert.match(brain, /<MarketingMaterialsSettings\s*\/>/);
   const registered = read("server/routes.ts");
   assert.match(registered, /registerMarketingAssetRoutes/);
 });
@@ -487,7 +488,8 @@ test("migration 0092 matches the startup patch and is additive", () => {
 
 test("Suggest and Manual UI never implies a silent send", () => {
   const ui = read("client/src/components/aibrain/MarketingMaterialsSettings.tsx");
-  assert.match(ui, /Suggest and Manual never send a file automatically/);
+  assert.ok(ui.includes('t("brain3d.materialHelp")'));
+  assert.match(JSON.parse(read("client/src/locales/en.json")).brain3d.materialHelp, /Suggest and Manual never send a file automatically/);
   assert.match(ui, /text-marketing-send-modes/);
   const auto = read("server/webchatAiAutoReply.ts");
   const persistDraftIdx = auto.indexOf('if (decision === "suggest_only")');
@@ -540,9 +542,11 @@ test("partial PATCH persists name and description without requiring a full rewri
   assert.doesNotMatch(store, /parseMarketingAssetWrite\(\{/);
   const ui = read("client/src/components/aibrain/MarketingMaterialsSettings.tsx");
   assert.match(ui, /text-marketing-save-/);
-  assert.match(ui, /Saving/);
-  assert.match(ui, /Saved/);
-  assert.match(ui, /Couldn't save/);
+  const copy = JSON.parse(read("client/src/locales/en.json")).brain3d;
+  for (const [key, text] of Object.entries({saving:"Saving", materialSaved:"Saved", materialSaveFailed:"Couldn't save"})) {
+    assert.ok(ui.includes('t("brain3d.'+key+'")'));
+    assert.equal(copy[key], text);
+  }
   assert.match(ui, /restoreConfirmed/);
   assert.match(ui, /pagehide/);
   assert.match(ui, /value=\{displayName\}/);
