@@ -1,5 +1,7 @@
 # Website Chat recovery • controlled QA decision
 
+**Deployment decision** — [coordination, restore gates, manual acceptance and failure register](qa-window.md).
+
 **Hold deployment.** The cross-site storage failure reproduced in [the previous rehearsal](acceptance-results.md) now has a working recovery path in isolated Chromium. No external customer acceptance or public readiness claim. No QA reservation, Railway change, new service, production change, customer traffic or credential change.
 
 ## Revision for approval
