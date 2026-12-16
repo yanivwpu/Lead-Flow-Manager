@@ -241,7 +241,7 @@ import { sanitizeStripeReturnPath } from "./checkoutReturnPath";
 import { resolveStripeCheckoutRedirectOrigin } from "./stripeCheckoutRedirectBase";
 import { authenticatedTwilio } from "./userTwilio";
 import { receipt } from "./deliveryPolicy";
-import { messages as receiptMessages } from "@shared/schema";
+import { messages as receiptMessages, conversations as receiptThreads } from "@shared/schema";
 import { inArray } from "drizzle-orm";
 import { getAppOrigin } from "./urlOrigins";
 import { isShopifyShopDomain } from "@shared/shopifyBilling";
@@ -2507,8 +2507,21 @@ export async function registerRoutes(
       const change = receipt(MessageStatus);
       if (change) {
         const owner = match.user.id;
-        const row = await storage.getMessageByUserExternalId(owner, MessageSid, From.startsWith("whatsapp:") ? "whatsapp" : "sms");
-        if (!row) return res.sendStatus(503);
+        if (typeof MessageSid !== "string" || !MessageSid.trim()) return res.sendStatus(400);
+        // Inbound deduplication deliberately ignores outbound rows. Resolve the
+        // provider receipt separately and refuse missing or ambiguous matches.
+        const channel = From.startsWith("whatsapp:") ? "whatsapp" : "sms";
+        const rows = await db.select({ id: receiptMessages.id }).from(receiptMessages)
+          .innerJoin(receiptThreads, eq(receiptThreads.id, receiptMessages.conversationId))
+          .where(and(
+            eq(receiptMessages.userId, owner),
+            eq(receiptThreads.userId, owner),
+            eq(receiptThreads.channel, channel),
+            eq(receiptMessages.direction, "outbound"),
+            eq(receiptMessages.externalMessageId, MessageSid),
+          )).limit(2);
+        if (rows.length !== 1) return res.sendStatus(503);
+        const [row] = rows;
         const now = new Date();
         await db.update(receiptMessages).set({
           status: change.status,
