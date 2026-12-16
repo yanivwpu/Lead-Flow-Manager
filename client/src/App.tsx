@@ -563,12 +563,13 @@ function App() {
   // Embedded visitors may have no browser storage. Keep dashboard auth,
   // Shopify startup and marketing tracking out of the merchant iframe.
   const [widgetFrame] = useRoute("/widget-frame/:widgetId");
-  if (widgetFrame) {
+  const [hostedChat] = useRoute("/chat/:widgetId");
+  if (widgetFrame || (hostedChat && window.location.hash === "#recover")) {
     return (
       <DirectionProvider dir={direction}>
         <WidgetFrameErrorBoundary>
           <Suspense fallback={<PageLoader />}>
-            <WidgetFrame />
+            {widgetFrame ? <WidgetFrame /> : <WidgetChat />}
           </Suspense>
         </WidgetFrameErrorBoundary>
       </DirectionProvider>
