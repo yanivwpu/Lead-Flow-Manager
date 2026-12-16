@@ -74,7 +74,7 @@ export function Comparison() {
     operatingSystem: "Web",
     url: MARKETING_URL,
     description: locale !== "en" ? t("platformIntro", "") :
-      "Unified inbox and CRM for WhatsApp, Messenger, Instagram, Email, SMS, and more — with AI Assist, chatbot on Pro, Shopify and CRM Integration.",
+      "Unified inbox and CRM for eligible, connected accounts — with AI Assist, chatbot on Pro, Shopify and CRM Integration.",
     offers: {
       "@type": "AggregateOffer",
       lowPrice: "0",
@@ -382,7 +382,7 @@ export function Comparison() {
               <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
                 <h3 className="mb-2 font-semibold text-gray-900">{t("channels", 'Channels in one inbox')}</h3>
                 <p className="text-sm text-gray-600">
-                  {t("channelsBody", 'WhatsApp, Messenger, Instagram, SMS, Telegram, and website chat widget—see every thread beside CRM context.')}
+                  {t("channelsBody", 'See conversations from configured channels. Availability depends on provider approval and account eligibility.')}
                 </p>
               </div>
               <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">

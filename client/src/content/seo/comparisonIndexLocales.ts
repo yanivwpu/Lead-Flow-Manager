@@ -42,7 +42,7 @@ export const indexCopy = {
   different: ["Cómo funciona WhachatCRM", "איך WhachatCRM עובדת"],
   differentIntro: ["WhachatCRM reúne los canales que usan los equipos de ventas y soporte en un CRM omnicanal.", "WhachatCRM מרכזת את הערוצים של צוותי מכירות ושירות ב-CRM רב-ערוצי."],
   channels: ["Canales en una bandeja", "כל הערוצים בתיבה אחת"],
-  channelsBody: ["Consulta el historial y el contexto de CRM de WhatsApp, Messenger, Instagram, SMS, Telegram y chat web.", "עיינו בהיסטוריה ובנתוני ה-CRM של WhatsApp, ‏Messenger, ‏Instagram, ‏SMS, ‏Telegram וצ׳אט באתר."],
+  channelsBody: ["Consulta conversaciones de canales configurados. La disponibilidad depende de la aprobación del proveedor y de la cuenta.", "צפו בשיחות מערוצים שהוגדרו. הזמינות תלויה באישור הספק ובזכאות החשבון."],
   industry: ["Plantillas por sector", "תבניות לפי ענף"],
   industryBody: ["Configura flujos de retención y vincula las conversaciones con pedidos y propiedades.", "הגדירו תהליכי שימור וקשרו בין שיחות להזמנות ולנכסים."],
   property: ["motor de crecimiento inmobiliario", "מנוע צמיחה לנדל״ן"],

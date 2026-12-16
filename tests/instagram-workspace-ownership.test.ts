@@ -60,8 +60,8 @@ test("OAuth connection preflight and atomic claim cover legacy bypasses", () => 
   assert.match(source, /type === "meta_instagram"\) \{/);
   assert.match(source, /integration\.type === "meta_instagram" && config !== undefined/);
   assert.match(source, /duplicateWorkspaceConnection: instagramIdentityConflict/);
-  assert.match(settings, /Account conflict/);
-  assert.match(settings, /Messages may appear in the wrong Inbox/);
+  assert.match(settings, /connectionState\.account_conflict/);
+  assert.match(settings, /channelGuide\.conflict/);
   // The existing duplicate rows are displayed as a warning until an owner
   // disconnects the redundant integration: no automatic tenant reassignment.
   assert.doesNotMatch(source, /const matchSetting = allSettings\.find/);

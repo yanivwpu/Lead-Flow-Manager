@@ -332,3 +332,10 @@ test("supplied href must match the tenant allowlist; WidgetFrame sends parent-pa
   assert.match(hosted, /resolvePageHref=\{pageHref\}/);
   assert.match(hosted, /setPageHref\(window\.location\.href\)/);
 });
+
+test("settings reads cannot exhaust the visitor polling budget", () => {
+  const rule = findRateLimitRule("/api/webchat/tenant/settings", "GET");
+  assert.equal(rule?.id, "widget-settings");
+  assert.equal(rule?.limit, 300);
+  assert.equal(findRateLimitRule("/api/webchat/tenant/visitor/messages", "GET")?.id, "widget-poll");
+});
