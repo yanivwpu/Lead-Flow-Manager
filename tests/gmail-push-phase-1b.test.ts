@@ -89,6 +89,54 @@ async function main() {
     }
   });
 
+  await run("the simulated modify-only token reaches Gmail history, attachment, send, reply, and Trash", async () => {
+    const provider = new GmailEmailProvider();
+    const accessToken = "modify-only-fixture";
+    const originalFetch = globalThis.fetch;
+    const sendThreads: Array<string | undefined> = [];
+    const replies = new Map([
+      ["/history", { historyId: "124", history: [{ messagesAdded: [{ message: { id: "inbound" } }] }] }],
+      ["/messages/inbound/attachments/attachment", { data: Buffer.from("attachment content").toString("base64url") }],
+      ["/messages/inbound/trash", {}],
+    ]);
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      assert.equal(url.origin, "https://gmail.googleapis.com");
+      assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${accessToken}`);
+      const endpoint = url.pathname.replace(/^\/gmail\/v1\/users\/me/, "");
+      if (endpoint === "/messages/send") {
+        assert.equal(init?.method, "POST");
+        const body = JSON.parse(String(init?.body)) as { raw: string; threadId?: string };
+        assert.match(Buffer.from(body.raw, "base64url").toString(), /authorized internal fixture/);
+        sendThreads.push(body.threadId);
+        return Response.json({ id: "outbound", threadId: body.threadId || "new-thread" });
+      }
+      if (endpoint.endsWith("/trash")) assert.equal(init?.method, "POST");
+      assert.ok(replies.has(endpoint), endpoint);
+      return Response.json(replies.get(endpoint));
+    };
+    try {
+      const history = await provider.historyList({ accessToken, startHistoryId: "123" });
+      assert.deepEqual(history.messageIds, ["inbound"]);
+      const attachment = await provider.getAttachment({
+        accessToken, providerMessageId: "inbound", providerAttachmentId: "attachment",
+      });
+      assert.equal(attachment?.data.toString(), "attachment content");
+      const mail = {
+        accessToken,
+        from: "owner@example.test",
+        textBody: "authorized internal fixture",
+        payload: { mailboxId: "fixture-mailbox", to: ["recipient@example.test"], subject: "Fixture" },
+      };
+      assert.equal((await provider.sendNewEmail(mail)).success, true);
+      assert.equal((await provider.replyToThread({ ...mail, threadId: "existing-thread" })).success, true);
+      assert.deepEqual(sendThreads, [undefined, "existing-thread"]);
+      assert.equal((await provider.trashMessage({ accessToken, providerMessageId: "inbound" })).success, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   await run("missing GMAIL_PUBSUB_TOPIC → not configured (app still boots / polling ok)", () => {
     const prev = process.env.GMAIL_PUBSUB_TOPIC;
     delete process.env.GMAIL_PUBSUB_TOPIC;
