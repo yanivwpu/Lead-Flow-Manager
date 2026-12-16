@@ -19,7 +19,7 @@ function readPinned(
   return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer; truncated: boolean }>((resolve, reject) => {
     const hostname = url.hostname.replace(/^\[|\]$/g, "");
     const transport = url.protocol === "https:" ? https : http;
-    const request = transport.get({
+    const requestOptions: http.RequestOptions & { autoSelectFamily: boolean } = {
       hostname,
       port: url.port || undefined,
       path: url.pathname + url.search,
@@ -28,7 +28,8 @@ function readPinned(
       lookup: createPinnedDnsLookup(pinnedIp, family),
       autoSelectFamily: false,
       signal: options.signal,
-    }, response => {
+    };
+    const request = transport.get(requestOptions, response => {
       const status = response.statusCode ?? 0;
       const chunks: Buffer[] = [];
       let size = 0;
