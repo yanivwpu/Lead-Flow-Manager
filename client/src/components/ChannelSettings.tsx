@@ -785,7 +785,7 @@ export function ChannelSettings() {
       toast({title:t("providerSetup.sample")});
     },
     onError: (err: Error) => {
-      toast({ title: "Couldn't send test lead", description: err.message, variant: "destructive" });
+      toast({ title: t("channelGuide.failed"), variant: "destructive" });
     },
   });
 
@@ -1036,11 +1036,11 @@ export function ChannelSettings() {
         if (channel === "instagram" && metaWebhookConfig?.instagram?.duplicateWorkspaceConnection) {
           return {
             pill: "needs_attention",
-            pillLabel: "Account conflict",
+            pillLabel: t("connectionState.account_conflict"),
             subline: savedPage ? t("integrationSettings.accountDisplay", { name: savedPage }) : config.description,
-            warning: "This Instagram account is also connected to another workspace. Messages may appear in the wrong Inbox. Disconnect the duplicate connection in the workspace you no longer want to use; existing conversations will not be moved.",
+            warning: t("channelGuide.conflict"),
             action: "manage",
-            actionLabel: "Manage",
+            actionLabel: t("channelGuide.manage"),
             onAction: () => handleFbIgSettingsClick(channel),
             cardClass: baseAmber,
             showReceiveToggle: false,
@@ -1790,7 +1790,7 @@ export function ChannelSettings() {
               </Button>
             </div>
             <p className="text-xs text-gray-500">
-              {t("finalChannelUi.widgetManage")}
+              {t("channelGuide.install")}
             </p>
             <Button
               className="w-full"
@@ -1825,7 +1825,7 @@ export function ChannelSettings() {
             <div className="flex gap-2">
               <Input
                 readOnly
-                value={webhookUrl}
+                dir="ltr" value={webhookUrl}
                 className="text-xs font-mono bg-gray-50"
                 data-testid="input-tiktok-webhook-url"
               />
@@ -1858,7 +1858,7 @@ export function ChannelSettings() {
             ) : (
               <FlaskConical className="h-3.5 w-3.5" />
             )}
-            {tiktokTestLeadSent ? "Test lead sent!" : "Send Test Lead"}
+            {tiktokTestLeadSent ? t("channelGuide.sent") : t("channelGuide.sample")}
           </Button>
         );
 
@@ -1883,7 +1883,7 @@ export function ChannelSettings() {
                   <div className="flex items-center gap-3 p-3 rounded-lg bg-green-50 border border-green-200">
                     <CheckCircle2 className="h-5 w-5 text-green-600 shrink-0" />
                     <div>
-                      <p className="text-sm font-medium text-green-800">{t("finalChannelUi.tiktokActive")}</p>
+                      <p className="text-sm font-medium text-green-800">{t("channelGuide.intake")}</p>
                       <p className="text-xs text-green-700">{t("finalChannelUi.tiktokLeadHelp")}</p>
                     </div>
                   </div>

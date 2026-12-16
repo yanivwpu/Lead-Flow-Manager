@@ -112,6 +112,12 @@ export const RATE_LIMIT_RULES: RateLimitRule[] = [
     windowMs: 15 * 60 * 1000,
   },
   {
+    id: "widget-settings",
+    match: (path, method) => method.toUpperCase() === "GET" && /^\/api\/webchat\/[^/]+\/settings\/?$/i.test(path),
+    limit: 300,
+    windowMs: 15 * 60 * 1000,
+  },
+  {
     id: "widget-poll",
     match: (path, method) =>
       method.toUpperCase() === "GET" && path.startsWith("/api/webchat"),
