@@ -1,4 +1,10 @@
 {
+  "smsSetup": {
+    "help": "Usa un número SMS existente con consentimiento. Twilio puede requerir registro A2P o aprobación de números gratuitos. Pueden aplicarse cargos.",
+    "find": "Buscar números SMS",
+    "none": "No hay números compatibles.",
+    "hook": "En Twilio configura el webhook SMS del número con POST a esta URL. Comprueba el enrutamiento antes de cambiarlo."
+  },
   "providerSetup": {
     "invalid_bot": "Revisa el token en BotFather.",
     "bot_conflict": "El bot o espacio ya tiene otra conexión. Desconéctala primero.",

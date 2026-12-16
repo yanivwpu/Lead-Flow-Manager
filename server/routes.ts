@@ -1,3 +1,4 @@
+import { registerSmsSetup,smsHealth } from "./smsSetup";
 import { readiness } from "@shared/communicationReadiness";
 import { channelActivity } from "./channelEvidence";
 import { getMetaGraphApiBase } from "./metaGraphVersion";
@@ -6518,6 +6519,12 @@ export async function registerRoutes(
           }
 
         // ── TikTok ────────────────────────────────────────────────────────────
+        } else if(s.channel==="sms"){
+          const status=await smsHealth(cfg);
+          entry.incomplete=status==="setup_incomplete";
+          entry.restricted=status==="provider_restricted";
+          entry.healthy=status==="temporarily_unavailable"?null:status==="connected";
+          if(entry.healthy)entry.lastValidatedAt=entry.lastSubscriptionVerifiedAt=new Date().toISOString();
         } else if (s.channel === 'tiktok' && s.isConnected) {
           entry.incomplete = !cfg?.lastExternalLeadAt;
           entry.healthy = entry.incomplete ? null : !!s.isEnabled;
@@ -6661,6 +6668,7 @@ export async function registerRoutes(
   app.get("/api/channel-health", inboxContentReadLimiter, inboxChannelHealthHandler);
   app.get("/api/inbox/channel-health", inboxContentReadLimiter, requireInboxWorkspace, inboxChannelHealthHandler);
 
+  registerSmsSetup(app);
   // ─── Telegram Connect ─────────────────────────────────────────────────────
   // Validates a bot token via Telegram's getMe API, auto-sets the webhook,
   // then saves the channel config. Returns bot info on success.
