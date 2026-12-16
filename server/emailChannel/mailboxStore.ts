@@ -7,7 +7,7 @@ import {
   type InsertEmailMailbox,
   type InsertEmailMessageDetail,
 } from "@shared/schema";
-import type { EmailSyncStatus } from "@shared/emailChannel";
+import type { EmailSyncStatus, NormalizedEmailAttachmentMeta } from "@shared/emailChannel";
 import { db } from "../../drizzle/db";
 
 export async function getPrimaryEmailMailbox(workspaceUserId: string): Promise<EmailMailbox | undefined> {
@@ -209,6 +209,18 @@ export async function purgeExpiredOauthStates(): Promise<void> {
 
 export async function insertEmailMessageDetail(row: InsertEmailMessageDetail): Promise<void> {
   await db.insert(emailMessageDetails).values(row).onConflictDoNothing();
+}
+
+export async function updateEmailAttachmentMetadata(
+  messageId: string,
+  attachments: NormalizedEmailAttachmentMeta[],
+  headers: Record<string, string>,
+): Promise<void> {
+  await db.update(emailMessageDetails).set({
+    hasAttachments: attachments.length > 0,
+    attachmentMetadata: attachments,
+    selectedHeaders: sql`coalesce(${emailMessageDetails.selectedHeaders}, '{}'::jsonb) || ${JSON.stringify(headers)}::jsonb`,
+  }).where(eq(emailMessageDetails.messageId, messageId));
 }
 
 /** Atomic counter update so a manual completion cannot overwrite a marketing reservation. */

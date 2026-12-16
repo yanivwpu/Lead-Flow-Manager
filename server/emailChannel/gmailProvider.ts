@@ -1,4 +1,4 @@
-import { GMAIL_OAUTH_SCOPES, type NormalizedEmailAddress, type NormalizedEmailMessage } from "@shared/emailChannel";
+import { GMAIL_MODIFY_SCOPE, GMAIL_OAUTH_SCOPES, type NormalizedEmailAddress, type NormalizedEmailMessage } from "@shared/emailChannel";
 import type {
   EmailHistoryResult,
   EmailMailboxProfile,
@@ -162,21 +162,23 @@ function extractAttachments(payload: any): NormalizedEmailMessage["attachments"]
     const partHeaders = headerMap(part.headers);
     const rawCid = partHeaders["content-id"] || "";
     const contentId = rawCid.replace(/^<|>$/g, "").trim() || null;
-    const disposition = String(partHeaders["content-disposition"] || "").toLowerCase();
-    const isInline = disposition.includes("inline") || !!contentId;
+    const disposition = String(partHeaders["content-disposition"] || "").split(";")[0].trim().toLowerCase();
     const mime = String(part.mimeType || "").toLowerCase();
+    const isInline = mime.startsWith("image/") && (disposition === "inline" || !!contentId);
     const looksLikeInlineImage =
       !!attId &&
       (isInline || mime.startsWith("image/")) &&
       (contentId || filename || mime.startsWith("image/"));
 
-    if (attId && (filename || looksLikeInlineImage)) {
+    const embeddedId = typeof part.partId === "string" && (filename || disposition === "attachment")
+      ? `mime-part:${part.partId}` : null;
+    if ((attId || embeddedId) && (filename || looksLikeInlineImage || disposition === "attachment")) {
       out.push({
-        filename: filename || (contentId ? `inline-${contentId.slice(0, 24)}` : "inline"),
+        filename: filename || (isInline ? "inline" : "attachment"),
         mimeType: part.mimeType || null,
         size: typeof part.body?.size === "number" ? part.body.size : null,
-        providerAttachmentId: String(attId),
-        contentId,
+        providerAttachmentId: String(attId || embeddedId),
+        contentId: isInline ? contentId : null,
         isInline: isInline || undefined,
       });
     }
@@ -184,6 +186,21 @@ function extractAttachments(payload: any): NormalizedEmailMessage["attachments"]
   };
   walk(payload);
   return out;
+}
+
+export const GMAIL_ATTACHMENT_METADATA_VERSION = "1";
+
+function mimePartFields(fieldList: string, depth: number): string {
+  return depth === 0 ? fieldList : `${fieldList},parts(${mimePartFields(fieldList, depth - 1)})`;
+}
+
+function findMimePart(part: any, id: string): any {
+  if (part?.partId === id) return part;
+  for (const child of part?.parts || []) {
+    const found = findMimePart(child, id);
+    if (found) return found;
+  }
+  return null;
 }
 
 /**
@@ -329,6 +346,7 @@ export function normalizeGmailApiMessage(raw: any): NormalizedEmailMessage | nul
     hasAttachments: attachments.length > 0,
     attachments,
     selectedHeaders: {
+      "x-whachat-attachment-metadata-version": GMAIL_ATTACHMENT_METADATA_VERSION,
       from: headers.from || "",
       to: headers.to || "",
       cc: headers.cc || "",
@@ -351,7 +369,6 @@ export class GmailEmailProvider implements EmailProvider {
       scope: GMAIL_OAUTH_SCOPES.join(" "),
       access_type: "offline",
       prompt: "consent",
-      include_granted_scopes: "true",
       state: params.state,
     });
     if (params.codeChallenge) {
@@ -425,6 +442,10 @@ export class GmailEmailProvider implements EmailProvider {
       grantedScopes,
       expiresIn,
     });
+
+    if (grantedScopes !== null && !grantedScopes.split(/\s+/).includes(GMAIL_MODIFY_SCOPE)) {
+      throw new GmailOAuthDiagnosticError("insufficient_permissions", "Gmail mailbox permission was not granted");
+    }
 
     const profile = await this.getMailboxProfile(accessToken, {
       grantedScopes,
@@ -656,12 +677,42 @@ export class GmailEmailProvider implements EmailProvider {
     return normalizeGmailApiMessage(raw);
   }
 
+  async getAttachmentMetadata(accessToken: string, messageId: string) {
+    const fields = mimePartFields("partId,filename,mimeType,headers(name,value),body(size,attachmentId)", 10);
+    const params = new URLSearchParams({ format: "full", fields: `id,threadId,payload(${fields})` });
+    const response = await fetch(`${GMAIL_API}/users/me/messages/${encodeURIComponent(messageId)}?${params}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const raw = await response.json();
+    return {
+      id: String(raw.id || ""),
+      threadId: String(raw.threadId || ""),
+      rfcMessageId: headerMap(raw.payload?.headers)["message-id"] || null,
+      attachments: extractAttachments(raw.payload),
+    };
+  }
+
   async getAttachment(params: {
     accessToken: string;
     providerMessageId: string;
     providerAttachmentId: string;
   }): Promise<{ data: Buffer; mimeType?: string | null } | null> {
     const msgId = encodeURIComponent(params.providerMessageId);
+    if (params.providerAttachmentId.startsWith("mime-part:")) {
+      const partId = params.providerAttachmentId.slice("mime-part:".length);
+      const fields = mimePartFields("partId,body(data)", 10);
+      const query = new URLSearchParams({ format: "full", fields: `payload(${fields})` });
+      const response = await fetch(`${GMAIL_API}/users/me/messages/${msgId}?${query}`, {
+        headers: { Authorization: `Bearer ${params.accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) return null;
+      const raw = await response.json();
+      const data = findMimePart(raw.payload, partId)?.body?.data;
+      return typeof data === "string" ? { data: Buffer.from(data, "base64url") } : null;
+    }
     const attId = encodeURIComponent(params.providerAttachmentId);
     const res = await fetch(`${GMAIL_API}/users/me/messages/${msgId}/attachments/${attId}`, {
       headers: { Authorization: `Bearer ${params.accessToken}` },

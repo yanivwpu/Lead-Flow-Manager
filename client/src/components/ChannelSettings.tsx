@@ -349,7 +349,9 @@ export function ChannelSettings() {
     } else {
       toast({
         title: t("integrationSettings.gmailFailed"),
-        description: t("integrationSettings.tryAgain"),
+        description: oauthReturn.errorCategory === "insufficient_permissions"
+          ? t("integrationSettings.gmailPermissionRequired")
+          : t("integrationSettings.tryAgain"),
         variant: "destructive",
       });
     }

@@ -214,7 +214,7 @@ function PrivacyPolicyBody({ copy, links }: { copy?: string; links: Parameters<t
 
           <h3 className="text-lg font-bold text-gray-900 mt-6 mb-3">5.1 What Google data we access</h3>
           <p className="text-gray-600 mb-4">
-            Connecting Gmail authorizes WhachatCRM to access the following categories of Google account and Gmail data for the
+            The Gmail mailbox permission covers the actions below. Connecting Gmail also authorizes access to basic Google account identity for the
             mailbox you choose. Access is limited to providing the email features you enable in the product.
           </p>
           <ul className="list-disc list-inside text-gray-600 mb-4 space-y-2">
@@ -267,7 +267,7 @@ function PrivacyPolicyBody({ copy, links }: { copy?: string; links: Parameters<t
             <li>
               If you use AI-assisted features on a conversation that includes email content, relevant conversation context may be
               processed by <strong>OpenAI</strong> (via the OpenAI API) solely to generate the requested suggestion, summary, or
-              draft for your workspace. See Section 6 and Section 10.
+              draft for your workspace. When AI Suggest mode is enabled, a new inbound message can trigger a suggestion without a separate click. See Section 6 and Section 10.
             </li>
             <li>
               WhachatCRM uses the OpenAI API to power AI-assisted features such as email reply suggestions, conversation
@@ -319,6 +319,10 @@ function PrivacyPolicyBody({ copy, links }: { copy?: string; links: Parameters<t
               .
             </li>
           </ul>
+          <h3 className="text-lg font-bold text-gray-900 mt-6 mb-3">5.5 Google Sheets inventory in Realtor Growth Engine</h3>
+          <p className="text-gray-600 mb-4">When you connect Google Sheets, we request read-only access to spreadsheets your Google account can access. We read tab names, headers and mapped property fields in the spreadsheet you select. Preview checks the selected data and does not create inventory listings. When you save setup, we store the selected spreadsheet and tab, the column mapping and the encrypted Google credential. After you activate sync, we store normalized property listings in your workspace and refresh them from the selected worksheet.</p>
+          <p className="text-gray-600 mb-4">RGE uses imported listings for property matching and recommendations. When you use AI-assisted recommendations or replies, relevant listing information may be sent to our AI provider to generate the requested output. Public flyers may show selected listing fields only when you authorize public sharing. Additional details and photos require their own sharing settings. Sharing a flyer does not make the source spreadsheet public.</p>
+          <p className="text-gray-600 mb-4">Disconnecting Google Sheets stops sync and removes the stored connection credentials. Previously imported listings are separate workspace records and may remain after disconnect. You can revoke the Google grant in your Google Account and use our data deletion process to request removal of stored copies.</p>
           <p className="text-gray-600 mb-4">
             See also our{" "}
             <Link href="/terms-of-use">
