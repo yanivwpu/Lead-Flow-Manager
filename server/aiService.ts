@@ -673,7 +673,7 @@ export class AIService {
             "Return only a JSON object with reply, confidence, and sendApprovedAssetId.",
         },
         ...conversationHistory.map((m) => ({
-          role: m.role as "user" | "assistant",
+          role: m.role === "assistant" ? "assistant" as const : "user" as const,
           content: m.content,
         })),
         {
