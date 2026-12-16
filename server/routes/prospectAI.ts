@@ -1,4 +1,3 @@
-import { resolveProspectWorkspaceUserId } from "../prospectImport/prospectWorkspaceScope";
 import type { Express, Request, Response } from "express";
 import { requireAuth } from "../auth";
 import {
@@ -167,7 +166,7 @@ export function registerProspectAiRoutes(app: Express): void {
     requireAuth,
     async (req: Request, res: Response) => {
       try {
-        const stats = await getProspectAiWonStats(await resolveProspectWorkspaceUserId(workspaceUserId(req)), {
+        const stats = await getProspectAiWonStats(workspaceUserId(req), {
           timeRange: typeof req.query.filter === "string" ? req.query.filter : undefined,
           campaignEnrollmentId:
             typeof req.query.campaign === "string" ? req.query.campaign : undefined,
@@ -193,7 +192,7 @@ export function registerProspectAiRoutes(app: Express): void {
             : "all_time"
         ) as WonListFilter;
         const customers = await listWonCustomers({
-          workspaceUserId: await resolveProspectWorkspaceUserId(workspaceUserId(req)),
+          workspaceUserId: workspaceUserId(req),
           filter,
           campaignEnrollmentId: req.query.campaign
             ? String(req.query.campaign)

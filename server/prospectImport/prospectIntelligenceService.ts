@@ -1420,14 +1420,15 @@ async function runProspectIntelligenceJob(
   }
 }
 
-export async function getProspectIntelligenceJob(jobId: string): Promise<ProspectIntelligenceJobSummary | null> {
+export async function getProspectIntelligenceJob(jobId: string, workspaceUserId: string): Promise<ProspectIntelligenceJobSummary | null> {
   const rows = await db
-    .select()
+    .select({ job: prospectIntelligenceJobs })
     .from(prospectIntelligenceJobs)
-    .where(eq(prospectIntelligenceJobs.id, jobId))
+    .innerJoin(prospectImportJobs, eq(prospectImportJobs.id, prospectIntelligenceJobs.importJobId))
+    .where(and(eq(prospectIntelligenceJobs.id, jobId), eq(prospectImportJobs.destinationUserId, workspaceUserId)))
     .limit(1);
   if (!rows[0]) return null;
-  return enrichJobSummary(mapAnalysisJobSummary(rows[0]));
+  return enrichJobSummary(mapAnalysisJobSummary(rows[0].job));
 }
 
 function prioritySortValue(priority?: string | null): number {

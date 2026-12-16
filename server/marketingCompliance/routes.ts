@@ -23,7 +23,9 @@ async function getOwnerMarketingEligibility(req: Request) {
       userId: user.id,
       email: user.email,
       isAdmin: (req.session as { isAdmin?: boolean } | undefined)?.isAdmin === true,
-    }) && await resolveProspectWorkspaceUserId(user.id) === user.id) {
+    }) && await resolveProspectWorkspaceUserId(user.id, {
+      email: user.email, isAdmin: (req.session as { isAdmin?: boolean } | undefined)?.isAdmin === true,
+    }) === user.id) {
       return eligibility;
     }
     return { status: "actionRequired", reason: "prospectAccess" } as const;
@@ -74,7 +76,10 @@ export function registerMarketingComplianceRoutes(app: Express) {
     if (!req.user?.id) return res.status(401).json({ error: "Authentication required" });
     try {
       const { resolveProspectWorkspaceUserId } = await import("../prospectImport/prospectWorkspaceScope");
-      const workspace = await resolveProspectWorkspaceUserId(req.user.id);
+      const workspace = await resolveProspectWorkspaceUserId(req.user.id, {
+        email: req.user.email,
+        isAdmin: (req.session as { isAdmin?: boolean } | undefined)?.isAdmin === true,
+      });
       const result = await db.execute(sql`SELECT * FROM prospect_outreach_queue_items WHERE id=${req.params.itemId} AND workspace_user_id=${workspace} LIMIT 1`);
       const item = result.rows[0];
       if (!item) return res.status(404).json({ error: "Draft not found" });
