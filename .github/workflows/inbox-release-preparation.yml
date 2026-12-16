@@ -56,7 +56,7 @@ jobs:
           tests/marketing-inbound-retry.test.ts tests/webchat-tenant-isolation.test.ts
           tests/webchat-media.test.ts tests/webchat-ui-controls.test.ts
           tests/gmail-push-phase-1b.test.ts tests/gmail-inbound-poll-schedule.test.ts
-          tests/prospect-ai-won.test.ts
+          tests/prospect-ai-won.test.ts tests/website-chat-subscription-quota.test.ts tests/public-product-facts.test.ts
       - name: Reject new TypeScript diagnostics
         env:
           TYPECHECK_BASE_SHA: ${{ github.event.pull_request.base.sha }}
