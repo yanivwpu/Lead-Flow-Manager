@@ -1274,7 +1274,7 @@
       },
       "sending": {
         "title": "Programar y controlar el envío",
-        "body": "Abre Configuración de envío para revisar el límite diario y los intervalos. Comprueba el horario e inicia el envío cuando esté autorizado. Pausar detiene nuevos envíos. Reanudar continúa con los contactos elegibles y vuelve a aplicar los controles."
+        "body": "Abre Configuración de envío para revisar el límite diario y los intervalos. Comprueba el horario e inicia el envío cuando esté autorizado. Pausar detiene nuevos envíos. Reanudar continúa con los contactos elegibles y vuelve a aplicar los controles. El envío programado de campañas requiere un plan con automatización de pago."
       },
       "inbox": {
         "title": "Leer y responder",
@@ -1286,7 +1286,7 @@
       },
       "troubleshoot": {
         "title": "Solucionar problemas",
-        "body": "Si el envío está bloqueado, revisa Gmail, la disponibilidad en el espacio de trabajo, el consentimiento, las supresiones y los límites. Consulta el historial de campañas. No reintentes un rebote permanente ni escribas a quien solicitó la baja."
+        "body": "Si el envío está bloqueado, revisa Gmail, la disponibilidad en el espacio de trabajo, el consentimiento, las supresiones y los límites. Consulta el historial de campañas. No reintentes un rebote permanente ni escribas a quien solicitó la baja. Empieza con un grupo pequeño de destinatarios que hayan dado su consentimiento. Revisa los rebotes, las bajas y los avisos de spam antes de aumentar el volumen. La aceptación de Gmail no garantiza que el mensaje llegue a la bandeja de entrada."
       }
     },
     "addDrafts": "Añadir {{count}} a la campaña",
@@ -3628,7 +3628,7 @@
       "productionWorkspace": "El marketing del espacio de trabajo en producción está activo para destinatarios aptos con consentimiento documentado.",
       "pilot": "El correo de Prospect AI está disponible para los destinatarios aprobados del piloto. Se comprueban la campaña y el destinatario antes del envío.",
       "test": "El correo de marketing se limita al destinatario de prueba aprobado.",
-      "releaseHold": "Un administrador de la plataforma debe aprobar y activar el piloto de marketing.",
+      "releaseHold": "El envío de marketing está pausado en la plataforma. Puedes seguir preparando contactos y borradores.",
       "pilotSetup": "Pide a un administrador de la plataforma que revise el alcance, la caducidad y la lista de destinatarios aprobados del piloto.",
       "workspaceRestricted": "Este espacio de trabajo o su remitente principal queda fuera del alcance de envío aprobado.",
       "testSetup": "Pide a un administrador de la plataforma que configure las identidades aprobadas para las pruebas de marketing.",
@@ -3638,7 +3638,7 @@
       "reviewQueue": "Revisa y elimina de la cola los elementos pendientes que no se incluyen en el piloto aprobado.",
       "unsubscribeSetup": "Pide a un administrador de la plataforma que configure el servicio de baja de marketing.",
       "workspaceActivation": "Revisa la activación de marketing y los requisitos del remitente.",
-      "prospectAccess": "Pide a un administrador de la plataforma que verifique el acceso a Prospect AI para este espacio de trabajo.",
+      "prospectAccess": "Abre Prospect AI y actívalo para tu espacio de trabajo. Comprueba que tu plan incluya el acceso.",
       "unavailable": "No se puede consultar el estado de marketing. Vuelve a cargar Configuración para comprobarlo."
     },
     "connectedSender": "Remitente conectado",
