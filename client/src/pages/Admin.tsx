@@ -1,3 +1,4 @@
+import { AdminAiCostTab } from "@/components/admin/AdminAiCostTab";
 import { AdminMarketingTab } from "@/components/admin/AdminMarketingTab";
 import { useTranslation } from "react-i18next";
 import { AdminShopifyWebhookHealth } from "@/components/admin/AdminShopifyWebhookHealth";
@@ -5,6 +6,10 @@ import { AdminPrivacyOperationsTab } from "@/components/admin/AdminPrivacyOperat
 import { useMemo, useState, useEffect } from "react";
 
 const ADMIN_TOKEN_KEY = 'whachat_admin_token';
+function AiCostTabTrigger() {
+  const { t } = useTranslation();
+  return <TabsTrigger value="ai-cost" className="text-xs sm:text-sm">{t("adminAiCost.title")}</TabsTrigger>;
+}
 function getAdminToken() { return localStorage.getItem(ADMIN_TOKEN_KEY) || ''; }
 function adminHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token = getAdminToken();
@@ -1128,6 +1133,7 @@ export function Admin() {
                 <span className="sm:hidden">Crypto</span>
               </TabsTrigger>
               <AdminMarketingTabTrigger />
+              <AiCostTabTrigger />
               <TabsTrigger value="privacy-operations" className="text-xs sm:text-sm">Privacy</TabsTrigger>
               <TabsTrigger value="seo-intelligence" className="gap-1.5 text-xs sm:text-sm px-2.5 sm:px-4" data-testid="tab-seo-intelligence">
                 <Search className="h-4 w-4" /> SEO
@@ -2275,6 +2281,7 @@ export function Admin() {
           <TabsContent value="email-crypto">
             <AdminEmailCryptoTab />
           </TabsContent>
+          <TabsContent value="ai-cost"><AdminAiCostTab /></TabsContent>
           <TabsContent value="privacy-operations"><AdminPrivacyOperationsTab enabled={isLoggedIn} /></TabsContent>
           <TabsContent value="seo-intelligence">
             <AdminSeoIntelligenceTab enabled={isLoggedIn} />

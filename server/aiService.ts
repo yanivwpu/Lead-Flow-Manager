@@ -1,3 +1,4 @@
+import { currentAiCallContext } from "./aiBudget/context";
 import { validateCommerceDraft } from "@shared/commerceGrounding";
 import { isExplicitRealEstateShoppingOverride } from "@shared/aiDomainEligibility";
 import { aiProvider } from "./aiProvider";
@@ -656,6 +657,7 @@ export class AIService {
       return groundedScriptedReturn(realized.text, "pricing_question", { skipCompleteness: true });
     }
 
+    let replyAttempt = 0;
     const runCompletion = async (prompt: string) => {
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
         { role: "system", content: prompt },
@@ -664,7 +666,12 @@ export class AIService {
           content: m.content,
         })),
       ];
-      const response = await aiProvider.complete("reply", messages, { jsonMode: true });
+      const turnKey = currentAiCallContext()?.requestKey;
+      const response = await aiProvider.complete("reply", messages, {
+        jsonMode: true,
+        context: { workspaceId: userId, conversationId: chatId || undefined,
+          requestKey: turnKey ? `${turnKey}:reply:${++replyAttempt}` : undefined },
+      });
       const result = JSON.parse(response || "{}");
       const modelConfidence = typeof result.confidence === "number" ? result.confidence : null;
       const replyText = stripApprovedAssetActionMarkup(sanitizeRoboticBuyerReply(result.reply || ""));
@@ -1277,7 +1284,7 @@ Write a short natural summary. Only attribute intent to the prospect when Lead (
 
   /** Turn noisy extracted site text into a bounded summary for CRM / Copilot context. */
   async summarizeWebsiteKnowledgeForBrain(combinedPlainText: string): Promise<string> {
-    const body = combinedPlainText.trim().slice(0, 88_000);
+    const body = Buffer.from(combinedPlainText.trim(), "utf8").subarray(0, 36_000).toString("utf8");
     if (!body) return "No readable content was extracted from the provided pages.";
 
     const prompt = `You are building a concise CRM knowledge note from text extracted from a business website (HTML removed; may contain navigation noise).
