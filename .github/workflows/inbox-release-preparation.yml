@@ -81,4 +81,6 @@ jobs:
           retention-days: 14
       - name: Production dependency critical vulnerability gate
         run: npm audit --omit=dev --audit-level=critical
+      - name: Conversation quota and public plan contract
+        run: node --import tsx --test tests/website-chat-subscription-quota.test.ts tests/public-product-facts.test.ts
       - run: git diff --check

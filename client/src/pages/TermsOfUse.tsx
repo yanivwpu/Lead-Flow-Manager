@@ -121,7 +121,7 @@ function LegalTermsBody({ copy, links }: { copy?: string; links: Parameters<type
             <li>Subscription fees are billed monthly via Stripe</li>
             <li>An "active conversation" follows this rule: {ACTIVE_CONVERSATION_PUBLIC_DESCRIPTION}</li>
             <li>Unlimited messages can be sent within a conversation — the count stays the same</li>
-            <li>When you reach your conversation limit, outbound messages are paused until you upgrade</li>
+            <li>When you reach your conversation limit, eligible outbound messaging is limited. Manual Website Chat is unlimited under fair-use and abuse protections. Rule-based chatbots and AI follow their existing entitlements and applicable limits.</li>
             <li>Plans can be upgraded or downgraded at any time</li>
             <li>Prices are subject to change with 30 days notice</li>
             <li>All fees are non-refundable unless required by law</li>

@@ -283,6 +283,7 @@ Manage your WhachatCRM subscription and billing information.
 ### Pro - $49/month
 - Unlimited users
 - 2,000 active conversations
+- Manual Website Chat is unlimited under fair-use and abuse protections. It does not count toward your subscription conversation limit. Rule-based chatbots and AI follow their plan entitlements and applicable limits.
 - Up to 5 WhatsApp Business accounts
 - AI Chatbot and Website Chat Widget
 - Workflow automation
@@ -586,6 +587,7 @@ WhachatCRM מספקת תבניות אוטומציה מוכנות מראש כדי
 ### Pro - $49/חודש
 - משתמשים ללא הגבלה
 - 2,000 שיחות פעילות
+- צ׳אט ידני באתר אינו מוגבל בכפוף לשימוש הוגן ולמניעת שימוש לרעה. הוא אינו נספר במכסת השיחות של המנוי. צ׳אטבוטים מבוססי כללים ותכונות AI כפופים להרשאות ולמגבלות של התוכנית.
 - עד 5 חשבונות WhatsApp Business
 - צ׳אטבוט AI ווידג׳ט לאתר
 - אוטומציית תהליכים
@@ -887,6 +889,7 @@ Administra tu suscripción e información de facturación de WhachatCRM.
 ### Pro - $49/mes
 - Usuarios ilimitados
 - 2.000 conversaciones activas
+- El chat web manual es ilimitado, sujeto a las medidas de uso razonable y prevención de abuso. No cuenta para el límite de conversaciones de tu suscripción. Los chatbots basados en reglas y la IA siguen las funciones y los límites de tu plan.
 - Hasta 5 cuentas de WhatsApp Business
 - Chatbot con IA y chat del sitio web
 - Automatización de flujos

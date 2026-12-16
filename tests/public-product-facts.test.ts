@@ -90,14 +90,15 @@ test("lifecycle vocabularies distinguish every required state", () => {
 });
 
 test("active-conversation copy matches the actual metered creation paths", () => {
-  assert.match(ACTIVE_CONVERSATION_PUBLIC_DESCRIPTION, /WhatsApp, Instagram, Facebook Messenger, SMS, Website Chat, or Telegram/);
+  assert.match(ACTIVE_CONVERSATION_PUBLIC_DESCRIPTION, /WhatsApp, Instagram, Facebook Messenger, SMS, or Telegram/);
   assert.match(ACTIVE_CONVERSATION_PUBLIC_DESCRIPTION, /Calendly booking event/);
   assert.match(ACTIVE_CONVERSATION_PUBLIC_DESCRIPTION, /WhatsApp campaign or template send/);
   assert.match(ACTIVE_CONVERSATION_PUBLIC_DESCRIPTION, /legacy chat is created or imported/);
-  assert.match(ACTIVE_CONVERSATION_PUBLIC_DESCRIPTION, /Email mailbox threads, GoHighLevel sync conversations, and Shopify or WooCommerce event conversations do not increment/);
+  assert.match(ACTIVE_CONVERSATION_PUBLIC_DESCRIPTION, /Native Website Chat, email mailbox threads, GoHighLevel sync conversations, and Shopify or WooCommerce event conversations do not increment/);
 
   const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
-  assert.match(read("server/channelService.ts"), /incrementConversationUsage\(userId\)/);
+  assert.match(read("server/channelService.ts"), /incrementConversationUsage\(userId, channel\)/);
+  assert.match(read("server/subscriptionService.ts"), /if \(channel === "webchat"\) return/);
   assert.match(read("server/campaignExecution.ts"), /incrementConversationUsage\(userId\)/);
   assert.match(read("server/routes/templates.ts"), /incrementConversationUsage\(userId\)/);
   assert.match(read("server/routes.ts"), /incrementConversationUsage\(req\.user\.id\)/);

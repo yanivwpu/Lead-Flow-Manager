@@ -78,7 +78,7 @@ run("B: increment only after a successful new conversation create", () => {
   assert.ok(createAt >= 0 && incrementAt > createAt, "templates: create then increment");
 
   const channel = read("server/channelService.ts");
-  const inbound = sliceBetween(channel, "let isNewConversation = false;", "Existing conversation found");
+  const inbound = sliceBetween(channel, "let isNewConversation = agentPageForm", "let persisted:");
   assert.match(inbound, /createConversation/);
   assert.match(inbound, /incrementConversationUsage/);
   const outbound = sliceBetween(channel, "let conversation = await storage.getConversationByContactAndChannel", "enforceWhatsAppCustomerServiceWindow");
@@ -99,7 +99,9 @@ run("B: increment only after a successful new conversation create", () => {
     createChatRoute.indexOf("storage.createChat") < createChatRoute.indexOf("incrementConversationUsage"),
     "legacy /api/chats: create then increment",
   );
-  assert.doesNotMatch(createChatRoute, /checkAndDecrementConversation/);
+  assert.match(createChatRoute, /checkAndDecrementConversation/);
+  const quotaCheck = sliceBetween(read("server/subscriptionService.ts"), "async checkAndDecrementConversation", "async createCheckoutSession");
+  assert.doesNotMatch(quotaCheck, /incrementMonthlyConversations/);
 });
 
 run("C: duplicate inbound webhook returns before usage increment", () => {

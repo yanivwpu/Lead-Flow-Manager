@@ -3294,6 +3294,7 @@
       "title": "Comparar planes",
       "feature": "Característica",
       "activeConversations": "Conversaciones activas",
+      "websiteChatQuotaNote": "El chat web manual es ilimitado, sujeto a las medidas de uso razonable y prevención de abuso. No cuenta para el límite de conversaciones de tu suscripción. Los chatbots basados en reglas y la IA siguen las funciones y los límites de tu plan.",
       "users": "Usuarios",
       "whatsappNumbers": "Números de WhatsApp",
       "unifiedInbox": "Bandeja de entrada unificada",
