@@ -207,7 +207,7 @@ const paid: Pair[] = [
 ];
 
 const advantages: Pair[][] = [
-  [["Conecta canales sin pagar por cada uno", "חברו ערוצים בלי לשלם על כל ערוץ"], ["Reúne WhatsApp, Messenger, Instagram, Gmail, SMS, Telegram y chat web. Los límites de capacidad dependen del plan.", "רכזו WhatsApp, Messenger, Instagram, Gmail, SMS, Telegram וצ׳אט באתר. מגבלות הקיבולת תלויות במסלול."]],
+  [["Conecta canales sin pagar por cada uno", "חברו ערוצים בלי לשלם על כל ערוץ"], ["La disponibilidad depende de la cuenta, la configuración y la aprobación del proveedor. Pueden aplicarse costes. Prueba el chat en tu dominio.", "הזמינות תלויה בזכאות החשבון, בהגדרות ובאישור הספק. ייתכנו עלויות. יש לבדוק את הצ׳אט בדומיין שלכם."]],
   [["Registro integrado de Meta", "הרשמה מוטמעת של Meta"], ["Conecta WhatsApp Cloud API con el registro guiado, sin Twilio en conexiones nuevas.", "חברו את WhatsApp Cloud API בהרשמה מודרכת ללא Twilio בחיבורים חדשים."]],
   [["Tarifas de Meta sin recargo", "תעריפי Meta ללא תוספת"], [paid[2][0], paid[2][1]]],
   [["Usuarios ilimitados en Pro", "משתמשים ללא הגבלה ב-Pro"], ["Los equipos de ventas, soporte y marketing colaboran por 49 USD al mes. Gratis incluye un usuario.", "צוותי מכירות, שירות ושיווק עובדים יחד ב-49 דולר לחודש. המסלול החינמי כולל משתמש אחד."]],

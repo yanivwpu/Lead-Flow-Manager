@@ -73,8 +73,7 @@ export function Comparison() {
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
     url: MARKETING_URL,
-    description: locale !== "en" ? t("platformIntro", "") :
-      "Unified inbox and CRM for eligible, connected accounts — with AI Assist, chatbot on Pro, Shopify and CRM Integration.",
+    description: t("platformIntro", "Unified inbox and CRM for eligible, connected accounts with AI Assist, chatbot on Pro, Shopify and CRM Integration."),
     offers: {
       "@type": "AggregateOffer",
       lowPrice: "0",
