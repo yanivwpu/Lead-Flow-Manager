@@ -672,7 +672,7 @@ export class AIService {
         context: { workspaceId: userId, conversationId: chatId || undefined,
           requestKey: turnKey ? `${turnKey}:reply:${++replyAttempt}` : undefined },
       });
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       const modelConfidence = typeof result.confidence === "number" ? result.confidence : null;
       const replyText = stripApprovedAssetActionMarkup(sanitizeRoboticBuyerReply(result.reply || ""));
       const fromField = parseSendApprovedAssetId(result.sendApprovedAssetId, marketingCatalogIds);
