@@ -70,7 +70,12 @@ assert(merged.priceMin?.value === 3000 && merged.priceMax?.value === 3400, "budg
 assert(merged.propertyTypes?.value?.includes("condo"), "profile includes condo after relax");
 assert(!merged.mustHaves?.value?.some((v) => /sfh/i.test(String(v))), "SFH must-have cleared");
 
-const criteria = extractBuyerMatchCriteria(merged);
+const unconfirmed = extractBuyerMatchCriteria(merged);
+assert(unconfirmed.sheetsBudget?.period == null, "unstated period stays unknown");
+const criteria = extractBuyerMatchCriteria({
+  ...merged,
+  budgetPeriod: { value: "month", confidence: 1, source: "explicit", evidence: "per month", updatedAt: new Date().toISOString() },
+});
 assert(criteria.propertyTypes.includes("condo"), "matcher allows condo");
 
 const listings: MatchListingInput[] = [

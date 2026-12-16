@@ -201,7 +201,8 @@ class WhatsAppAdapter implements ChannelAdapter {
       }
 
       const contact = await storage.getContact(params.contactId);
-      if (!contact || !contact.phone) {
+      if (!contact || !contact.phone || conversation.channel !== "whatsapp" ||
+          conversation.contactId !== contact.id || conversation.userId !== contact.userId) {
         return { success: false, error: "Contact phone number not found" };
       }
 
@@ -211,7 +212,7 @@ class WhatsAppAdapter implements ChannelAdapter {
       // Multi-number: use the specific business number this conversation is tied to
       const fromNumber = conversation.channelAccountId || undefined;
       if (fromNumber) {
-        console.log(`[WhatsAppAdapter] Using channelAccountId=${fromNumber} as from-number (multi-number conversation)`);
+        console.log(`[WhatsAppAdapter] Using assigned business number`);
         const entitlement = await resolveExecutionEntitlement(conversation.userId);
         const owner = await storage.getUserForSession(conversation.userId);
         const isPrimary = isPrimaryWhatsAppNumber(owner?.twilioWhatsappNumber, fromNumber);
@@ -242,33 +243,30 @@ class WhatsAppAdapter implements ChannelAdapter {
           : params.contentType === "audio" ? "audio"
           : params.contentType === "document" ? "document"
           : "image") as "image" | "video" | "audio" | "document";
-        console.log(
-          `[WhatsAppAdapter] Sending media — to=${phone} type=${mediaType}` +
-          ` filename="${params.mediaFilename || "(none)"}" url=${params.mediaUrl}`
-        );
+        console.log(`[WhatsAppAdapter] Sending media type=${mediaType}`);
         const result = await sendWhatsAppMedia(
           conversation.userId, phone, params.mediaUrl!, mediaType, params.content || undefined, fromNumber, params.mediaFilename
         );
         if (!result.success) {
           console.error(
-            `[WhatsAppAdapter] Media send failed — provider=${result.provider} to=${phone}` +
-            ` type=${mediaType} error="${result.error}"`
+            `[WhatsAppAdapter] Media send failed — provider=${result.provider}` +
+            ` type=${mediaType}`
           );
           return { success: false, error: result.error };
         }
         console.log(
-          `[WhatsAppAdapter] Media sent OK — provider=${result.provider} to=${phone}` +
-          ` type=${mediaType} messageId=${result.messageId}`
+          `[WhatsAppAdapter] Media sent OK — provider=${result.provider}` +
+          ` type=${mediaType}`
         );
         return { success: true, externalMessageId: result.messageId };
       }
 
       const result = await sendWhatsAppMessage(conversation.userId, phone, params.content, fromNumber);
       if (!result.success) {
-        console.error(`[WhatsAppAdapter] Text send failed — provider=${result.provider} to=${phone} error="${result.error}"`);
+        console.error(`[WhatsAppAdapter] Text send failed — provider=${result.provider}`);
         return { success: false, error: result.error };
       }
-      console.log(`[WhatsAppAdapter] Text sent OK — provider=${result.provider} to=${phone} messageId=${result.messageId}`);
+      console.log(`[WhatsAppAdapter] Text sent OK — provider=${result.provider}`);
       return { success: true, externalMessageId: result.messageId };
     } catch (error: any) {
       if (error instanceof MetaWhatsAppTextSendError) {
@@ -278,7 +276,7 @@ class WhatsAppAdapter implements ChannelAdapter {
           providerRejected: error.status >= 400 && error.status < 500 && [190, 10, 200, 131005].includes(error.code ?? 0),
         };
       }
-      console.error(`[WhatsAppAdapter] Unexpected error — conversationId=${params.conversationId} error="${error.message}"`);
+      console.error(`[WhatsAppAdapter] Unexpected error`);
       return { success: false, error: error.message || "Failed to send WhatsApp message" };
     }
   }

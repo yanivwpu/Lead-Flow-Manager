@@ -264,7 +264,7 @@ run("panel defaults to All and renders shared work-filter chips", () => {
   );
   assert.ok(panelSrc.includes('useState<ProspectReviewWorkFilter>("all")'));
   assert.ok(!panelSrc.includes('id: "qualified", label: "Qualified"'));
-  assert.ok(panelSrc.includes("Send ${selectionEligibility.qualified} to Campaign"));
+  assert.ok(panelSrc.includes('t("prospectAiUx.addDrafts", { count: selectionEligibility.qualified })'));
 });
 
 console.log("prospect-review-auto-qualify.test.ts: all assertions passed");

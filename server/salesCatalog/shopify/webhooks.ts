@@ -106,7 +106,7 @@ export function createCatalogWebhookHandler(
           await tx
             .update(catalogSources)
             .set({
-              nextAttemptAt: sql`CASE WHEN (${catalogSources.status}='syncing' OR ${catalogSources.errorCode} IS NOT NULL) AND ${catalogSources.nextAttemptAt}>NOW() THEN ${catalogSources.nextAttemptAt} ELSE NOW() END`,
+              nextAttemptAt: sql`CASE WHEN (${catalogSources.status}='syncing' OR ${catalogSources.errorCode} IS NOT NULL) AND ${catalogSources.nextAttemptAt}>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') THEN ${catalogSources.nextAttemptAt} ELSE (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') END`,
             })
             .where(eq(catalogSources.id, source.id));
       });

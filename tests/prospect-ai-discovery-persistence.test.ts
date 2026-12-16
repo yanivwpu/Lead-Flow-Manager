@@ -90,7 +90,7 @@ run("Discover UI restores active batch and supports clear/replace", () => {
   assert.ok(hooksSrc.includes("useActiveDiscoveryBatch"));
   assert.ok(hooksSrc.includes("useDiscardDiscoverySearch"));
   assert.ok(clientSrc.includes("useActiveDiscoveryBatch"));
-  assert.ok(clientSrc.includes("Not yet sent to Review"));
+  assert.ok(clientSrc.includes('t("prospectAiDiscovery.notSent")'));
   assert.ok(clientSrc.includes("prospect-ai-clear-results"));
   assert.ok(clientSrc.includes("replaceActiveBatch"));
   assert.ok(clientSrc.includes("remaining = results.filter"));

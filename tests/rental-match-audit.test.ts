@@ -59,7 +59,12 @@ assert(
   "purchase must-haves cleared",
 );
 
-const criteria = extractBuyerMatchCriteria(rentalProfile);
+const unconfirmed = extractBuyerMatchCriteria(rentalProfile);
+assert(unconfirmed.sheetsBudget?.period == null, "unstated period stays unknown");
+const criteria = extractBuyerMatchCriteria({
+  ...rentalProfile,
+  budgetPeriod: { value: "month", confidence: 1, source: "explicit", evidence: "per month", updatedAt: new Date().toISOString() },
+});
 assert(criteria.transactionIntent === "rent", "criteria rent");
 assert(!criteria.hardRequirePool, "pool not hard-required after rent merge");
 assert(!criteria.hardRequireWaterfront, "waterfront not hard-required after rent merge");

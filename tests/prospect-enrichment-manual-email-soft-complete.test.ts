@@ -37,7 +37,7 @@ import { resolveProspectTimelineStates } from "../shared/prospectReviewUx";
   assert.equal(hard.enrichmentEmailFound, false);
   assert.equal(hard.softCompleteWithExistingEmail, false);
   assert.equal(hard.outcomeClass, "failed_fetch");
-  assert.match(hard.enrichmentErrorMessage || "", /could not be reached/i);
+  assert.match(hard.enrichmentErrorMessage || "", /Website couldn't be reached/i);
 }
 
 {

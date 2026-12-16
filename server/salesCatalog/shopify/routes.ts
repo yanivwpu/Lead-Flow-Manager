@@ -66,12 +66,12 @@ export function registerShopifyCatalogRoutes(
         .set({
           requestedAt: new Date(),
           lastRequestedAt: new Date(),
-          nextAttemptAt: sql`CASE WHEN (${catalogSources.status}='syncing' OR ${catalogSources.errorCode} IS NOT NULL) AND ${catalogSources.nextAttemptAt}>NOW() THEN ${catalogSources.nextAttemptAt} ELSE NOW() END`,
+          nextAttemptAt: sql`CASE WHEN (${catalogSources.status}='syncing' OR ${catalogSources.errorCode} IS NOT NULL) AND ${catalogSources.nextAttemptAt}>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') THEN ${catalogSources.nextAttemptAt} ELSE (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') END`,
         })
         .where(
           and(
             eq(catalogSources.id, source.id),
-            sql`(${catalogSources.lastRequestedAt} IS NULL OR ${catalogSources.lastRequestedAt}<NOW()-interval '1 minute')`,
+            sql`(${catalogSources.lastRequestedAt} IS NULL OR ${catalogSources.lastRequestedAt}<(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')-interval '1 minute')`,
           ),
         )
         .returning({ id: catalogSources.id });

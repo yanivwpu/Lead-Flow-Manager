@@ -779,7 +779,8 @@ export function heuristicPatchFromTranscript(
       if (!amountMatch) continue;
       const amount = parseBudgetAmount(amountMatch[1], amountMatch[2]);
       if (amount == null) continue;
-      const hasMoneyMarker = fragment.includes("$") || !!amountMatch[2];
+      const hasMoneyMarker = fragment.includes("$") || !!amountMatch[2] ||
+        (explicitBudgetTerms.currency != null && tail.trimStart().split(/\b/, 1)[0]?.toUpperCase() === explicitBudgetTerms.currency);
       const hasRentContext = /\b(rent|rental|rentals|lease|for\s+rent|for\s+lease)\b/i.test(lower);
       const looksLikeRentCap = hasRentContext && amount >= 500 && amount <= 50_000;
       if (!hasMoneyMarker && !looksLikeRentCap) continue;
@@ -788,11 +789,11 @@ export function heuristicPatchFromTranscript(
     return null;
   };
 
-  const budgetTerms = sheetsBudgetTerms([text]);
+  const statedPeriod = explicitBudgetTerms.period;
   const budgetEvidence = (description: string) => [
     description,
-    budgetTerms.currency && budgetTerms.currency !== "USD" ? budgetTerms.currency : "",
-    budgetTerms.period && budgetTerms.period !== "month" ? "per " + budgetTerms.period : "",
+    explicitBudgetTerms.currency ?? "",
+    statedPeriod ? "per " + statedPeriod : "",
   ].filter(Boolean).join(" ");
   const rangeMatch = betweenRangeM ?? dashRangeM ?? verbalRangeM ?? verbalToM;
   if (rangeMatch) {

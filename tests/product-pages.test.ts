@@ -33,6 +33,7 @@ const EXPECTED = [
   { label: "Chatbot Builder", href: "/chatbot-builder" },
   { label: "Campaigns", href: "/campaigns" },
   { label: "Realtor Growth Engine", href: "/realtor-growth-engine" },
+  { label: "Shopify Growth Engine", href: "/shopify-growth-engine" },
   { label: "Integrations", href: "/integrations" },
   { label: "Team Collaboration", href: "/shared-team-inbox" },
 ] as const;

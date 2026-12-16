@@ -102,7 +102,13 @@ test("blank Replace token is rejected and omits credentials so a naive save cann
   assert.equal(omitted.credentials, undefined);
 });
 
-test("Replace token PATCH uses credentials.serverToken and the following sync uses the new encrypted secret", () => {
+test("Replace token PATCH uses credentials.serverToken and the following sync uses the new encrypted secret", (t) => {
+  const original = process.env;
+  process.env = {...original, META_ENCRYPTION_KEY:"isolated-fixture-encryption-only-00000000"};
+  t.after(() => { process.env = original; });
+  delete process.env.CHANNEL_V2_WRITES_ENABLED;
+  assert.throws(() => encryptSourceCredentials({ serverToken: REJECTED_TOKEN }), /paused during reader rollout/);
+  process.env.CHANNEL_V2_WRITES_ENABLED = "true";
   assert.equal(inventorySourceCredentialFieldName("bridge_interactive"), "serverToken");
 
   const form = {

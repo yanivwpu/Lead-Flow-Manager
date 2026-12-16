@@ -167,7 +167,7 @@ run("bulk retry API + service + UI wired", () => {
   );
   assert.ok(panel.includes('data-testid="pi-bulk-retry-ai-review"'));
   assert.ok(panel.includes("bulkRetryAiReviewMutation"));
-  assert.ok(panel.includes("Retrying…"));
+  assert.ok(panel.includes('t("prospectAiOutreach.retrying")'));
 
   const reanalyze = readFileSync(
     join(root, "server/prospectImport/prospectIntelligenceService.ts"),

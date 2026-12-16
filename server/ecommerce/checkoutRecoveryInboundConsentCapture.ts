@@ -66,7 +66,8 @@ return async function captureRecoveryConsentFromVerifiedMeta(input:{
    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${shop},0))`);
    const [liveOwner]=await tx.select({shopifyShop:users.shopifyShop,shopifyAccessToken:users.shopifyAccessToken,
      shopifySubscriptionStatus:users.shopifySubscriptionStatus,deletionRequestedAt:users.deletionRequestedAt,
-     shopifyInstalledAt:users.shopifyInstalledAt,metaConnected:users.metaConnected,
+     // Extract the absolute epoch for both legacy UTC timestamps and timestamptz.
+     shopifyInstalledAt:sql<number | null>`floor(extract(epoch from ${users.shopifyInstalledAt}) * 1000)`.mapWith(Number),metaConnected:users.metaConnected,
      metaPhoneNumberId:users.metaPhoneNumberId,metaBusinessAccountId:users.metaBusinessAccountId}).from(users)
      .where(and(eq(users.id,input.accountId),eq(users.shopifyShop,shop)))
      .for('share').limit(1);
@@ -77,10 +78,28 @@ return async function captureRecoveryConsentFromVerifiedMeta(input:{
    const ready=await tx.execute(sql`
      SELECT to_regclass('ecommerce_whatsapp_recovery_consents') IS NOT NULL AS consent,
             to_regclass('ecommerce_checkout_recovery_outbox') IS NOT NULL AS outbox`);
-   if((await tx.execute(consentCaptureSchemaQuery)).rows[0]?.recovery!==true ||
+   const schema=(await tx.execute(consentCaptureSchemaQuery)).rows[0];
+   if(schema?.recovery!==true ||
       ready.rows[0]?.consent!==true)
      throw Error('signed_recovery_consent_schema_missing');
+   // The shop advisory lock orders STOP and grant transactions, including
+   // an opt-in delivered after STOP when no CRM consent row existed yet.
+   const recipient = recoveryPhoneDigest(input.secret,currentPhone);
+   const orderingReady = schema.stops === true;
    if(classified.action==='revoke'){
+     if(orderingReady) {
+       await tx.execute(sql`INSERT INTO ecommerce_recovery_stops AS old
+         (account_id,shop,recipient_hmac,stopped_at)
+         VALUES (${input.accountId},${shop},${recipient},${classified.eventAt})
+         ON CONFLICT (account_id,shop,recipient_hmac) DO UPDATE
+           SET stopped_at=EXCLUDED.stopped_at WHERE old.stopped_at<EXCLUDED.stopped_at`);
+       // Grants expire after 15 minutes. Bound cleanup and keep a generous
+       // margin for clock skew. Positive consent is never restored by expiry.
+       await tx.execute(sql`DELETE FROM ecommerce_recovery_stops WHERE account_id=${input.accountId}
+         AND shop=${shop} AND recipient_hmac IN (SELECT recipient_hmac FROM ecommerce_recovery_stops
+           WHERE account_id=${input.accountId} AND shop=${shop} AND stopped_at<now()-interval '1 day'
+           ORDER BY stopped_at LIMIT 32)`);
+     }
      const rows=await tx.execute(revokeSignedRecoveryConsentQuery({
        accountId:input.accountId,shop,phone:currentPhone,
        eventAt:classified.eventAt,wamid:candidate.messageId,secret:input.secret,
@@ -93,6 +112,11 @@ return async function captureRecoveryConsentFromVerifiedMeta(input:{
      }
      return ids.length?'revoked':'ignored';
    }
+   if(!orderingReady)throw Error('recovery_stop_ordering_schema_missing');
+   const stopped=await tx.execute(sql`SELECT 1 FROM ecommerce_recovery_stops
+     WHERE account_id=${input.accountId} AND shop=${shop} AND recipient_hmac=${recipient}
+       AND stopped_at>=${classified.eventAt} LIMIT 1`);
+   if(stopped.rows.length)return 'ignored';
    if(!isShopifyContactInstallationActive(liveOwner) || !liveOwner.shopifyAccessToken)
      return 'ignored';
    const active=await tx.select({id:integrations.id,config:integrations.config}).from(integrations).where(and(
@@ -108,7 +132,7 @@ return async function captureRecoveryConsentFromVerifiedMeta(input:{
      installedAt:liveOwner.shopifyInstalledAt});
    if(production&&!selfService&&!pilot&&(!productionGrant||!scope||scope.shop!==shop||
      scope.recipientHmac!==recoveryPhoneDigest(input.secret,currentPhone)))return 'ignored';
-   if(!liveOwner.shopifyInstalledAt||classified.eventAt<liveOwner.shopifyInstalledAt)return 'ignored';
+   if(!liveOwner.shopifyInstalledAt||classified.eventAt.getTime()<liveOwner.shopifyInstalledAt)return 'ignored';
    if(!input.inboxContactId)return 'ignored';
    const exactContacts=await tx.select({id:contacts.id,whatsappId:contacts.whatsappId,customFields:contacts.customFields,
      sourceDetails:contacts.sourceDetails,automationsPaused:contacts.automationsPaused,tag:contacts.tag,pipelineStage:contacts.pipelineStage}).from(contacts).where(and(

@@ -34,7 +34,7 @@ export function createPostPurchasePreparation(deps:{
   const now=deps.now??Date.now;
   async function merchant(tx:PostPurchaseTx,shop:string,stopOnly=false,consentOnly=false):Promise<Merchant|null>{
     const rows=await tx.execute(sql`SELECT id,email,shopify_shop,shopify_access_token,shopify_subscription_status,
-      deletion_requested_at,shopify_installed_at,meta_connected,meta_phone_number_id,
+      deletion_requested_at,floor(extract(epoch from shopify_installed_at)*1000) AS installation_ms,meta_connected,meta_phone_number_id,
       to_jsonb(users)->>'meta_business_account_id' AS waba_id FROM users WHERE shopify_shop=${shop} LIMIT 2 FOR SHARE`);
     if(rows.rows.length!==1)return null;const user=rows.rows[0],accountId=String(user.id);
     const legacyEnv={...deps.env,...(stopOnly?{ECOMMERCE_POST_PURCHASE_PREP_ENABLED:'true',ECOMMERCE_POST_PURCHASE_PRODUCTION_RELEASE_APPROVED:'true',ECOMMERCE_PILOT_ENABLED:'true'}:{})};
@@ -49,7 +49,7 @@ export function createPostPurchasePreparation(deps:{
     const active=await tx.execute(sql`SELECT id,config FROM integrations WHERE user_id=${accountId} AND type='shopify' AND is_active IS TRUE LIMIT 2 FOR SHARE`);
     if(active.rows.length!==1)return null;const config=object(active.rows[0].config);
     for(const key of ['shop','shopUrl'])if(config[key]!=null&&normalizeShopifyShopDomain(String(config[key]))!==shop)return null;
-    const installedAt=date(user.shopify_installed_at);if(!Number.isFinite(installedAt))return null;
+    const installedAt=Number(user.installation_ms);if(!Number.isSafeInteger(installedAt)||installedAt<=0)return null;
     if(consentOnly&&!stopOnly&&!preparationAllowed&&!productionConsentCaptureAllowed(deps.env,{accountId,shop,
       installationId:String(active.rows[0].id),wabaId:String(user.waba_id||''),phoneId:String(user.meta_phone_number_id||''),
       installedAt:new Date(installedAt)}))return null;

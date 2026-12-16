@@ -117,7 +117,9 @@ run("subscription query is account-scoped", () => {
     join(import.meta.dirname, "..", "client/src/lib/subscription-context.tsx"),
     "utf8",
   );
-  assert.ok(src.includes("withUserQueryScope([\"/api/subscription\""));
+  assert.ok(src.includes("useDashboardSubscription<SubscriptionData>()"));
+  const hook = readFileSync(join(import.meta.dirname, "..", "client/src/lib/useDashboardSubscription.ts"), "utf8");
+  assert.ok(hook.includes('withUserQueryScope(["/api/subscription", shopHint ?? ""], user?.id)'));
 });
 
 console.log("copilot-entitlement-flash.test.ts: all assertions passed");

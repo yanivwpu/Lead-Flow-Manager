@@ -120,7 +120,7 @@ const adminSeoSource = readFileSync(new URL("../client/src/components/admin/Admi
 const seoActionsPanelSource = readFileSync(new URL("../client/src/components/admin/SeoActionsPanel.tsx", import.meta.url), "utf8");
 assert.match(adminSeoSource,/SeoActionsPanel/,"the routed admin SEO view renders the action panel");
 assert.match(seoActionsPanelSource,/Search Console query/,"the bold query or cluster is explicitly identified in the UI");
-assert.match(seoActionsPanelSource,/Needs review[\s\S]+Approved[\s\S]+History/,"actions are separated into review, approved, and history tabs");
+assert.match(seoActionsPanelSource,/value="review">Needs attention[\s\S]+value="approved">Working[\s\S]+value="history">Results/,"actions are separated into review, approved, and history tabs");
 assert.match(seoActionsPanelSource,/HISTORY_STATES = new Set\(\["rejected"/,"rejected actions remain visible in history");
 assert.match(seoActionsPanelSource,/<select[\s\S]+onChange=\{event => onChange\(event\.target\.value\)\}/,"SEO filters use in-place native selects and continue to update filter state");
 assert.match(seoActionsPanelSource,/label="Filter by risk"[\s\S]+label="Filter by action type"/,"both SEO action dropdowns use the non-portalled filter control");
@@ -133,7 +133,7 @@ assert.match(seoActionsPanelSource,/New from latest analysis[\s\S]+analysis_run_
 assert.match(seoActionsPanelSource,/Current page context[\s\S]+Proposed new content[\s\S]+proposedContent/,"content expansion actions expose the exact draft and insertion context before approval");
 assert.match(seoActionsPanelSource,/View \{created\} new[\s\S]+scrollIntoView/,"the analysis summary provides a direct affordance to the latest-run actions");
 assert.match(seoActionsPanelSource,/latestActions=tab==="review"&&latest\?visible\.filter\(a=>a\.analysis_run_id===latest\.id\)/,"latest grouping uses persisted action-to-run linkage");
-assert.match(seoActionsPanelSource,/New from latest analysis \(\{latestActions\.length\}\)[\s\S]+Older needs review/,"latest actions render ahead of older needs-review actions");
+assert.match(seoActionsPanelSource,/New from latest analysis \(\{latestActions\.length\}\)[\s\S]+Older exceptions/,"latest actions render ahead of older needs-review actions");
 assert.match(adminSeoSource,/d\.opportunities\.slice\(0, 5\)/,"prioritized opportunities default to the existing first five items without re-sorting");
 assert.match(adminSeoSource,/aria-expanded=\{showAllOpportunities\}[\s\S]+Show top 5[\s\S]+Show all \$\{d\.opportunities\.length\} opportunities/,"the complete opportunity list has a keyboard-accessible local expand and collapse control");
 assert.match(seoActionsPanelSource,/days<=7[\s\S]+older:false[\s\S]+older:true/,"recommendations become older only after seven days");

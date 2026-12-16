@@ -10,17 +10,7 @@ export const PARTNER_PROGRAM_META = {
   slug: "partner-program",
 } as const;
 
-export const PARTNER_HERO = {
-  headline: "Help clients automate conversations—and grow recurring revenue",
-  subheadline:
-    "WhachatCRM is a multi-industry AI messaging platform built for agencies, consultants, and resellers who onboard clients and earn every month they stay subscribed.",
-  bullets: [
-    "Deploy WhatsApp, Messenger, and Instagram automations for clients",
-    "Earn 30% lifetime recurring commission on paid subscriptions",
-    "Serve ecommerce, service businesses, support teams, and real estate",
-    "0% markup on Meta messaging fees",
-  ],
-} as const;
+export { PARTNER_HERO } from "@shared/agencyMarketingHeroes";
 
 export const PARTNER_SOLUTIONS_SECTION = {
   title: "One platform. Multiple revenue opportunities.",

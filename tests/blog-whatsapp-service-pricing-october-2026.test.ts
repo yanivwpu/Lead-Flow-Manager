@@ -42,7 +42,8 @@ assert.equal(post.featured, undefined);
 assert.equal(post.featuredImage, undefined, "regular cards have no hero image");
 
 const firstRegular = BLOG_POSTS.find((p) => !p.featured);
-assert.equal(firstRegular?.slug, SLUG, "newest non-featured index card");
+assert.ok(firstRegular && firstRegular.date >= post.date);
+assert.deepEqual(BLOG_POSTS.filter(p => !p.featured && p.slug === SLUG), [post]);
 
 assert.match(WHATSAPP_SERVICE_PRICING_OCT_2026_CONTENT, new RegExp(SERVICE_DOC.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 assert.match(

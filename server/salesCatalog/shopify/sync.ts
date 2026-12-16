@@ -231,7 +231,7 @@ export function createShopifyCatalogSync(
                   and(
                     eq(catalogSources.id, sourceId),
                     eq(catalogSources.leaseToken, leaseToken),
-                    sql`${catalogSources.leaseExpiresAt}>NOW()`,
+                    sql`${catalogSources.leaseExpiresAt}>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`,
                   ),
                 )
                 .for("update");
@@ -328,7 +328,7 @@ export function createShopifyCatalogSync(
                 eq(catalogVariants.requiresComponents, false),
                 sql`${catalogVariants.price} IS NOT NULL`,
                 eq(catalogVariants.currency, source.currency!),
-                sql`${catalogVariants.verifiedAt}<NOW()-interval '10 minutes'`,
+                sql`${catalogVariants.verifiedAt}<(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')-interval '10 minutes'`,
               ),
             )
             .orderBy(catalogVariants.verifiedAt, catalogVariants.id)
@@ -448,7 +448,7 @@ export function createShopifyCatalogSync(
                 eq(catalogSources.id, sourceId),
                 eq(catalogSources.userId, install.userId),
                 eq(catalogSources.leaseToken, leaseToken),
-                sql`${catalogSources.leaseExpiresAt}>NOW()`,
+                sql`${catalogSources.leaseExpiresAt}>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`,
               ),
             )
             .for("update");
@@ -1204,7 +1204,7 @@ export function createShopifyCatalogSync(
     async tick() {
       const token = crypto.randomUUID();
       const result = await database.execute(
-        sql`UPDATE catalog_sources SET lease_token=${token},lease_expires_at=NOW()+interval '2 minutes' WHERE id=(SELECT id FROM catalog_sources WHERE status<>'disconnected' AND next_attempt_at<=NOW() AND (lease_expires_at IS NULL OR lease_expires_at<NOW()) ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id`,
+        sql`UPDATE catalog_sources SET lease_token=${token},lease_expires_at=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')+interval '2 minutes' WHERE id=(SELECT id FROM catalog_sources WHERE status<>'disconnected' AND next_attempt_at<=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') AND (lease_expires_at IS NULL OR lease_expires_at<(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')) ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id`,
       );
       const row = (result as any).rows?.[0];
       if (!row) return false;

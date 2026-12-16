@@ -124,7 +124,8 @@ assert.match(pricingPage, /SoftwareApplication/);
 assert.match(pricingPage, /"price":49/);
 assert.match(pricingPage, /"price":490/);
 assert.doesNotMatch(pricingPage, /"price":199/);
-assert.match(pricingPage, /Included with Pro at no additional charge/);
+assert.match(pricingPage, /Install any current or future Growth Engine with Pro at no additional charge/);
+assert.match(pricingPage, /AI Brain included with Pro/);
 
 const esPricing = generateMarketingPageSsrHtml("/es/pricing");
 assert.ok(esPricing?.includes("Precios simples. Todo lo que necesitas para crecer."));

@@ -6,16 +6,17 @@ import { sql } from 'drizzle-orm';
  */
 export const checkoutRecoveryPrivacyTablesQuery=sql`
   SELECT
+    to_regclass('public.ecommerce_recovery_stops') IS NOT NULL AS stops,
     to_regclass('public.ecommerce_abandoned_checkout_observations') IS NOT NULL AS observations,
     to_regclass('public.ecommerce_checkout_recovery_intents') IS NOT NULL AS intents,
     to_regclass('public.ecommerce_checkout_recovery_outbox') IS NOT NULL AS outbox,
     to_regclass('public.ecommerce_whatsapp_recovery_consents') IS NOT NULL AS consents
 `;
 export type RecoveryTableAvailability={
-  observations:boolean;intents:boolean;outbox:boolean;consents:boolean;
+  stops?:boolean;observations:boolean;intents:boolean;outbox:boolean;consents:boolean;
 };
 export function parseRecoveryTableAvailability(row:Record<string,unknown>|undefined):RecoveryTableAvailability{
- return {observations:row?.observations===true,intents:row?.intents===true,
+ return {...(row?.stops===true?{stops:true}:{}),observations:row?.observations===true,intents:row?.intents===true,
   outbox:row?.outbox===true,consents:row?.consents===true};
 }
 function validateShop(shop:string){
@@ -27,6 +28,7 @@ function validateShop(shop:string){
 export function recoveryStoreErasureQueries(shop:string,tables:RecoveryTableAvailability){
  validateShop(shop);
  const results=[];
+ if(tables.stops)results.push(sql`DELETE FROM ecommerce_recovery_stops WHERE shop=${shop}`);
  if(tables.outbox)results.push(sql`DELETE FROM ecommerce_checkout_recovery_outbox WHERE shop=${shop}`);
  if(tables.consents)results.push(sql`DELETE FROM ecommerce_whatsapp_recovery_consents WHERE shop=${shop}`);
  if(tables.intents)results.push(sql`DELETE FROM ecommerce_checkout_recovery_intents WHERE shop=${shop}`);
@@ -43,6 +45,7 @@ export function recoveryUninstallQueries(accountId:string,shop:string,tables:Rec
  if(tables.outbox)results.push(sql`
    UPDATE ecommerce_checkout_recovery_outbox SET state='suppressed',updated_at=NOW()
    WHERE account_id=${accountId} AND shop=${shop} AND state='pending'`);
+ if(tables.stops)results.push(sql`DELETE FROM ecommerce_recovery_stops WHERE account_id=${accountId} AND shop=${shop}`);
  if(tables.consents)results.push(sql`
    UPDATE ecommerce_whatsapp_recovery_consents SET revoked_at=NOW()
    WHERE account_id=${accountId} AND shop=${shop} AND revoked_at IS NULL`);
@@ -76,6 +79,9 @@ export function recoveryCustomerErasureQueries(input:{
  if(tables.consents){
    const contactMatch=contactIds.length ? sql`contact_id IN (${sql.join(contactIds.map(id=>sql`${id}`),sql`, `)})` : sql`FALSE`;
    const customerConsentMatch=customerGids.length ? sql`shopify_customer_gid IN (${sql.join(customerGids.map(id=>sql`${id}`),sql`, `)})` : sql`FALSE`;
+   if(tables.stops)results.push(sql`DELETE FROM ecommerce_recovery_stops WHERE account_id=${input.accountId}
+     AND shop=${input.shop} AND recipient_hmac IN (SELECT recipient_hmac FROM ecommerce_whatsapp_recovery_consents
+       WHERE account_id=${input.accountId} AND shop=${input.shop} AND (${contactMatch} OR ${customerConsentMatch}))`);
    results.push(sql`
      DELETE FROM ecommerce_whatsapp_recovery_consents
      WHERE account_id=${input.accountId} AND shop=${input.shop}

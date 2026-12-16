@@ -23,7 +23,7 @@ export function merchantReleaseCurrent(env:Env,m:MerchantConnection):boolean{
  * Never trusts an outbox snapshot or caller-supplied merchant configuration. */
 export async function loadMerchantRelease(tx:TemplateTx,env:Env,accountId:string,kind?:'postPurchase'|'checkoutRecovery'):Promise<MerchantConnection|null>{
   if(!merchantProductionAvailable(env,accountId))return null;
-  const owners=await tx.execute(sql`SELECT u.* FROM users u WHERE id=${accountId} FOR SHARE`);
+  const owners=await tx.execute(sql`SELECT u.*,floor(extract(epoch from u.shopify_installed_at)*1000) AS installation_ms FROM users u WHERE id=${accountId} FOR SHARE`);
   const u=owners.rows[0];if(owners.rows.length!==1||!u||u.deletion_requested_at||!u.shopify_access_token||
     !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(String(u.shopify_shop))||
     ['uninstalled','redacted'].includes(String(u.shopify_subscription_status).toLowerCase())||
@@ -34,7 +34,7 @@ export async function loadMerchantRelease(tx:TemplateTx,env:Env,accountId:string
     u.meta_connected!==true||!u.meta_access_token||u.whatsapp_provider==='twilio'||
     !/^[1-9][0-9]{0,30}$/.test(String(u.meta_business_account_id))||!/^[1-9][0-9]{0,30}$/.test(String(u.meta_phone_number_id))||
     (u.meta_token_expires_at!=null&&!(new Date(String(u.meta_token_expires_at)).getTime()>Date.now())))return null;
-  const installedAt=u.shopify_installed_at instanceof Date?u.shopify_installed_at.getTime():Date.parse(String(u.shopify_installed_at));
+  const installedAt=u.installation_ms == null ? NaN : Number(u.installation_ms);
   if(!Number.isFinite(installedAt))return null;
   const installations=await tx.execute(sql`SELECT id,config FROM integrations WHERE user_id=${accountId} AND type='shopify' AND is_active IS TRUE LIMIT 2 FOR SHARE`);
   if(installations.rows.length!==1)return null;
