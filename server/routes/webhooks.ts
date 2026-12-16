@@ -805,7 +805,7 @@ export function registerWebhookRoutes(app: Express): void {
       const isWhatsApp = req.body.From?.startsWith("whatsapp:");
       const channel = isWhatsApp ? 'whatsapp' : 'sms';
 
-      const twilioMatch = await findUserByTwilioCredentials(parsed.accountSid, parsed.to);
+      const twilioMatch = await findUserByTwilioCredentials(parsed.accountSid, parsed.to, !isWhatsApp);
       if (!twilioMatch || !authenticatedTwilio(req, twilioMatch.user)) return res.status(403).send("");
       const { user, matchedPhone } = twilioMatch;
       const normalizedFrom = parsed.from.replace(/^\+/, "");

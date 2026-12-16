@@ -2294,7 +2294,7 @@ export async function registerRoutes(
       const isWhatsApp = req.body.From?.startsWith("whatsapp:");
       const channel = isWhatsApp ? 'whatsapp' : 'sms';
 
-      const match = await findUserByTwilioCredentials(parsed.accountSid, parsed.to);
+      const match = await findUserByTwilioCredentials(parsed.accountSid, parsed.to, !isWhatsApp);
       if (!match || !authenticatedTwilio(req, match.user)) return res.sendStatus(403);
       const {user, matchedPhone} = match;
       const userId = user.id;
@@ -2502,7 +2502,7 @@ export async function registerRoutes(
   app.post("/api/webhook/twilio/status", async (req, res) => {
     try {
       const { AccountSid, From, MessageSid, MessageStatus } = req.body;
-      const match = await findUserByTwilioCredentials(AccountSid, String(From || ""));
+      const match = await findUserByTwilioCredentials(AccountSid, String(From || ""), !String(From).startsWith("whatsapp:"));
       if (!match || !authenticatedTwilio(req, match.user)) return res.sendStatus(403);
       const change = receipt(MessageStatus);
       if (change) {

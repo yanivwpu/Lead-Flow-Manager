@@ -330,7 +330,7 @@ export function parseStatusWebhook(body: any) {
 
 export async function findUserByTwilioCredentials(
   accountSid: string,
-  twilioPhone: string
+  twilioPhone: string, sms = false
 ): Promise<{ user: User; matchedPhone: string } | undefined> {
   const normalizedPhone = twilioPhone.replace(/[^\d+]/g, "");
 
@@ -338,6 +338,7 @@ export async function findUserByTwilioCredentials(
   const candidates = await db.select().from(users).where(and(eq(users.twilioConnected, true), eq(users.twilioAccountSid, accountSid)));
   const secondary = await db.select().from(registeredPhones).where(eq(registeredPhones.phoneNumber, normalizedPhone));
   const owners = candidates.filter(u => u.twilioWhatsappNumber === normalizedPhone || secondary.some(p => p.userId === u.id));
+  if(sms)return (await import("./smsRouting")).smsRoute(accountSid,normalizedPhone,owners);
   return owners.length === 1 ? {user: owners[0], matchedPhone: normalizedPhone} : undefined;
 }
 
