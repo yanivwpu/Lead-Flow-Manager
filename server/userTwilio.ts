@@ -9,16 +9,6 @@ import { users, registeredPhones, chats, channelSettings } from "@shared/schema"
 import { storage } from "./storage";
 import type { User, Chat } from "@shared/schema";
 
-export interface WhatsAppMessage {
-  id: string;
-  text: string;
-  time: string;
-  sent: boolean;
-  sender?: "me" | "them";
-  status?: "sent" | "delivered" | "read" | "failed";
-  twilioSid?: string;
-}
-
 // The authentication projection deliberately excludes provider configuration.
 export async function readTwilioProvider(userId: string) {
   const [row] = await db.select({
@@ -30,6 +20,16 @@ export async function readTwilioProvider(userId: string) {
     whatsappProvider: users.whatsappProvider,
   }).from(users).where(eq(users.id, userId));
   return row;
+}
+
+export interface WhatsAppMessage {
+  id: string;
+  text: string;
+  time: string;
+  sent: boolean;
+  sender?: "me" | "them";
+  status?: "sent" | "delivered" | "read" | "failed";
+  twilioSid?: string;
 }
 
 export async function getUserTwilioClient(userId: string): Promise<ReturnType<typeof twilio> | null> {
