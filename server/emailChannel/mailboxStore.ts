@@ -1,3 +1,4 @@
+import { mayReconnectMailbox } from "./reconnect";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import {
   emailMailboxes,
@@ -41,18 +42,30 @@ export async function countEmailMailboxes(workspaceUserId: string): Promise<numb
   return Number(row?.c ?? 0);
 }
 
-export async function insertEmailMailbox(row: InsertEmailMailbox): Promise<EmailMailbox> {
+export async function insertEmailMailbox(row: InsertEmailMailbox, expectedId?: string): Promise<EmailMailbox> {
   return db.transaction(async tx=>{
     const email=row.emailAddress.trim().toLowerCase();
     const keys=["owner:"+row.workspaceUserId,"mail:"+email];
     if(row.providerAccountId)keys.push("provider:"+row.providerAccountId);
     for(const key of keys.sort())await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mailbox'),hashtext(${key}))`);
-    const [taken]=await tx.select({id:emailMailboxes.id}).from(emailMailboxes).where(or(
+    const matches=await tx.select().from(emailMailboxes).where(or(
       eq(emailMailboxes.workspaceUserId,row.workspaceUserId),
       sql`lower(${emailMailboxes.emailAddress})=${email}`,
       row.providerAccountId?eq(emailMailboxes.providerAccountId,row.providerAccountId):undefined
-    )).limit(1);
-    if(taken)throw Error("Mailbox already connected. Reconnect from its original workspace.");
+    )).limit(2).for("update");
+    if (expectedId || matches.length) {
+      if (!mayReconnectMailbox(expectedId, matches, row)) throw Error("Mailbox already connected");
+      const [renewed] = await tx.update(emailMailboxes).set({
+        accessTokenEncrypted: row.accessTokenEncrypted,
+        refreshTokenEncrypted: row.refreshTokenEncrypted,
+        tokenExpiresAt: row.tokenExpiresAt,
+        scopes: row.scopes,
+        syncStatus: "connected",
+        syncError: null,
+        gmailWatchExpiration: null,
+      }).where(eq(emailMailboxes.id, matches[0].id)).returning();
+      return renewed;
+    }
     const [created]=await tx.insert(emailMailboxes).values(row).returning();
     return created;
   });
