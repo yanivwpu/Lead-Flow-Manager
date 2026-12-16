@@ -35,7 +35,7 @@ function assertPureDedupHelpers() {
       payload: {
         email: "a@b.com",
         uri: `${cancelEventUri}/invitees/x`,
-        scheduled_event: { uri: cancelEventUri, status: "canceled", start_time: start },
+        scheduled_event: { event_type: "https://api.calendly.com/event_types/fixture-selected", uri: cancelEventUri, status: "canceled", start_time: start },
       },
     }),
     true,
@@ -46,7 +46,7 @@ function assertPureDedupHelpers() {
       payload: {
         email: "a@b.com",
         uri: `${cancelEventUri}/invitees/x`,
-        scheduled_event: { uri: cancelEventUri, status: "active", start_time: start },
+        scheduled_event: { event_type: "https://api.calendly.com/event_types/fixture-selected", uri: cancelEventUri, status: "active", start_time: start },
         cancellation: { rescheduled: true },
         rescheduled: true,
       },
@@ -75,7 +75,7 @@ function buildCalendlyInviteeCreatedBody(params: {
       email: params.email,
       name: "Dedup Test Lead",
       uri: params.inviteeUri,
-      scheduled_event: {
+      scheduled_event: { event_type: "https://api.calendly.com/event_types/fixture-selected",
         uri: params.scheduledEventUri,
         name: "Property Showing",
         start_time: startTime,
@@ -107,7 +107,7 @@ function buildCalendlyInviteeCanceledBody(params: {
       name: "Dedup Test Lead",
       uri: params.inviteeUri,
       status: "canceled",
-      scheduled_event: {
+      scheduled_event: { event_type: "https://api.calendly.com/event_types/fixture-selected",
         uri: params.scheduledEventUri,
         name: "Property Showing",
         status: "canceled",
@@ -141,6 +141,10 @@ async function runDbIntegration() {
       name: "Calendly Dedup Test",
     });
     userId = user.id;
+    await storage.createIntegration({
+      userId, type: "calendly", name: "Selected test booking", isActive: true,
+      config: { calendlySelectedEventTypeUri: "https://api.calendly.com/event_types/fixture-selected" },
+    });
 
     const contact = await storage.createContact({
       userId: user.id,

@@ -105,10 +105,10 @@ test("E-Commerce card has a distinct blue icon and emphasizes the commerce featu
   assert.ok(cardStart > 0 && cardEnd > cardStart);
   assert.match(templates, /isEcommerce \? "border-blue-200 bg-blue-50 text-blue-700"/);
   assert.match(templates, /isEcommerce \? "border-blue-200 bg-blue-50 text-blue-800"/);
-  for (const term of ["AI Shopping", "abandoned-cart recovery", "order support", "post-purchase follow-ups", "unified customer conversations"]) {
+  for (const term of ["AI Shopping", "Recovery sends remain conditional", "order support", "Post-Purchase", "customer conversations", "consent-based WhatsApp journeys"]) {
     assert.ok(commerceCard.includes(term), `E-Commerce card should showcase ${term}`);
   }
   assert.doesNotMatch(commerceCard, /upcoming|coming soon|planned/i);
   assert.ok(commerceCard.includes('status: "available"'));
-  assert.ok(commerceCard.includes('ctaLabel: "Preview Engine"'));
+  assert.ok(commerceCard.includes('ctaLabel: "Install Growth Engine"'));
 });

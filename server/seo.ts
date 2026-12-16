@@ -1,4 +1,5 @@
 import { getRemainingMarketingCopy } from "@shared/remainingMarketingMeta";
+import { GHL_HERO, PARTNER_HERO } from "@shared/agencyMarketingHeroes";
 import { GHL_AGENCIES_LOCALES } from "../shared/goHighLevelAgenciesLocales";
 import { publishedSeoHtml } from "../shared/seoPublishedContent";
 import {
@@ -596,6 +597,18 @@ type MarketingSsrPage = {
 };
 
 const MARKETING_SSR_PAGES: Record<string, MarketingSsrPage> = {
+  "/partner-program": {
+    h1: PARTNER_HERO.headline,
+    lead: PARTNER_HERO.subheadline,
+    bullets: [...PARTNER_HERO.bullets],
+    linksHtml: "",
+  },
+  "/go-high-level-agencies": {
+    h1: GHL_HERO.h1,
+    lead: GHL_HERO.subheading,
+    bullets: [...GHL_HERO.trustStatements],
+    linksHtml: "",
+  },
   "/shopify-growth-engine": {
     h1: "Turn Shopify conversations into better customer experiences",
     lead: "WhachatCRM Shopify Growth Engine connects catalog-backed AI Shopping, products, orders, Unified Inbox and consent-based WhatsApp customer journeys. Cart Recovery delivery remains subject to Shopify's protected customer data approval. AI Checkout Assistance is not broadly enabled.",

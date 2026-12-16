@@ -39,7 +39,7 @@ test('welcome waits for a fresh successful install, isolates workspaces/stores a
  assert.doesNotThrow(()=>finishCommerceWelcome('a','store',blocked,blocked));
 });
 
-test('guide renders all eight sections and navigation in EN/ES/HE and switches language and RTL',async()=>{
+test('guide renders eight guide sections, merchant feedback and navigation in EN/ES/HE and switches language and RTL',async()=>{
  await mkdir("work", {recursive:true});
  const dir=await mkdtemp(resolve('work/commerce-guide-'));
  try {
@@ -52,8 +52,9 @@ test('guide renders all eight sections and navigation in EN/ES/HE and switches l
    const {document}=parseHTML(markup), main=document.querySelector('main')!;
    assert.equal(main.getAttribute('dir'),lang==='he'?'rtl':'ltr');
    assert.equal(main.getAttribute('lang'),lang);
-   assert.equal(main.querySelectorAll('section').length,8);
+   assert.equal(main.querySelectorAll('section').length,9);
    assert.equal(main.querySelectorAll('nav a').length,8);
+   assert.ok(main.querySelector('section#merchant-feedback'));
    const source=resources[lang].translation.commerceEducation;
    assert.equal(main.querySelector('h1')?.textContent,source.guide);
    for(const section of source.sections){

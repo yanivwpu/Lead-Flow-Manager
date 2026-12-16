@@ -85,7 +85,7 @@ run("onboarding maps Review & Accept to Qualified / Archive", () => {
     "utf8",
   );
   assert.match(src, /t\("prospectAiManagement.reviewAccept"\)/);
-  assert.match(src, /t\("prospectAiManagement.reviewAcceptBody"\)/);
+  assert.match(src, /t\("prospectAiUx.quickReview"\)/);
   assert.doesNotMatch(src, /Accept fits;/);
 });
 

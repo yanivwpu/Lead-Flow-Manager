@@ -507,7 +507,7 @@ const CANONICAL_FREE = formatCanonicalAmountWithPeriod(getFreePlanMonthlyPriceUs
 const CANONICAL_PRO_MONTH = formatCanonicalAmountWithPeriod(getPaidPlanMonthlyPriceUsd("pro"), "month");
 const CANONICAL_PRO_YEAR = formatCanonicalAmountWithPeriod(getPaidPlanYearlyPriceUsd("pro"), "year");
 const REALTOR_GROWTH_ENGINE_ONETIME_USD = 199; // Historical malformed-site extraction fixture only.
-const CANONICAL_RGE = formatCanonicalAmountWithPeriod(REALTOR_GROWTH_ENGINE_ONETIME_USD, "once");
+
 
 async function scanProductionHtml(id: string, url: string, html: string, extra?: {
   artifact?: ReturnType<typeof buildKnowledgeExtractionArtifact> | null;
@@ -541,16 +541,16 @@ run("production-shaped pricing HTML contains canonical crawlable amounts and JSO
   assert.match(html, new RegExp(`Free: ${CANONICAL_FREE.replace(/\$/g, "\\$")}`));
   assert.match(html, new RegExp(`Pro: ${CANONICAL_PRO_MONTH.replace(/\$/g, "\\$")}`));
   assert.match(html, new RegExp(`Pro: ${CANONICAL_PRO_YEAR.replace(/\$/g, "\\$")}`));
-  assert.match(html, new RegExp(`${REALTOR_GROWTH_ENGINE_NAME}: ${CANONICAL_RGE.replace(/\$/g, "\\$")}`));
+  assert.doesNotMatch(html, /Realtor Growth Engine: \$199/);
   assert.match(html, /application\/ld\+json/);
   assert.match(html, /SoftwareApplication/);
   assert.match(html, /"price":49/);
   assert.match(html, /"price":490/);
   assert.match(html, /"price":0/);
-  assert.match(html, /"price":199/);
+  assert.doesNotMatch(html, /"price":199/);
   assert.match(html, /P1M/);
   assert.match(html, /P1Y/);
-  assert.match(html, /one-time/);
+  assert.doesNotMatch(html, /one-time/);
 });
 
 await (async () => {
@@ -590,15 +590,14 @@ await (async () => {
     const rge = result.candidates.find(
       (c) => c.factType === "product" && /realtor growth engine/i.test((c.data as FactDataMap["product"]).name),
     );
-    assert.ok(rge, "RGE must be a product, not a Free/Pro tier");
-    const rgePrice = (rge!.data as FactDataMap["product"]).price;
-    assert.equal(rgePrice?.amount, REALTOR_GROWTH_ENGINE_ONETIME_USD);
-    assert.equal(rgePrice?.billingPeriod, "once");
+    // Historical one-time pricing is tested separately against archived markup.
+    assert.notEqual((rge?.data as FactDataMap["product"] | undefined)?.price?.amount, 199);
+    assert.notEqual((rge?.data as FactDataMap["product"] | undefined)?.price?.billingPeriod, "once");
 
     assert.ok(pricing?.facts.some((f) => f.factType === "pricing_plan" && /Free/.test(f.summary) && !/not listed/i.test(f.display?.headline || f.summary)));
     assert.ok(pricing?.facts.some((f) => /Pro/.test(f.summary) && /49/.test(f.display?.headline || f.summary)));
     assert.ok(pricing?.facts.some((f) => /Pro/.test(f.summary) && /490/.test(f.display?.headline || f.summary)));
-    assert.ok(offerings?.facts.some((f) => /Realtor Growth Engine/.test(f.summary) && /199/.test(f.summary)));
+    assert.ok(!offerings?.facts.some((f) => /Realtor Growth Engine/.test(f.summary) && /199/.test(f.summary)));
     assert.ok(!(contact?.facts || []).some((f) => /View WhachatCRM plans/i.test(f.summary)));
     assert.ok(!(other?.facts || []).some((f) => /View WhachatCRM plans/i.test(f.summary)));
     console.log(`✓ ${name}`);
@@ -613,7 +612,7 @@ await (async () => {
   try {
     const rgeHtml = productionShapedMarketingHtml("/realtor-growth-engine");
     assert.match(rgeHtml, /View WhachatCRM plans/);
-    assert.match(rgeHtml, new RegExp(`${REALTOR_GROWTH_ENGINE_NAME}: ${CANONICAL_RGE.replace(/\$/g, "\\$")}`));
+    assert.doesNotMatch(rgeHtml, /\$199|"price":199/);
     const rgeScan = await scanProductionHtml(
       "src-rge",
       "https://www.whachatcrm.com/realtor-growth-engine",
@@ -624,7 +623,7 @@ await (async () => {
     const rgeContact = rgeReview.sections.find((s) => s.id === "contact");
     assert.ok(!(rgeContact?.facts || []).some((f) => /View WhachatCRM plans/i.test(f.summary)));
     assert.ok(
-      rgeScan.result.candidates.some(
+      !rgeScan.result.candidates.some(
         (c) => c.factType === "product" && (c.data as FactDataMap["product"]).price?.amount === REALTOR_GROWTH_ENGINE_ONETIME_USD,
       ),
     );
@@ -1123,7 +1122,8 @@ run("the review UI does not say Nothing yet after a scan that generated facts", 
     "17 to review",
   );
   const ui = readFileSync(join(process.cwd(), "client/src/components/aibrain/BusinessKnowledgeSteps.tsx"), "utf8");
-  assert.match(ui, /knowledgeReviewStepStatus/);
+  assert.ok(ui.includes('t("knowledge3d.toReview", { count: pendingCount })'));
+  assert.ok(ui.includes('t("knowledge3d.publishedDetails", { count: publishedCount })'));
   assert.match(ui, /reanalyzed/);
   assert.match(ui, /button-force-reextract-knowledge/);
   assert.match(ui, /forceReextract: true/);
@@ -1557,7 +1557,8 @@ async function scanWorkspaceSource(
 
 async function assertCrossSourceWorkspace(order: "about-first" | "pricing-first") {
   const aboutHtml = productionShapedHomepageHtml();
-  const pricingHtml = productionShapedMarketingHtml("/pricing");
+  // Keep the historical one-time offer in this cross-source contamination fixture.
+  const pricingHtml = parentWhachatProductHtml();
   const about = { id: "src-about", url: "https://www.whachatcrm.com/", html: aboutHtml, ai: ABOUT_CONTAMINATING_AI };
   const pricing = {
     id: "src-pricing",

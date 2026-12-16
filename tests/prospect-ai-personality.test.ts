@@ -164,7 +164,8 @@ assert.equal(shouldAnimateAiEmoji(false, false), false);
   );
   assert.ok(!/AnalyzeConfirmDialog/.test(ghl));
   assert.ok(!/Analyze with AI/.test(ghl));
-  assert.ok(/AI qualification started automatically/.test(ghl));
+  assert.ok(ghl.includes('t("prospectAiUx.addedToReview"), value: activeJob.imported'));
+  assert.ok(ghl.includes("onReviewImport(activeJob.id)"));
 }
 
 // Auto-qualify connected for GHL import

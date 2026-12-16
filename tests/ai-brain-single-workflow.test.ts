@@ -81,7 +81,7 @@ run("the fixed nine-slot URL form is gone in favour of one page list", () => {
   ]) {
     assert.ok(!clientSurface.includes(slot), `the ${slot} slot survived`);
   }
-  assert.ok(steps.includes("Pages AI learns from"), "the single page list is missing");
+  assert.ok(steps.includes('t("knowledge3d.learnFrom")'));
 });
 
 // ---------------------------------------------------------------------------
@@ -89,10 +89,10 @@ run("the fixed nine-slot URL form is gone in favour of one page list", () => {
 // ---------------------------------------------------------------------------
 
 run("the four steps are present and in order", () => {
-  const knowledgeOrder = ["Teach AI", "Analyze knowledge", "Review what AI learned"];
+  const knowledgeOrder = ["knowledge3d.teach", "knowledge3d.analyze", "knowledge3d.reviewLearned"];
   let cursor = -1;
   for (const title of knowledgeOrder) {
-    const at = steps.indexOf(`title="${title}"`);
+    const at = steps.indexOf(`title={t("${title}")}`);
     assert.ok(at > 0, `step "${title}" is missing`);
     assert.ok(at > cursor, `step "${title}" is out of order`);
     cursor = at;
@@ -101,7 +101,7 @@ run("the four steps are present and in order", () => {
     assert.ok(steps.includes(`index={${index}}`), `step ${index} is not numbered`);
   }
   assert.ok(
-    questions.includes('title="What AI should ask customers"'),
+    questions.includes('title={t("brain3d.questionsTitle")}'),
     "the questions step is missing",
   );
   assert.ok(questions.includes("index={4}"), "the questions step is not numbered 4");
@@ -163,7 +163,7 @@ run("adding a page that is already listed says so", () => {
 
 run("nothing but publishing changes what the assistant uses", () => {
   // Discarding and removing are subtractive; neither may be presented as a save.
-  assert.ok(steps.includes("Discard draft changes"));
+  assert.ok(steps.includes('t("knowledge3d.discard")'));
   assert.ok(
     !/data-testid="button-[a-z-]*save[a-z-]*"/.test(clientSurface),
     "a save button reappeared alongside publish",
@@ -177,12 +177,12 @@ run("nothing but publishing changes what the assistant uses", () => {
 run("a replaced value stays folded away until asked for", () => {
   const row = steps.slice(steps.indexOf("function FactRow"), steps.indexOf("function SectionBlock"));
   assert.ok(/useState\(false\)/.test(row), "the disclosure must start closed");
-  assert.ok(/Show changes/.test(row) && /Hide changes/.test(row), "the disclosure has no control");
+  assert.ok(row.includes('showChanges ? t("knowledge3d.hide") : t("knowledge3d.show")'));
   // The old value may only appear under the toggle, never unconditionally.
-  const previousAt = row.indexOf("Currently published:");
+  const previousAt = row.indexOf('t("knowledge3d.current")');
   assert.ok(previousAt > 0, "the previous value must still be inspectable");
   assert.ok(
-    row.lastIndexOf("showChanges &&", previousAt) > row.indexOf("Show changes") - 400,
+    row.lastIndexOf("showChanges &&", previousAt) > row.indexOf("knowledge3d.show"),
     "the previous value is not behind the disclosure",
   );
   assert.ok(
@@ -207,7 +207,7 @@ run("a pricing plan is laid out in parts, not re-worded", () => {
 });
 
 run("a source is named by what the page is, not by its title tag", () => {
-  assert.ok(/Source: \{sourceLabel\}/.test(steps), "the source needs a plain label");
+  assert.ok(steps.includes('t("knowledge3d.source")} {sourceLabel}'), "the source needs a plain label");
   assert.ok(!/fact\.sourceTitle/.test(steps), "the raw page title must not be shown");
   const resolver = steps.slice(steps.indexOf("function shortSourceLabel"), steps.indexOf("// ---"));
   assert.ok(/PAGE_TYPE_LABELS\[source\.detectedType\]/.test(resolver), "the detected page type is unused");
@@ -224,14 +224,14 @@ run("a large review opens one section, not all of them", () => {
   assert.ok(/\.find\(/.test(steps.slice(steps.indexOf("firstPendingSectionId = useMemo"))));
   // Counts stay legible per section rather than collapsing into one number.
   const section = steps.slice(steps.indexOf("function SectionBlock"), steps.indexOf("export function BusinessKnowledgeSteps"));
-  for (const part of ["new", "changed", "no longer on page", "suggested"]) {
-    assert.ok(section.includes(`${part}\``) || section.includes(`${part}"`), `the ${part} count is missing`);
+  for (const [part,key] of Object.entries({new:"new",changed:"changed",removing:"removed",suggested:"suggested"})) {
+    assert.ok(section.includes(`t("knowledge3d.${key}Details", { count: counts.${part} })`), `the ${part} count is missing`);
   }
 });
 
 run("a successful publish confirms knowledge is live without a test destination", () => {
   assert.ok(
-    steps.includes("Published successfully. Your AI assistant is now using the updated business knowledge."),
+    steps.includes('t("knowledge3d.publishSuccess")'),
     "publish must still confirm that the assistant is using the new knowledge",
   );
   assert.ok(/publishMutation\.isSuccess &&/.test(steps), "the confirmation must follow a successful publish");

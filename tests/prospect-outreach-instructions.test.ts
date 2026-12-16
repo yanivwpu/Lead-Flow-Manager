@@ -223,7 +223,7 @@ run("Campaign AI Assistant Configure vs Edit wiring", () => {
   );
   assert.ok(panel.includes("pi-outreach-instructions-configure"));
   assert.ok(panel.includes("pi-outreach-instructions-edit"));
-  assert.ok(panel.includes("Message Creation Set"));
+  assert.ok(panel.includes('t("prospectAiOutreach.messageCreationSet")'));
   assert.ok(panel.includes("MessageCreationModal"));
   assert.ok(!panel.includes("Discover"));
 });
@@ -237,7 +237,7 @@ run("modal exposes language + optional link controls", () => {
   assert.ok(modal.includes("pi-outreach-link-url"));
   assert.ok(modal.includes("pi-outreach-include-link"));
   assert.ok(modal.includes("validateOutreachLinkUrl"));
-  assert.ok(modal.includes("Message Creation"));
+  assert.ok(modal.includes('t("prospectAiOutreach.messageCreation")'));
   assert.ok(modal.includes("pi-message-creation-mode-picker") || modal.includes("MessageCreationModePicker"));
 });
 
@@ -246,7 +246,7 @@ run("Review detail exposes editable Email Subject", () => {
     join(process.cwd(), "client/src/components/settings/ProspectIntelligencePanel.tsx"),
     "utf8",
   );
-  assert.ok(panel.includes("Email Subject"));
+  assert.ok(panel.includes('t("prospectAiOutreach.emailSubject")'));
   assert.ok(panel.includes('data-testid="pi-email-subject"'));
   assert.ok(panel.includes("suggestedOutreachSubject: editSubject"));
 });

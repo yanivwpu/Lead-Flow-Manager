@@ -26,7 +26,7 @@ const changed=applySeoProposalToSource("server/seo.ts",source,"https://example.c
 assert.throws(()=>applySeoProposalToSource("server/index.ts",source,"https://example.com/pricing",proposal),/non-allowlisted/);
 
 const input={actionId:"action-123",actionVersion:1,targetPage:"https://example.com/pricing",actionType:"meta_description",originalContentFingerprint:"fingerprint-1",opportunityType:"low_ctr",evidence:{clicks:4,impressions:500,position:7},proposal};
-const metadata=buildSeoPullRequestMetadata(input,changed);assert.match(metadata.title,/^SEO: Improve /);assert.match(metadata.body,/low_ctr/);assert.match(metadata.body,/action-123 \/ v1/);assert.match(metadata.body,/requires human review/);
+const metadata=buildSeoPullRequestMetadata(input,changed);assert.match(metadata.title,/^SEO: Improve /);assert.match(metadata.body,/low_ctr/);assert.match(metadata.body,/action-123 \/ v1/);assert.match(metadata.body,/Guarded SEO Autopilot may merge and deploy this metadata change after confidence, quality, GitHub checks, stale-content protection, and live verification pass/);
 
 const requests:Array<{url:string;method:string;body:any}>=[];
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json"}});

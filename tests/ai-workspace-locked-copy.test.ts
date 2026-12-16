@@ -111,7 +111,7 @@ test("entitlement gates are unchanged: Free locked vs active vs Starter upgrade"
   assert.ok(page.includes("if (!hasAIAssist && !effectiveHasAIBrain)"));
   assert.ok(page.includes("const showBrainUpgradeSection = hasAIAssist && !effectiveHasAIBrain"));
   assert.ok(page.includes('data-testid="ai-workspace-active"'));
-  assert.ok(page.includes("AI Brain is active — your intelligence layer is unlocked below."));
+  assert.ok(page.includes('t("brain3d.active")'));
 
   const locked = page.slice(
     page.indexOf("if (!hasAIAssist && !effectiveHasAIBrain)"),
@@ -122,7 +122,7 @@ test("entitlement gates are unchanged: Free locked vs active vs Starter upgrade"
   assert.ok(locked.includes("aiBrain.workspace.readyHeadline"));
   assert.ok(!active.includes("aiBrain.workspace.readyHeadline"));
   assert.ok(!active.includes("InAppProUpgradeButton"));
-  assert.ok(active.includes("AI Brain is active — your intelligence layer is unlocked below."));
+  assert.ok(active.includes('t("brain3d.active")'));
 });
 
 test("EN/ES/HE workspace strings exist and locales stay aligned", () => {
