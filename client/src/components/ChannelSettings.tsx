@@ -1230,7 +1230,12 @@ export function ChannelSettings() {
             const state = checks.data?.find(c => c.channel === channel)?.state;
             if (channel !== "webchat" && row.pill === "connected" && state !== "connected") {
               row.pill = checks.isFetching ? "loading" : "needs_attention";
-              row.pillLabel = t("connectionState." + (state || "temporarily_unavailable"));
+              row.pillLabel = state === "disconnected" ? t("connectionState.disconnected") :
+                state === "authorization_pending" ? t("connectionState.authorization_pending") :
+                state === "setup_incomplete" ? t("connectionState.setup_incomplete") :
+                state === "needs_attention" ? t("connectionState.needs_attention") :
+                state === "account_conflict" ? t("connectionState.account_conflict") :
+                state === "provider_restricted" ? t("connectionState.provider_restricted") : t("connectionState.temporarily_unavailable");
             }
 
             return (
