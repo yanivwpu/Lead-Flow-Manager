@@ -462,6 +462,12 @@ export function ChannelSettings() {
     enabled: !!user?.id && sessionAligned,
   });
 
+  const checks = useQuery<Array<{channel:string;state:string}>>({
+    queryKey: withUserQueryScope(["/api/channel-health"], user?.id),
+    enabled: !!user?.id && sessionAligned,
+    staleTime: 60000,
+    retry: false,
+  });
   const { data: tiktokLeadIngress, isLoading: tiktokLeadUrlLoading, isError: tiktokLeadUrlError } = useQuery<{ webhookUrl: string }>({
     queryKey: withUserQueryScope(["/api/integrations/tiktok/lead-url"], user?.id),
     enabled: configChannel === "tiktok" && !!user?.id,
@@ -1212,6 +1218,7 @@ export function ChannelSettings() {
         <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("integrationSettings.channels")}</h2>
           <p className="text-xs sm:text-sm text-gray-500">{t("integrationSettings.channelsHelp")}</p>
+          <Button type="button" variant="outline" size="sm" disabled={checks.isFetching} onClick={()=>void checks.refetch()}>{t("connectionState.check")}</Button>
         </div>
       </div>
 
@@ -1220,6 +1227,16 @@ export function ChannelSettings() {
           .map((channel) => {
             const config = CHANNEL_CONFIG[channel];
             const row = resolveUnifiedChannelRow(channel);
+            const state = checks.data?.find(c => c.channel === channel)?.state;
+            if (channel !== "webchat" && row.pill === "connected" && state !== "connected") {
+              row.pill = checks.isFetching ? "loading" : "needs_attention";
+              row.pillLabel = state === "disconnected" ? t("connectionState.disconnected") :
+                state === "authorization_pending" ? t("connectionState.authorization_pending") :
+                state === "setup_incomplete" ? t("connectionState.setup_incomplete") :
+                state === "needs_attention" ? t("connectionState.needs_attention") :
+                state === "account_conflict" ? t("connectionState.account_conflict") :
+                state === "provider_restricted" ? t("connectionState.provider_restricted") : t("connectionState.temporarily_unavailable");
+            }
 
             return (
               <div

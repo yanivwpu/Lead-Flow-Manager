@@ -1,3 +1,6 @@
+import { readiness } from "@shared/communicationReadiness";
+import { channelActivity } from "./channelEvidence";
+import { getMetaGraphApiBase } from "./metaGraphVersion";
 import { reveal, sealConfig } from "./channelSecrets";
 import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { projectFollowUpList } from "./followUpList";
@@ -509,7 +512,7 @@ async function fetchInstagramSenderProfile(
   });
   try {
     const resp = await fetch(
-      `https://graph.facebook.com/v19.0/${encodeURIComponent(senderId)}?fields=${encodeURIComponent("id,username,name,profile_pic")}&access_token=${encodeURIComponent(token)}`,
+      `${getMetaGraphApiBase()}/${encodeURIComponent(senderId)}?fields=${encodeURIComponent("id,username,name,profile_pic")}&access_token=${encodeURIComponent(token)}`,
       { signal: AbortSignal.timeout(8000) }
     );
     const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
@@ -4771,7 +4774,7 @@ export async function registerRoutes(
         // pageId is wrong — it holds the IG account ID. Resolve the real Facebook Page ID.
         try {
           const meResp = await fetch(
-            `https://graph.facebook.com/v19.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
+            `${getMetaGraphApiBase()}/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
           );
           const meData = (await meResp.json()) as any;
           if (!meResp.ok || !meData?.id) {
@@ -5331,7 +5334,7 @@ export async function registerRoutes(
         let graphError: ReturnType<typeof graphErrorForDiag> = null;
         let httpStatus: number | null = null;
         try {
-          const GRAPH_V = "https://graph.facebook.com/v19.0";
+          const GRAPH_V = getMetaGraphApiBase();
           const probeResp = await fetch(
             `${GRAPH_V}/${encodeURIComponent(String(storedPageId || page.id))}` +
               `?fields=id,name&access_token=${encodeURIComponent(savedTok || String(page.accessToken || ""))}`,
@@ -5512,7 +5515,7 @@ export async function registerRoutes(
 
       if (!pageId || !accessToken) return res.status(400).json({ error: "Missing pageId or accessToken in channelSettings" });
 
-      const GRAPH = "https://graph.facebook.com/v19.0";
+      const GRAPH = getMetaGraphApiBase();
 
       // 1. Check current page subscriptions
       const subCheckUrl = `${GRAPH}/${pageId}/subscribed_apps?access_token=${encodeURIComponent(accessToken)}`;
@@ -5626,7 +5629,7 @@ export async function registerRoutes(
         });
       }
 
-      const GRAPH = "https://graph.facebook.com/v19.0";
+      const GRAPH = getMetaGraphApiBase();
 
       // 1. Validate the page token (optional — requires app id + secret)
       const appId = process.env.META_APP_ID;
@@ -5764,7 +5767,7 @@ export async function registerRoutes(
       const channelParam = String((req.query as any)?.channel || "instagram");
       const channel = channelParam === "facebook" ? "facebook" : "instagram";
 
-      const GRAPH = "https://graph.facebook.com/v19.0";
+      const GRAPH = getMetaGraphApiBase();
       const fbSetting = await storage.getChannelSetting(req.user.id, "facebook" as any);
       const igSetting = await storage.getChannelSetting(req.user.id, "instagram" as any);
 
@@ -5946,7 +5949,7 @@ export async function registerRoutes(
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      const GRAPH = "https://graph.facebook.com/v19.0";
+      const GRAPH = getMetaGraphApiBase();
       const subscribedFields = "messages,messaging_postbacks,message_reads";
 
       const igSetting = await storage.getChannelSetting(req.user.id, "instagram" as any);
@@ -6024,7 +6027,7 @@ export async function registerRoutes(
     try {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
 
-      const GRAPH = "https://graph.facebook.com/v19.0";
+      const GRAPH = getMetaGraphApiBase();
 
       const igSetting = await storage.getChannelSetting(req.user.id, "instagram" as any);
       const cfg = (igSetting?.config as any) ?? null;
@@ -6102,7 +6105,7 @@ export async function registerRoutes(
         } as any);
       }
 
-      const GRAPH_LOCAL = "https://graph.facebook.com/v19.0";
+      const GRAPH_LOCAL = getMetaGraphApiBase();
       const appId     = process.env.META_APP_ID;
       const appSecret = process.env.META_APP_SECRET;
 
@@ -6203,9 +6206,9 @@ export async function registerRoutes(
 
             // ── Token introspection (app token) — never conflate timeout with invalid token ──
             if (appId && appSecret && tokenRes.ok && tokenRes.json && typeof tokenRes.json === "object") {
-              const td = (tokenRes.json as { data?: { is_valid?: boolean; scopes?: string[] } }).data;
+              const td = (tokenRes.json as { data?: { is_valid?: boolean; app_id?: string; profile_id?: string; scopes?: string[] } }).data;
               if (td) {
-                entry.checks.tokenValid = td.is_valid === true;
+                entry.checks.tokenValid = td.is_valid === true && td.app_id === appId && (!td.profile_id || String(td.profile_id) === pageId);
                 entry.checks.tokenScopes = td.scopes ?? [];
                 const required = REQUIRED_SCOPES[s.channel] ?? [];
                 const missing = required.filter((sc: string) => !(entry.checks.tokenScopes ?? []).includes(sc));
@@ -6284,7 +6287,7 @@ export async function registerRoutes(
               subRes.json && typeof subRes.json === "object" ? subRes.json : null;
             let subscriptionTransient = false;
             if (subJson?.data !== undefined) {
-              const fields: string[] = (subJson.data ?? []).flatMap((x: any) => x.subscribed_fields ?? []);
+              const fields: string[] = (subJson.data ?? []).filter((app:any) => !!appId && String(app.id) === appId).flatMap((x: any) => x.subscribed_fields ?? []);
               entry.checks.subscriptionFields = fields;
               entry.checks.subscriptionOk = fields.includes("messages");
               if (!entry.checks.subscriptionOk) {
@@ -6352,6 +6355,7 @@ export async function registerRoutes(
               tokenIntrospectionTransient &&
               entry.checks.pageAccessible === true
             ) {
+              entry.validationInferred = true;
               entry.checks.tokenValid = true;
               entry.warnings.push(
                 "Meta verification temporarily unavailable (token introspection); session validated via Page API."
@@ -6424,9 +6428,14 @@ export async function registerRoutes(
           const provider: string = (userSession as any)?.whatsappProvider ?? 'twilio';
 
           if (provider === 'meta') {
-            entry.checks.tokenValid = waCanon;
+            const health = await (await import("./whatsappAccountHealth")).readWhatsAppHealth(inboxWorkspaceId(req));
+            entry.restricted = health?.state === "restricted" || health?.state === "disabled";
+            entry.expired = !!userSession?.metaTokenExpiresAt && new Date(userSession.metaTokenExpiresAt).getTime() <= Date.now();
+            entry.incomplete = health?.state === "verification_pending" || !waCanon;
+            entry.lastValidatedAt = health?.lastSuccessfulCheckAt ?? null;
+            entry.checks.tokenValid = entry.expired || health?.state === "reconnection_required" ? false : health?.state === "operational" ? true : null;
             entry.checks.subscriptionOk = !!(userSession as any)?.metaWebhookSubscribed;
-            entry.healthy = waCanon;
+            entry.healthy = waCanon && entry.checks.tokenValid;
             entry.healthState = entry.healthy ? "healthy" : "unhealthy";
 
           } else {
@@ -6439,7 +6448,7 @@ export async function registerRoutes(
                 const r = await fetch(
                   `https://api.twilio.com/2010-04-01/Accounts/${accountSid}.json`,
                   {
-                    headers: { Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}` },
+                    headers: { Authorization: `Basic ${Buffer.from(`${accountSid}:${decryptCredential(authToken)}`).toString('base64')}` },
                     signal: AbortSignal.timeout(5000),
                   }
                 );
@@ -6492,7 +6501,7 @@ export async function registerRoutes(
 
               const webhookUrl: string = webhookData?.result?.url ?? '';
               const webhookErr: string = webhookData?.result?.last_error_message ?? '';
-              entry.checks.subscriptionOk = webhookUrl.length > 0;
+              entry.checks.subscriptionOk = !!webhookUrl && webhookUrl === cfg?.webhookUrl && String(getMeData?.result?.id) === String(cfg?.botId);
               if (!entry.checks.subscriptionOk) entry.issues.push('Webhook URL is not configured');
               if (webhookErr) entry.issues.push(`Telegram last error: ${webhookErr}`);
 
@@ -6510,24 +6519,11 @@ export async function registerRoutes(
 
         // ── TikTok ────────────────────────────────────────────────────────────
         } else if (s.channel === 'tiktok' && s.isConnected) {
-          // TikTok is a passive inbound webhook — the health signal is whether
-          // lead intake is enabled and the channel is marked connected.
-          if (s.isEnabled) {
-            entry.checks.subscriptionOk = true;
-            entry.healthy = true;
-            entry.healthState = "healthy";
-          } else {
-            entry.checks.subscriptionOk = false;
-            entry.issues.push('Lead intake is not enabled — enable it in Settings');
-            entry.healthy = false;
-            entry.healthState = "unhealthy";
-          }
-
-        // ── Other connected channels (SMS, Webchat, …) ────────────────────────
+          entry.incomplete = !cfg?.lastExternalLeadAt;
+          entry.healthy = entry.incomplete ? null : !!s.isEnabled;
+          entry.lastExternalLeadAt = cfg?.lastExternalLeadAt ?? null;
         } else if (s.isConnected) {
-          entry.checks.subscriptionOk = true;
-          entry.healthy = true;
-          entry.healthState = "healthy";
+          entry.incomplete = true;
         }
 
         if (!entry.healthState || entry.healthState === "unknown") {
@@ -6632,7 +6628,31 @@ export async function registerRoutes(
         });
       }
 
-      res.json(result);
+      const owner = inboxWorkspaceId(req);
+      const activity = req.query.evidence === "1" ? await channelActivity(owner) : null;
+      const attempt = req.session.metaOAuthPending ?? req.session.metaOAuthState;
+      for (const entry of result) {
+        const cfg = settings.find(row => row.channel === entry.channel)?.config as any;
+        entry.pending = attempt?.userId === owner && attempt?.channel === entry.channel && attempt.expiresAt > Date.now();
+        if (entry.isConnected && entry.channel === "instagram" && cfg) {
+          entry.conflict = await (await import("./instagramWorkspaceOwnership")).instagramHasWorkspaceConflict(owner,cfg);
+        }
+        if (entry.isConnected && entry.channel === "facebook" && cfg?.pageId)
+          entry.conflict = await storage.facebookPageConnectedElsewhere(owner,cfg.pageId);
+        if (["facebook","instagram","telegram"].includes(entry.channel) && entry.isConnected) {
+          if (!cfg?.accessToken && !cfg?.botToken) entry.incomplete = true;
+          if (entry.checks.tokenValid && !entry.validationInferred) entry.lastValidatedAt = new Date().toISOString();
+          if (entry.checks.subscriptionOk === true) entry.lastSubscriptionVerifiedAt = new Date().toISOString();
+          if (entry.healthy && (!entry.checks.tokenValid || !entry.checks.subscriptionOk || entry.validationInferred)) entry.healthy = null;
+        }
+        entry.state = readiness(entry);
+        if (activity) entry.activity = activity.get(entry.channel) ?? {};
+        if (entry.state !== "connected" && entry.isConnected) {
+          entry.healthy = entry.state === "temporarily_unavailable" || entry.state === "setup_incomplete" ? null : false;
+          entry.healthState = entry.healthy === false ? "unhealthy" : "degraded";
+        }
+      }
+      res.set("Cache-Control","no-store").json(result);
     } catch (err: any) {
       console.error('[ChannelHealth] Error:', err);
       res.status(500).json({ error: req.inboxWorkspace ? "Unable to check workspace channel status" : err.message });
@@ -6928,7 +6948,7 @@ export async function registerRoutes(
         return res.status(400).json({ error: "accessToken, pageId, and channel are required" });
       }
 
-      const GRAPH = "https://graph.facebook.com/v19.0";
+      const GRAPH = getMetaGraphApiBase();
 
       // Required scopes per channel
       const REQUIRED_SCOPES: Record<string, string[]> = {

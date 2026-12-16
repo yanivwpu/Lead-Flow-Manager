@@ -1,3 +1,4 @@
+import { getMetaGraphApiBase } from "./metaGraphVersion";
 import { MetaWhatsAppTextSendError } from "./userMeta";
 import { withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
 import type { Contact } from "@shared/schema";
@@ -116,7 +117,7 @@ async function sendMetaGraphMessage(input: {
           },
         };
 
-  const response = await withGlobalDncContactBoundary(input.workspace, input.contact, () => fetch(`https://graph.facebook.com/v19.0/${input.pageId}/messages`, {
+  const response = await withGlobalDncContactBoundary(input.workspace, input.contact, () => fetch(`${getMetaGraphApiBase()}/${input.pageId}/messages`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -487,7 +488,7 @@ class InstagramAdapter implements ChannelAdapter {
         console.warn(`[Outbound] Instagram pageId equals instagramAccountId (${pageId}) — this is wrong. Attempting auto-repair via /me API…`);
         try {
           const meResp = await fetch(
-            `https://graph.facebook.com/v19.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
+            `${getMetaGraphApiBase()}/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
           );
           const meData = (await meResp.json()) as any;
           if (meResp.ok && meData?.id && meData.id !== config.instagramAccountId) {
