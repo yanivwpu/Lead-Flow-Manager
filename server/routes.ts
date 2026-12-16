@@ -6206,7 +6206,7 @@ export async function registerRoutes(
 
             // ── Token introspection (app token) — never conflate timeout with invalid token ──
             if (appId && appSecret && tokenRes.ok && tokenRes.json && typeof tokenRes.json === "object") {
-              const td = (tokenRes.json as { data?: { is_valid?: boolean; scopes?: string[] } }).data;
+              const td = (tokenRes.json as { data?: { is_valid?: boolean; app_id?: string; profile_id?: string; scopes?: string[] } }).data;
               if (td) {
                 entry.checks.tokenValid = td.is_valid === true && td.app_id === appId && (!td.profile_id || String(td.profile_id) === pageId);
                 entry.checks.tokenScopes = td.scopes ?? [];
