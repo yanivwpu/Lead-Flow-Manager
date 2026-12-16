@@ -1,6 +1,6 @@
 import { getMetaGraphApiBase } from "./metaGraphVersion";
 import { MetaWhatsAppTextSendError } from "./userMeta";
-import { withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
+import { AmbiguousProviderDeliveryError, MarketingSuppressionError, withGlobalDncContactBoundary, readProviderDeliveryJson } from "./marketingCompliance/store";
 import type { Contact } from "@shared/schema";
 import { storage } from "./storage";
 import { channelService, ChannelAdapter } from "./channelService";
@@ -9,10 +9,7 @@ import {
   sendWhatsAppMedia,
   getWhatsAppAvailability,
 } from "./whatsappService";
-import { 
-  getUserTwilioClient,
-  getUserTwilioNumber 
-} from "./userTwilio";
+import { smsSender } from "./smsSetup";
 import { CHANNEL_INFO } from "@shared/schema";
 import { extraWhatsAppOutboundAllowed, isPrimaryWhatsAppNumber } from "@shared/paidAutomationEntitlements";
 import { logEntitlementSkip, resolveExecutionEntitlement } from "./paidAutomationGate";
@@ -307,12 +304,12 @@ class SMSAdapter implements ChannelAdapter {
         return { success: false, error: "Contact phone number not found" };
       }
 
-      const client = await getUserTwilioClient(conversation.userId);
-      const fromNumber = await getUserTwilioNumber(conversation.userId);
-
-      if (!client || !fromNumber) {
-        return { success: false, error: "Twilio not configured" };
+      const setup=await smsSender(conversation.userId);
+      if(!setup || contact.userId!==conversation.userId || conversation.contactId!==contact.id ||
+         (conversation.channelAccountId && conversation.channelAccountId!==setup.sender)) {
+        return {success:false,error:"Verify the SMS sender for this conversation in Settings."};
       }
+      const {client,sender:fromNumber}=setup;
 
       const phone = contact.phone.startsWith("+") ? contact.phone : `+${contact.phone}`;
 
@@ -333,18 +330,17 @@ class SMSAdapter implements ChannelAdapter {
         externalMessageId: result.sid,
       };
     } catch (error: any) {
-      console.error("SMS send error:", error);
+      if (error instanceof MarketingSuppressionError || error instanceof AmbiguousProviderDeliveryError) return {success:false,error:error.message};
+      console.error("SMS send rejected");
       return {
         success: false,
-        error: error.message || "Failed to send SMS",
+        error: "SMS failed. Check sender registration and recipient consent.",
       };
     }
   }
 
   async isAvailable(userId: string): Promise<boolean> {
-    const client = await getUserTwilioClient(userId);
-    const number = await getUserTwilioNumber(userId);
-    return !!(client && number);
+    return !!(await smsSender(userId));
   }
 }
 

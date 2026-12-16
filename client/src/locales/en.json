@@ -1,4 +1,15 @@
 {
+  "smsFields": {
+    "title": "SMS · Twilio",
+    "sid": "Account SID",
+    "token": "Auth Token"
+  },
+  "smsSetup": {
+    "help": "Use an existing SMS number with recipient consent. Twilio may require A2P or toll-free approval. Carrier charges may apply.",
+    "find": "Find SMS numbers",
+    "none": "No SMS-capable numbers found.",
+    "hook": "In Twilio, set the selected number’s incoming SMS webhook to POST at this URL. Check existing routing before changing it."
+  },
   "providerSetup": {
     "invalid_bot": "Check your bot token in BotFather.",
     "bot_conflict": "This bot or workspace already has a different connection. Disconnect it first.",

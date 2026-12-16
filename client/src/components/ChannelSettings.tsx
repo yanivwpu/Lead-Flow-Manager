@@ -1,3 +1,4 @@
+import { SmsSetup } from "./SmsSetup";
 import { Trans, useTranslation } from "react-i18next";
 import { integrationDisplay } from "@/lib/integrationDisplay";
 import { useState, useEffect } from "react";
@@ -250,6 +251,7 @@ export function ChannelSettings() {
   const [tiktokCopied, setTiktokCopied] = useState(false);
   const [tiktokTestLeadSent, setTiktokTestLeadSent] = useState(false);
   const [connectMetaOpen, setConnectMetaOpen] = useState(false);
+  const [smsOpen,setSmsOpen]=useState(false);
   const [connectTwilioOpen, setConnectTwilioOpen] = useState(false);
   const [connectFbIgConfig, setConnectFbIgConfig] = useState<{
     channel: 'facebook' | 'instagram';
@@ -704,7 +706,7 @@ export function ChannelSettings() {
     }
 
     if (channel === 'sms') {
-      return meStatus?.twilioConnected ? 'connected' : 'disconnected';
+      return setting?.isConnected && (setting.config as any)?.sender ? 'connected' : 'disconnected';
     }
 
     // For Facebook/Instagram: credentials may be saved (integration exists) but
@@ -1069,13 +1071,13 @@ export function ChannelSettings() {
     }
 
     if (channel === "sms") {
-      if (meStatus?.twilioConnected) {
+      if (getChannelStatus("sms")==="connected") {
         return {
           pill: "connected",
-          subline: "SMS via your Twilio account",
+          subline: t("smsSetup.help"),
           action: "manage",
           actionLabel: "Manage",
-          onAction: () => setConnectTwilioOpen(true),
+          onAction: () => setSmsOpen(true),
           cardClass: baseOk,
           showReceiveToggle: false,
         };
@@ -1084,8 +1086,8 @@ export function ChannelSettings() {
         pill: "not_connected",
         subline: config.description,
         action: "setup",
-        actionLabel: "Set up Twilio",
-        onAction: () => setConnectTwilioOpen(true),
+        actionLabel: t("integrationSettings.connect"),
+        onAction: () => setSmsOpen(true),
         cardClass: baseNeutral,
         showReceiveToggle: false,
       };
@@ -1499,6 +1501,9 @@ export function ChannelSettings() {
       <ConnectMetaWizard open={connectMetaOpen} onOpenChange={setConnectMetaOpen} />
       <ConnectTwilioWizard open={connectTwilioOpen} onOpenChange={setConnectTwilioOpen} />
 
+      {smsOpen&&<SmsSetup current={(channels.find(c=>c.channel==="sms")?.config as any)?.sender} close={()=>{
+        setSmsOpen(false);queryClient.invalidateQueries({queryKey:["/api/channels"]});void checks.refetch();
+      }}/>}
       {/* Telegram */}
       {(() => {
         const telegramChannel = channels.find(c => c.channel === 'telegram');
