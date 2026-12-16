@@ -732,6 +732,7 @@ test("Inbox team security through real session-backed HTTP, WebSockets and SQL",
       const deliveries:any[]=[];
       service.dispatchMessage=async(workspace:string,channel:string,params:any)=>{deliveries.push({workspace,channel,params});return {success:true,externalMessageId:`fixture-${channel}-${Date.now()}`};};
       gmailEmailProvider.sendNewEmail=async params=>{deliveries.push({workspace:"owner-a",channel:"email",params});return {success:true,providerMessageId:`fixture-email-${Date.now()}`,providerThreadId:`fixture-thread-${Date.now()}`};};
+      await f.database.update(schema.users).set({widgetSettings:{enabled:true,allowedOrigins:["https://merchant.example.test"]}}).where(eq(schema.users.id,"owner-a"));
       await f.database.insert(schema.contacts).values({id:"send-target",userId:"owner-a",name:"Send target",email:"customer@example.com",phone:"+15555550101",whatsappId:"15555550101",instagramId:"ig",facebookId:"fb",telegramId:"tg",webchatId:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",primaryChannel:"sms"});
       await f.database.insert(schema.emailMailboxes).values({id:"shared-mailbox",workspaceUserId:"owner-a",connectedByUserId:"owner-a",emailAddress:"owner@example.com",provider:"gmail",accessTokenEncrypted:encryptEmailCredential("fixture-access-token"),tokenExpiresAt:new Date(Date.now()+3600000),syncStatus:"connected",isPrimary:true});
       try {
