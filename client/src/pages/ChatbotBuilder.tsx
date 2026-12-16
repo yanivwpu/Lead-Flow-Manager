@@ -82,7 +82,7 @@ function NodeLocaleVariantsEditor({
     he?: { content?: string; options?: { label: string; nextNodeId?: string }[] };
   };
   optionSlots: { label: string }[];
-  onChange: (localized: NonNullable<typeof localized>) => void;
+  onChange: (value: NonNullable<typeof localized>) => void;
   contentPlaceholder?: { es: string; he: string };
 }) {
   const { t } = useTranslation();

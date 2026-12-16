@@ -322,11 +322,11 @@ export function AdminActivationTab({ enabled }: { enabled: boolean }) {
   const [paying, setPaying] = useState("all");
   const [search, setSearch] = useState("");
   const [selectedAccount, setSelectedAccount] = useState<ActivationAccount | null>(null);
-  const [channelsOpen, setChannelsOpen] = useState(ACTIVATION_SECTION_DEFAULT_OPEN.channels);
-  const [usageOpen, setUsageOpen] = useState(ACTIVATION_SECTION_DEFAULT_OPEN.usage);
-  const [funnelOpen, setFunnelOpen] = useState(ACTIVATION_SECTION_DEFAULT_OPEN.funnel);
-  const [unmatchedOpen, setUnmatchedOpen] = useState(ACTIVATION_SECTION_DEFAULT_OPEN.unmatchedGhl);
-  const [accountsOpen, setAccountsOpen] = useState(ACTIVATION_SECTION_DEFAULT_OPEN.accounts);
+  const [channelsOpen, setChannelsOpen] = useState<boolean>(ACTIVATION_SECTION_DEFAULT_OPEN.channels);
+  const [usageOpen, setUsageOpen] = useState<boolean>(ACTIVATION_SECTION_DEFAULT_OPEN.usage);
+  const [funnelOpen, setFunnelOpen] = useState<boolean>(ACTIVATION_SECTION_DEFAULT_OPEN.funnel);
+  const [unmatchedOpen, setUnmatchedOpen] = useState<boolean>(ACTIVATION_SECTION_DEFAULT_OPEN.unmatchedGhl);
+  const [accountsOpen, setAccountsOpen] = useState<boolean>(ACTIVATION_SECTION_DEFAULT_OPEN.accounts);
 
   const { data: summary, isLoading: summaryLoading } = useQuery<ActivationSummary>({
     queryKey: ["/api/admin/activation/summary"],
