@@ -4,6 +4,7 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import {
   applyWebchatPublicCacheHeaders,
+  applyWidgetSettingsCors,
   consumeWebchatContactCap,
   consumeWebchatMediaGetRateLimits,
   consumeWebchatMediaUploadRateLimits,
@@ -384,6 +385,7 @@ export function registerWebhookRoutes(app: Express): void {
         localizedLauncher.launcherAriaLabel = chromeCopy.launcherAriaLabel;
       }
       const leadForm = sanitizeWebchatFormDefinition(ws.leadForm);
+      applyWidgetSettingsCors(req, res, access);
       return sendWebchatPublicJson(res, 200, {
         ...toVisitorSafePublicWebchatPayload(localizedPresentation),
         launcher: localizedLauncher,

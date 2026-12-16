@@ -2,7 +2,7 @@ import { MarketingLanguageSuggestion } from "@/components/MarketingLanguageSugge
 import { useAuthFlowLanguage } from "@/lib/useAuthFlowLanguage";
 import { DirectionProvider } from "@radix-ui/react-direction";
 import { rememberCommerceWelcome } from "@/lib/commerceWelcome";
-import { Switch, Route, Redirect, useLocation } from "wouter";
+import { Switch, Route, Redirect, useLocation, useRoute } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -282,11 +282,6 @@ function MarketingRoutes() {
       {localeRoutes("/shopify-growth-engine", ShopifyGrowthEngineLanding)}
       {localeRoutes("/prospect-ai", ProspectAiLanding)}
       <Route path="/ecommerce-growth-engine" component={EcommerceGrowthEnginePreview} />
-      <Route path="/widget-frame/:widgetId">
-        <WidgetFrameErrorBoundary>
-          <WidgetFrame />
-        </WidgetFrameErrorBoundary>
-      </Route>
       <Route path="/chat/:widgetId">
         <WidgetFrameErrorBoundary>
           <WidgetChat />
@@ -564,6 +559,21 @@ function App() {
   useLayoutEffect(() => {
     syncDocumentLanguage(document, location, i18n.language);
   }, [i18n.language, location]);
+
+  // Embedded visitors may have no browser storage. Keep dashboard auth,
+  // Shopify startup and marketing tracking out of the merchant iframe.
+  const [widgetFrame] = useRoute("/widget-frame/:widgetId");
+  if (widgetFrame) {
+    return (
+      <DirectionProvider dir={direction}>
+        <WidgetFrameErrorBoundary>
+          <Suspense fallback={<PageLoader />}>
+            <WidgetFrame />
+          </Suspense>
+        </WidgetFrameErrorBoundary>
+      </DirectionProvider>
+    );
+  }
 
   return (
     <DirectionProvider dir={direction}>
