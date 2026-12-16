@@ -1,3 +1,4 @@
+import { currentAiCallContext, withAiCallContext } from "./aiBudget/context";
 import { validateCommerceDraft } from "@shared/commerceGrounding";
 import { isExplicitRealEstateShoppingOverride } from "@shared/aiDomainEligibility";
 import { aiProvider } from "./aiProvider";
@@ -38,7 +39,7 @@ import {
   canonicalPricingCompareEvidence,
   parentUrlAllowsCanonicalWhachatCatalog,
 } from "@shared/webchatPricingCompare";
-import { pageActionKindToVisitorIntent } from "@shared/webchatPageRuleAction";
+import { isPageRuleActionKind, pageActionKindToVisitorIntent } from "@shared/webchatPageRuleAction";
 import {
   trustedPageRuleBookDemoReply,
   trustedPageRuleFindSolutionReply,
@@ -247,7 +248,7 @@ export class AIService {
       routing = { ...routing, subIntents: [...routing.subIntents, "pricing_question"] };
     }
 
-    const fromPage = pageActionKindToVisitorIntent(contactContext?.pageActionKind);
+    const fromPage = pageActionKindToVisitorIntent(isPageRuleActionKind(contactContext?.pageActionKind) ? contactContext.pageActionKind : undefined);
     const compareJourney =
       contactContext?.journeyTrusted === true && contactContext.journeyKind === "pricing_compare";
     if (
@@ -489,7 +490,7 @@ export class AIService {
       liveBusinessDataBlock,
       greetingTurn,
       {
-        websiteText: turnEvidence.promptWebsiteText,
+        text: turnEvidence.promptWebsiteText,
         structuredPricesSelected,
       },
       lastUserMessage,
@@ -656,7 +657,13 @@ export class AIService {
       return groundedScriptedReturn(realized.text, "pricing_question", { skipCompleteness: true });
     }
 
-    const runCompletion = async (prompt: string) => {
+    let replyAttempt = 0;
+    const turnContext = currentAiCallContext();
+    const runCompletion = (prompt: string) => withAiCallContext({
+      feature: "inbox_reply", mode: "background", ...turnContext,
+      workspaceId: userId, conversationId: chatId || undefined,
+      requestKey: turnContext?.requestKey ? `${turnContext.requestKey}:reply:${++replyAttempt}` : undefined,
+    }, async () => {
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
         { role: "system", content: prompt },
         ...conversationHistory.map((m) => ({
@@ -665,7 +672,7 @@ export class AIService {
         })),
       ];
       const response = await aiProvider.complete("reply", messages, { jsonMode: true });
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       const modelConfidence = typeof result.confidence === "number" ? result.confidence : null;
       const replyText = stripApprovedAssetActionMarkup(sanitizeRoboticBuyerReply(result.reply || ""));
       const fromField = parseSendApprovedAssetId(result.sendApprovedAssetId, marketingCatalogIds);
@@ -679,7 +686,7 @@ export class AIService {
         confidenceProvided: modelConfidence !== null,
         sendApprovedAssetId: fromField || fromMarkup,
       };
-    };
+    });
 
     try {
       let { suggestion, confidence: rawConfidence, confidenceProvided, sendApprovedAssetId } =
@@ -1009,7 +1016,7 @@ Return only valid JSON.`;
         { role: "user", content: extractionPrompt }
       ], { jsonMode: true });
 
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       return {
         name: result.name || undefined,
         email: result.email || undefined,
@@ -1053,7 +1060,7 @@ Return JSON: { "question": "your question" } or { "question": null }`;
         { role: "user", content: questionPrompt }
       ], { jsonMode: true });
 
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       return result.question || null;
     } catch (error) {
       console.error(
@@ -1102,7 +1109,7 @@ Return JSON with:
         { role: "user", content: automationPrompt }
       ], { jsonMode: true });
 
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       return {
         triggers: result.triggers || [],
         actions: result.actions || [],
@@ -1143,7 +1150,7 @@ Return JSON: { "summary": "your summary" }`;
         { role: "user", content: summaryPrompt }
       ], { jsonMode: true });
 
-      const result = JSON.parse(response || "{}");
+      const result = JSON.parse((typeof response === "string" ? response : response.content) || "{}");
       return result.summary || "Unable to generate summary.";
     } catch (error) {
       console.error(
@@ -1233,7 +1240,7 @@ Write a short natural summary. Only attribute intent to the prospect when Lead (
         { role: "user",   content: userPrompt },
       ]);
 
-      const text = (response || '').trim();
+      const text = (typeof response === "string" ? response : response.content).trim();
       let summary = text;
       if (text.startsWith('{')) {
         try {
@@ -1277,7 +1284,7 @@ Write a short natural summary. Only attribute intent to the prospect when Lead (
 
   /** Turn noisy extracted site text into a bounded summary for CRM / Copilot context. */
   async summarizeWebsiteKnowledgeForBrain(combinedPlainText: string): Promise<string> {
-    const body = combinedPlainText.trim().slice(0, 88_000);
+    const body = Buffer.from(combinedPlainText.trim(), "utf8").subarray(0, 36_000).toString("utf8");
     if (!body) return "No readable content was extracted from the provided pages.";
 
     const prompt = `You are building a concise CRM knowledge note from text extracted from a business website (HTML removed; may contain navigation noise).
@@ -1301,7 +1308,7 @@ Return JSON only: { "summary": "..." }`;
         ],
         { jsonMode: true, maxTokens: 2000 },
       );
-      const trimmed = (response || "").trim();
+      const trimmed = (typeof response === "string" ? response : response.content).trim();
       let parsed: unknown;
       try {
         parsed = JSON.parse(trimmed || "{}");

@@ -215,12 +215,12 @@ test("Auto rollout and automation guards do not wrap Inbox manual Send", () => {
   const contacts = read("server/routes/contacts.ts");
   const send = contacts.slice(contacts.indexOf('app.post("/api/contacts/:id/send"'));
   assert.match(send, /guardedSources\.has\(sourceString\)/);
-  assert.match(send, /const result = guarded \? guarded.result : await send\(\)/);
+  assert.match(send, /return guarded\s*\?\s*guarded\.result\s*:\s*send\(\)/);
   const inbox = read("client/src/pages/UnifiedInbox.tsx");
   const typed = inbox.slice(inbox.indexOf("const handleSendMessage"), inbox.indexOf("const handleAutoSend"));
   assert.doesNotMatch(typed, /source:\s*"ai_auto"/);
   assert.match(typed, /sendMessageMutation\.mutate\(\{/);
-  assert.match(inbox, /if \(sendMessageMutation\.isPending\) return/);
+  assert.match(inbox, /if \(manualSendLockRef\.current \|\| sendMessageMutation\.isPending/);
 });
 
 test("image outbound stays signed-media only after store", () => {

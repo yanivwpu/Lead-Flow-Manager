@@ -1,3 +1,4 @@
+import { requestAiCallContext, withAiCallContext } from "./aiBudget/context";
 import path from "node:path";
 import { isCompiledQaStartup } from "./compiledQaStartup";
 import { getTrustedLanguageCountry } from "./languageCountry";
@@ -83,14 +84,6 @@ console.log("[Meta] Startup secret readiness", {
   facebookAppSecretConfigured: !!(process.env.FACEBOOK_APP_SECRET || "").trim(),
   fbAppSecretConfigured: !!(process.env.FB_APP_SECRET || "").trim(),
   instagramAppSecretConfigured: !!(process.env.INSTAGRAM_APP_SECRET || "").trim(),
-});
-console.log("[Meta] App env snapshot", {
-  META_APP_ID: process.env.META_APP_ID ? { configured: true, last4: process.env.META_APP_ID.slice(-4) } : null,
-  INSTAGRAM_APP_ID: process.env.INSTAGRAM_APP_ID
-    ? { configured: true, last4: process.env.INSTAGRAM_APP_ID.slice(-4) }
-    : null,
-  railwayDeploymentId: process.env.RAILWAY_DEPLOYMENT_ID || null,
-  railwayGitCommitSha: process.env.RAILWAY_GIT_COMMIT_SHA || process.env.RAILWAY_GIT_COMMIT || null,
 });
 logMetaCredentialEncryptionBootDiag(process.env, "web");
 
@@ -358,6 +351,7 @@ runtimeDrain.register('presence', async () => {
 // Conservative API rate limits for abuse-prone routes (Redis/Upstash when available).
 // Webhook paths are excluded — see rateLimitMiddleware.ts and comments above.
 app.use(rateLimitMiddleware);
+app.use((req, _res, next) => withAiCallContext(requestAiCallContext(req), next));
 
 const authDeployMarker =
   process.env.RAILWAY_GIT_COMMIT_SHA ||
@@ -383,7 +377,7 @@ export function log(message: string, source = "express") {
 
 app.use((req, res, next) => {
   const start = Date.now();
-  const path = req.path.startsWith("/api/marketing/unsubscribe/") ? "/api/marketing/unsubscribe/:token" : req.path;
+  const path = /^\/api\/webhook\/(telegram|tiktok)\//.test(req.path) ? "/api/webhook/:provider/:private" : req.path.startsWith("/api/marketing/unsubscribe/") ? "/api/marketing/unsubscribe/:token" : req.path;
 
   res.on("finish", () => {
     const duration = Date.now() - start;

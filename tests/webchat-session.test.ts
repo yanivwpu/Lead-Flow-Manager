@@ -207,7 +207,7 @@ assert(sendRoute.includes('"ai_auto"'), "auto source is still guarded");
 assert(/suppressFallback:\s*!!requested/.test(sendRoute), "inbox pins the selected channel");
 
 const inbox = read("client/src/pages/UnifiedInbox.tsx");
-assert(inbox.includes("if (sendMessageMutation.isPending) return"), "duplicate click cannot queue two manuals");
+assert(inbox.includes("if (manualSendLockRef.current || sendMessageMutation.isPending"), "duplicate click cannot queue two manuals");
 assert(inbox.includes('handleComposerChange(data.content, { contactId: data.contactId, source: "manual" })'), "failed manual send restores the draft");
 assert(!/source:\s*"ai_auto"/.test(inbox.slice(inbox.indexOf("const body: Record"), inbox.indexOf("const res = await fetch"))), "typed send body does not set ai_auto");
 

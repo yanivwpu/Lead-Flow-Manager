@@ -1084,6 +1084,15 @@ export function Settings() {
               </div>
             </div>
 
+            {subscriptionData?.limits && (
+              <div className="mb-3 space-y-1 text-sm text-muted-foreground">
+                <p>{t("operationsSettings.quotaUsed", {
+                  used: formatRegionalNumber(subscriptionData.limits.conversationsUsed, i18n.language),
+                  limit: formatRegionalNumber(subscriptionData.limits.conversationsLimit, i18n.language),
+                })}</p>
+                <p>{t("pricingPage.compare.websiteChatQuotaNote")}</p>
+              </div>
+            )}
             {subscriptionLoading ? (
               <div className="flex justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-gray-400" />

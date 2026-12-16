@@ -35,7 +35,7 @@ export function buildWebchatIframeSnippet(input: WebchatWidgetSnippetInput): str
   if (!baseUrl || !widgetPublicId) return "";
   return `<iframe
   src="${baseUrl}/widget-frame/${widgetPublicId}"
-  style="position:fixed;bottom:20px;right:20px;width:380px;height:620px;border:none;z-index:9999;"
+  style="position:fixed;bottom:20px;right:20px;width:380px;height:620px;max-width:calc(100vw - 40px);max-height:calc(100vh - 40px);border:none;z-index:9999;"
 ></iframe>`;
 }
 
@@ -51,7 +51,7 @@ export function buildWebchatIframeParentSnippet(input: WebchatWidgetSnippetInput
   var f=document.createElement('iframe');
   f.src=base+'?parentUrl='+encodeURIComponent(window.location.href);
   f.setAttribute('title','WhachatCRM chat');
-  f.style.cssText='position:fixed;bottom:20px;right:20px;width:380px;height:620px;border:none;z-index:9999;';
+  f.style.cssText='position:fixed;bottom:20px;right:20px;width:380px;height:620px;max-width:calc(100vw - 40px);max-height:calc(100vh - 40px);border:none;z-index:9999;';
   document.body.appendChild(f);
 })();
 </script>`;

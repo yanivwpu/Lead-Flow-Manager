@@ -1,3 +1,6 @@
+import { currentAiCallContext, type AiCallContext } from "./aiBudget/context";
+import { aiCostLedger } from "./aiBudget/ledger";
+import { boundAiMessages } from "./aiBudget/policy";
 import OpenAI from "openai";
 import { resolveOpenAiApiKey } from "@shared/openaiApiKey";
 
@@ -39,11 +42,22 @@ function buildOpenAiClient(): OpenAI {
   });
 }
 
+type CompletionOptions = {
+  jsonMode?: boolean;
+  maxTokens?: number;
+  returnUsage?: boolean;
+  timeoutMs?: number;
+  logErrors?: boolean;
+  model?: string;
+  temperature?: number;
+  context?: Partial<AiCallContext>;
+};
+
 export class AIProvider {
   private openaiClient: OpenAI;
   private modelRegistry: AIModelRegistry;
 
-  constructor() {
+  constructor(private readonly ledger: typeof aiCostLedger = aiCostLedger) {
     this.openaiClient = buildOpenAiClient();
     this.modelRegistry = { ...DEFAULT_MODEL_REGISTRY };
   }
@@ -71,19 +85,13 @@ export class AIProvider {
   async complete(
     capability: AIModelCapability,
     messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-    options?: {
-      jsonMode?: boolean;
-      maxTokens?: number;
-      returnUsage?: boolean;
-      timeoutMs?: number;
-      logErrors?: boolean;
-    }
+    options?: CompletionOptions,
   ): Promise<string | { content: string; usage?: { promptTokens: number; completionTokens: number } }> {
-    const config = this.getModelConfig(capability);
+    const config = { ...this.getModelConfig(capability), ...(options?.model ? { model: options.model } : {}) };
     
     if (config.provider === "openai") {
       this.ensureOpenAiKey();
-      return this.openaiComplete(config, messages, options);
+      return this.openaiComplete(config, capability, messages, options);
     }
     
     throw new Error(`Provider ${config.provider} not yet implemented`);
@@ -91,16 +99,31 @@ export class AIProvider {
 
   private async openaiComplete(
     config: AIProviderConfig,
+    capability: AIModelCapability,
     messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-    options?: { jsonMode?: boolean; maxTokens?: number; returnUsage?: boolean; timeoutMs?: number; logErrors?: boolean }
+    options?: CompletionOptions
   ): Promise<string | { content: string; usage?: { promptTokens: number; completionTokens: number } }> {
+    const bounded = boundAiMessages(messages);
+    const maxOutput = Math.max(1, Math.min(3_000, options?.maxTokens || config.maxTokens || 500));
+    const context: AiCallContext = {
+      feature: capability, mode: "background", ...currentAiCallContext(), ...options?.context,
+    };
+    const reservation = await this.ledger.reserve({
+      ...context, model: config.model, maxOutput,
+      estimatedInput: bounded.reduce((sum, turn) => sum + Buffer.byteLength(turn.content, "utf8") + 32, 16),
+    });
     try {
       const response = await this.openaiClient.chat.completions.create({
         model: config.model,
-        messages,
-        max_completion_tokens: options?.maxTokens || config.maxTokens || 500,
+        messages: bounded,
+        store: false,
+        max_completion_tokens: maxOutput,
+        ...(options?.temperature === undefined ? {} : { temperature: options.temperature }),
         ...(options?.jsonMode ? { response_format: { type: "json_object" as const } } : {}),
-      }, options?.timeoutMs ? { timeout: options.timeoutMs, maxRetries: 0 } : undefined);
+      }, { timeout: options?.timeoutMs ?? 30_000, maxRetries: 0, signal: context.signal });
+      await this.ledger.settle(reservation, config.model, response.usage).catch(() => {
+        console.warn("[AIProvider] Usage settlement pending");
+      });
 
       const content = response.choices[0]?.message?.content || "";
       if (options?.returnUsage) {
@@ -114,13 +137,11 @@ export class AIProvider {
       }
       return content;
     } catch (error) {
-      // Do not log prompt/response bodies (may include Gmail-derived conversation text).
-      const errMsg = error instanceof Error ? error.message : String(error);
-      if(options?.logErrors!==false)console.error(
-        `[AIProvider] Error with ${config.provider}/${config.model}:`,
-        errMsg.slice(0, 240),
-      );
-      throw error;
+      await this.ledger.settle(reservation, config.model).catch(() => {});
+      const status = error instanceof OpenAI.APIError ? error.status : undefined;
+      if (options?.logErrors !== false) console.warn("[AIProvider] Request failed", { status, model: config.model });
+      // Callers also log or persist errors. Never propagate provider response text.
+      throw Object.assign(new Error(status ? `OpenAI request failed (HTTP ${status})` : "OpenAI request failed"), { status });
     }
   }
 }

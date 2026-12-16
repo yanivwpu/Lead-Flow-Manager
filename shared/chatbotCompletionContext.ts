@@ -271,13 +271,6 @@ export function resolveChatbotCompletionRouting(input: {
   if (!currentBooking && input.journeyKind === "pricing_compare") {
     return withRoutingSubIntents(routing, ["pricing_question", "benefits_question"], ["booking_question"]);
   }
-  if (
-    !currentBooking &&
-    (kind === "features_pricing" || kind === "find_solution" || kind === "calculate_savings") &&
-    routing.subIntents.includes("booking_question")
-  ) {
-    return withRoutingSubIntents(routing, [], ["booking_question"]);
-  }
   return routing;
 }
 

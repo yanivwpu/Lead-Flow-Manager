@@ -89,7 +89,7 @@ export function verifiedBookingLinkRetrievedFact(url: string, now = new Date()):
     factKey: "booking_link:workspace_selected",
     state: "published" as const,
     proposedAction: null,
-    origin: "user" as const,
+    origin: "user_entered" as const,
     confidence: 1,
     isPinned: true,
     userEdited: true,

@@ -1,12 +1,28 @@
+import { validTwilioForm } from "./deliveryPolicy";
+import { getAppOrigin } from "./urlOrigins";
 import { runTrackedWork, runtimeDrain } from './runtimeDrain';
 import { withGlobalDncPhoneBoundary } from "./marketingCompliance/store";
 import twilio from "twilio";
-import crypto from "crypto";
-import { eq, and } from "drizzle-orm";
+import { encryptCredential, decryptCredential, isEncrypted } from "./channelSecrets";
+export { encryptCredential, decryptCredential, isEncrypted };
+import { eq, and, sql } from "drizzle-orm";
 import { db } from "../drizzle/db";
-import { users, registeredPhones, chats } from "@shared/schema";
+import { users, registeredPhones, chats, channelSettings } from "@shared/schema";
 import { storage } from "./storage";
 import type { User, Chat } from "@shared/schema";
+
+// The authentication projection deliberately excludes provider configuration.
+export async function readTwilioProvider(userId: string) {
+  const [row] = await db.select({
+    twilioAccountSid: users.twilioAccountSid,
+    twilioAuthToken: users.twilioAuthToken,
+    twilioWhatsappNumber: users.twilioWhatsappNumber,
+    twilioConnected: users.twilioConnected,
+    metaConnected: users.metaConnected,
+    whatsappProvider: users.whatsappProvider,
+  }).from(users).where(eq(users.id, userId));
+  return row;
+}
 
 export interface WhatsAppMessage {
   id: string;
@@ -18,49 +34,8 @@ export interface WhatsAppMessage {
   twilioSid?: string;
 }
 
-const ENCRYPTION_KEY = process.env.TWILIO_ENCRYPTION_KEY || process.env.SESSION_SECRET || "default-encryption-key-change-in-production";
-const ALGORITHM = "aes-256-gcm";
-
-function getEncryptionKey(): Buffer {
-  return crypto.scryptSync(ENCRYPTION_KEY, "salt", 32);
-}
-
-export function encryptCredential(text: string): string {
-  const iv = crypto.randomBytes(16);
-  const key = getEncryptionKey();
-  const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
-  let encrypted = cipher.update(text, "utf8", "hex");
-  encrypted += cipher.final("hex");
-  const authTag = cipher.getAuthTag();
-  return `${iv.toString("hex")}:${authTag.toString("hex")}:${encrypted}`;
-}
-
-export function decryptCredential(encryptedText: string): string {
-  try {
-    const [ivHex, authTagHex, encrypted] = encryptedText.split(":");
-    if (!ivHex || !authTagHex || !encrypted) {
-      return encryptedText;
-    }
-    const iv = Buffer.from(ivHex, "hex");
-    const authTag = Buffer.from(authTagHex, "hex");
-    const key = getEncryptionKey();
-    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, { authTagLength: 16 });
-    decipher.setAuthTag(authTag);
-    let decrypted = decipher.update(encrypted, "hex", "utf8");
-    decrypted += decipher.final("utf8");
-    return decrypted;
-  } catch {
-    return encryptedText;
-  }
-}
-
-export function isEncrypted(text: string): boolean {
-  const parts = text.split(":");
-  return parts.length === 3 && parts[0].length === 32;
-}
-
 export async function getUserTwilioClient(userId: string): Promise<ReturnType<typeof twilio> | null> {
-  const user = await storage.getUser(userId);
+  const user = await readTwilioProvider(userId);
   if (!user || !user.twilioAccountSid || !user.twilioAuthToken || !user.twilioConnected) {
     return null;
   }
@@ -73,7 +48,7 @@ export async function getUserTwilioClient(userId: string): Promise<ReturnType<ty
 }
 
 export async function getUserTwilioNumber(userId: string): Promise<string | null> {
-  const user = await storage.getUser(userId);
+  const user = await readTwilioProvider(userId);
   if (!user || !user.twilioWhatsappNumber || !user.twilioConnected) {
     return null;
   }
@@ -88,7 +63,7 @@ export async function verifyUserTwilioConnection(userId: string): Promise<boolea
     await client.api.accounts.list({ limit: 1 });
     return true;
   } catch (error) {
-    console.error("User Twilio verification failed:", error);
+    console.error("Twilio verification failed");
     return false;
   }
 }
@@ -109,12 +84,12 @@ export async function sendUserWhatsAppMessage(
   }
 
   const result = await withGlobalDncPhoneBoundary(userId, toPhone, () => client.messages.create({
+    statusCallback: getAppOrigin() + "/api/webhook/twilio/status",
     from: `whatsapp:${actualFrom}`,
     to: `whatsapp:${toPhone}`,
     body: message,
   }));
 
-  console.log(`[TwilioSend] Sent from ${actualFrom} to ${toPhone}, sid: ${result.sid}`);
   return { sid: result.sid, status: result.status };
 
  });
@@ -137,6 +112,7 @@ export async function sendUserWhatsAppMedia(
   }
 
   const messageOptions: any = {
+    statusCallback: getAppOrigin() + "/api/webhook/twilio/status",
     from: `whatsapp:${actualFrom}`,
     to: `whatsapp:${toPhone}`,
     mediaUrl: [mediaUrl],
@@ -161,20 +137,21 @@ export interface TwilioCredentials {
 
 export async function validateTwilioCredentials(credentials: TwilioCredentials): Promise<{ valid: boolean; error?: string }> {
   try {
-    const client = twilio(credentials.accountSid, credentials.authToken);
-    await client.api.accounts.list({ limit: 1 });
-
-    const phoneNumber = credentials.whatsappNumber.replace(/[^\d+]/g, "");
-    if (!phoneNumber.startsWith("+")) {
-      return { valid: false, error: "Phone number must start with + and include country code" };
+    const phone = credentials.whatsappNumber.replace(/[^\d+]/g, "");
+    if (!/^\+[1-9]\d{6,14}$/.test(phone) || !/^AC[0-9a-f]{32}$/i.test(credentials.accountSid)) {
+      return {valid:false, error:"Check the Account SID and international number."};
     }
-
+    const client = twilio(credentials.accountSid, credentials.authToken, {timeout:8000});
+    const senders = await client.messaging.v2.channelsSenders.list({channel:"whatsapp"});
+    if (!senders.some(s => s.senderId === "whatsapp:" + phone && s.status === "ONLINE")) {
+      return {valid:false, error:"Select an online WhatsApp sender owned by this Twilio account."};
+    }
     return { valid: true };
   } catch (error: any) {
     if (error.code === 20003) {
       return { valid: false, error: "Invalid Account SID or Auth Token" };
     }
-    return { valid: false, error: error.message || "Failed to validate credentials" };
+    return { valid: false, error: "Could not verify the WhatsApp sender. Check account permissions." };
   }
 }
 
@@ -221,22 +198,27 @@ export async function connectUserTwilio(
 
   const encryptedAuthToken = encryptCredential(credentials.authToken);
 
-  // Normalise phone number: strip everything except digits and leading '+'
-  let phoneNumber = credentials.whatsappNumber.replace(/[^\d+]/g, "");
-  // Enforce '+' prefix so findUserByTwilioCredentials can match the webhook "To" field
-  if (!phoneNumber.startsWith("+")) {
-    phoneNumber = `+${phoneNumber}`;
-    console.warn(`[connectUserTwilio] Phone number missing '+' prefix — auto-corrected to: ${phoneNumber}`);
-  }
-
-  console.log(`[connectUserTwilio] Saving Twilio credentials — userId: ${userId}, number: ${phoneNumber}`);
-
-  await storage.updateUser(userId, {
-    twilioAccountSid: credentials.accountSid,
-    twilioAuthToken: encryptedAuthToken,
-    twilioWhatsappNumber: phoneNumber,
-    twilioConnected: true,
+  const phoneNumber = credentials.whatsappNumber.replace(/[^\d+]/g, "");
+  const linked = await db.transaction(async tx => {
+    // Same lock order and namespace as dedicated SMS setup.
+    for (const key of ["owner:"+userId, "sender:"+phoneNumber]) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sms'),hashtext(${key}))`);
+    }
+    const [other] = await tx.select({id:users.id}).from(users).where(and(
+      eq(users.twilioConnected,true),eq(users.twilioWhatsappNumber,phoneNumber),sql`${users.id}<>${userId}`));
+    const [secondary] = await tx.select({id:registeredPhones.id}).from(registeredPhones).where(and(
+      eq(registeredPhones.phoneNumber,phoneNumber),sql`${registeredPhones.userId}<>${userId}`));
+    const [sms] = await tx.select({id:channelSettings.id}).from(channelSettings).where(and(
+      eq(channelSettings.channel,"sms"),eq(channelSettings.isConnected,true),
+      sql`${channelSettings.userId}<>${userId} AND ${channelSettings.config}->>'sender'=${phoneNumber}`));
+    if (other || secondary || sms) return false;
+    const [updated] = await tx.update(users).set({
+      twilioAccountSid: credentials.accountSid, twilioAuthToken: encryptedAuthToken,
+      twilioWhatsappNumber: phoneNumber, twilioConnected: true,
+    }).where(eq(users.id,userId)).returning({id:users.id});
+    return Boolean(updated);
   });
+  if (!linked) return {success:false,error:"Check the sender's workspace ownership."};
 
   // Try to auto-configure webhooks
   let webhooksConfigured = false;
@@ -246,7 +228,7 @@ export async function connectUserTwilio(
       const result = await configureWebhooks(client, phoneNumber, webhookBaseUrl);
       webhooksConfigured = result.configured;
     } catch (e) {
-      console.log('Failed to auto-configure webhooks:', e);
+      console.warn('Configure WhatsApp webhooks manually in Twilio.');
     }
   }
 
@@ -254,7 +236,7 @@ export async function connectUserTwilio(
 }
 
 export async function disconnectUserTwilio(userId: string): Promise<void> {
-  const user = await storage.getUser(userId);
+  const user = await readTwilioProvider(userId);
   
   console.log('[disconnectUserTwilio] Starting disconnect for user:', userId, {
     currentProvider: user?.whatsappProvider,
@@ -326,37 +308,22 @@ export function parseStatusWebhook(body: any) {
 
 export async function findUserByTwilioCredentials(
   accountSid: string,
-  twilioPhone: string
+  twilioPhone: string, sms = false
 ): Promise<{ user: User; matchedPhone: string } | undefined> {
   const normalizedPhone = twilioPhone.replace(/[^\d+]/g, "");
 
-  // 1. Check primary number in users table
-  const primaryResult = await db.select().from(users).where(
-    and(
-      eq(users.twilioAccountSid, accountSid),
-      eq(users.twilioWhatsappNumber, normalizedPhone)
-    )
-  );
-  if (primaryResult[0]) {
-    return { user: primaryResult[0], matchedPhone: normalizedPhone };
-  }
+  if (!accountSid || !normalizedPhone) return undefined;
+  const candidates = await db.select().from(users).where(and(eq(users.twilioConnected, true), eq(users.twilioAccountSid, accountSid)));
+  const secondary = await db.select().from(registeredPhones).where(eq(registeredPhones.phoneNumber, normalizedPhone));
+  const owners = candidates.filter(u => u.twilioWhatsappNumber === normalizedPhone || secondary.some(p => p.userId === u.id));
+  if(sms)return (await import("./smsRouting")).smsRoute(accountSid,normalizedPhone,owners);
+  return owners.length === 1 ? {user: owners[0], matchedPhone: normalizedPhone} : undefined;
+}
 
-  // 2. Check registeredPhones table (secondary numbers)
-  const phoneRow = await db.select().from(registeredPhones)
-    .where(eq(registeredPhones.phoneNumber, normalizedPhone));
-  if (!phoneRow[0]) return undefined;
-
-  // Verify the accountSid belongs to the user who owns this registered phone
-  const userRow = await db.select().from(users).where(
-    and(
-      eq(users.id, phoneRow[0].userId),
-      eq(users.twilioAccountSid, accountSid)
-    )
-  );
-  if (!userRow[0]) return undefined;
-
-  console.log(`[TwilioRouter] Matched secondary number ${normalizedPhone} → userId: ${userRow[0].id}`);
-  return { user: userRow[0], matchedPhone: normalizedPhone };
+export function authenticatedTwilio(req: import("express").Request, user: User) {
+  if (!user.twilioAuthToken || !user.twilioConnected || !req.body.MessageSid || req.body.AccountSid !== user.twilioAccountSid) return false;
+  const token = decryptCredential(user.twilioAuthToken);
+  return validTwilioForm(getAppOrigin(), req.originalUrl, req.body, req.get("x-twilio-signature") || "", token);
 }
 
 /**

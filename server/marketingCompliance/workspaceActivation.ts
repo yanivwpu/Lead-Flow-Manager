@@ -1,3 +1,4 @@
+import { hasGmailSendPermission } from "@shared/emailChannel";
 import { productionWorkspaceMarketingConfigured, readPlatformMarketingRelease, workspaceMarketingConfigured } from "./platformRelease";
 import { MARKETING_COMPLIANCE_VERSION, PLATFORM_MARKETING_PAUSED, type MarketingAdminAudit, type MarketingAdminWorkspace, type WorkspaceMarketingState } from "@shared/marketingEligibility";
 import { sql } from "drizzle-orm";
@@ -41,10 +42,9 @@ async function verifiedSender(executor: MarketingBoundaryExecutor, workspace: st
       AND p.verified_by=${workspace} AND p.verified_at IS NOT NULL FOR SHARE OF m,p
   `);
   const row = rows[0];
-  const scopes = String(row?.scopes ?? "").split(/[\s,]+/);
   if (!row || row.provider !== "gmail" || !row.provider_account_id || !row.email_address ||
       !["connected", "syncing"].includes(String(row.sync_status)) ||
-      !scopes.includes("https://www.googleapis.com/auth/gmail.send") ||
+      !hasGmailSendPermission(typeof row.scopes === "string" ? row.scopes : null) ||
       !String(row.brand || "").trim() || !String(row.postal_address || "").trim()) {
     throw new MarketingActivationError("sender", "Connect and verify a primary Gmail sender with send permission and a physical mailing address.");
   }

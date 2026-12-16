@@ -527,7 +527,8 @@ class SubscriptionService {
   async trackConversationWindow(userId: string, _chatId: string | number, _whatsappPhone: string): Promise<void> {
   }
 
-  async incrementConversationUsage(userId: string): Promise<void> {
+  async incrementConversationUsage(userId: string, channel?: string): Promise<void> {
+    if (channel === "webchat") return;
     // Apply period reset first so trial-only Free accounts cannot stay locked.
     await this.getUserLimits(userId);
     // Atomic increment — never read-modify-write (avoids lost updates and double-set races).

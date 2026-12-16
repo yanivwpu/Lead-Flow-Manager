@@ -1051,7 +1051,7 @@ export function BusinessKnowledgeSteps({
               type="button"
               className="h-9 bg-gradient-to-r from-violet-600 to-purple-600 text-white hover:from-violet-500 hover:to-purple-500"
               disabled={sources.length === 0 || scanRunning || scanMutation.isPending}
-              onClick={() => scanMutation.mutate()}
+              onClick={() => scanMutation.mutate({})}
               data-testid="button-analyze-knowledge"
             >
               {scanRunning || scanMutation.isPending ? (

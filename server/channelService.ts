@@ -1,3 +1,4 @@
+import { smsStopped } from "@shared/smsSender";
 import { applyWhatsAppMessageMutation } from "./whatsappMessageMutation";
 import { logWhatsAppRevocation } from "./whatsappRevocationDiagnostics";
 import { RGE_TEMPLATE_ID } from "@shared/rgePaths";
@@ -37,7 +38,7 @@ import {
   type PersistInboundMediaAuth,
 } from "./mediaStorageService";
 import { sanitizeCalendlyBookingLinks } from "@shared/calendlyBookingMessage";
-import { decryptCredential, isEncrypted } from "./userTwilio";
+import { decryptCredential, isEncrypted, readTwilioProvider } from "./userTwilio";
 import {
   coerceReplyWindowErrorToUserMessage,
   errorLooksLikeReplyWindowOrTemplateBlock,
@@ -669,7 +670,7 @@ class ChannelService {
         channel: targetChannel,
         status: 'open',
       });
-      await subscriptionService.incrementConversationUsage(userId);
+      await subscriptionService.incrementConversationUsage(userId, targetChannel);
     }
 
     if (!insideCoordinatedSend()) {
@@ -903,7 +904,7 @@ class ChannelService {
       };
     }
 
-    if (pinChannelNoFallback) {
+    {
       const rawErr = sendResult.error || "";
       const displayErr =
         targetChannel === "webchat"
@@ -934,100 +935,6 @@ class ChannelService {
       };
     }
 
-    const fallbackChannels = await this.getFallbackChannels(userId);
-    for (const fallbackChannel of fallbackChannels) {
-      if (fallbackChannel === targetChannel) continue;
-      if (!this.contactHasIdentifiersForChannel(contact, fallbackChannel)) continue;
-
-      let fallbackConv = await storage.getConversationByContactAndChannel(contactId, fallbackChannel);
-      if (!fallbackConv) {
-        fallbackConv = await storage.createConversation({
-          userId,
-          contactId,
-          channel: fallbackChannel,
-          status: 'open',
-        });
-        await subscriptionService.incrementConversationUsage(userId);
-      }
-
-      const fallbackResult = await this.dispatchMessage(userId, fallbackChannel, {
-        contactId,
-        conversationId: fallbackConv.id,
-        content,
-        contentType,
-        mediaUrl,
-        mediaFilename,
-      });
-
-      if (fallbackResult.success) {
-        console.log(
-          `[sendMessage] success contactId=${contactId} finalChannel=${fallbackChannel} messageId=${message.id} (fallback from ${targetChannel})`
-        );
-        await storage.updateMessage(message.id, {
-          status: 'sent',
-          externalMessageId: fallbackResult.externalMessageId,
-          sentAt: new Date(),
-          sentViaFallback: true,
-          fallbackChannel: fallbackChannel,
-        });
-
-        await storage.updateConversation(fallbackConv.id, {
-          lastMessageAt: new Date(),
-          lastMessagePreview: content.substring(0, 100),
-          lastMessageDirection: 'outbound',
-        });
-
-        await this.logActivity(userId, contactId, fallbackConv.id, 'channel_switch', {
-          from: targetChannel,
-          to: fallbackChannel,
-          reason: 'delivery_fallback',
-        });
-
-        await this.resolveHandoffIfActive(userId, contactId, fallbackConv.id, "agent_outbound_message");
-
-        void import("./automationNoReply").then(({ scheduleNoReplyJobsAfterTeamOutbound }) =>
-          scheduleNoReplyJobsAfterTeamOutbound({
-            userId,
-            contactId,
-            conversationId: fallbackConv.id,
-            channel: fallbackChannel,
-          }).catch(() => {})
-        );
-
-        return {
-          success: true,
-          messageId: message.id,
-          channel: fallbackChannel,
-          externalMessageId: fallbackResult.externalMessageId,
-          fallbackUsed: true,
-        };
-      }
-    }
-
-    await storage.updateMessage(message.id, {
-      status: "failed",
-      errorMessage: coerceReplyWindowErrorToUserMessage(
-        targetChannel,
-        sendResult.error || "Message delivery failed"
-      ),
-      ...(sendResult.error &&
-      (isMetaReplyWindowExpiredError(sendResult.error) ||
-        errorLooksLikeReplyWindowOrTemplateBlock(sendResult.error))
-        ? { errorCode: "meta_reply_window" as const }
-        : {}),
-    });
-
-    console.warn(
-      `[sendMessage] failed contactId=${contactId} finalChannel=${targetChannel} error=${sendResult.error || "unknown"}`
-    );
-
-    return {
-      success: false,
-      messageId: message.id,
-      channel: targetChannel,
-      error: coerceReplyWindowErrorToUserMessage(targetChannel, sendResult.error || "Message delivery failed"),
-    };
-
  });
 }
 
@@ -1057,8 +964,8 @@ class ChannelService {
     }
 
     return {
-      success: true,
-      externalMessageId: `sim_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      success: false,
+      error: "This integration does not deliver messages. Choose a connected messaging channel.",
     };
   }
 
@@ -1125,13 +1032,15 @@ class ChannelService {
     } else if (p.telegramMedia?.botToken && p.telegramMedia.fileId) {
       auth = { kind: "telegram", botToken: p.telegramMedia.botToken, fileId: p.telegramMedia.fileId };
     } else if ((p.channel === "whatsapp" || p.channel === "sms") && rawMediaUrl && /twilio\.com/i.test(rawMediaUrl)) {
-      const user = await storage.getUser(p.userId);
-      if (user?.twilioAccountSid && user?.twilioAuthToken) {
-        auth = {
-          kind: "twilio-basic",
-          accountSid: user.twilioAccountSid,
-          authToken: isEncrypted(user.twilioAuthToken) ? decryptCredential(user.twilioAuthToken) : user.twilioAuthToken,
-        };
+      const url = new URL(rawMediaUrl);
+      if (url.protocol !== "https:" || !/^api(?:\.[a-z0-9-]+)*\.twilio\.com$/i.test(url.hostname)) return {};
+      const sms = p.channel === "sms" ? await storage.getChannelSetting(p.userId,"sms") : undefined;
+      const cfg = sms?.config as {accountSid?:string; authToken?:string} | undefined;
+      const user = await readTwilioProvider(p.userId);
+      const accountSid = sms?.isConnected && sms.isEnabled ? cfg?.accountSid : user?.twilioAccountSid;
+      const token = sms?.isConnected && sms.isEnabled ? cfg?.authToken : user?.twilioAuthToken;
+      if (accountSid && token && url.pathname.includes("/Accounts/" + accountSid + "/")) {
+        auth = {kind:"twilio-basic",accountSid,authToken:isEncrypted(token)?decryptCredential(token):token};
       }
     }
 
@@ -1498,7 +1407,7 @@ class ChannelService {
         errors: [{ code: "contact_missing", message: "Contact missing after inbound resolve", recoverable: false, stage: "contact" }],
       });
     }
-    const isOptOutRequest = (channel === "sms" || channel === "whatsapp") && (await import("@shared/prospectEmailSuppression")).isProspectEmailUnsubscribeSignal({ body: content });
+    const isOptOutRequest = (channel === "sms" && smsStopped(content)) || (channel === "sms" || channel === "whatsapp") && (await import("@shared/prospectEmailSuppression")).isProspectEmailUnsubscribeSignal({ body: content });
     if (isOptOutRequest) {
       const { suppressMarketingIdentity } = await import("./marketingCompliance/store");
       const { inboundStopIdentity } = await import("./marketingCompliance/policy");
@@ -1536,7 +1445,7 @@ class ChannelService {
         ...(shouldNotifyReplyWindowReopened ? { reEngagement: {} } : {}),
       });
     }
-    if (isNewConversation) await subscriptionService.incrementConversationUsage(userId);
+    if (isNewConversation) await subscriptionService.incrementConversationUsage(userId, channel);
 
     let persisted: {
       mediaUrl?: string;
@@ -2026,7 +1935,8 @@ class ChannelService {
           locale: conversationLanguage,
         });
         if (chatbotWillFire || bookingIntent) {
-          nextJourney = markJourneyStatus(nextJourney, "paused");
+          const active = readActiveJourney(nextJourney);
+          if (active) nextJourney = markJourneyStatus(active, "paused");
         }
       } else if (
         validatedPageRuleAction?.kind === "compare_plans" ||
@@ -2042,7 +1952,8 @@ class ChannelService {
           locale: conversationLanguage,
         });
         if (chatbotWillFire || bookingIntent) {
-          nextJourney = markJourneyStatus(nextJourney, "paused");
+          const active = readActiveJourney(nextJourney);
+          if (active) nextJourney = markJourneyStatus(active, "paused");
         }
       } else if (validatedPageRuleAction?.kind === "find_solution" ||
         (askJourney.trusted && askJourney.kind === "find_solution")) {
@@ -2547,7 +2458,7 @@ class ChannelService {
         channelAccountId: phoneNumberId,
         status: "open",
       });
-      await subscriptionService.incrementConversationUsage(userId);
+      await subscriptionService.incrementConversationUsage(userId, "whatsapp");
     }
 
     let persistedMedia: {

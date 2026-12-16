@@ -308,7 +308,7 @@ test("strictOrigin:false is only on public reads; POST inbound stays strict", ()
   const writes = [...webhooks.matchAll(/app\.post\("/g)];
   for (const m of writes) {
     const slice = webhooks.slice(m.index!, m.index! + 900);
-    if (slice.includes('"/api/webchat/:userId"')) {
+    if (slice.startsWith('app.post("/api/webchat/:userId"')) {
       assert.match(slice, /strictOrigin:\s*true/);
     }
   }
@@ -331,4 +331,11 @@ test("supplied href must match the tenant allowlist; WidgetFrame sends parent-pa
   const hosted = read("client/src/pages/WidgetChat.tsx");
   assert.match(hosted, /resolvePageHref=\{pageHref\}/);
   assert.match(hosted, /setPageHref\(window\.location\.href\)/);
+});
+
+test("settings reads cannot exhaust the visitor polling budget", () => {
+  const rule = findRateLimitRule("/api/webchat/tenant/settings", "GET");
+  assert.equal(rule?.id, "widget-settings");
+  assert.equal(rule?.limit, 300);
+  assert.equal(findRateLimitRule("/api/webchat/tenant/visitor/messages", "GET")?.id, "widget-poll");
 });

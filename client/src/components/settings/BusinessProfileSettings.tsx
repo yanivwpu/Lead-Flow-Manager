@@ -214,7 +214,10 @@ export function BusinessProfileSettings() {
       priorLogoUrl: prior,
       lock: logoUploadLock.current,
       onProgress: (percent) => setLogoProgress(percent),
-      uploadFn: xhrUploadBusinessProfileLogo,
+      uploadFn: (file, progress) => {
+        if (!(file instanceof Blob)) throw new TypeError("Invalid logo file");
+        return xhrUploadBusinessProfileLogo(file, progress);
+      },
     });
     if (!result.ok) {
       if (!result.skipped) setLogoError(result.error);

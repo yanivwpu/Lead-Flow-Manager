@@ -1027,10 +1027,10 @@ export async function sendDiscoverResultsToReview(
 
   // Seed outcome rows (active) for attribution / Won funnel.
   try {
-    const { ensureProspectOutcomeRow } = await import("./prospectAiOutcomeService");
+    const { ensureOutcomeRow } = await import("./prospectAiOutcomeService");
     for (const cid of uniqueContactIds) {
       const c = await storage.getContact(cid);
-      if (c) await ensureProspectOutcomeRow(workspaceUserId, c, workspaceUserId);
+      if (c) await ensureOutcomeRow(workspaceUserId, c.id, workspaceUserId);
     }
   } catch (err) {
     console.error("[ProspectAI] Failed to seed outcome rows:", err);

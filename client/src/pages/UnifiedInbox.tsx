@@ -528,7 +528,7 @@ function getReachableChannelsForContact(
   if (c.facebookId) keys.add('facebook');
   if (c.phone) keys.add('sms');
   if (c.telegramId) keys.add('telegram');
-  if (c.ghlId) keys.add('gohighlevel');
+  // CRM synchronization provides no recipient messaging address.
   if (c.email && String(c.email).includes('@')) keys.add('email');
   if (contactHasWebchatReachability(c, conversations)) keys.add('webchat');
   const order: Channel[] = ['whatsapp', 'instagram', 'facebook', 'sms', 'webchat', 'telegram', 'email', 'gohighlevel'];
@@ -568,6 +568,7 @@ export function UnifiedInbox() {
   const captureConversationTaps = isMobileDiagnosticsActive();
   const { t: inboxText, i18n } = useTranslation();
   const channelLabel = (channel: string) => {
+    if (channel === "gohighlevel") return inboxText("channelGuide.sync");
     if (channel === "webchat") return inboxText("inboxUi.websiteChat");
     if (channel === "email" || channel === "email_inbox") return inboxText("inboxUi.emailChannel");
     return CHANNEL_CONFIG[channel]?.label;

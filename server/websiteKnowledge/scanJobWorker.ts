@@ -1,3 +1,4 @@
+import { withAiCallContext } from "../aiBudget/context";
 import { runScheduledWork, runtimeDrain } from '../runtimeDrain';
 /**
  * DB-polled worker for AI Brain knowledge scan jobs.
@@ -45,7 +46,7 @@ async function tick(): Promise<void> {
       sources: job.progressTotal,
     });
     try {
-      await processScanJob(job);
+      await withAiCallContext({ workspaceId: job.userId, feature: "website_knowledge", mode: "background" }, () => processScanJob(job));
       console.info("[KnowledgeScan] job completed", { workerId, jobId: job.id });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
