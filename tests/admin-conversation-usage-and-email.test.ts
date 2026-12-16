@@ -81,7 +81,7 @@ run("B: increment only after a successful new conversation create", () => {
   const inbound = sliceBetween(channel, "let isNewConversation =", "let persisted:");
   assert.match(inbound, /agentPageForm\?\.conversationCreated \?\? false/);
   assert.match(inbound, /if \(!conversation\)[\s\S]*await storage\.createConversation[\s\S]*isNewConversation = true;[\s\S]*Existing conversation found/);
-  const charge = "if (isNewConversation) await subscriptionService.incrementConversationUsage(userId)";
+  const charge = "if (isNewConversation) await subscriptionService.incrementConversationUsage(userId, channel)";
   assert.ok(inbound.indexOf(charge) > inbound.indexOf("Existing conversation found"));
   assert.equal(inbound.match(/incrementConversationUsage/g)?.length, 1);
   const outbound = sliceBetween(channel, "let conversation = await storage.getConversationByContactAndChannel", "enforceWhatsAppCustomerServiceWindow");

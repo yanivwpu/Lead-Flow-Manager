@@ -955,6 +955,7 @@ export function Pricing({ hideMarketingHeader = false }: { hideMarketingHeader?:
           <h2 className="mb-6 text-center font-display text-2xl font-bold text-gray-900">
             {pricingContent.compareTitle}
           </h2>
+          <p className="mb-4 text-center text-sm text-gray-600">{t("pricingPage.compare.websiteChatQuotaNote")}</p>
           <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-2xl border border-gray-200 bg-white shadow-sm">
             <table className="w-full min-w-[480px] text-sm">
               <thead>

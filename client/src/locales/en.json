@@ -3388,6 +3388,7 @@
       "title": "Compare plans",
       "feature": "Feature",
       "activeConversations": "Active conversations",
+      "websiteChatQuotaNote": "Manual Website Chat is unlimited under fair-use and abuse protections. It does not count toward your subscription conversation limit. Rule-based chatbots and AI follow their plan entitlements and applicable limits.",
       "users": "Users",
       "whatsappNumbers": "WhatsApp numbers",
       "unifiedInbox": "Unified inbox",

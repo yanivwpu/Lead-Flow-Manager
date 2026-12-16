@@ -670,7 +670,7 @@ class ChannelService {
         channel: targetChannel,
         status: 'open',
       });
-      await subscriptionService.incrementConversationUsage(userId);
+      await subscriptionService.incrementConversationUsage(userId, targetChannel);
     }
 
     if (!insideCoordinatedSend()) {
@@ -1445,7 +1445,7 @@ class ChannelService {
         ...(shouldNotifyReplyWindowReopened ? { reEngagement: {} } : {}),
       });
     }
-    if (isNewConversation) await subscriptionService.incrementConversationUsage(userId);
+    if (isNewConversation) await subscriptionService.incrementConversationUsage(userId, channel);
 
     let persisted: {
       mediaUrl?: string;
@@ -2458,7 +2458,7 @@ class ChannelService {
         channelAccountId: phoneNumberId,
         status: "open",
       });
-      await subscriptionService.incrementConversationUsage(userId);
+      await subscriptionService.incrementConversationUsage(userId, "whatsapp");
     }
 
     let persistedMedia: {

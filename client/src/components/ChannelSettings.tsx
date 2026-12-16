@@ -1794,6 +1794,7 @@ export function ChannelSettings() {
             <p className="text-xs text-gray-500">
               {t("channelGuide.install")}
             </p>
+            <p className="text-xs text-gray-600">{t("pricingPage.compare.websiteChatQuotaNote")}</p>
             <Button
               className="w-full"
               onClick={() => {
