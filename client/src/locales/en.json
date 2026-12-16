@@ -1273,7 +1273,7 @@
       },
       "sending": {
         "title": "Schedule and control sending",
-        "body": "Open Sending settings for the daily limit and delay range. Check the scheduled times, then select Start Sending when authorized. Pause stops the release of new items. Resume continues eligible scheduled outreach and applies current checks."
+        "body": "Open Sending settings for the daily limit and delay range. Check the scheduled times, then select Start Sending when authorized. Pause stops the release of new items. Resume continues eligible scheduled outreach and applies current checks. Scheduled campaign sending requires a plan with paid automation."
       },
       "inbox": {
         "title": "Read and reply",
@@ -3627,7 +3627,7 @@
       "reviewQueue": "Review and remove any outstanding queue items outside the approved pilot.",
       "unsubscribeSetup": "Ask a platform administrator to configure the marketing unsubscribe service.",
       "workspaceActivation": "Review workspace marketing activation and sender eligibility.",
-      "prospectAccess": "Ask a platform administrator to verify Prospect AI access for this workspace.",
+      "prospectAccess": "Open Prospect AI and activate it for your workspace. Check that your plan includes access.",
       "unavailable": "Marketing eligibility is unavailable. Reload Settings to check again."
     },
     "connectedSender": "Connected sender",

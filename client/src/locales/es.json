@@ -1274,7 +1274,7 @@
       },
       "sending": {
         "title": "Programar y controlar el envío",
-        "body": "Abre Configuración de envío para revisar el límite diario y los intervalos. Comprueba el horario e inicia el envío cuando esté autorizado. Pausar detiene nuevos envíos. Reanudar continúa con los contactos elegibles y vuelve a aplicar los controles."
+        "body": "Abre Configuración de envío para revisar el límite diario y los intervalos. Comprueba el horario e inicia el envío cuando esté autorizado. Pausar detiene nuevos envíos. Reanudar continúa con los contactos elegibles y vuelve a aplicar los controles. El envío programado de campañas requiere un plan con automatización de pago."
       },
       "inbox": {
         "title": "Leer y responder",
@@ -3638,7 +3638,7 @@
       "reviewQueue": "Revisa y elimina de la cola los elementos pendientes que no se incluyen en el piloto aprobado.",
       "unsubscribeSetup": "Pide a un administrador de la plataforma que configure el servicio de baja de marketing.",
       "workspaceActivation": "Revisa la activación de marketing y los requisitos del remitente.",
-      "prospectAccess": "Pide a un administrador de la plataforma que verifique el acceso a Prospect AI para este espacio de trabajo.",
+      "prospectAccess": "Abre Prospect AI y actívalo para tu espacio de trabajo. Comprueba que tu plan incluya el acceso.",
       "unavailable": "No se puede consultar el estado de marketing. Vuelve a cargar Configuración para comprobarlo."
     },
     "connectedSender": "Remitente conectado",
