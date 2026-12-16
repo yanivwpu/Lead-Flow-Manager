@@ -1,4 +1,4 @@
-import { GMAIL_OAUTH_SCOPES, type NormalizedEmailAddress, type NormalizedEmailMessage } from "@shared/emailChannel";
+import { GMAIL_MODIFY_SCOPE, GMAIL_OAUTH_SCOPES, type NormalizedEmailAddress, type NormalizedEmailMessage } from "@shared/emailChannel";
 import type {
   EmailHistoryResult,
   EmailMailboxProfile,
@@ -351,7 +351,6 @@ export class GmailEmailProvider implements EmailProvider {
       scope: GMAIL_OAUTH_SCOPES.join(" "),
       access_type: "offline",
       prompt: "consent",
-      include_granted_scopes: "true",
       state: params.state,
     });
     if (params.codeChallenge) {
@@ -425,6 +424,10 @@ export class GmailEmailProvider implements EmailProvider {
       grantedScopes,
       expiresIn,
     });
+
+    if (grantedScopes !== null && !grantedScopes.split(/\s+/).includes(GMAIL_MODIFY_SCOPE)) {
+      throw new GmailOAuthDiagnosticError("insufficient_permissions", "Gmail mailbox permission was not granted");
+    }
 
     const profile = await this.getMailboxProfile(accessToken, {
       grantedScopes,

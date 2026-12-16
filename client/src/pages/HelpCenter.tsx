@@ -161,7 +161,7 @@ export function HelpCenter() {
     category: getHelpCategories(currentLang).find(category => category.id === "messaging")?.name ?? "Messaging",
     icon: Mail,
     keywords: ["Prospect AI", "Gmail", "CSV", "CRM"],
-    content: getProspectAiWorkflow(t).map(({title, body}) => `## ${title}\n${body}`).join("\n\n"),
+    content: [t("finalChannelUi.gmailScopes"), ...getProspectAiWorkflow(t).map(({title, body}) => `## ${title}\n${body}`)].join("\n\n"),
   }, ...getHelpArticles(currentLang)], [currentLang, t]);
   const visibleArticle = selectedArticle ? HELP_ARTICLES.find(article => article.id === selectedArticle.id) ?? selectedArticle : null;
   const CATEGORIES = useMemo(() => getHelpCategories(currentLang), [currentLang]);

@@ -38,6 +38,7 @@ export type GmailOAuthErrorCategory =
   | "gmail_api_disabled"
   | "gmail_no_mailbox"
   | "token_exchange_failed"
+  | "insufficient_permissions"
   | "profile_response_invalid"
   | "mailbox_persist_failed"
   | "missing_refresh_token"
@@ -211,6 +212,7 @@ export function gmailOAuthErrorUiMessage(category: GmailOAuthErrorCategory, fall
     gmail_no_mailbox:
       "This Google Account does not have an active Gmail mailbox. Connect a Gmail or Google Workspace account with Gmail enabled.",
     token_exchange_failed: "Gmail token exchange failed (token_exchange_failed)",
+    insufficient_permissions: "Reconnect Gmail and grant the requested mailbox permission.",
     profile_response_invalid: "Gmail profile response invalid (profile_response_invalid)",
     mailbox_persist_failed: "Failed to save mailbox (mailbox_persist_failed)",
     missing_refresh_token: "Google did not return a refresh token (missing_refresh_token)",

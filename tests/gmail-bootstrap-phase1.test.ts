@@ -178,8 +178,8 @@ describe("honest progress UI", () => {
       "utf8",
     );
     assert.match(ui, /importing recent conversations/i);
-    assert.match(ui, /New emails sync automatically/);
-    assert.match(ui, /Recent conversations imported/);
+    assert.match(ui, /integrationSettings\.gmailAutoSync/);
+    assert.match(ui, /integrationSettings\.recentImported/);
     assert.doesNotMatch(ui, /Syncing \$\{.*\} \/ \$\{/);
     assert.doesNotMatch(ui, /\/ \$\{emailStatus\.mailbox\.syncProgressTotal\}/);
     assert.equal(isEmailMailboxUiConnected("connected"), true);
