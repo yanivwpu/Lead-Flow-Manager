@@ -70,14 +70,15 @@ export function resolveGeoReferenceFromPhrase(
 }
 
 const SIDE_OF_ROAD_RE =
-  /\b(east|west)\s+of\s+(?:the\s+)?(.+?)(?:\s+in\s+([A-Za-z][A-Za-z\s]{1,40}))?(?:\s*[?.!,]|$)/gi;
+  /\b(east|west)\s+of\s+(?:the\s+)?(.{1,128}?)(?:\s+in\s+([A-Za-z][A-Za-z\s]{1,40}))?(?:\s*[?.!,]|$)/gi;
 
 /** Extract structured geo constraints from buyer message text. */
 export function parseGeoConstraintsFromText(text: string): BuyerGeoConstraint[] {
   const out: BuyerGeoConstraint[] = [];
   const seen = new Set<string>();
 
-  for (const m of text.matchAll(SIDE_OF_ROAD_RE)) {
+  const normalized = text.replace(/[^\S\r\n]+/g, " ");
+  for (const m of normalized.matchAll(SIDE_OF_ROAD_RE)) {
     const sideRaw = m[1]?.toLowerCase();
     const roadPhrase = m[2]?.trim();
     let cityContext = m[3]?.trim();

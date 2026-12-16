@@ -89,7 +89,7 @@ function isSaleReplacementSearchMessage(
   const hasShowStyle = /\b(show\s+me|looking\s+for|find\s+me)\b/i.test(lower);
   const hasSaleBudget =
     hasSaleBudgetInPatch(patch) ||
-    /(?:\$|\bup\s+to\s+)\s*[\d,.]{1,15}\s*(?:mil|million|k)\b/i.test(lower);
+    /(?:\$|\bup\s+to\s+)\s*(?:[\d,.]{1,15}\s*(?:mil|million)|[\d,.]{3,15}\s*k)\b/i.test(lower);
   const hasType =
     (patch.propertyTypes?.value?.length ?? 0) > 0 ||
     hasExplicitPropertyTypeConstraint(text) ||

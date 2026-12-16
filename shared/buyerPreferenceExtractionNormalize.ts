@@ -142,11 +142,9 @@ function extractPropertyTypesFromText(lower: string): Array<"condo" | "house" | 
 }
 
 function trimAreaLabel(area: string): string {
-  return area
-    .replace(/\s+(with|and|between|under|up to|around|from|max|at least|at east|who|that|which|for|near)\b.*$/i, "")
-    .replace(/\s+(between|under|up to|around|from|max)\b.*$/i, "")
-    .replace(/\s+\$\s*.*$/i, "")
-    .trim();
+  const label = area.trim().replace(/[^\S\r\n]+/g, " ");
+  const boundary = label.search(/ (?:with|and|between|under|up to|around|from|max|at least|at east|who|that|which|for|near)\b| \$/i);
+  return (boundary === -1 ? label : label.slice(0, boundary)).trim();
 }
 
 /** Known South Florida cities → canonical display labels. */
@@ -196,7 +194,7 @@ function extractAreasFromText(text: string, lower: string): string[] {
   }
 
   const geoM = text.match(
-    /\b((?:east|west|north|south)\s+of\s+(?:the\s+)?[^.?]+?(?:\s+in\s+[A-Za-z][A-Za-z\s-]+)?)/i,
+    /\b((?:east|west|north|south)\s+of\s+(?:the\s+)?[^.?]{1,128}?(?:\s+in\s+[A-Za-z][A-Za-z\s-]{0,80})?)/i,
   );
   if (geoM?.[1]) {
     const geo = trimAreaLabel(geoM[1]);
@@ -748,7 +746,7 @@ export function heuristicPatchFromTranscript(
     return Math.round(n);
   };
 
-  const normalizedForBudget = text.replace(/,/g, "");
+  const normalizedForBudget = text.replace(/,/g, "").replace(/\s+/g, " ");
   const betweenRangeM = normalizedForBudget.match(
     /\bbetween\s+\$?\s*([\d.]+)\s*(k|m|million|mil)?\s*(?:and\s+|[-–]|to\s+)\$?\s*([\d.]+)\s*(k|m|million|mil)?(?:\s+dollars?)?/i,
   );
