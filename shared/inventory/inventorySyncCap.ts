@@ -40,7 +40,7 @@ export function withInventorySyncPaused(
   config: Record<string, unknown>,
   paused: boolean,
 ): Record<string, unknown> {
-  const next = { ...config, syncPaused: paused };
+  const next: Record<string, unknown> = { ...config, syncPaused: paused };
   if (!paused) delete next.syncPaused;
   return next;
 }
@@ -101,8 +101,10 @@ export function inventorySyncedListingCount(stats: {
   return stats.listingCount ?? 0;
 }
 
-export function readListingsScanned(stats: Record<string, unknown> | null | undefined): number {
-  const raw = stats?.listingsFetched ?? stats?.listingsScanned;
+export function readListingsScanned(stats: unknown): number {
+  if (!stats || typeof stats !== "object") return 0;
+  const raw = ("listingsFetched" in stats ? stats.listingsFetched : null) ??
+    ("listingsScanned" in stats ? stats.listingsScanned : null);
   return typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
 }
 

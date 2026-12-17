@@ -15,6 +15,8 @@ import { postPurchasePreparationEnabled } from '../server/ecommerce/postPurchase
 import { postPurchaseDeliveryEnabled } from '../server/ecommerce/postPurchaseDeliveryGate';
 import { CONSENT_PURPOSES, WHATSAPP_CONSENT_PHRASES } from '../shared/shopifyConsentEnrollment';
 
+import { classifyRecoveryConsentInbound } from '../server/ecommerce/checkoutRecoveryInboundConsentGate';
+import { classifyPostPurchaseConsent } from '../server/ecommerce/postPurchaseConsent';
 const account = '10000000-0000-4000-8000-000000000001', other = '20000000-0000-4000-8000-000000000002';
 const shop = 'whachatcrm-live-test.myshopify.com', clock = Math.floor(Date.now()/1000)*1000, secret = 'fixture-only-key'.repeat(3);
 const current = { accountId: account, shop, installationId: 'install', wabaId: '111111', phoneId: '111112', installedAt: clock-86400000 };
@@ -44,6 +46,17 @@ test('capture pilot is default OFF and exact host/account/shop/installation/WABA
   assert.equal(postPurchasePreparationEnabled(env, account), false);
   assert.equal(postPurchaseDeliveryEnabled(env, account), false);
   assert.equal(readProductionRecoveryScope(env), null);
+});
+
+test('only verified revocation can arrive outside the affirmative window', () => {
+  for(const classify of [classifyRecoveryConsentInbound,classifyPostPurchaseConsent]){
+    const old=clock-3600000;
+    assert.equal(classify(candidate('STOP',old),clock)?.action,'revoke');
+    assert.equal(classify(candidate('STOP',old,{signatureValid:false}),clock),null);
+    assert.equal(classify(candidate('STOP',clock+121000),clock),null);
+    for(const phrase of Object.values(WHATSAPP_CONSENT_PHRASES))
+      assert.equal(classify(candidate(phrase,old),clock),null);
+  }
 });
 
 test('real capture handlers: exact signed purpose only, verified Shopify identity, STOP after pause, no preparation or outbound work', async t => {
@@ -79,7 +92,7 @@ test('real capture handlers: exact signed purpose only, verified Shopify identit
       CREATE TABLE message_templates(id varchar PRIMARY KEY);`);
     for (const migration of ['20261019_ecommerce_growth_event_inbox.sql', '20261020_ecommerce_abandoned_checkout_observations.sql',
       '20261020_ecommerce_checkout_recovery_intents.sql', '20261020_ecommerce_whatsapp_recovery_delivery.sql',
-      '20261020_ecommerce_recovery_signed_inbound_consent.sql', '20261030_ecommerce_post_purchase_intents.sql'])
+      '20261020_ecommerce_recovery_signed_inbound_consent.sql','20261216_recovery_stop_watermarks.sql', '20261030_ecommerce_post_purchase_intents.sql'])
       await pg.exec(await readFile('migrations/'+migration,'utf8'));
     await t.test('all exact purpose phrases produce isolated evidence; views/clicks/generic YES cannot grant', async () => {
       await reset();
@@ -122,6 +135,24 @@ test('real capture handlers: exact signed purpose only, verified Shopify identit
         assert.equal(await capture(purpose), 'ignored');
       }
     });
+    await t.test('STOP before first grant fences delayed and same-second opt-ins without requiring a contact', async () => {
+      for (const purpose of ['orderConfirmation','checkoutRecovery'] as const) {
+        await reset();
+        const stop = candidate('STOP',clock+1000);
+        await capture(purpose,stop,null);
+        await capture(purpose,stop,null);
+        assert.equal(await capture(purpose),'ignored');
+        const optIn = (at:number) => candidate(WHATSAPP_CONSENT_PHRASES[purpose],at,{messageId:'wamid.new_opt_in_'+at});
+        assert.equal(await capture(purpose,optIn(clock+1000)),'ignored');
+        assert.equal(await capture(purpose,optIn(clock+2000)),'granted');
+        await capture(purpose,stop,null);
+        const table = purpose === 'checkoutRecovery' ? 'ecommerce_whatsapp_recovery_consents' : 'ecommerce_post_purchase_consents';
+        assert.equal((await execute(sql`SELECT count(*)::int n FROM ${sql.identifier(table)} WHERE revoked_at IS NULL`)).rows[0].n,1);
+        await capture(purpose,candidate('STOP',clock+2000),null);
+        assert.equal(await capture(purpose,optIn(clock+2000)),'ignored');
+        assert.equal((await execute(sql`SELECT count(*)::int n FROM ${sql.identifier(table)} WHERE revoked_at IS NULL`)).rows[0].n,0);
+      }
+    });
     await t.test('late signed STOP revokes after pilot approval removed; older YES cannot undo STOP', async () => {
       await reset();
       for (const purpose of ['orderConfirmation','checkoutRecovery'] as const) assert.equal(await capture(purpose), 'granted');
@@ -157,8 +188,12 @@ test('real capture handlers: exact signed purpose only, verified Shopify identit
         ALTER TABLE ecommerce_post_purchase_consents SET SCHEMA capture_fixture;
         ALTER TABLE ecommerce_whatsapp_recovery_consents SET SCHEMA capture_fixture;
         SET search_path=capture_fixture,public;`);
-      assert.deepEqual((await execute(consentCaptureSchemaQuery)).rows[0], {post_purchase:true,recovery:true});
+      assert.deepEqual((await execute(consentCaptureSchemaQuery)).rows[0], {post_purchase:true,recovery:true,stops:true});
       for (const purpose of ['orderConfirmation','checkoutRecovery'] as const) assert.equal(await capture(purpose), 'granted');
+      await pg.exec('ALTER TABLE ecommerce_recovery_stops RENAME TO unavailable_stops');
+      assert.equal((await execute(consentCaptureSchemaQuery)).rows[0].stops,false);
+      await assert.rejects(()=>capture('checkoutRecovery'), /recovery_stop_ordering_schema_missing/);
+      assert.equal(await capture('checkoutRecovery',candidate('STOP',clock+1000),null),'revoked');
       await pg.exec('ALTER TABLE ecommerce_whatsapp_recovery_consents DROP COLUMN last_verified_wamid');
       assert.equal((await execute(consentCaptureSchemaQuery)).rows[0].recovery, false);
       await assert.rejects(()=>capture('checkoutRecovery',candidate('STOP',clock+1000)), /signed_recovery_consent_schema_missing/);

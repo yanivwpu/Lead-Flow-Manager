@@ -232,13 +232,13 @@ run("admin technical sanitizer redacts key material", () => {
 
 run("panel gates technical details + retry + no raw env for users", () => {
   assert.ok(panelSrc.includes("userFacingProspectAiReviewError"));
-  assert.ok(panelSrc.includes("Technical details"));
+  assert.ok(panelSrc.includes('t("prospectAiOutreach.technicalDetails")'));
   assert.ok(panelSrc.includes("pi-analysis-technical-details"));
   assert.ok(panelSrc.includes("isAdmin"));
-  assert.ok(panelSrc.includes("Retry Qualification"));
+  assert.ok(panelSrc.includes('t("prospectAiOutreach.retryQualification")'));
   assert.ok(panelSrc.includes('data-testid="pi-bulk-retry-ai-review"'));
   assert.ok(panelSrc.includes("resolveProspectProgressState"));
-  assert.ok(panelSrc.includes('Status (default)'));
+  assert.ok(panelSrc.includes('t("prospectAiManagement.statusDefault")'));
   // Detail banner must not interpolate raw intel.errorMessage for users
   assert.ok(!panelSrc.includes("{String(intel?.errorMessage || \"\").trim()"));
 });

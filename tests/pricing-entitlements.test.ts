@@ -246,7 +246,7 @@ test("Pricing page uses shared entitlements and avoids competitor names", () => 
   assert.ok(pricing.includes("section-pricing-cards"));
   assert.ok(pricing.includes("PricingBottomCta"));
   assert.ok(!pricing.includes("section-optional-addon"));
-  assert.ok(pricing.includes("md:grid-cols-2"));
+  assert.ok(pricing.includes("lg:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)_minmax(0,1fr)]"));
   assert.ok(!pricing.includes("md:grid-cols-3"));
   assert.ok(!pricing.includes("xl:grid-cols-4"));
   assert.ok(!pricing.includes("AiBrainSpotlight"));

@@ -131,7 +131,7 @@ export function firstAskQuestionFromFlow(
     if (e.source && e.target && !next.has(e.source)) next.set(e.source, e.target);
   }
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  let current = byId.get("start") || nodes[0];
+  let current: (typeof nodes)[number] | undefined = byId.get("start") || nodes[0];
   const visited = new Set<string>();
   while (current) {
     if (visited.has(current.id)) break;

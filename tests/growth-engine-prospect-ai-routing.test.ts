@@ -84,10 +84,10 @@ test("Prospect AI artwork overlay badge remains removed; intro stays full width"
   const templates = readFileSync(join(root, "client/src/pages/Templates.tsx"), "utf8");
   assert.ok(!/isProspectAi \? \(\s*<div className="pointer-events-none absolute left-3 top-3/.test(templates));
   const introStart = templates.indexOf("function GrowthEnginesTab()");
-  const introSlice = templates.slice(introStart, introStart + 2200);
+  const introSlice = templates.slice(introStart, templates.indexOf("grid w-full auto-rows-fr", introStart));
   assert.ok(introSlice.includes("w-full max-w-none"));
   assert.ok(!introSlice.includes("max-w-2xl"));
-  assert.ok(templates.includes("object-contain p-3 sm:p-3.5"));
+  assert.ok(templates.includes("<EngineIcon className=\"h-5 w-5\" aria-hidden />"));
 });
 
 test("Prospect AI plan allowance box is compact and scannable", async () => {
@@ -105,8 +105,9 @@ test("Prospect AI plan allowance box is compact and scannable", async () => {
   assert.ok(!block.lines.some((l) => /Prospect Discoveries/i.test(l)));
 
   const templates = readFileSync(join(root, "client/src/pages/Templates.tsx"), "utf8");
-  assert.ok(templates.includes("catalogQuota.rows.map"));
-  assert.ok(templates.includes('min-w-[3.75rem] font-semibold'));
+  assert.ok(templates.includes("{engine.summary}"));
+  assert.deepEqual(prospectDiscoveriesCatalogLines().lines, block.rows.map(row => row.plan + "  " + row.allowance));
+  assert.ok(templates.includes("min-h-10 text-sm leading-relaxed") && templates.includes("[overflow-wrap:anywhere]"));
 });
 
 test("Shopify card Install and View details stay inside the authenticated dashboard", () => {

@@ -1,3 +1,4 @@
+import { SmsSetup } from "./SmsSetup";
 import { Trans, useTranslation } from "react-i18next";
 import { integrationDisplay } from "@/lib/integrationDisplay";
 import { useState, useEffect } from "react";
@@ -239,6 +240,7 @@ export function ChannelSettings() {
   const [configChannel, setConfigChannel] = useState<Channel | null>(null);
   const [whatsappEmbeddedInlineError, setWhatsappEmbeddedInlineError] = useState<string | null>(null);
   const [whatsappShowPostConnectHealth, setWhatsappShowPostConnectHealth] = useState(false);
+  const [relinkBot,setRelinkBot]=useState(false);
   const [telegramToken, setTelegramToken] = useState("");
   const [telegramStep, setTelegramStep] = useState<1 | 2 | 3>(1);
   const [telegramError, setTelegramError] = useState<string | null>(null);
@@ -249,11 +251,27 @@ export function ChannelSettings() {
   const [tiktokCopied, setTiktokCopied] = useState(false);
   const [tiktokTestLeadSent, setTiktokTestLeadSent] = useState(false);
   const [connectMetaOpen, setConnectMetaOpen] = useState(false);
+  const [smsOpen,setSmsOpen]=useState(false);
   const [connectTwilioOpen, setConnectTwilioOpen] = useState(false);
   const [connectFbIgConfig, setConnectFbIgConfig] = useState<{
     channel: 'facebook' | 'instagram';
     initialStage?: 'idle' | 'page_select';
+    attemptId?: string;
   } | null>(null);
+  useEffect(()=>{
+    const url=new URL(window.location.href);
+    const status=url.searchParams.get("igDirect");
+    if(!status)return;
+    url.searchParams.delete("igDirect");
+    window.history.replaceState(window.history.state,"",url);
+    toast({title:status === "success" ? t("igLogin.success") :
+                status === "permissions" ? t("igLogin.permissions") :
+                status === "identity" ? t("igLogin.identity") :
+                status === "conflict" ? t("igLogin.conflict") :
+                status === "professional" ? t("igLogin.professional") :
+                status === "subscription" ? t("igLogin.subscription") : t("igLogin.restart"),variant:status==="success"?"default":"destructive"});
+    void queryClient.invalidateQueries({queryKey:["/api/channels"]});
+  },[]);
   const [manageFbIgChannel, setManageFbIgChannel] = useState<'facebook' | 'instagram' | null>(null);
   const [showManageToken, setShowManageToken] = useState(false);
   const [resubscribeResult, setResubscribeResult] = useState<{ success: boolean; message: string } | null>(null);
@@ -305,7 +323,7 @@ export function ChannelSettings() {
 
     if (oauthStatus === "ready" && (oauthChannel === "facebook" || oauthChannel === "instagram")) {
       // Open the wizard in page_select stage — pages are stored in server session
-      setConnectFbIgConfig({ channel: oauthChannel, initialStage: "page_select" });
+      setConnectFbIgConfig({ channel: oauthChannel, initialStage: "page_select", attemptId: params.get("attempt") ?? undefined });
     } else if (oauthStatus === "denied") {
       toast({
         title: t("integrationSettings.permissionDenied"),
@@ -349,7 +367,9 @@ export function ChannelSettings() {
     } else {
       toast({
         title: t("integrationSettings.gmailFailed"),
-        description: t("integrationSettings.tryAgain"),
+        description: oauthReturn.errorCategory === "insufficient_permissions"
+          ? t("integrationSettings.gmailPermissionRequired")
+          : t("integrationSettings.tryAgain"),
         variant: "destructive",
       });
     }
@@ -461,6 +481,12 @@ export function ChannelSettings() {
     enabled: !!user?.id && sessionAligned,
   });
 
+  const checks = useQuery<Array<{channel:string;state:string}>>({
+    queryKey: withUserQueryScope(["/api/channel-health"], user?.id),
+    enabled: !!user?.id && sessionAligned,
+    staleTime: 60000,
+    retry: false,
+  });
   const { data: tiktokLeadIngress, isLoading: tiktokLeadUrlLoading, isError: tiktokLeadUrlError } = useQuery<{ webhookUrl: string }>({
     queryKey: withUserQueryScope(["/api/integrations/tiktok/lead-url"], user?.id),
     enabled: configChannel === "tiktok" && !!user?.id,
@@ -696,7 +722,7 @@ export function ChannelSettings() {
     }
 
     if (channel === 'sms') {
-      return meStatus?.twilioConnected ? 'connected' : 'disconnected';
+      return setting?.isConnected && (setting.config as any)?.sender ? 'connected' : 'disconnected';
     }
 
     // For Facebook/Instagram: credentials may be saved (integration exists) but
@@ -725,17 +751,21 @@ export function ChannelSettings() {
       return data as { username: string; firstName: string; botLink: string };
     },
     onSuccess: (data) => {
+      setRelinkBot(false);setTelegramToken("");
       setTelegramConnectResult({ username: data.username, botLink: data.botLink });
       setTelegramError(null);
       queryClient.invalidateQueries({ queryKey: ["/api/channels"] });
       toast({ title: t("integrationSettings.telegramConnectedAs", { name: data.username }) });
     },
-    onError: () => {
-      setTelegramError(t("integrationSettings.connectionFailed"));
+    onError: (err:Error) => {
+      setTelegramError(err.message === "invalid_bot" ? t("providerSetup.invalid_bot") :
+                err.message === "bot_conflict" ? t("providerSetup.bot_conflict") :
+                err.message === "webhook_conflict" ? t("providerSetup.webhook_conflict") : t("providerSetup.unavailable"));
     },
   });
 
   const resetTelegramDialog = () => {
+    setRelinkBot(false);
     setTelegramStep(1);
     setTelegramToken("");
     setTelegramError(null);
@@ -754,10 +784,10 @@ export function ChannelSettings() {
     onSuccess: () => {
       setTiktokTestLeadSent(true);
       queryClient.invalidateQueries({ queryKey: ["/api/channels"] });
-      toast({ title: "Test lead sent!", description: "Check your inbox — a new TikTok lead just arrived." });
+      toast({title:t("providerSetup.sample")});
     },
     onError: (err: Error) => {
-      toast({ title: "Couldn't send test lead", description: err.message, variant: "destructive" });
+      toast({ title: t("channelGuide.failed"), variant: "destructive" });
     },
   });
 
@@ -1008,11 +1038,11 @@ export function ChannelSettings() {
         if (channel === "instagram" && metaWebhookConfig?.instagram?.duplicateWorkspaceConnection) {
           return {
             pill: "needs_attention",
-            pillLabel: "Account conflict",
+            pillLabel: t("connectionState.account_conflict"),
             subline: savedPage ? t("integrationSettings.accountDisplay", { name: savedPage }) : config.description,
-            warning: "This Instagram account is also connected to another workspace. Messages may appear in the wrong Inbox. Disconnect the duplicate connection in the workspace you no longer want to use; existing conversations will not be moved.",
+            warning: t("channelGuide.conflict"),
             action: "manage",
-            actionLabel: "Manage",
+            actionLabel: t("channelGuide.manage"),
             onAction: () => handleFbIgSettingsClick(channel),
             cardClass: baseAmber,
             showReceiveToggle: false,
@@ -1057,13 +1087,13 @@ export function ChannelSettings() {
     }
 
     if (channel === "sms") {
-      if (meStatus?.twilioConnected) {
+      if (getChannelStatus("sms")==="connected") {
         return {
           pill: "connected",
-          subline: "SMS via your Twilio account",
+          subline: t("smsSetup.help"),
           action: "manage",
           actionLabel: "Manage",
-          onAction: () => setConnectTwilioOpen(true),
+          onAction: () => setSmsOpen(true),
           cardClass: baseOk,
           showReceiveToggle: false,
         };
@@ -1072,8 +1102,8 @@ export function ChannelSettings() {
         pill: "not_connected",
         subline: config.description,
         action: "setup",
-        actionLabel: "Set up Twilio",
-        onAction: () => setConnectTwilioOpen(true),
+        actionLabel: t("integrationSettings.connect"),
+        onAction: () => setSmsOpen(true),
         cardClass: baseNeutral,
         showReceiveToggle: false,
       };
@@ -1211,6 +1241,7 @@ export function ChannelSettings() {
         <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-bold text-gray-900">{t("integrationSettings.channels")}</h2>
           <p className="text-xs sm:text-sm text-gray-500">{t("integrationSettings.channelsHelp")}</p>
+          <Button type="button" variant="outline" size="sm" disabled={checks.isFetching} onClick={()=>void checks.refetch()}>{t("connectionState.check")}</Button>
         </div>
       </div>
 
@@ -1219,6 +1250,19 @@ export function ChannelSettings() {
           .map((channel) => {
             const config = CHANNEL_CONFIG[channel];
             const row = resolveUnifiedChannelRow(channel);
+            // A malformed health response cannot establish a working connection.
+            const state = Array.isArray(checks.data)
+              ? checks.data.find(c => c?.channel === channel)?.state
+              : undefined;
+            if (channel !== "webchat" && row.pill === "connected" && state !== "connected") {
+              row.pill = checks.isFetching ? "loading" : "needs_attention";
+              row.pillLabel = state === "disconnected" ? t("connectionState.disconnected") :
+                state === "authorization_pending" ? t("connectionState.authorization_pending") :
+                state === "setup_incomplete" ? t("connectionState.setup_incomplete") :
+                state === "needs_attention" ? t("connectionState.needs_attention") :
+                state === "account_conflict" ? t("connectionState.account_conflict") :
+                state === "provider_restricted" ? t("connectionState.provider_restricted") : t("connectionState.temporarily_unavailable");
+            }
 
             return (
               <div
@@ -1308,9 +1352,10 @@ export function ChannelSettings() {
           onOpenChange={(v) => { if (!v) setConnectFbIgConfig(null); }}
           channel={connectFbIgConfig.channel}
           initialStage={connectFbIgConfig.initialStage}
+          attemptId={connectFbIgConfig.attemptId}
           existingInstagramAccountId={
             connectFbIgConfig.channel === "instagram"
-              ? (metaWebhookConfig?.instagram?.pageId ?? undefined)
+              ? ((channels.find(c=>c.channel==="instagram")?.config as any)?.instagramAccountId ?? undefined)
               : undefined
           }
         />
@@ -1354,7 +1399,7 @@ export function ChannelSettings() {
               <p>{t("integrationSettings.historyHelp")}</p>
             </div>
 
-            <div className="pt-1 border-t space-y-2">
+            {!(manageFbIgChannel==="instagram"&&(channels.find(c=>c.channel==="instagram")?.config as any)?.method==="instagram_login")&&<div className="pt-1 border-t space-y-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -1379,7 +1424,7 @@ export function ChannelSettings() {
               <p className="text-[11px] text-gray-400 text-center">
                 {t("finalChannelUi.metaRefreshHelp")}
               </p>
-            </div>
+            </div>}
 
             <div className="pt-1 border-t space-y-2">
               <Button
@@ -1475,12 +1520,15 @@ export function ChannelSettings() {
       <ConnectMetaWizard open={connectMetaOpen} onOpenChange={setConnectMetaOpen} />
       <ConnectTwilioWizard open={connectTwilioOpen} onOpenChange={setConnectTwilioOpen} />
 
+      {smsOpen&&<SmsSetup current={(channels.find(c=>c.channel==="sms")?.config as any)?.sender} close={()=>{
+        setSmsOpen(false);queryClient.invalidateQueries({queryKey:["/api/channels"]});void checks.refetch();
+      }}/>}
       {/* Telegram */}
       {(() => {
         const telegramChannel = channels.find(c => c.channel === 'telegram');
         const existingUsername = (telegramChannel?.config as any)?.botUsername as string | undefined;
         const isAlreadyConnected = telegramChannel?.isConnected && existingUsername;
-        const activeResult = telegramConnectResult ?? (isAlreadyConnected ? { username: existingUsername!, botLink: `https://t.me/${existingUsername}` } : null);
+        const activeResult = relinkBot ? null : telegramConnectResult ?? (isAlreadyConnected ? { username: existingUsername!, botLink: `https://t.me/${existingUsername}` } : null);
 
         return (
           <Dialog
@@ -1529,7 +1577,7 @@ export function ChannelSettings() {
                       />
                       <p className="text-[11px] text-gray-500">
                         {t("finalChannelUi.telegramSecret")}
-                        {telegramIngress.secretConfigured ? " and is set" : ""}. Reconnect the bot to rotate it. The secret is never shown.
+                        {t("providerSetup.rotate")}
                       </p>
                     </div>
                   ) : (
@@ -1541,12 +1589,18 @@ export function ChannelSettings() {
                     variant="ghost"
                     className="w-full text-sm text-gray-500"
                     onClick={() => {
-                      resetTelegramDialog();
+                      resetTelegramDialog();setRelinkBot(true);
                     }}
                     data-testid="button-reconnect-telegram"
                   >
-                    {t("finalChannelUi.telegramDifferent")}
+                    {t("providerSetup.relink")}
                   </Button>
+                  <Button variant="outline" onClick={async()=>{
+                    const r=await fetch("/api/integrations/telegram/disconnect",{method:"POST"});
+                    if(!r.ok){toast({title:t("integrationSettings.disconnectFailed"),variant:"destructive"});return}
+                    queryClient.invalidateQueries({queryKey:["/api/channels"]});
+                    resetTelegramDialog();setConfigChannel(null);
+                  }}>{t("integrationSettings.disconnect")}</Button>
                 </div>
               ) : (
                 <div className="mt-2">
@@ -1741,8 +1795,9 @@ export function ChannelSettings() {
               </Button>
             </div>
             <p className="text-xs text-gray-500">
-              {t("finalChannelUi.widgetManage")}
+              {t("channelGuide.install")}
             </p>
+            <p className="text-xs text-gray-600">{t("pricingPage.compare.websiteChatQuotaNote")}</p>
             <Button
               className="w-full"
               onClick={() => {
@@ -1776,7 +1831,7 @@ export function ChannelSettings() {
             <div className="flex gap-2">
               <Input
                 readOnly
-                value={webhookUrl}
+                dir="ltr" value={webhookUrl}
                 className="text-xs font-mono bg-gray-50"
                 data-testid="input-tiktok-webhook-url"
               />
@@ -1809,7 +1864,7 @@ export function ChannelSettings() {
             ) : (
               <FlaskConical className="h-3.5 w-3.5" />
             )}
-            {tiktokTestLeadSent ? "Test lead sent!" : "Send Test Lead"}
+            {tiktokTestLeadSent ? t("channelGuide.sent") : t("channelGuide.sample")}
           </Button>
         );
 
@@ -1834,7 +1889,7 @@ export function ChannelSettings() {
                   <div className="flex items-center gap-3 p-3 rounded-lg bg-green-50 border border-green-200">
                     <CheckCircle2 className="h-5 w-5 text-green-600 shrink-0" />
                     <div>
-                      <p className="text-sm font-medium text-green-800">{t("finalChannelUi.tiktokActive")}</p>
+                      <p className="text-sm font-medium text-green-800">{t("channelGuide.intake")}</p>
                       <p className="text-xs text-green-700">{t("finalChannelUi.tiktokLeadHelp")}</p>
                     </div>
                   </div>
@@ -1844,7 +1899,8 @@ export function ChannelSettings() {
                     <button
                       className="text-xs text-gray-400 hover:text-gray-600 underline"
                       onClick={() => {
-                        updateChannelMutation.mutate({ channel: 'tiktok', data: { isConnected: false, isEnabled: false } });
+                        if(!window.confirm(t("providerSetup.rotateLead")))return;
+                        updateChannelMutation.mutate({ channel: 'tiktok', data: { isConnected: false, isEnabled: false } },{onSuccess:()=>queryClient.invalidateQueries({queryKey:["/api/integrations/tiktok/lead-url"]})});
                         setTiktokMode('select');
                       }}
                       data-testid="button-tiktok-reconfigure"
@@ -2016,7 +2072,7 @@ export function ChannelSettings() {
                     ? "connected"
                     : emailStatus.mailbox.syncStatus.replace(/_/g, " ")}
                   {emailStatus.mailbox.lastSyncAt
-                    ? ` · Last sync ${new Date(emailStatus.mailbox.lastSyncAt).toLocaleString()}`
+                    ? ` · ${t("gmailRecovery.last")} ${new Date(emailStatus.mailbox.lastSyncAt).toLocaleString()}`
                     : ""}
                 </p>
                 {emailStatus.mailbox.syncModeLabel ? (
@@ -2025,9 +2081,7 @@ export function ChannelSettings() {
                 {emailStatus.mailbox.bootstrapInProgress ||
                 Number(emailStatus.mailbox.syncProgressTotal) === -1 ? (
                   <p className="text-xs text-amber-800">
-                    {emailStatus.mailbox.syncProgressCurrent > 0
-                      ? `Gmail connected — importing recent conversations (${emailStatus.mailbox.syncProgressCurrent} imported)…`
-                      : "Gmail connected — importing recent conversations…"}
+                    {t("gmailRecovery.importing")}
                   </p>
                 ) : emailStatus.mailbox.syncStatus === "connected" ? (
                   <div className="space-y-0.5">
@@ -2036,7 +2090,7 @@ export function ChannelSettings() {
                         ? t("integrationSettings.recentImported")
                         : t("integrationSettings.gmailConnected")}
                     </p>
-                    <p className="text-xs text-gray-500">{t("integrationSettings.gmailAutoSync")}</p>
+                    <p className="text-xs text-gray-500">{t("integrationSettings.gmailAutoSync")} {t("providerSetup.oneMailbox")}</p>
                   </div>
                 ) : null}
                 {emailStatus.mailbox.syncError ? (
@@ -2073,7 +2127,7 @@ export function ChannelSettings() {
                       window.location.href = json.url;
                     } catch (err) {
                       toast({
-                        title: "Could not start Gmail connect",
+                        title: t("gmailRecovery.failed"),
                         description: t("integrationSettings.tryAgain"),
                         variant: "destructive",
                       });
@@ -2082,7 +2136,7 @@ export function ChannelSettings() {
                   }}
                 >
                   {emailBusy ? <Loader2 className="h-4 w-4 animate-spin me-2" /> : null}
-                  {t("integrationSettings.gmailConnect")}
+                  {emailStatus?.mailbox ? t("gmailRecovery.same") : t("integrationSettings.gmailConnect")}
                 </Button>
               ) : (
                 <>

@@ -102,7 +102,7 @@ const panelSrc = readFileSync(
 {
   // Action buttons use eligible counts
   assert.ok(panelSrc.includes("`Enrich ${selectionEligibility.canEnrich}`") || panelSrc.includes("Enrich ${selectionEligibility.canEnrich}"));
-  assert.ok(panelSrc.includes("Send ${selectionEligibility.qualified} to Campaign"));
+  assert.ok(panelSrc.includes('t("prospectAiUx.addDrafts", { count: selectionEligibility.qualified })'));
   assert.ok(panelSrc.includes("startProspectEnrichment"));
   assert.ok(panelSrc.includes("selectProspectCampaignReadyContactIds("));
   assert.ok(panelSrc.includes("previewQueueMutation.mutate(campaignReadySelectedIds)"));

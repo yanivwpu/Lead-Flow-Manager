@@ -90,7 +90,12 @@ assert(
 assert(llmPatch.priceMax?.value === 3000, "LLM override forces up-to 3000");
 assert(llmPatch.priceMin == null, "LLM override clears priceMin");
 
-const criteria = extractBuyerMatchCriteria(merged);
+const unconfirmed = extractBuyerMatchCriteria(merged);
+assert(unconfirmed.sheetsBudget?.period == null, "unstated period stays unknown");
+const criteria = extractBuyerMatchCriteria({
+  ...merged,
+  budgetPeriod: { value: "month", confidence: 1, source: "explicit", evidence: "per month", updatedAt: new Date().toISOString() },
+});
 
 const listings: MatchListingInput[] = [
   {

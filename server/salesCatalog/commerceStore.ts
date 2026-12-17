@@ -59,7 +59,7 @@ export function createCommerceStore(
       v = sql.identifier(alias);
     const fresh = allowStale
       ? sql`${healthy}`
-      : sql`${v}.verified_at > NOW() - interval '15 minutes' AND ${healthy}`;
+      : sql`${v}.verified_at <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') AND ${v}.verified_at > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - interval '15 minutes' AND ${healthy}`;
     return sql`
       ${f.minPrice ? sql`AND ${v}.price >= ${f.minPrice}::numeric` : sql``}
       ${f.maxPrice ? sql`AND ${v}.price <= ${f.maxPrice}::numeric` : sql``}
@@ -100,7 +100,7 @@ export function createCommerceStore(
             AND a.user_id=${userId} AND a.source_id=${sourceId})
             AND NOT EXISTS (SELECT 1 FROM catalog_variants a WHERE a.product_id=catalog_products.id
               AND a.user_id=${userId} AND a.source_id=${sourceId} AND NOT COALESCE((
-                a.verified_at > NOW() - interval '15 minutes' AND a.requires_components=false
+                a.verified_at <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') AND a.verified_at > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - interval '15 minutes' AND a.requires_components=false
                 AND (a.available_for_sale IS NOT NULL AND a.tracked=true AND a.inventory_policy='DENY' AND a.quantity <= 0)), false)) THEN 'out_of_stock'
           ELSE 'unavailable' END`,
         minPrice: sql<
@@ -332,7 +332,7 @@ export function createCommerceStore(
       const [row] = await database
         .select({
           published: sql<number>`count(*)::int`,
-          unverified: sql<number>`count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM catalog_variants v WHERE v.product_id=catalog_products.id AND v.user_id=${userId} AND v.source_id=${sourceId} ${variantFilters("v", { availability: "available" }, true)}) AND (NOT catalog_products.complete OR NOT EXISTS (SELECT 1 FROM catalog_variants v WHERE v.product_id=catalog_products.id AND v.user_id=${userId} AND v.source_id=${sourceId}) OR EXISTS (SELECT 1 FROM catalog_variants v WHERE v.product_id=catalog_products.id AND v.user_id=${userId} AND v.source_id=${sourceId} AND NOT COALESCE((v.verified_at>NOW()-interval '15 minutes' AND v.requires_components=false AND (v.available_for_sale IS NOT NULL AND v.tracked=true AND v.inventory_policy='DENY' AND v.quantity<=0)),false))))::int`,
+          unverified: sql<number>`count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM catalog_variants v WHERE v.product_id=catalog_products.id AND v.user_id=${userId} AND v.source_id=${sourceId} ${variantFilters("v", { availability: "available" }, true)}) AND (NOT catalog_products.complete OR NOT EXISTS (SELECT 1 FROM catalog_variants v WHERE v.product_id=catalog_products.id AND v.user_id=${userId} AND v.source_id=${sourceId}) OR EXISTS (SELECT 1 FROM catalog_variants v WHERE v.product_id=catalog_products.id AND v.user_id=${userId} AND v.source_id=${sourceId} AND NOT COALESCE((v.verified_at <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') AND v.verified_at>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')-interval '15 minutes' AND v.requires_components=false AND (v.available_for_sale IS NOT NULL AND v.tracked=true AND v.inventory_policy='DENY' AND v.quantity<=0)),false))))::int`,
         })
         .from(catalogProducts)
         .where(

@@ -78,7 +78,6 @@ test("Settings preserves profile drafts and canonical preferences across dashboa
     let savedProfile = profile;
     let profileReadFailure = false;
     let profileSaveFailure = false;
-    let initialHoursSave = false;
     await page.route("**/*", async route => {
       const req = route.request();
       const url = new URL(req.url());
@@ -87,11 +86,6 @@ test("Settings preserves profile drafts and canonical preferences across dashboa
       const path = url.pathname;
       if (path === "/api/users/auto-reply-settings") {
         if (req.method() === "GET") return route.fulfill({ json: { autoReplyEnabled: true, autoReplyMessage: "Texto original" } });
-        // Settings already saves the initial days on mount. Count any later requests normally.
-        if (!initialHoursSave && JSON.stringify(req.postDataJSON()) === JSON.stringify({ businessDays: [1, 2, 3, 4, 5] })) {
-          initialHoursSave = true;
-          return route.fulfill({ json: { ok: true } });
-        }
       }
       if (req.method() !== "GET") {
         requests.push({ path, payload: req.postDataJSON() });
@@ -106,16 +100,15 @@ test("Settings preserves profile drafts and canonical preferences across dashboa
       if (path === "/api/business-profile") return profileReadFailure
         ? route.fulfill({ status: 503, json: { error: "fixture-technical-detail" } })
         : route.fulfill({ json: savedProfile });
-      if (["/api/team", "/api/phones", "/api/channels", "/api/integrations"].includes(path)) return route.fulfill({ json: [] });
+      if (["/api/team", "/api/phones", "/api/channel-health", "/api/channels", "/api/integrations"].includes(path)) return route.fulfill({ json: [] });
       if (path === "/api/users/preferences") return route.fulfill({ json: { pushEnabled: false, emailEnabled: false } });
       return route.fulfill({ json: {} });
     });
     async function load(locale: Locale) {
       await page.goto(`${origin}/app/settings?locale=${locale}`);
-      initialHoursSave = false;
       await page.addStyleTag({ content: css });
       await Promise.all([
-        page.waitForResponse(response => response.url().endsWith("/api/users/auto-reply-settings") && response.request().method() === "PATCH"),
+        page.waitForResponse(response => response.url().endsWith("/api/users/auto-reply-settings") && response.request().method() === "GET"),
         page.addScriptTag({ content: result.outputFiles[0].text }),
       ]);
     }

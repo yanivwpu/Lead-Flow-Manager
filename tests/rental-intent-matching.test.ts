@@ -35,7 +35,12 @@ assert(profile.transactionIntent?.value === "rent", "merged profile keeps rent i
 const budget = resolveMatchingBudgetBounds(profile);
 assert(budget.priceMin === 2600 && budget.priceMax === 3400, "matching budget uses monthly rent");
 
-const criteria = extractBuyerMatchCriteria(profile);
+const unconfirmed = extractBuyerMatchCriteria(profile);
+assert(unconfirmed.sheetsBudget?.period == null, "unstated period stays unknown");
+const criteria = extractBuyerMatchCriteria({
+  ...profile,
+  budgetPeriod: { value: "month", confidence: 1, source: "explicit", evidence: "per month", updatedAt: new Date().toISOString() },
+});
 assert(criteria.transactionIntent === "rent", "criteria transactionIntent rent");
 
 const saleListing: MatchListingInput = {

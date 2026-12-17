@@ -156,7 +156,7 @@ test("plain-text sibling keeps the same destinations, CTA, and closing copy", ()
   assert.ok(text.includes("Yaniv Haramaty"));
   assert.ok(text.includes("Founder, WhachatCRM"));
   assert.ok(text.includes("Thank you for signing up for WhachatCRM."));
-  assert.ok(emailSrc.includes("text: renderWelcomeEmailText(name)"));
+  assert.ok(emailSrc.includes("text: localized?.text ?? renderWelcomeEmailText(name)"));
   assert.doesNotMatch(text, /Try Prospect AI/);
 });
 

@@ -41,7 +41,7 @@ run("public Auth screen no longer displays demo credentials and offers book-a-de
   assert.equal(auth.includes("demo@whachat.com"), false);
   assert.equal(auth.includes("password123"), false);
   assert.match(auth, /BookDemoModal/);
-  assert.match(auth, /Book a demo/);
+  assert.ok(auth.includes('t("auth.bookDemo")') && auth.includes("<BookDemoModal"));
   assert.match(auth, /navigateAfterAuth/);
 });
 
@@ -53,7 +53,7 @@ run("login no longer accepts or recreates the Demo Agent", () => {
   assert.equal(auth.includes("setupDemoSampleData"), false);
   assert.equal(auth.includes("password123"), false);
   assert.match(auth, /isRetiredCrmDemoEmail/);
-  assert.match(auth, /failureReason: 'retired_crm_demo'/);
+  assert.match(auth, /outcome: 'retired_crm_demo'/);
   assert.match(auth, /Invalid email or password/);
   assert.match(auth, /path: 'local_strategy'/);
   assert.match(auth, /storage\.createUser/);
@@ -72,9 +72,8 @@ run("signup and password reset cannot recreate the retired identity", () => {
   const forgotChunk = auth.slice(forgotAt, forgotAt + 1800);
   assert.match(forgotChunk, /isRetiredCrmDemoEmail/);
   assert.match(forgotChunk, /retired_crm_demo/);
-  const debugAt = auth.indexOf("app.post('/api/auth/reset-debug'");
-  const debugChunk = auth.slice(debugAt, debugAt + 1200);
-  assert.match(debugChunk, /isRetiredCrmDemoEmail/);
+  assert.ok(!auth.includes("app.post('/api/auth/reset-debug'"));
+  assert.match(auth, /for \(const path of \['\/api\/auth\/emergency-reset', '\/api\/auth\/reset-debug'\]\) \{\s*app\.post\(path, \(_req, res\) => res\.status\(404\)/);
 });
 
 run("ordinary login path remains bcrypt local strategy", () => {

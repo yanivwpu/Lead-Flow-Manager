@@ -138,10 +138,10 @@ test("Prospect AI import copy is CRM-neutral", () => {
   const prospect = readFileSync(join(root, "client/src/pages/ProspectAI.tsx"), "utf8");
   const wizard = readFileSync(join(root, "client/src/components/settings/GhlProspectImport.tsx"), "utf8");
   const labels = readFileSync(join(root, "shared/prospectImport.ts"), "utf8");
-  assert.match(prospect, /Import from CRM/);
+  assert.ok(prospect.includes('t("prospectAiUx.importContacts")'));
   assert.doesNotMatch(prospect, /GoHighLevel Import/);
-  assert.match(wizard, /Select CRM location/);
-  assert.match(wizard, /CRM contacts/);
+  assert.ok(wizard.includes('t("prospectAiManagement.selectCrmLocation")'));
+  assert.ok(wizard.includes('t("prospectAiManagement.scanScopeCrmContactsToScan")'));
   assert.match(labels, /gohighlevel: "CRM"/);
   assert.match(labels, /"Imported-GHL": "Imported-CRM"/);
 });

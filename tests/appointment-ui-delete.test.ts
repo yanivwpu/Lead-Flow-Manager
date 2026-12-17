@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { isActiveFutureAppointment, nextActiveAppointmentByContact } from "../shared/activeAppointment";
 
+const upcoming = new Date(Date.now()+7*86400000);
 function buildCalendlyInviteeCreatedBody(params: {
   email: string;
   contactId: string;
@@ -15,15 +16,15 @@ function buildCalendlyInviteeCreatedBody(params: {
   startTime?: string;
   endTime?: string;
 }) {
-  const startTime = params.startTime ?? "2026-06-18T13:00:00.000000Z";
-  const endTime = params.endTime ?? "2026-06-18T13:30:00.000000Z";
+  const startTime = params.startTime ?? upcoming.toISOString();
+  const endTime = params.endTime ?? new Date(upcoming.getTime()+1800000).toISOString();
   return {
     event: "invitee.created",
     payload: {
       email: params.email,
       name: "Showing Lead",
       uri: params.inviteeUri,
-      scheduled_event: {
+      scheduled_event: { event_type: "https://api.calendly.com/event_types/fixture-selected",
         uri: params.scheduledEventUri,
         name: params.eventTypeName ?? "Property Showing",
         start_time: startTime,
@@ -56,6 +57,10 @@ async function runDbIntegration() {
       name: "Appt Delete Test",
     });
     userId = user.id;
+    await storage.createIntegration({
+      userId, type: "calendly", name: "Selected test booking", isActive: true,
+      config: { calendlySelectedEventTypeUri: "https://api.calendly.com/event_types/fixture-selected" },
+    });
 
     const contact = await storage.createContact({
       userId: user.id,
@@ -201,7 +206,7 @@ async function runManualAppointmentDeleteScenario() {
       source: "whatsapp",
       pipelineStage: "Appointment Set",
       followUp: "Walkthrough",
-      followUpDate: new Date("2026-06-18T13:00:00.000Z"),
+      followUpDate: upcoming,
     });
 
     const appt = await storage.createAppointment({
@@ -209,7 +214,7 @@ async function runManualAppointmentDeleteScenario() {
       contactId: contact.id,
       contactName: contact.name,
       appointmentType: "Showing",
-      appointmentDate: new Date("2026-06-18T13:00:00.000Z"),
+      appointmentDate: upcoming,
       title: "Walkthrough",
       status: "scheduled",
       source: "manual",

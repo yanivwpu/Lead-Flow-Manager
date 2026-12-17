@@ -94,7 +94,7 @@ export function createCatalogWebhookRegistrar(
             eq(catalogSources.shop, install.shop),
             eq(catalogSources.provider, "shopify"),
             eq(catalogSources.leaseToken, leaseToken),
-            sql`${catalogSources.leaseExpiresAt}>NOW()`,
+            sql`${catalogSources.leaseExpiresAt}>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`,
             sql`${catalogSources.status}<>'disconnected'`,
           ),
         )

@@ -41,5 +41,5 @@ export function revokePostPurchaseConsentQuery(input:SignedPostPurchaseConsent){
     FROM unnest(ARRAY[${sql.join(POST_PURCHASE_JOURNEYS.map(x=>sql`${x}::varchar`),sql`, `)}]) purpose
     ON CONFLICT(account_id,shop,recipient_hmac,purpose) DO UPDATE SET
       revoked_at=EXCLUDED.revoked_at,last_inbound_at=EXCLUDED.last_inbound_at,last_wamid=EXCLUDED.last_wamid
-    WHERE current.last_inbound_at<=EXCLUDED.last_inbound_at RETURNING purpose,contact_id`;
+    WHERE current.last_inbound_at<EXCLUDED.last_inbound_at OR (current.last_inbound_at=EXCLUDED.last_inbound_at AND current.revoked_at IS NULL) RETURNING purpose,contact_id`;
 }

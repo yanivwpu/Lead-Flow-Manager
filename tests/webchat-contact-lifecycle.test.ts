@@ -222,7 +222,8 @@ test("Contacts tabs use lifecycle status, not merely the Website Visitor name", 
   assert.equal(classifyCrmContactListTab(realNameStillAnonymous), CRM_LIST_WEBSITE_VISITORS);
   assert.equal(isAnonymousWebsiteVisitor(realNameStillAnonymous), true);
   const page = read("client/src/pages/Contacts.tsx");
-  assert.match(page, /classifyCrmContactListTab/);
+  assert.match(read("shared/crmContactListProjection.ts"), /tab: classifyCrmContactListTab\(contact\)/);
+  assert.match(page, /contact\.presentation\.tab === CRM_LIST_WEBSITE_VISITORS/);
   assert.doesNotMatch(page, /name === ["']Website Visitor["']/);
 });
 
@@ -292,9 +293,13 @@ test("Contacts UI defaults to identified contacts and exposes Website Visitors",
   assert.match(page, /CRM_LIST_WEBSITE_VISITORS/);
   assert.match(page, /CRM_LIST_ALL/);
   assert.match(page, /badge-identified-webchat-[\s\S]*?Website Chat/);
-  assert.match(page, /agentInquiryLabel\(contact\)/);
-  assert.match(page, /webchatSafeDisplayName/);
-  assert.match(page, /webchatPublicPhone/);
+  const projection = read("shared/crmContactListProjection.ts");
+  assert.match(projection, /agentInquiryLabel\(contact\)/);
+  assert.match(projection, /webchatSafeDisplayName\(contact\)/);
+  assert.match(projection, /webchatPublicPhone\(contact\)/);
+  assert.match(page, /presentation\.inquiry/);
+  assert.match(page, /presentation\.displayName/);
+  assert.match(page, /presentation\.publicPhone/);
   assert.match(page, /select-filter-channel/);
   assert.match(page, /Website Chat/);
   const script = read("scripts/preflight-webchat-contact-identity.ts");

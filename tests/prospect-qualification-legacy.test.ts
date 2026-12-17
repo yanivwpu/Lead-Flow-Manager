@@ -49,7 +49,8 @@ const root = join(import.meta.dirname, "..");
   assert.equal(isProspectDecisionQualified(guillermo), true);
   assert.equal(matchesProspectReviewWorkFilter(guillermo, "qualified"), true);
   assert.equal(matchesProspectReviewWorkFilter(guillermo, "not_qualified"), false);
-  assert.equal(isQualifiedForEmailCampaign(guillermo), true);
+  assert.equal(isQualifiedForEmailCampaign(guillermo), false);
+  assert.equal(isQualifiedForEmailCampaign({...guillermo,messageWillBeGenerated:true}), true);
   assert.equal(resolveProspectReviewWorkState(guillermo), "qualified");
 }
 
@@ -126,7 +127,8 @@ const root = join(import.meta.dirname, "..");
     websiteUrlUsed: "https://www.gteran.com/",
   };
   assert.equal(isProspectDecisionQualified(afterManualQualify), true);
-  assert.equal(isQualifiedForEmailCampaign(afterManualQualify), true);
+  assert.equal(isQualifiedForEmailCampaign(afterManualQualify), false);
+  assert.equal(isQualifiedForEmailCampaign({...afterManualQualify,messageWillBeGenerated:true}), true);
   assert.equal(matchesProspectReviewWorkFilter(afterManualQualify, "qualified"), true);
 }
 
@@ -185,7 +187,7 @@ const root = join(import.meta.dirname, "..");
   assert.equal(counts.needsReview, 1);
   assert.equal(matchesProspectReviewWorkFilter(items[0]!, "qualified"), true);
   assert.equal(matchesProspectReviewWorkFilter(items[1]!, "not_qualified"), true);
-  assert.equal(resolveProspectNeedsReviewBadge(items[0]!), null);
+  assert.deepEqual(resolveProspectNeedsReviewBadge(items[0]!), {code:"outreach_needed",label:"Outreach Needed"});
 }
 
 // analyze persist must preserve approval and block AI not_a_fit overwrite
@@ -194,16 +196,18 @@ const root = join(import.meta.dirname, "..");
     join(root, "server/prospectImport/prospectIntelligenceService.ts"),
     "utf8",
   );
-  assert.ok(serviceSrc.includes("Never silently reset an explicit human/legacy qualification decision"));
-  assert.ok(serviceSrc.includes("Never let post-enrich AI rewrite"));
-  assert.ok(serviceSrc.includes("clear approval evidence"));
+  assert.ok(serviceSrc.includes("hasHumanQualificationLock({"));
+  const locked = serviceSrc.slice(serviceSrc.indexOf("if (existing && humanLocked)"),serviceSrc.indexOf("patch.approvedAt = new Date()"));
+  assert.match(locked, /manual_not_qualified[\s\S]*?patch.approvedAt = null[\s\S]*?patch.approvedByUserId = null/);
+  assert.match(locked, /patch.reviewStatus = "approved"[\s\S]*?patch.approvedAt = existing.approvedAt[\s\S]*?patch.approvedByUserId = existing.approvedByUserId[\s\S]*?"not_a_fit"[\s\S]*?"general_demo"/);
+
 
   const panelSrc = readFileSync(
     join(root, "client/src/components/settings/ProspectIntelligencePanel.tsx"),
     "utf8",
   );
   assert.ok(panelSrc.includes("pi-qualification-enrichment-split"));
-  assert.ok(panelSrc.includes("Contact data found. Qualification is a separate decision."));
+  assert.ok(panelSrc.includes('t("finalProspectUi.contactFound")'));
   assert.ok(panelSrc.includes("pi-qualify-qualified"));
   assert.ok(panelSrc.includes("pi-qualify-not-qualified"));
 }

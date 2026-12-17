@@ -60,7 +60,7 @@ run("page structure covers required sections", () => {
   assert.equal(PROSPECT_AI_LANDING.brand, "Prospect AI");
   assert.equal(PROSPECT_AI_LANDING.h1, "Meet Your AI Sales Team");
   assert.equal(PROSPECT_AI_LANDING.primaryCta, "Start Free Trial");
-  assert.equal(PROSPECT_AI_LANDING.secondaryCta, "Watch Demo");
+  assert.equal(PROSPECT_AI_LANDING.secondaryCta, "Book a Demo");
   assert.ok(PROSPECT_AI_LANDING.howItWorks.steps.length === 5);
   assert.ok(PROSPECT_AI_LANDING.featureSections.length >= 4);
   assert.ok(PROSPECT_AI_LANDING.faqs.length >= 10);
@@ -96,7 +96,7 @@ run("landing page includes FAQ schema + OG/Twitter tags", () => {
   assert.match(page, /twitter:card/);
   assert.match(page, /C\.secondaryCta|Watch Demo/);
   assert.match(page, /C\.primaryCta|Start Free Trial/);
-  assert.equal(PROSPECT_AI_LANDING.secondaryCta, "Watch Demo");
+  assert.equal(PROSPECT_AI_LANDING.secondaryCta, "Book a Demo");
   assert.equal(PROSPECT_AI_LANDING.primaryCta, "Start Free Trial");
 });
 

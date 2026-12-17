@@ -36,14 +36,14 @@ function visitorSafePageRuleLocalizedCopy(raw: Record<string, unknown>): Visitor
   for (const loc of ["en", "es", "he"] as const) {
     const greeting = resolveLocalizedPageRuleGreeting({
       locale: loc,
-      greeting: raw.greeting,
+      greeting: typeof raw.greeting === "string" ? raw.greeting : undefined,
       localized: raw.localized,
       fallback: "",
     });
     const teaserGreeting = resolveLocalizedPageRuleTeaser({
       locale: loc,
       teaserGreeting: raw.teaserGreeting,
-      greeting: raw.greeting,
+      greeting: typeof raw.greeting === "string" ? raw.greeting : undefined,
       localized: raw.localized,
     });
     const suggestedQuestions = resolveLocalizedPageRuleQuestions({
@@ -132,14 +132,14 @@ export function visitorSafeWidgetPageRules(
         matchType,
         greeting: resolveLocalizedPageRuleGreeting({
           locale,
-          greeting: r.greeting,
+          greeting: typeof r.greeting === "string" ? r.greeting : undefined,
           localized: r.localized,
           fallback: "",
         }),
         teaserGreeting: resolveLocalizedPageRuleTeaser({
           locale,
           teaserGreeting: r.teaserGreeting,
-          greeting: r.greeting,
+          greeting: typeof r.greeting === "string" ? r.greeting : undefined,
           localized: r.localized,
         }),
         prefilledMessage: sanitizePlainWidgetText(r.prefilledMessage, 2000),

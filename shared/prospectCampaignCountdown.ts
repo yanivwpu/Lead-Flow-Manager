@@ -97,13 +97,13 @@ export function resolveCampaignSendActivityStatus(params: {
   if (!hasQueued && !hasSending) {
     // Empty / finished queue: only label "complete" when the campaign was armed or paused.
     // Brand-new empty Campaigns tab stays quiet (existing empty-state copy handles it).
-    if (params.queueRunning === true || params.queuePaused === true) {
+    if (params.queueRunning === true) {
       return { kind: "complete", label: "Campaign complete" };
     }
     return { kind: "idle", label: "" };
   }
 
-  const armed = params.queueRunning === true && params.queuePaused !== true;
+  const armed = params.queueRunning === true;
   if (!armed) {
     return { kind: "idle", label: "" };
   }

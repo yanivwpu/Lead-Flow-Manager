@@ -1,3 +1,5 @@
+import { publicHttpGet } from "./publicHttpGet";
+
 /**
  * WooCommerce REST API helpers (store URL + consumer key/secret).
  * Never log credentials or raw response bodies that may contain secrets.
@@ -15,7 +17,7 @@ export function normalizeWooCommerceStoreUrl(raw: string): string | null {
   }
   try {
     const u = new URL(withProto);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if (u.protocol !== "https:" || u.username || u.password) return null;
     if (!u.hostname) return null;
     return `${u.protocol}//${u.host}`.replace(/\/$/, "");
   } catch {
@@ -34,13 +36,14 @@ export async function verifyWooCommerceRestCredentials(
   consumerSecret: string,
 ): Promise<{ ok: true } | { ok: false; status: number }> {
   const url = `${storeBaseUrl}${WC_SYSTEM_STATUS_PATH}`;
-  const res = await fetch(url, {
-    method: "GET",
+  const res = await publicHttpGet(url, {
+    signal: AbortSignal.timeout(12_000),
+    maxBytes: 2 * 1024 * 1024,
     headers: {
       Accept: "application/json",
       Authorization: basicAuthHeader(consumerKey, consumerSecret),
     },
-    redirect: "follow",
+    maxRedirects: 3,
   });
   if (res.ok) return { ok: true };
   return { ok: false, status: res.status };
@@ -54,16 +57,17 @@ export async function fetchWooCommerceSampleOrders(
   consumerSecret: string,
 ): Promise<WooSampleOrder[]> {
   const url = `${storeBaseUrl}${WC_ORDERS_PATH}`;
-  const res = await fetch(url, {
-    method: "GET",
+  const res = await publicHttpGet(url, {
+    signal: AbortSignal.timeout(12_000),
+    maxBytes: 2 * 1024 * 1024,
     headers: {
       Accept: "application/json",
       Authorization: basicAuthHeader(consumerKey, consumerSecret),
     },
-    redirect: "follow",
+    maxRedirects: 3,
   });
   if (!res.ok) return [];
-  const data = (await res.json()) as unknown;
+  const data: unknown = JSON.parse(res.body.toString("utf8"));
   if (!Array.isArray(data)) return [];
   return data.map((o: any) => ({
     id: Number(o?.id),

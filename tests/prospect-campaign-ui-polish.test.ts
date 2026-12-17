@@ -59,6 +59,6 @@ assert.equal(draft.actionLine, "Review messages if needed, then Start Sending.")
 assert.ok(!panelSrc.includes("Campaign paused"));
 assert.ok(!panelSrc.includes("po-queue-paused-banner"));
 assert.ok(!panelSrc.includes("lg:grid-cols-5"));
-assert.ok(panelSrc.includes("lg:grid-cols-4"));
+assert.ok(panelSrc.includes("grid-cols-2 gap-2 lg:grid-cols-6"));
 
 console.log("prospect-campaign-ui-polish.test.ts: ok");

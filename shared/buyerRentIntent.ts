@@ -147,5 +147,7 @@ export function isRentToBuyPivotReplacement(
 }
 
 export function messageClearsAreaFilters(text: string): boolean {
-  return /\banywhere\b/i.test(text);
+  // "Anywhere in Pompano" still names an area. An unqualified
+  // "anywhere" or "anywhere between $X and $Y" clears it.
+  return /\banywhere\b(?!\s+(?:in|near|around|within)\s+\S)/i.test(text);
 }

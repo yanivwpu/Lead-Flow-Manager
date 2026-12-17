@@ -67,7 +67,7 @@ test('real merchant activation → signed consent → fenced order delivery → 
       buttons jsonb,carousel_cards jsonb,variables jsonb,last_synced_at timestamptz);`);
   for(const migration of ['20261019_ecommerce_growth_event_inbox.sql','20261020_ecommerce_abandoned_checkout_observations.sql',
     '20261020_ecommerce_checkout_recovery_intents.sql','20261020_ecommerce_whatsapp_recovery_delivery.sql',
-    '20261020_ecommerce_recovery_signed_inbound_consent.sql','20261020_ecommerce_recovery_meta_receipts.sql',
+    '20261020_ecommerce_recovery_signed_inbound_consent.sql','20261216_recovery_stop_watermarks.sql','20261020_ecommerce_recovery_meta_receipts.sql',
     '20261028_ecommerce_recovery_provider_attempt.sql','20261030_ecommerce_post_purchase_intents.sql','20261030_ecommerce_post_purchase_delivery_fence.sql'])
     await pg.exec(await readFile('migrations/'+migration,'utf8'));
   await execute(sql`INSERT INTO users(id,email,shopify_shop,shopify_installed_at,meta_business_account_id,meta_phone_number_id,meta_display_phone_number)

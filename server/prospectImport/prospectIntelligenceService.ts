@@ -1,3 +1,5 @@
+import { currentAiCallContext, withAiCallContext } from "../aiBudget/context";
+import { AiBudgetError } from "../aiBudget/policy";
 import { and, desc, eq, gt, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import type { Contact } from "@shared/schema";
 import {
@@ -150,6 +152,7 @@ function mapIntelligenceRow(row: ProspectIntelligenceRow): ProspectIntelligence 
       return undefined;
     })(),
     createdAt: row.createdAt?.toISOString(),
+    updatedAt: row.updatedAt?.toISOString(),
     enrichmentStatus: row.enrichmentStatus ?? undefined,
     enrichmentProvider: row.enrichmentProvider ?? undefined,
     enrichmentTriggeredBy: row.enrichmentTriggeredBy ?? undefined,
@@ -996,7 +999,10 @@ export async function analyzeProspectContact(params: {
         for (let attempt = 0; attempt <= MAX_AI_RETRIES; attempt++) {
           try {
             stage = "model_call_start";
-            const response = await completeFn(messages);
+            const response = await withAiCallContext({
+              ...currentAiCallContext(), workspaceId: contact.userId, feature: "prospect_analysis",
+              mode: params.workerId || params.importJobId ? "background" : (currentAiCallContext()?.mode ?? "background"),
+            }, () => completeFn(messages));
             promptTokens += response.usage?.promptTokens ?? 0;
             completionTokens += response.usage?.completionTokens ?? 0;
             const rawText = response.content || "";
@@ -1009,6 +1015,7 @@ export async function analyzeProspectContact(params: {
             parsed = parseAndValidateProspectIntelligence(raw, model, input, workspaceContext);
             break;
           } catch (err) {
+            if (err instanceof AiBudgetError) throw err;
             lastErr = err;
             const classified = classifyProspectAiReviewFailure(err, stage);
             const transient =

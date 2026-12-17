@@ -96,7 +96,7 @@ test("Team, billing and support keep their state and canonical actions across lo
         return route.fulfill({ status: 403 });
       }
       if (path === "/api/team") return route.fulfill({ json: team });
-      if (["/api/channels", "/api/integrations", "/api/phones"].includes(path)) return route.fulfill({ json: [] });
+      if (["/api/channel-health", "/api/channels", "/api/integrations", "/api/phones"].includes(path)) return route.fulfill({ json: [] });
       if (path === "/api/subscription") return route.fulfill({ json: {
         limits: { plan: plan === "pro" ? "pro" : "free", planName: plan === "pro" ? "Pro" : "Free",
           usersCount: 2, usersLimit: plan === "free" ? 1 : -1, isInTrial: plan === "trial", trialDaysRemaining: 2 },

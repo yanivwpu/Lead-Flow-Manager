@@ -147,7 +147,7 @@ export type WidgetActivationState = {
 export type WebchatReadinessReason = WidgetActivationReason | "invalid_public_token";
 
 /** Canonical production readiness consumed by every authenticated Web Chat surface. */
-export type WebchatProductionReadiness = WidgetActivationState & {
+export type WebchatProductionReadiness = Omit<WidgetActivationState, "reason"> & {
   hasValidPublicToken: boolean;
   reason: WebchatReadinessReason;
 };
@@ -354,7 +354,7 @@ export type WidgetSurfaceStatus = {
   originHint: string | null;
 };
 
-export function widgetSurfaceStatus(state: WidgetActivationState): WidgetSurfaceStatus {
+export function widgetSurfaceStatus(state: WidgetActivationState | WebchatProductionReadiness): WidgetSurfaceStatus {
   if (state.effectivePublic) {
     return {
       switchChecked: true,

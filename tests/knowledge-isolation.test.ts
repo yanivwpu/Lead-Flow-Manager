@@ -187,7 +187,8 @@ run("suggestReply grounds amounts from the same turn evidence bundle supplied to
   assert.doesNotMatch(src, /retrievedFactKeys/);
   assert.doesNotMatch(src, /retrievedKeys:/);
   const offers = read("server/aiLiveBusinessData/providers/businessPackagesProvider.ts");
-  assert.match(offers, /listWorkspaceOffers\(ctx\.userId/);
+  assert.match(offers, /salesCatalog\.recommend\(ctx\.userId,/);
+  assert.match(read("server/salesCatalog/manualOfferAdapter.ts"), /await search\(userId, /);
   assert.match(read("server/websiteKnowledge/factStore.ts"), /listPublishedFacts\(userId/);
   assert.match(read("server/websiteKnowledge/factContext.ts"), /getPublishedFactsCached\(params\.userId/);
 });

@@ -161,7 +161,8 @@ test("Contact deletion behavior is unchanged for saved Contacts and hidden for i
   assert.match(svc, /Conversations\/messages cascade via FK/);
 
   const contactsPage = read("client/src/pages/Contacts.tsx");
-  assert.match(contactsPage, /Delete Contact/);
+  assert.ok(contactsPage.includes('t("inboxUi.deleteContact")'));
+  assert.ok(contactsPage.includes('t("crmDetails.deleteContact", { name: deleteTarget.contact.name })'));
   assert.match(contactsPage, /\/api\/contacts\/bulk-delete/);
 });
 

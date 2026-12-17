@@ -5,7 +5,10 @@
 
 import type { ProductPageContent } from "./productPages";
 
-export const PRODUCT_PAGE_LOCALES = {
+// Node kinds and navigation come from the canonical English page during merge.
+type CopyOverlay<T> = T extends readonly (infer Item)[] ? CopyOverlay<Item>[]
+  : T extends object ? { [K in keyof T]?: CopyOverlay<T[K]> } : T;
+export const PRODUCT_PAGE_LOCALES: Record<"es" | "he", Record<string, CopyOverlay<ProductPageContent>>> = {
   es: {
   "/ai-brain": {
     "productLabel": "AI Brain",
@@ -1952,7 +1955,7 @@ export const PRODUCT_PAGE_LOCALES = {
       "Funciona con Copilot y automatizaciones"
     ]
   }
-} as Record<string, Partial<ProductPageContent>>,
+},
   he: {
   "/ai-brain": {
     "productLabel": "AI Brain",
@@ -3899,5 +3902,5 @@ export const PRODUCT_PAGE_LOCALES = {
       "עובד עם Copilot ואוטומציות"
     ]
   }
-} as Record<string, Partial<ProductPageContent>>,
+},
 } as const;

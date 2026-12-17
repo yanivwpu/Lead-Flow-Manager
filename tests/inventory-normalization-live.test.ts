@@ -1,5 +1,5 @@
 /**
- * Live DB inventory normalization regression — mutates listing rows (backfill).
+ * Disposable inventory normalization regression — only backfills a fresh test workspace.
  * Run: ALLOW_DB_TEST_WRITES=1 npx tsx tests/inventory-normalization-live.test.ts
  *      (or set TEST_DATABASE_URL)
  */
@@ -8,7 +8,7 @@ import { prepareDbTestEnvironment } from "./helpers/dbTestGuard.js";
 prepareDbTestEnvironment("inventory-normalization-live.test.ts");
 
 import { sql, eq, and, inArray } from "drizzle-orm";
-import { inventoryListings } from "../shared/schema";
+import { inventoryListings, inventorySources, users } from "../shared/schema";
 import { MATCHABLE_INVENTORY_STATUSES } from "../shared/inventory/inventoryListingSchema";
 import { heuristicPatchFromInboundText } from "../shared/buyerPreferenceExtractionNormalize";
 import { mergeBuyerPreferenceProfile } from "../shared/buyerPreferenceMerge";
@@ -37,18 +37,19 @@ function assert(cond: boolean, msg: string) {
 }
 
 const MSG_RELAXED =
-  "I'm a cash buyer I can buy a home up to $899. Looking for SFH in Pompano with or without pool at least 3 bedrooms";
+  "I'm a cash buyer I can buy a home up to $899,000 USD. Looking for SFH in Pompano with or without pool at least 3 bedrooms";
 
 async function main() {
-  const [topUser] = await db
-    .select({ userId: inventoryListings.userId, count: sql<number>`count(*)::int` })
-    .from(inventoryListings)
-    .groupBy(inventoryListings.userId)
-    .orderBy(sql`count(*) desc`)
-    .limit(1);
-  assert(!!topUser?.userId, "need inventory user");
-  const userId = topUser!.userId;
-
+  const [{id:userId}]=await db.insert(users).values({name:"Listing fixture",email:crypto.randomUUID()+"@example.test",password:"unused"}).returning({id:users.id});
+  try {
+    const [source]=await db.insert(inventorySources).values({userId,provider:"bridge"}).returning();
+    await db.insert(inventoryListings).values(Array.from({length:125},(_,i)=>({
+      userId,sourceId:source.id,provider:source.provider,providerListingId:"fixture-"+i,
+      priceCents:i<110?55000000:230000,city:i<95?"Pompano Beach":"Miami",state:"FL",beds:4,baths:2,
+      propertyType:i<110?"Residential":"Residential Lease",propertySubtype:i%10?"Single Family Residence":"Townhouse",
+      listingCompliance:{provider:"bridge",internetDisplay:true,listOfficeName:"Fixture",mlsSourceName:"Synthetic",mlsListingId:String(i)},
+      listingDetails:{listingTransactionType:i<110?"sale":"rent"},
+    })));
   await backfillStoredListingNormalizationForUser(userId, { activeOnly: true });
 
   const summary = await countListingNormalizationSummary(userId);
@@ -114,6 +115,7 @@ async function main() {
     qualifying,
     saleStep: saleStep?.count,
   });
+  } finally { await db.delete(users).where(eq(users.id,userId)); }
 }
 
 main().catch((err) => {

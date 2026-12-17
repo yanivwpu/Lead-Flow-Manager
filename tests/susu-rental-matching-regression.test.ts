@@ -27,9 +27,19 @@ import {
   listingStoredRentConflictsWithSalePrice,
 } from "../shared/inventory/listingTransactionIntent";
 
-const MSG1 =
+const ORIGINAL1 =
   "SFH rental in Pompano Beach close to beach at least 3 bedrooms 2 bath up to $7k";
-const MSG2 = "Can you find up to 10k?";
+const ORIGINAL2 = "Can you find up to 10k?";
+// Keep the original informal inputs separate from the confirmed USD/month profile.
+const informal = heuristicPatchFromInboundText(ORIGINAL1);
+assert.equal(informal.priceMax?.value, 7000);
+assert.ok(informal.targetAreas?.value?.some(a => /pompano beach/i.test(a)));
+assert.ok(informal.geoPreferences?.value?.some(a => /close to beach/i.test(a)));
+assert.equal(heuristicPatchFromInboundText(ORIGINAL2).priceMax?.value, 10000);
+assert.equal(informal.priceMax?.evidence?.includes("per month"), ORIGINAL1.endsWith("a mo"));
+const MSG1 =
+  "SFH rental in Pompano Beach close to beach at least 3 bedrooms 2 bath up to 7000 USD per month";
+const MSG2 = "Can you find up to 10000 USD per month?";
 
 const misclassifiedRentListing: MatchListingInput = {
   id: "21412e00-d51e-4979-86ca-985949656a83",
@@ -113,11 +123,17 @@ async function main() {
       customFields: { leadType: "buyer" },
     });
 
+    // Eligibility validates persisted customer messages, not synthetic IDs.
+    const thread = await storage.createConversation({userId: user.id,contactId:contact.id,channel:"whatsapp",status:"open"});
+    const persistInbound = (content:string) => storage.createMessage({
+      userId:user.id, contactId:contact.id, conversationId:thread.id,
+      direction:"inbound", content, contentType:"text",
+    });
     const saved1 = await processInboundBuyerPreferencesOnMessage({
       userId: user.id,
       contact: (await storage.getContact(contact.id))!,
-      conversationId: "conv-susu",
-      messageId: `msg-susu-1-${Date.now()}`,
+      conversationId: thread.id,
+      messageId: (await persistInbound(MSG1)).id,
       inboundText: MSG1,
       triggerSource: "test",
     });
@@ -151,8 +167,8 @@ async function main() {
     const saved2 = await processInboundBuyerPreferencesOnMessage({
       userId: user.id,
       contact: (await storage.getContact(contact.id))!,
-      conversationId: "conv-susu",
-      messageId: `msg-susu-2-${Date.now()}`,
+      conversationId: thread.id,
+      messageId: (await persistInbound(MSG2)).id,
       inboundText: MSG2,
       triggerSource: "test",
     });

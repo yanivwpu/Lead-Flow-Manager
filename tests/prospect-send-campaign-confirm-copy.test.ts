@@ -35,9 +35,10 @@ import { formatSendToCampaignConfirmCopy } from "../shared/prospectBulkOutreach"
     join(process.cwd(), "client/src/components/settings/ProspectIntelligencePanel.tsx"),
     "utf8",
   );
-  assert.ok(panel.includes("formatSendToCampaignConfirmCopy"));
+  assert.ok(panel.includes('t("prospectAiUx.reviewBeforeSending")'));
   assert.ok(panel.includes('data-testid="pi-send-campaign-confirm-copy"'));
-  assert.ok(panel.includes("formatSendToCampaignConfirmCopy(queuePreview.willQueue)"));
+  assert.ok(panel.includes('t("prospectAiUx.readyDrafts", { count: queuePreview.willQueue })'));
+  assert.ok(panel.includes('!queuePreview?.willQueue || confirmQueueMutation.isPending'));
   assert.ok(!panel.includes("The current email subject and message will be saved for these prospects."));
 }
 

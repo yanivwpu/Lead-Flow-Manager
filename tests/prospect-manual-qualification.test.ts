@@ -232,8 +232,8 @@ const root = join(import.meta.dirname, "..");
   assert.ok(panelSrc.includes("resolveProspectDetailPrimaryStatus"));
   assert.ok(panelSrc.includes("/qualification"));
   assert.ok(panelSrc.includes("onQualificationChanged"));
-  assert.ok(panelSrc.includes("does not re-run AI"));
-  assert.ok(panelSrc.includes("Retry Qualification"));
+  assert.ok(panelSrc.includes('t("finalProspectUi.manualQualified")'));
+  assert.ok(panelSrc.includes('t("prospectAiOutreach.retryQualification")'));
   assert.ok(!panelSrc.includes("pi-enrich-disabled-button"));
   // Old hide-current-state buttons removed
   assert.ok(!panelSrc.includes("detailAlreadyNeedsReview"));

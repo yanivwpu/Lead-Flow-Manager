@@ -107,12 +107,12 @@ export function shoppingChoiceNumber(text: string): number | undefined {
   if (/[$€£₪]|\b(?:USD|EUR|GBP|ILS|CAD|AUD)\b/iu.test(text)) return undefined;
   const normalized = text.toLocaleLowerCase().replace(/[’']/gu, "").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/gu, " ").trim();
   const reference = normalized
-    .replace(/^(?:ill take|i will take|i choose|i select|take|choose|select|quiero|elijo|escojo|me llevo|me quedo con|voy a elegir|אקח|אבחר|אני בוחר|אני בוחרת|אני רוצה|אני אקח|אני אבחר)\s+/u, "")
-    .replace(/^(?:the|la|el|את)\s+/u, "")
-    .replace(/\s+(?:please|por favor|בבקשה)$/u, "");
-  const numbered = reference.match(/^(?:(?:option(?: number)?|number|opción(?: número)?|opcion(?: numero)?|número|numero|אפשרות(?: מספר)?|באפשרות(?: מספר)?|מספר)\s*)?(\d+)$/u);
+    .replace(/^(?:ill take|i will take|i choose|i select|take|choose|select|quiero|elijo|escojo|me llevo|me quedo con|voy a elegir|אקח|אבחר|אני בוחר|אני בוחרת|אני רוצה|אני אקח|אני אבחר) /u, "")
+    .replace(/^(?:the|la|el|את) /u, "")
+    .replace(/ (?:please|por favor|בבקשה)$/u, "");
+  const numbered = reference.match(/^(?:(?:option(?: number)?|number|opción(?: número)?|opcion(?: numero)?|número|numero|אפשרות(?: מספר)?|באפשרות(?: מספר)?|מספר) ?)?(\d+)$/u);
   if (numbered) return Number(numbered[1]);
-  const ordinal = reference.replace(/^(?:option|opción|opcion|אפשרות|האפשרות|באפשרות)\s+/u, "").replace(/\s+(?:one|option|opción|opcion)$/u, "");
+  const ordinal = reference.replace(/^(?:option|opción|opcion|אפשרות|האפשרות|באפשרות) /u, "").replace(/ (?:one|option|opción|opcion)$/u, "");
   const ordinals = [
     ["first", "primera", "primero", "primer", "הראשון", "הראשונה", "ראשון", "ראשונה"],
     ["second", "segunda", "segundo", "השני", "השנייה", "השניה", "שני", "שנייה", "שניה"],

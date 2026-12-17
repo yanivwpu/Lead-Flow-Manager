@@ -96,7 +96,10 @@ test("authenticated app layout never mounts MarketingHeader or public marketing 
     protectedRoute.indexOf("isLoading || (user && !sessionAligned)"),
     protectedRoute.indexOf("if (!user)"),
   );
-  assert.ok(spinnerBlock.includes("Loader2"));
+  assert.ok(spinnerBlock.includes("return <PageLoader />"));
+  const loader = app.slice(app.indexOf("function PageLoader()")).split("\n}")[0];
+  assert.ok(loader.includes("<Loader2") && loader.includes('role="status"'));
+  assert.doesNotMatch(loader,/MarketingHeader|<Sidebar/);
   assert.equal(spinnerBlock.includes("MarketingHeader"), false);
   assert.equal(spinnerBlock.includes("<Sidebar"), false);
   assert.ok(protectedRoute.includes("return <Component"));

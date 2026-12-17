@@ -268,7 +268,7 @@ function testPanelDoesNotShowWorkingForPending() {
     "utf8",
   );
   // Concise Progress copy — pending must not reuse the processing "Reviewing…" branch
-  assert.ok(src.includes("Queued…"));
+  assert.ok(src.includes('t("prospectAiManagement.queued")'));
   assert.ok(src.includes("{analyzing ? ("));
   assert.ok(src.includes("waitingAnalyze ? ("));
   // Must not collapse pending+processing into one working branch

@@ -38,7 +38,7 @@ export function sheetsBudgetTerms(evidence: (string | undefined)[], requireExpli
   const periods = [
     [/\b(?:daily|per day)\b|\/day\b|por día|ליום/i, "day"],
     [/\b(?:weekly|per week|semanal(?:es)?)\b|\/wk\b|por semana|a la semana|לשבוע/i, "week"],
-    [/\b(?:monthly|per month|mensual(?:es)?)\b|\/mo\b|al mes|por mes|לחודש/i, "month"],
+    [/\b(?:monthly|(?:a|per) (?:mo|month)|mensual(?:es)?)\b|\/mo\b|al mes|por mes|לחודש/i, "month"],
     [/\b(?:annually|annual|yearly|per year)\b|\/yr\b|al año|לשנה/i, "year"],
   ] as const;
   const matchedPeriods = periods.filter(([pattern]) => pattern.test(text));

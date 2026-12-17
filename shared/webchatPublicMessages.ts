@@ -30,11 +30,7 @@ export type PublicWebchatMessageSource = {
   mediaFilename?: string | null;
   createdAt?: string | Date | null;
   status?: string | null;
-  templateVariables?: {
-    chatbotButtons?: unknown;
-    webchatForm?: unknown;
-    webchatFormSubmission?: unknown;
-  } | null;
+  templateVariables?: unknown;
   userId?: unknown;
   contactId?: unknown;
   conversationId?: unknown;
@@ -79,8 +75,10 @@ export function toPublicWebchatMessage(
 ): PublicWebchatMessage | null {
   if (!isPublicWebchatMessageVisible(message)) return null;
   const contentType = message.contentType || "text";
-  const buttons = message.templateVariables?.chatbotButtons;
-  const form = sanitizeWebchatFormDefinition(message.templateVariables?.webchatForm);
+  const vars = message.templateVariables;
+  const record = vars && typeof vars === "object" ? vars : null;
+  const buttons = record && "chatbotButtons" in record ? record.chatbotButtons : undefined;
+  const form = sanitizeWebchatFormDefinition(record && "webchatForm" in record ? record.webchatForm : undefined);
   let mediaUrl: string | null = null;
   if (isWebchatDeliverableMediaContentType(contentType) && rewriteMediaUrl) {
     const rewritten = rewriteMediaUrl(message);

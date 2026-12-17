@@ -60,7 +60,7 @@ export async function markInventoryActivity(
     .set({
       checkpoint: sql`jsonb_set(${catalogSources.checkpoint}, '{inventory}', COALESCE(${catalogSources.checkpoint}->'inventory','{}'::jsonb) || jsonb_build_object('activeUntil', ${Date.now() + INVENTORY_ACTIVE_MS}::bigint))`,
       nextAttemptAt: sql`CASE WHEN ${catalogSources.errorCode} IS NOT NULL OR ${catalogSources.leaseToken} IS NOT NULL THEN ${catalogSources.nextAttemptAt}
-      ELSE LEAST(${catalogSources.nextAttemptAt}, to_timestamp(GREATEST(COALESCE((${catalogSources.checkpoint}->'inventory'->>'apiAfter')::bigint,0),COALESCE((${catalogSources.checkpoint}->'inventory'->>'nextAt')::bigint,0),${Date.now()}::bigint)/1000.0)) END`,
+      ELSE LEAST(${catalogSources.nextAttemptAt}, to_timestamp(GREATEST(COALESCE((${catalogSources.checkpoint}->'inventory'->>'apiAfter')::bigint,0),COALESCE((${catalogSources.checkpoint}->'inventory'->>'nextAt')::bigint,0),${Date.now()}::bigint)/1000.0) AT TIME ZONE 'UTC') END`,
     })
     .where(
       and(
@@ -232,7 +232,7 @@ export async function refreshInventoryBatch(
           and(
             eq(catalogSources.id, sourceId),
             eq(catalogSources.leaseToken, leaseToken),
-            sql`${catalogSources.leaseExpiresAt}>NOW()`,
+            sql`${catalogSources.leaseExpiresAt}>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`,
           ),
         )
         .for("update");
@@ -338,9 +338,9 @@ export async function verifyInventoryForPurchase(
         eq(catalogSources.userId, userId),
         sql`${catalogSources.status} IN ('ready','syncing')`,
         isNull(catalogSources.errorCode),
-        sql`(${catalogSources.status}<>'syncing' OR ${catalogSources.nextAttemptAt}<=NOW())`,
+        sql`(${catalogSources.status}<>'syncing' OR ${catalogSources.nextAttemptAt}<=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))`,
         sql`${catalogSources.grantedScopes} @> '["read_products"]'::jsonb`,
-        sql`(${catalogSources.leaseExpiresAt} IS NULL OR ${catalogSources.leaseExpiresAt}<NOW())`,
+        sql`(${catalogSources.leaseExpiresAt} IS NULL OR ${catalogSources.leaseExpiresAt}<(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))`,
         sql`COALESCE((${catalogSources.checkpoint}->'inventory'->>'apiAfter')::bigint,0) <= ${Date.now()}::bigint`,
       ),
     )
@@ -360,7 +360,7 @@ export async function verifyInventoryForPurchase(
       .set({
         leaseToken: null,
         leaseExpiresAt: null,
-        nextAttemptAt: sql`LEAST(${catalogSources.nextAttemptAt},to_timestamp(GREATEST(COALESCE((${catalogSources.checkpoint}->'inventory'->>'nextAt')::bigint,0),COALESCE((${catalogSources.checkpoint}->'inventory'->>'apiAfter')::bigint,0),${Date.now()}::bigint)/1000.0))`,
+        nextAttemptAt: sql`LEAST(${catalogSources.nextAttemptAt},to_timestamp(GREATEST(COALESCE((${catalogSources.checkpoint}->'inventory'->>'nextAt')::bigint,0),COALESCE((${catalogSources.checkpoint}->'inventory'->>'apiAfter')::bigint,0),${Date.now()}::bigint)/1000.0) AT TIME ZONE 'UTC')`,
       })
       .where(
         and(

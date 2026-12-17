@@ -149,6 +149,9 @@ export function mapResoPropertyType(
   const isResidentialLease = /\b(residential[\s_]?lease|lease[\s_]?only|rental)\b/.test(combined);
   if (isResidentialLease) {
     if (unitBlocksDetachedHouse(combined, context)) return "townhouse";
+    // Lease describes the transaction. Respect the explicit structural
+    // subtype only after the attached-structure and unit exclusions above.
+    if (SFH_SUBTYPE_RE.test(sub)) return "house";
     return "residential_lease";
   }
 
