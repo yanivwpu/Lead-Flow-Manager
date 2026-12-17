@@ -378,11 +378,20 @@ test("normal quick-reply still completes Ask Question", () => {
 
 test("exact asset request is handled before generation and cannot be held by denies_available_fact", () => {
   const auto = read("server/webchatAiAutoReply.ts");
-  const dispatchIdx = auto.indexOf("dispatchExplicitApprovedAssetTurn");
-  const generateIdx = auto.indexOf("const genPromise = generate(");
+  // Inspect the actual call, not its import. A handled asset must return
+  // before reserving a paid AI call or evaluating generated content.
+  const dispatchIdx = auto.indexOf("await dispatchExplicitApprovedAssetTurn(");
+  const handledIdx = auto.indexOf("if (explicitHandled.handled)");
+  const returnIdx = auto.indexOf("return { decision: explicitHandled.decision, sent: explicitHandled.sent }");
+  const budgetIdx = auto.indexOf("const genPromise = withAiCallContext(");
+  const generateIdx = auto.indexOf("generate(");
   const gateIdx = auto.indexOf("if (!gate.allowed)");
-  assert.ok(dispatchIdx >= 0 && dispatchIdx < generateIdx);
-  assert.ok(dispatchIdx < gateIdx);
+  assert.ok(dispatchIdx >= 0 && dispatchIdx < handledIdx && handledIdx < returnIdx);
+  assert.ok(returnIdx < budgetIdx && budgetIdx < generateIdx && generateIdx < gateIdx);
+  const context = auto.slice(budgetIdx, generateIdx);
+  assert.match(context, /workspaceId: params\.userId, conversationId: conv\.id, feature: "website_chat"/);
+  assert.ok(context.includes('requestKey: `webchat:${params.inboundMessageId}`'));
+  assert.match(context, /signal: controller\.signal,\s*\}, \(\) => $/);
   const gate = evaluateFullAutoSend({
     businessMode: "auto",
     channel: "webchat",
