@@ -28,6 +28,9 @@ import { registerInboxWorkspaceRoutes } from "./routes/inboxWorkspace";
 import { requireInboxWorkspace, inboxWorkspaceId } from "./inboxWorkspaceAccess";
 import { notifyUser, revokePresenceMembership } from "./presence";
 import { createSecondCartReview } from "./aiTestChat/secondCartReview";
+import { registerAiCostAdminRoutes } from "./aiBudget/adminRoutes";
+import { withAiCallContext } from "./aiBudget/context";
+import { automaticEmailNoReplyReason } from "@shared/automaticEmailEligibility";
 import { registerMarketingWorkspaceRoutes } from "./marketingCompliance/workspaceRoutes";
 import { registerMarketingComplianceRoutes } from "./marketingCompliance/routes";
 import { aiService } from "./aiService";
@@ -595,6 +598,7 @@ export async function registerRoutes(
   registerTeamInvitationRoutes(app);
   registerMarketingComplianceRoutes(app);
   registerMarketingWorkspaceRoutes(app);
+  registerAiCostAdminRoutes(app);
   registerSeoIntelligenceRoutes(app, requireSalesAdmin);
 
   // Object storage routes for file uploads
@@ -1786,12 +1790,20 @@ export async function registerRoutes(
     fs.mkdirSync(uploadDir, { recursive: true });
   }
   
+  const uploadsByRequest = new WeakMap<object, { filename: string; filePath: string }>();
   const upload = multer({
     storage: multer.diskStorage({
       destination: uploadDir,
       filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, uniqueSuffix + path.extname(file.originalname));
+        const extensions: Record<string, string> = {
+          "image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif",
+          "image/webp": ".webp", "application/pdf": ".pdf",
+        };
+        const extension = extensions[file.mimetype];
+        if (!extension) return cb(new Error("Unsupported media type"), "");
+        const filename = crypto.randomUUID() + extension;
+        uploadsByRequest.set(req, { filename, filePath: path.join(uploadDir, filename) });
+        cb(null, filename);
       }
     }),
     limits: { fileSize: WA_OUTBOUND_UPLOAD_MULTER_MAX_BYTES },
@@ -1807,12 +1819,14 @@ export async function registerRoutes(
 
   // Send WhatsApp media message
   app.post("/api/chats/send-media", upload.single('file'), async (req, res) => {
+    const uploadRecord = uploadsByRequest.get(req);
+    let retainedForProvider = false;
     try {
       if (!req.user) {
         return res.status(401).json({ error: "Unauthorized" });
       }
 
-      if (!req.file) {
+      if (!req.file || !uploadRecord) {
         return res.status(400).json({ error: "No file uploaded" });
       }
 
@@ -1837,8 +1851,6 @@ export async function registerRoutes(
       // Check subscription limits
       const canSend = await subscriptionService.canSendMessage(req.user.id);
       if (!canSend.allowed) {
-        // Clean up uploaded file
-        fs.unlinkSync(req.file.path);
         return res.status(403).json({ 
           error: canSend.reason, 
           code: "PLAN_LIMIT",
@@ -1848,7 +1860,6 @@ export async function registerRoutes(
 
       const availability = await getWhatsAppAvailability(req.user.id);
       if (!availability.available) {
-        fs.unlinkSync(req.file.path);
         return res.status(400).json({
           error: availability.message || "WhatsApp not connected",
           code: availability.provider === "meta" ? "META_NOT_CONNECTED" : "TWILIO_NOT_CONNECTED",
@@ -1857,7 +1868,7 @@ export async function registerRoutes(
 
       // Serve the uploaded file at a publicly reachable URL
       const appUrl = getAppOrigin();
-      const mediaUrl = `${appUrl}/uploads/${path.basename(req.file.path)}`;
+      const mediaUrl = `${appUrl}/uploads/${encodeURIComponent(uploadRecord.filename)}`;
       const mediaType = req.file.mimetype.startsWith('image/') ? "image"
         : req.file.mimetype.startsWith('video/') ? "video"
         : req.file.mimetype.startsWith('audio/') ? "audio"
@@ -1865,9 +1876,10 @@ export async function registerRoutes(
 
       const sendResult = await sendWhatsAppMedia(req.user.id, phone, mediaUrl, mediaType as any);
       if (!sendResult.success) {
-        fs.unlinkSync(req.file.path);
         return res.status(400).json({ error: sendResult.error, code: "SEND_FAILED" });
       }
+
+      retainedForProvider = true;
 
       // Track usage
       const mediaCost = 0.01; // Higher cost for media
@@ -1902,25 +1914,16 @@ export async function registerRoutes(
         time: newMessage.time,
       });
 
-      // Clean up file after a delay (Twilio needs time to fetch it)
-      setTimeout(() => {
-        try {
-          if (req.file && fs.existsSync(req.file.path)) {
-            fs.unlinkSync(req.file.path);
-          }
-        } catch (e) {
-          console.error('Error cleaning up uploaded file:', e);
-        }
-      }, 60000); // Clean up after 1 minute
-
       res.json({ success: true, message: newMessage });
     } catch (error: any) {
-      // Clean up file on error
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
       console.error("Error sending media:", error);
-      res.status(500).json({ error: error.message || "Failed to send media" });
+      res.status(500).json({ error: "Failed to send media" });
+    } finally {
+      if (uploadRecord) {
+        const remove = () => fs.promises.unlink(uploadRecord.filePath).catch(() => {});
+        if (retainedForProvider) setTimeout(remove, 60_000).unref();
+        else void remove();
+      }
     }
   });
 
@@ -2556,6 +2559,9 @@ export async function registerRoutes(
       const mode = req.query["hub.mode"];
       const token = req.query["hub.verify_token"];
       const challenge = req.query["hub.challenge"];
+      if (typeof challenge !== "string" || !/^[0-9]{1,128}$/.test(challenge)) {
+        return res.status(400).type("text/plain").send("Invalid challenge");
+      }
 
       console.log("Meta webhook verification attempt:", { subscribe: mode === "subscribe", tokenPresent: typeof token === "string" && !!token });
 
@@ -2565,7 +2571,7 @@ export async function registerRoutes(
         const matchingUser = allUsers.find(u => u.metaWebhookVerifyToken === token);
         if (matchingUser) {
           console.log(`[Webhook Verify] Matched via users.metaWebhookVerifyToken — userId: ${matchingUser.id}`);
-          return res.status(200).send(challenge);
+          return res.status(200).type("text/plain").send(challenge);
         }
 
         // Check 2: channelSettings.config.webhookVerifyToken (Facebook/Instagram connections)
@@ -2577,14 +2583,14 @@ export async function registerRoutes(
         });
         if (matchingChannel) {
           console.log(`[Webhook Verify] Matched via channelSettings.webhookVerifyToken — userId: ${matchingChannel.userId}, channel: ${matchingChannel.channel}`);
-          return res.status(200).send(challenge);
+          return res.status(200).type("text/plain").send(challenge);
         }
 
         // Check 3: global verify token from env
         const globalToken = process.env.META_WEBHOOK_VERIFY_TOKEN;
         if (globalToken && token === globalToken) {
           console.log("[Webhook Verify] Matched via global META_WEBHOOK_VERIFY_TOKEN");
-          return res.status(200).send(challenge);
+          return res.status(200).type("text/plain").send(challenge);
         }
 
         console.warn("[Webhook Verify] No matching verification token");
@@ -3145,8 +3151,7 @@ export async function registerRoutes(
                   );
                 }
               })().catch((err: any) => {
-                console.error(`[FB-WEBHOOK] processIncomingMessage FAILED mid=${messageId}`, err?.message || err, err?.stack);
-                console.error(`[Inbound] [Stage 10-FB] processIncomingMessage FAILED — mid=${messageId}, error:`, err?.message || err);
+                console.error("[FB-WEBHOOK] processIncomingMessage failed", { messageId, errorName: err?.name });
                 throw err;
               })
             );
@@ -4365,9 +4370,9 @@ export async function registerRoutes(
       if (!req.user) {
         return res.status(401).json({ error: "Unauthorized" });
       }
-      const query = req.query.q as string;
-      if (!query || query.length < 2) {
-        return res.status(400).json({ error: "Search query must be at least 2 characters" });
+      const query = req.query.q;
+      if (typeof query !== "string" || query.length < 2 || query.length > 500) {
+        return res.status(400).json({ error: "Search query must be between 2 and 500 characters" });
       }
       const userId = req.user.id;
       const searchPattern = `%${query}%`;
@@ -10927,12 +10932,29 @@ export async function registerRoutes(
       const resolvedConversationId =
         typeof chatId === "string" && chatId.trim() ? chatId.trim() : null;
 
+      const automatic = autoDispatch === true || req.body.automaticSuggestion === true;
+      let automaticTurnId: string | undefined;
       if (resolvedConversationId) {
         const convOwned = await getConversationForWorkspace(userId, resolvedConversationId);
         if (!convOwned) {
           return res.status(404).json(FOREIGN_RESOURCE_BODY);
         }
         resolvedContactId = convOwned.contactId;
+        if (automatic) {
+          const latest = (await storage.getMessages(convOwned.id, 10)).at(-1);
+          if (latest?.userId !== userId || latest.direction !== "inbound" ||
+              (latest.generatedBy && latest.generatedBy !== "human")) {
+            return res.json({ suggestion: "", autoSendAllowed: false, autoSendReason: "no_pending_inbound" });
+          }
+          automaticTurnId = latest.id;
+          if (convOwned.channel === "email") {
+            const { getEmailMessageDetail } = await import("./emailChannel/mailboxStore");
+            const detail = await getEmailMessageDetail(latest.id);
+            if (detail && automaticEmailNoReplyReason(detail)) {
+              return res.json({ suggestion: "", autoSendAllowed: false, autoSendReason: "no_reply_needed" });
+            }
+          }
+        }
         if (convOwned.channel === "whatsapp") {
           whatsappAiEpoch = readConversationAiControl(convOwned.aiControl).generationEpoch;
           if (aiContextEpoch !== undefined && aiContextEpoch !== whatsappAiEpoch) {
@@ -11549,7 +11571,11 @@ export async function registerRoutes(
       let modelGenerationSucceeded = false;
       if (!skipAiModelForAutoNonText) {
         modelWasInvoked = true;
-        suggestion = await aiService.suggestReply(
+        suggestion = await withAiCallContext({
+          workspaceId: userId, conversationId: resolvedConversationId || undefined, feature: "inbox_reply",
+          mode: automatic ? "unattended" : "interactive",
+          requestKey: automaticTurnId ? `inbox:${automaticTurnId}` : undefined,
+        }, () => aiService.suggestReply(
           userId,
           chatId,
           historyTurns.map((m) => ({ role: m.role, content: m.content || "" })),
@@ -11560,7 +11586,7 @@ export async function registerRoutes(
           enrichedContactContext ? { ...enrichedContactContext, conversationLanguage: aiLanguage } : undefined,
           aiRouting,
           messagingChannel,
-        );
+        ));
         modelGenerationSucceeded = suggestion.modelGenerationSucceeded === true;
       }
 

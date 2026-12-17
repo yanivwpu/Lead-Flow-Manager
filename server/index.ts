@@ -1,3 +1,4 @@
+import { requestAiCallContext, withAiCallContext } from "./aiBudget/context";
 import path from "node:path";
 import { isCompiledQaStartup } from "./compiledQaStartup";
 import { getTrustedLanguageCountry } from "./languageCountry";
@@ -350,6 +351,7 @@ runtimeDrain.register('presence', async () => {
 // Conservative API rate limits for abuse-prone routes (Redis/Upstash when available).
 // Webhook paths are excluded — see rateLimitMiddleware.ts and comments above.
 app.use(rateLimitMiddleware);
+app.use((req, _res, next) => withAiCallContext(requestAiCallContext(req), next));
 
 const authDeployMarker =
   process.env.RAILWAY_GIT_COMMIT_SHA ||

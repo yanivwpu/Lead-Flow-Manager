@@ -1,3 +1,5 @@
+import { trimTrailingCharacters } from "./trimTrailingCharacters";
+
 import type { PreferenceField } from "./buyerPreferenceSchema";
 import type { SellerPreferenceProfile, SellerTimeline } from "./sellerPreferenceSchema";
 import { classifySellerIntent } from "./sellerIntent";
@@ -72,7 +74,7 @@ export function heuristicSellerPatchFromText(
   const reasonMatch = t.match(
     /\b(?:because|since|reason\s+is|selling\s+because)\s+(.{4,120})/i,
   );
-  if (reasonMatch) patch.reasonForSelling = field(reasonMatch[1].trim().replace(/[.?!]+$/, ""), t);
+  if (reasonMatch) patch.reasonForSelling = field(trimTrailingCharacters(reasonMatch[1].trim(), ".?!"), t);
   else if (/\b(relocat|downsiz|upsiz|job\s+transfer|retir|divorc|inherit|investment\s+exit)\w*/i.test(t)) {
     patch.reasonForSelling = field(t.slice(0, 120), t);
   }

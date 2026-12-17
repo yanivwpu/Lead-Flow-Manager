@@ -142,11 +142,9 @@ function extractPropertyTypesFromText(lower: string): Array<"condo" | "house" | 
 }
 
 function trimAreaLabel(area: string): string {
-  return area
-    .replace(/\s+(with|and|between|under|up to|around|from|max|at least|at east|who|that|which|for|near)\b.*$/i, "")
-    .replace(/\s+(between|under|up to|around|from|max)\b.*$/i, "")
-    .replace(/\s+\$\s*.*$/i, "")
-    .trim();
+  const label = area.trim().replace(/[^\S\r\n]+/g, " ");
+  const boundary = label.search(/ (?:with|and|between|under|up to|around|from|max|at least|at east|who|that|which|for|near)\b| \$/i);
+  return (boundary === -1 ? label : label.slice(0, boundary)).trim();
 }
 
 /** Known South Florida cities → canonical display labels. */
@@ -195,9 +193,8 @@ function extractAreasFromText(text: string, lower: string): string[] {
     if (inContext) addArea(label);
   }
 
-  const geoM = text.match(
-    /\b((?:east|west|north|south)\s+of\s+(?:the\s+)?[^.?]+?(?:\s+in\s+[A-Za-z][A-Za-z\s-]+)?)/i,
-  );
+  const geoText = text.replace(/[^\S\r\n]+/g, " ");
+  const geoM = geoText.match(/\b((?:east|west|north|south) of (?:the )?[^.?!\r\n]{1,128})/i);
   if (geoM?.[1]) {
     const geo = trimAreaLabel(geoM[1]);
     if (geo) addArea(geo);
@@ -748,12 +745,12 @@ export function heuristicPatchFromTranscript(
     return Math.round(n);
   };
 
-  const normalizedForBudget = text.replace(/,/g, "");
+  const normalizedForBudget = text.replace(/,/g, "").replace(/\s+/g, " ");
   const betweenRangeM = normalizedForBudget.match(
-    /\bbetween\s+\$?\s*([\d.]+)\s*(k|m|million|mil)?\s*(?:and\s+|[-–]|to\s+)\$?\s*([\d.]+)\s*(k|m|million|mil)?(?:\s+dollars?)?/i,
+    /\bbetween \$? ?([\d.]+) ?(k|m|million|mil)? ?(?:and |[-–]|to )\$? ?([\d.]+) ?(k|m|million|mil)?(?: dollars?)?/i,
   );
   const dashRangeM = normalizedForBudget.match(
-    /\$\s*([\d.]+)\s*(k|m|million|mil)?\s*(?:-|–|to)\s*\$?\s*([\d.]+)\s*(k|m|million|mil)?/i,
+    /\$ ?([\d.]+) ?(k|m|million|mil)? ?(?:-|–|to) ?\$? ?([\d.]+) ?(k|m|million|mil)?/i,
   );
   const verbalRangeM = lower.match(
     /\bbetween\s+([\d.]+)\s*(k|m|million|mil)\s+(?:and|to|-)\s+([\d.]+)\s*(k|m|million|mil)\b/i,

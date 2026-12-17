@@ -296,6 +296,7 @@ async function getValidMailboxAccessTokenUnlocked(mailboxId: string): Promise<{
       await updateEmailMailbox(mailbox.id, {
         accessTokenEncrypted: newCipher,
         tokenExpiresAt: refreshed.expiresAt ?? null,
+        ...(refreshed.scopes ? { scopes: refreshed.scopes } : {}),
         syncStatus: "connected",
         syncError: null,
       });

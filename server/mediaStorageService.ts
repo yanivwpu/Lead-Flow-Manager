@@ -1,3 +1,4 @@
+import { publicHttpGet } from "./publicHttpGet";
 /**
  * Unified inbound media persistence: download from provider immediately,
  * store bytes in Cloudflare R2 (S3 API) when configured, else Replit object
@@ -82,36 +83,37 @@ function extFromMime(mime: string, contentCategory: string): string {
   }
 }
 
-async function fetchBytes(
-  url: string,
-  init?: RequestInit
-): Promise<{ ok: boolean; buffer: Buffer; contentType: string }> {
-  const res = await fetch(url, {
-    ...init,
-    signal: AbortSignal.timeout(120_000),
-  });
-  if (!res.ok) {
-    return { ok: false, buffer: Buffer.alloc(0), contentType: "" };
+function isProviderMediaHost(url: string, roots: readonly string[]): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && roots.some(root =>
+      parsed.hostname === root || parsed.hostname.endsWith(`.${root}`));
+  } catch {
+    return false;
   }
-  const ab = await res.arrayBuffer();
+}
+
+async function fetchBytes(url: string, authorization?: string) {
+  const res = await publicHttpGet(url, {
+    signal: AbortSignal.timeout(120_000),
+    maxBytes: 100 * 1024 * 1024,
+    maxRedirects: 4,
+    headers: authorization ? { Authorization: authorization } : undefined,
+  });
   return {
-    ok: true,
-    buffer: Buffer.from(ab),
-    contentType: res.headers.get("content-type")?.split(";")[0].trim() || "application/octet-stream",
+    ok: res.ok,
+    buffer: res.body,
+    contentType: res.headers["content-type"]?.split(";")[0].trim() || "application/octet-stream",
   };
 }
 
-async function downloadFacebookStyleUrl(accessToken: string | undefined, url: string) {
-  let first = await fetchBytes(url);
-  if (first.ok && first.buffer.length > 0) return first;
-  if (!accessToken) return first;
-  const withTok =
-    url.includes("access_token=") ? url : `${url}${url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(accessToken)}`;
-  const second = await fetchBytes(withTok);
-  if (second.ok) return second;
-  return await fetchBytes(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+async function downloadFacebookStyleUrl(accessToken: string, url: string) {
+  const first = await fetchBytes(url);
+  if ((first.ok && first.buffer.length > 0) ||
+      !isProviderMediaHost(url, ["facebook.com", "fbcdn.net", "fbsbx.com", "instagram.com", "cdninstagram.com"])) {
+    return first;
+  }
+  return fetchBytes(url, `Bearer ${accessToken}`);
 }
 
 function r2Configured(): boolean {
@@ -302,9 +304,8 @@ export async function persistInboundMedia(input: PersistInboundMediaInput): Prom
 
     if (auth.kind === "twilio-basic") {
       const basic = Buffer.from(`${auth.accountSid}:${auth.authToken}`).toString("base64");
-      const got = await fetchBytes(downloadUrl, {
-        headers: { Authorization: `Basic ${basic}` },
-      });
+      if (!isProviderMediaHost(downloadUrl, ["twilio.com"])) return null;
+      const got = await fetchBytes(downloadUrl, `Basic ${basic}`);
       if (!got.ok || got.buffer.length === 0) return null;
       buffer = got.buffer;
       if (!resolvedMime) resolvedMime = got.contentType;

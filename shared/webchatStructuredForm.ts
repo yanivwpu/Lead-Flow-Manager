@@ -47,7 +47,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HTML_RE = /[<>]|javascript:|on\w+\s*=/i;
 
 function cleanPlain(raw: unknown, max: number): string {
-  if (typeof raw !== "string") return "";
+  if (typeof raw !== "string" || raw.length > Math.max(2048, max * 4)) return "";
   if (HTML_RE.test(raw)) return "";
   return raw.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, max);
 }

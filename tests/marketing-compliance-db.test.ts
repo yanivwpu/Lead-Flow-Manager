@@ -333,7 +333,7 @@ try {
   const suspension = "/api/admin/marketing/workspaces/:workspaceId/suspension";
   const monthLimit = "/api/admin/marketing/workspaces/:workspaceId/monthly-limit";
   const version = routes.MARKETING_COMPLIANCE_VERSION;
-  await pg.exec(`UPDATE email_mailboxes SET scopes='https://www.googleapis.com/auth/gmail.send', email_address=id || '@example.com',provider_account_id=id;
+  await pg.exec(`UPDATE email_mailboxes SET scopes=CASE WHEN workspace_user_id='a' THEN 'https://www.googleapis.com/auth/gmail.modify' ELSE 'https://www.googleapis.com/auth/gmail.send' END, email_address=id || '@example.com',provider_account_id=id;
     INSERT INTO marketing_sender_profiles VALUES ('b','other','Second Sender','456 Test Road',now(),'b');
     INSERT INTO contacts(id,user_id,email) VALUES ('ga-a','a','shared@example.com'),('ga-b','b','shared@example.com'),('ga-a2','a','second@example.com'),('ga-a3','a','third@example.com');`);
   const activationBody = {enabled:true, mailboxId:"m1", acceptedVersion:version, workspaceId:"b"};

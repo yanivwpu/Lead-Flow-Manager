@@ -45,18 +45,13 @@ import {
   shouldApplySystemScoreTag, hasManualLeadTag,
   systemTagForQualification,
 } from "@shared/leadQualification";
-import OpenAI from "openai";
+import { aiProvider } from "../aiProvider";
 import { isActiveFutureAppointment } from "@shared/activeAppointment";
 import {
   clearActiveAppointmentsForContact,
   clearBookedMeetingsForContact,
   deleteAppointmentWithContactCleanup,
 } from "../contactAppointmentSync";
-
-const openai = new OpenAI({
-  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
-  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-});
 
 async function resolveEntityForNotes(id: string): Promise<{ userId: string } | null> {
   const contact = await storage.getContact(id);
@@ -1470,14 +1465,14 @@ export function registerContactRoutes(app: Express): void {
 
       let messageText = "";
       if (convs.length > 0) {
-        const msgs = await storage.getMessages(convs[0].id, 40);
+        const msgs = await storage.getMessages(convs[0].id, 12);
         messageText = msgs
-          .map((m) => `${m.direction === "inbound" ? "Contact" : "Agent"}: ${m.content || ""}`)
+          .map((m) => `${m.direction === "inbound" ? "Contact" : "Agent"}: ${(m.content || "").slice(0, 1200)}`)
           .filter((l) => l.length > 10)
           .join("\n");
       }
 
-      const noteText = notes.map((n) => n.content).join("\n");
+      const noteText = notes.slice(0, 5).map((n) => n.content.slice(0, 600)).join("\n");
       const hasContent = messageText.length > 0 || noteText.length > 0;
 
       if (!hasContent) {
@@ -1492,21 +1487,16 @@ export function registerContactRoutes(app: Express): void {
         messageText ? `Recent conversation:\n${messageText}` : "",
       ].filter(Boolean).join("\n\n");
 
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
-        messages: [
+      const completion = await aiProvider.complete("summarization", [
           {
             role: "system",
             content:
               "You are a CRM assistant. Given a contact's conversation history and notes, write a 1–2 sentence deal snapshot that helps a salesperson instantly remember who this person is, what they want, and where things stand. Be direct and specific. No fluff.",
           },
           { role: "user", content: prompt },
-        ],
-        max_tokens: 120,
-        temperature: 0.4,
-      });
+      ], { maxTokens: 120, temperature: 0.4, context: { workspaceId: req.user.id, feature: "contact_snapshot" } });
 
-      const snapshot = completion.choices[0]?.message?.content?.trim() || null;
+      const snapshot = typeof completion === "string" ? completion.trim() || null : null;
       res.json({ snapshot });
     } catch (error) {
       console.error("Error generating snapshot:", error);

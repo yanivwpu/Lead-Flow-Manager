@@ -1,3 +1,4 @@
+import { publicHttpGet } from "./publicHttpGet";
 import { recordWhatsAppSendError } from "./whatsappAccountHealth";
 import { assertInboxFence } from "./inboxDispatchFence";
 import { beforeInboxProviderDispatch } from "./inboxSendCoordination";
@@ -286,10 +287,15 @@ export async function fetchWhatsAppPhoneNumberParentWabaId(
 }
 
 export async function validateMetaCredentials(credentials: MetaCredentials): Promise<{ valid: boolean; error?: string; phoneNumber?: string }> {
+  if (!/^\d+$/.test(credentials.phoneNumberId)) return { valid: false, error: "Invalid Phone Number ID" };
   try {
-    const response = await fetch(
-      `${getMetaGraphApiBase()}/${credentials.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating&access_token=${credentials.accessToken}`
-    );
+    const url = new URL(`${getMetaGraphApiBase()}/${credentials.phoneNumberId}`);
+    url.searchParams.set("fields", "display_phone_number,verified_name,quality_rating");
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${credentials.accessToken}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(8_000),
+    });
 
     if (!response.ok) {
       const error = await response.json();
@@ -1232,12 +1238,17 @@ export async function getMediaUrl(
   userId: string,
   mediaId: string
 ): Promise<string | null> {
+  if (!/^\d+$/.test(mediaId)) return null;
   const accessToken = await getMetaAccessToken(userId);
   if (!accessToken) return null;
 
   try {
     const response = await fetch(
-      `${getMetaGraphApiBase()}/${mediaId}?access_token=${accessToken}`
+      `${getMetaGraphApiBase()}/${mediaId}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(8_000),
+      }
     );
 
     if (!response.ok) return null;
@@ -1251,22 +1262,21 @@ export async function getMediaUrl(
 
 export async function downloadMedia(
   userId: string,
-  mediaUrl: string
+  mediaUrl: string,
 ): Promise<Buffer | null> {
-  const accessToken = await getMetaAccessToken(userId);
-  if (!accessToken) return null;
-
   try {
-    const response = await fetch(mediaUrl, {
-      headers: {
-        "Authorization": `Bearer ${accessToken}`,
-      },
+    const url = new URL(mediaUrl);
+    if (url.protocol !== "https:" ||
+        !["lookaside.fbsbx.com", "graph.facebook.com"].includes(url.hostname)) return null;
+    const accessToken = await getMetaAccessToken(userId);
+    if (!accessToken) return null;
+    const response = await publicHttpGet(url.href, {
+      signal: AbortSignal.timeout(120_000),
+      maxBytes: 100 * 1024 * 1024,
+      maxRedirects: 4,
+      headers: { Authorization: `Bearer ${accessToken}` },
     });
-
-    if (!response.ok) return null;
-
-    const arrayBuffer = await response.arrayBuffer();
-    return Buffer.from(arrayBuffer);
+    return response.ok ? response.body : null;
   } catch {
     return null;
   }

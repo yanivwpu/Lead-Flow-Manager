@@ -12,7 +12,7 @@ import { assertPubSubJwtClaims } from "../server/emailChannel/gmailPubSubAuth";
 import { shouldRenewGmailWatch } from "../server/emailChannel/gmailWatch";
 import { resolveEmailSyncMode } from "../server/emailChannel/oauth";
 import { GmailEmailProvider } from "../server/emailChannel/gmailProvider";
-import { GMAIL_OAUTH_SCOPES } from "../shared/emailChannel";
+import { GMAIL_MODIFY_SCOPE, GMAIL_OAUTH_SCOPES, hasGmailSendPermission } from "../shared/emailChannel";
 
 function run(name: string, fn: () => void | Promise<void>) {
   return Promise.resolve()
@@ -25,11 +25,116 @@ function run(name: string, fn: () => void | Promise<void>) {
 }
 
 async function main() {
-  await run("Gmail scopes cover watch + send + trash (modify), not full mail", () => {
-    assert.ok(GMAIL_OAUTH_SCOPES.includes("https://www.googleapis.com/auth/gmail.readonly"));
-    assert.ok(GMAIL_OAUTH_SCOPES.includes("https://www.googleapis.com/auth/gmail.send"));
-    assert.ok(GMAIL_OAUTH_SCOPES.includes("https://www.googleapis.com/auth/gmail.modify"));
-    assert.ok(!GMAIL_OAUTH_SCOPES.some((s) => s.includes("mail.google.com")));
+  await run("Gmail requests only modify for mailbox access and keeps legacy grants usable", () => {
+    assert.deepEqual(GMAIL_OAUTH_SCOPES, ["openid", "email", "profile", GMAIL_MODIFY_SCOPE]);
+    assert.equal(hasGmailSendPermission(GMAIL_MODIFY_SCOPE), true);
+    assert.equal(hasGmailSendPermission("openid,https://www.googleapis.com/auth/gmail.send"), true);
+    assert.equal(hasGmailSendPermission("https://www.googleapis.com/auth/gmail.readonly"), false);
+    assert.equal(hasGmailSendPermission(GMAIL_MODIFY_SCOPE + ".other"), false);
+    assert.equal(hasGmailSendPermission(null), false);
+  });
+
+  await run("fresh OAuth and refresh use only the consolidated Gmail grant", async () => {
+    const originalFetch = globalThis.fetch;
+    const oldId = process.env.GMAIL_CLIENT_ID;
+    const oldSecret = process.env.GMAIL_CLIENT_SECRET;
+    process.env.GMAIL_CLIENT_ID = "isolated-client";
+    process.env.GMAIL_CLIENT_SECRET = "isolated-secret";
+    const provider = new GmailEmailProvider();
+    let scope = GMAIL_MODIFY_SCOPE as string;
+    let profileCalls = 0;
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === "oauth2.googleapis.com" && url.pathname === "/token") {
+        const isRefresh = new URLSearchParams(String(init?.body)).get("grant_type") === "refresh_token";
+        return Response.json({
+          access_token: isRefresh ? "fresh-refreshed" : "fresh-access",
+          refresh_token: "fresh-refresh",
+          scope,
+        });
+      }
+      assert.match(url.hostname, /^(gmail|openidconnect)\.googleapis\.com$/);
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fresh-access");
+      if (url.pathname.endsWith("/profile")) {
+        profileCalls++;
+        return Response.json({ emailAddress: "fixture@example.test", historyId: "123" });
+      }
+      assert.equal(url.pathname, "/v1/userinfo");
+      return Response.json({ name: "Fixture" });
+    };
+    try {
+      const redirectUri = "https://qa.example.test/api/integrations/email/gmail/callback";
+      const params = new URL(provider.getAuthorizationUrl({
+        state: "fixture-state", redirectUri, codeChallenge: "fixture-pkce",
+      })).searchParams;
+      assert.equal(params.get("scope"), GMAIL_OAUTH_SCOPES.join(" "));
+      assert.equal(params.get("include_granted_scopes"), null);
+      assert.equal(params.get("code_challenge_method"), "S256");
+      const token = await provider.exchangeAuthorizationCode({ code: "fixture-code", redirectUri });
+      assert.equal(token.scopes, GMAIL_MODIFY_SCOPE);
+      assert.equal(token.emailAddress, "fixture@example.test");
+      const refreshed = await provider.refreshAccessToken("fresh-refresh");
+      assert.equal(refreshed.scopes, GMAIL_MODIFY_SCOPE);
+      assert.equal(refreshed.accessToken, "fresh-refreshed");
+
+      scope = "https://www.googleapis.com/auth/gmail.readonly";
+      await assert.rejects(provider.exchangeAuthorizationCode({ code: "partial-code", redirectUri }), /permission was not granted/);
+      assert.equal(profileCalls, 1, "A partial grant must be rejected before fetching mailbox data");
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (oldId === undefined) delete process.env.GMAIL_CLIENT_ID;
+      else process.env.GMAIL_CLIENT_ID = oldId;
+      if (oldSecret === undefined) delete process.env.GMAIL_CLIENT_SECRET;
+      else process.env.GMAIL_CLIENT_SECRET = oldSecret;
+    }
+  });
+
+  await run("the simulated modify-only token reaches Gmail history, attachment, send, reply, and Trash", async () => {
+    const provider = new GmailEmailProvider();
+    const accessToken = "modify-only-fixture";
+    const originalFetch = globalThis.fetch;
+    const sendThreads: Array<string | undefined> = [];
+    const replies = new Map([
+      ["/history", { historyId: "124", history: [{ messagesAdded: [{ message: { id: "inbound" } }] }] }],
+      ["/messages/inbound/attachments/attachment", { data: Buffer.from("attachment content").toString("base64url") }],
+      ["/messages/inbound/trash", {}],
+    ]);
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      assert.equal(url.origin, "https://gmail.googleapis.com");
+      assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${accessToken}`);
+      const endpoint = url.pathname.replace(/^\/gmail\/v1\/users\/me/, "");
+      if (endpoint === "/messages/send") {
+        assert.equal(init?.method, "POST");
+        const body = JSON.parse(String(init?.body)) as { raw: string; threadId?: string };
+        assert.match(Buffer.from(body.raw, "base64url").toString(), /authorized internal fixture/);
+        sendThreads.push(body.threadId);
+        return Response.json({ id: "outbound", threadId: body.threadId || "new-thread" });
+      }
+      if (endpoint.endsWith("/trash")) assert.equal(init?.method, "POST");
+      assert.ok(replies.has(endpoint), endpoint);
+      return Response.json(replies.get(endpoint));
+    };
+    try {
+      const history = await provider.historyList({ accessToken, startHistoryId: "123" });
+      assert.deepEqual(history.messageIds, ["inbound"]);
+      const attachment = await provider.getAttachment({
+        accessToken, providerMessageId: "inbound", providerAttachmentId: "attachment",
+      });
+      assert.equal(attachment?.data.toString(), "attachment content");
+      const mail = {
+        accessToken,
+        from: "owner@example.test",
+        textBody: "authorized internal fixture",
+        payload: { mailboxId: "fixture-mailbox", to: ["recipient@example.test"], subject: "Fixture" },
+      };
+      assert.equal((await provider.sendNewEmail(mail)).success, true);
+      assert.equal((await provider.replyToThread({ ...mail, threadId: "existing-thread" })).success, true);
+      assert.deepEqual(sendThreads, [undefined, "existing-thread"]);
+      assert.equal((await provider.trashMessage({ accessToken, providerMessageId: "inbound" })).success, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   await run("missing GMAIL_PUBSUB_TOPIC → not configured (app still boots / polling ok)", () => {
