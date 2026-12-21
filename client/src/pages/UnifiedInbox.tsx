@@ -1,3 +1,4 @@
+import { startInboxPresence } from "@/lib/inboxPresence";
 import { WHATSAPP_DELETED_PREVIEW, WHATSAPP_REVOKED, revokedWhatsAppContent } from "@shared/whatsappRevocation";
 import { hasVerifiedShowingQualification } from "@shared/leadQualification";
 import { cancelConversationPointer, finishConversationPointer, startConversationPointer, recordConversationHandler, recordConversationStage, isMobileDiagnosticsActive, recordMobileActionable, recordMobileTiming } from "@/lib/mobileDiagnostics";
@@ -615,9 +616,6 @@ export function UnifiedInbox() {
   useEffect(() => {
     if (!user || !sessionAligned) return;
 
-    let ws: WebSocket | null = null;
-    let heartbeat: ReturnType<typeof setInterval>;
-    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let destroyed = false;
 
     const listRefresh = createInboxRefreshScheduler(
@@ -658,29 +656,22 @@ export function UnifiedInbox() {
 
     let attempts = 0;
     let disconnectedAt: number | undefined;
-    const connect = () => {
-      reconnectTimer = undefined;
-      if (destroyed) return;
-      if (attempts++ > 0) recordMobileTiming("socket-reconnect");
-      const startedAt = performance.now();
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
-
-      presenceSocket.current=ws;
-      let openedAt: number | undefined;
-      ws.onopen = () => {
+    let startedAt = 0;
+    let openedAt: number | undefined;
+    const stopPresence = startInboxPresence({
+      user,
+      onAttempt() {
+        if (attempts++ > 0) recordMobileTiming("socket-reconnect");
+        startedAt = performance.now();
+        openedAt = undefined;
+      },
+      onOpen(ws) {
         openedAt = performance.now();
         recordMobileTiming("socket-open", startedAt);
-        ws!.send(JSON.stringify({ type: "auth", userId: user.id, userName: user.name || "Agent" }));
-        if(presenceRoom.current)ws!.send(JSON.stringify({type:"join_chat",chatId:presenceRoom.current}));
-        heartbeat = setInterval(() => {
-          if (ws?.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "heartbeat" }));
-          }
-        }, 25000);
-      };
-
-      ws.onmessage = (event) => {
+        presenceSocket.current = ws;
+        if (presenceRoom.current) ws.send(JSON.stringify({ type: "join_chat", chatId: presenceRoom.current }));
+      },
+      onMessage(event) {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === "auth_success" && openedAt !== undefined) {
@@ -826,45 +817,27 @@ export function UnifiedInbox() {
             queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId] });
           }
         } catch {}
-      };
-
-      ws.onclose = (evt) => {
-        if (!destroyed) disconnectedAt ??= performance.now();
-        if (!destroyed) recordMobileTiming("socket-closed");
-        setTeammateActivity([]);presenceSocket.current=null;for(const timer of activityTimers.current)clearTimeout(timer);
-        clearInterval(heartbeat);
-        if (!destroyed) {
-          reconnectTimer = setTimeout(connect, 3000);
-        }
-      };
-
-      ws.onerror = () => {
-        console.error("[WS Inbox] WebSocket error — closing for reconnect");
-        ws?.close();
-      };
-    };
-
-    const recoverSocketWhenVisible = () => {
-      if (document.hidden || !reconnectTimer) return;
-      clearTimeout(reconnectTimer);
-      connect();
-    };
-    document.addEventListener("visibilitychange", recoverSocketWhenVisible);
-    window.addEventListener("online", recoverSocketWhenVisible);
-    connect();
+      },
+      onClose() {
+        disconnectedAt ??= performance.now();
+        recordMobileTiming("socket-closed");
+        setTeammateActivity([]);
+        presenceSocket.current = null;
+        for (const timer of activityTimers.current) clearTimeout(timer);
+      },
+    });
 
     return () => {
+      stopPresence();
       destroyed = true;
-      document.removeEventListener("visibilitychange", recoverSocketWhenVisible);
-      window.removeEventListener("online", recoverSocketWhenVisible);
-      clearInterval(heartbeat);
-      clearTimeout(reconnectTimer);
+      presenceSocket.current = null;
+      for (const timer of activityTimers.current) clearTimeout(timer);
+      setTeammateActivity([]);
       listRefresh.stop();
       clearTimeout(rowTimer);
       rowRequests.abort();
-      ws?.close();
     };
-  }, [user, sessionAligned, queryClient, toast]);
+  }, [user?.id, user?.name, sessionAligned, queryClient, toast]);
 
   const { data: subscription } = useSubscription();
 
