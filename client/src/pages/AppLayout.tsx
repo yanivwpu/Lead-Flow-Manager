@@ -1,3 +1,4 @@
+import { appRedirectUrl } from "@/lib/inboxPresence";
 import { recordMobileRouteCommit, recordMobileRouteLocation, recordMobileTiming } from "@/lib/mobileDiagnostics";
 import { CommerceWelcome } from "@/components/ecommerce/CommerceWelcome";
 import { InboxWorkspaceSelector } from "@/components/InboxWorkspaceSelector";
@@ -307,6 +308,12 @@ function ReportRouteCommit({ location }: { location: string }) {
 }
 
 export function AppLayout() {
+  const redirect = typeof window === "undefined" ? null : appRedirectUrl(window.location);
+  useEffect(() => {
+    if (redirect) window.location.replace(redirect);
+  }, [redirect]);
+  if (redirect) return null;
+
   return (
     <SubscriptionProvider>
       <AppContent />

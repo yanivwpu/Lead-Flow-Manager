@@ -1,3 +1,4 @@
+import { startInboxPresence } from "@/lib/inboxPresence";
 /**
  * App-shell Inbox new-activity badge (sidebar / mobile nav).
  * Independent of per-conversation unread / Needs Reply.
@@ -79,41 +80,24 @@ export function useInboxNewActivityRealtime() {
   useEffect(() => {
     if (!user?.id || !sessionAligned) return;
 
-    let ws: WebSocket | null = null;
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
-    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let contactsRefreshTimer: ReturnType<typeof setTimeout> | undefined;
-    let destroyed = false;
 
     let attempts = 0;
     let disconnectedAt: number | undefined;
-    const connect = () => {
-      reconnectTimer = undefined;
-      if (destroyed) return;
-      if (attempts++ > 0) recordMobileTiming("shell-socket-reconnect");
-      const startedAt = performance.now();
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
-
-      let openedAt: number | undefined;
-      ws.onopen = () => {
+    let startedAt = 0;
+    let openedAt: number | undefined;
+    const stopPresence = startInboxPresence({
+      user,
+      onAttempt() {
+        if (attempts++ > 0) recordMobileTiming("shell-socket-reconnect");
+        startedAt = performance.now();
+        openedAt = undefined;
+      },
+      onOpen() {
         openedAt = performance.now();
         recordMobileTiming("shell-socket-open", startedAt);
-        ws!.send(
-          JSON.stringify({
-            type: "auth",
-            userId: user.id,
-            userName: user.name || "Agent",
-          }),
-        );
-        heartbeat = setInterval(() => {
-          if (ws?.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "heartbeat" }));
-          }
-        }, 25_000);
-      };
-
-      ws.onmessage = (event) => {
+      },
+      onMessage(event) {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === "auth_success" && openedAt !== undefined) {
@@ -153,38 +137,16 @@ export function useInboxNewActivityRealtime() {
         } catch {
           /* ignore */
         }
-      };
+      },
+      onClose() {
+        disconnectedAt ??= performance.now();
+        recordMobileTiming("shell-socket-closed");
+      },
+    });
 
-      ws.onclose = () => {
-        if (!destroyed) disconnectedAt ??= performance.now();
-        if (!destroyed) recordMobileTiming("shell-socket-closed");
-        if (heartbeat) clearInterval(heartbeat);
-        if (!destroyed) {
-          reconnectTimer = setTimeout(connect, 3000);
-        }
-      };
-    };
-
-    const recoverSocketWhenVisible = () => {
-      if (document.hidden || !reconnectTimer) return;
-      clearTimeout(reconnectTimer);
-      connect();
-    };
-    document.addEventListener("visibilitychange", recoverSocketWhenVisible);
-    window.addEventListener("online", recoverSocketWhenVisible);
-    connect();
     return () => {
-      destroyed = true;
-      document.removeEventListener("visibilitychange", recoverSocketWhenVisible);
-      window.removeEventListener("online", recoverSocketWhenVisible);
-      if (heartbeat) clearInterval(heartbeat);
-      if (reconnectTimer) clearTimeout(reconnectTimer);
+      stopPresence();
       if (contactsRefreshTimer) clearTimeout(contactsRefreshTimer);
-      try {
-        ws?.close();
-      } catch {
-        /* ignore */
-      }
     };
   }, [user?.id, user?.name, sessionAligned, queryClient]);
 }

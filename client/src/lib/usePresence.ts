@@ -1,3 +1,4 @@
+import { startInboxPresence } from "./inboxPresence";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "./auth-context";
 
@@ -13,79 +14,45 @@ interface PresenceState {
 }
 
 export function usePresence(chatId: string | null) {
-  const { user } = useAuth();
+  const { user, sessionAligned } = useAuth();
   const [state, setState] = useState<PresenceState>({
     viewers: [],
     isConnected: false,
   });
   const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const heartbeatRef = useRef<NodeJS.Timeout | null>(null);
-
-  const connect = useCallback(() => {
-    if (!user) return;
-
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws/presence`);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      ws.send(JSON.stringify({
-        type: "auth",
-        userId: user.id,
-        userName: user.name,
-      }));
-      setState(prev => ({ ...prev, isConnected: true }));
-
-      heartbeatRef.current = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "heartbeat" }));
-        }
-      }, 30000);
-    };
-
-    ws.onmessage = (event) => {
-      try {
-        const message = JSON.parse(event.data);
-        if (message.type === "presence_update") {
-          const otherViewers = message.viewers.filter(
-            (v: PresenceViewer) => v.userId !== user.id
-          );
-          setState(prev => ({ ...prev, viewers: otherViewers }));
-        }
-      } catch (error) {
-        console.error("Presence message parse error:", error);
-      }
-    };
-
-    ws.onclose = () => {
-      setState(prev => ({ ...prev, isConnected: false, viewers: [] }));
-      if (heartbeatRef.current) {
-        clearInterval(heartbeatRef.current);
-      }
-      reconnectTimeoutRef.current = setTimeout(connect, 3000);
-    };
-
-    ws.onerror = () => {
-      ws.close();
-    };
-  }, [user]);
 
   useEffect(() => {
-    connect();
-
+    setState({ viewers: [], isConnected: false });
+    if (!user || !sessionAligned) return;
+    const stopPresence = startInboxPresence({
+      user,
+      onOpen(ws) {
+        wsRef.current = ws;
+        setState({ viewers: [], isConnected: true });
+      },
+      onMessage(event) {
+        try {
+          const message = JSON.parse(event.data);
+          if (message.type === "presence_update") {
+            const otherViewers = message.viewers.filter(
+              (v: PresenceViewer) => v.userId !== user.id
+            );
+            setState(prev => ({ ...prev, viewers: otherViewers }));
+          }
+        } catch (error) {
+          console.error("Presence message parse error:", error);
+        }
+      },
+      onClose() {
+        wsRef.current = null;
+        setState({ viewers: [], isConnected: false });
+      },
+    });
     return () => {
-      if (wsRef.current) {
-        wsRef.current.close();
-      }
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-      }
-      if (heartbeatRef.current) {
-        clearInterval(heartbeatRef.current);
-      }
+      wsRef.current = null;
+      stopPresence();
     };
-  }, [connect]);
+  }, [user?.id, user?.name, sessionAligned]);
 
   useEffect(() => {
     const ws = wsRef.current;
