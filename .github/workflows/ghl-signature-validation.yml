@@ -1,0 +1,21 @@
+name: HighLevel webhook signature tests
+on:
+  pull_request:
+    paths:
+      - server/ghlWebhookSignature.ts
+      - tests/ghl-signature-rotation.test.ts
+      - .github/workflows/ghl-signature-validation.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tests/ghl-signature-rotation.test.ts

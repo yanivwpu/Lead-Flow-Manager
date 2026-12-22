@@ -35,7 +35,6 @@ import {
 } from "../shared/ghlWebhookEvents";
 import { getEffectivePlanForUser, isProAiTrialActive } from "../shared/trialEntitlements";
 import {
-  GHL_PLATFORM_ED25519_PUBLIC_KEY_PEM,
   verifyGhlWebhookSignature,
 } from "../server/ghlWebhookSignature";
 
@@ -90,7 +89,6 @@ test("1. Valid signed webhook accepted (injected Ed25519 keypair)", () => {
     headers: { "x-ghl-signature": signature },
     keys: {
       ed25519PublicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(),
-      rsaPublicKeyPem: "-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----",
     },
   });
   assert.equal(result.ok, true);
@@ -114,7 +112,6 @@ test("3. Invalid Ed25519 signature rejected", () => {
     headers: { "x-ghl-signature": Buffer.from("not-a-real-signature").toString("base64") },
     keys: {
       ed25519PublicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(),
-      rsaPublicKeyPem: "-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----",
     },
   });
   assert.equal(result.ok, false);
@@ -130,13 +127,9 @@ test("4. Raw-body mutation causes verification failure", () => {
   const result = verifyGhlWebhookSignature({
     rawBody: mutated,
     headers: { "x-ghl-signature": signature },
-    keys: { ed25519PublicKeyPem: pem, rsaPublicKeyPem: pem },
+    keys: { ed25519PublicKeyPem: pem },
   });
   assert.equal(result.ok, false);
-});
-
-test("production Ed25519 path is the official GHL platform key", () => {
-  assert.match(GHL_PLATFORM_ED25519_PUBLIC_KEY_PEM, /MCowBQYDK2VwAyEAi2HR1srL4o18O8BRa7gVJY7G7bupbN3H9AwJrHCDiOg=/);
 });
 
 test("5. Free install maps to Free", () => {
@@ -411,7 +404,6 @@ test("X-GHL-Signature present does not fall back to RSA", () => {
     },
     keys: {
       ed25519PublicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(),
-      rsaPublicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(),
     },
   });
   assert.equal(result.ok, false);
