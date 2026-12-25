@@ -1,3 +1,4 @@
+import { shopifySeoDescriptions } from "@shared/shopifySeoDescriptions";
 import type { SeoLandingPageConfig } from "./types";
 import { cluster } from "./sharedLinks";
 import { SEO_BREADCRUMBS } from "@/components/marketing/MarketingBreadcrumbs";
@@ -103,7 +104,7 @@ export const whatsappBusinessApiConfig: SeoLandingPageConfig = {
       featureCards: [
         {
           title: "Shopify",
-          description: "Order context and catalog-based shopping assistance.",
+          description: shopifySeoDescriptions.en.shopping,
         },
         {
           title: "Real estate",
@@ -436,7 +437,7 @@ export const automationTemplatesConfig: SeoLandingPageConfig = {
       featureCards: [
         {
           title: "Abandoned Cart Recovery",
-          description: "Review consent and eligibility before planning a reminder.",
+          description: shopifySeoDescriptions.en.recovery,
         },
         {
           title: "Order follow-up",
@@ -614,7 +615,7 @@ export const whatsappCrmCornerstoneConfig: SeoLandingPageConfig = {
       featureCards: [
         {
           title: "Shopify",
-          description: "Order context and AI Shopping for eligible stores.",
+          description: shopifySeoDescriptions.en.shopping,
         },
         {
           title: "Real estate",
