@@ -1,3 +1,4 @@
+import { shopifySeoDescriptions } from "@shared/shopifySeoDescriptions";
 import type { SeoLandingPageConfig } from "./types";
 import { cluster } from "./sharedLinks";
 import { SEO_BREADCRUMBS } from "@/components/marketing/MarketingBreadcrumbs";
@@ -571,7 +572,7 @@ export const shopifyCrmConfig: SeoLandingPageConfig = {
       featureCards: [
         {
           title: "Abandoned cart recovery",
-          description: "Check Shopify approval, a valid recovery link and WhatsApp consent before planning delivery.",
+          description: shopifySeoDescriptions.en.recovery,
         },
         {
           title: "Order follow-up",
