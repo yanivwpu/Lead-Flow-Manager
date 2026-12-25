@@ -1,3 +1,4 @@
+import { shopifySeoDescriptions } from "@shared/shopifySeoDescriptions";
 import type { SeoLandingPageConfig } from "./types";
 import { cluster } from "./sharedLinks";
 import { SEO_BREADCRUMBS } from "@/components/marketing/MarketingBreadcrumbs";
@@ -465,21 +466,21 @@ export const shopifyCrmConfig: SeoLandingPageConfig = {
   slug: "shopify-crm",
   title: "Shopify CRM with WhatsApp & AI Automation | WhachatCRM",
   metaDescription:
-    "Shopify CRM connecting orders, abandoned carts, and customer support to WhatsApp, Messenger, and Instagram. Preset ecommerce automations, AI Copilot, and unified inbox.",
+    "Connect Shopify orders and product questions to your WhatsApp CRM. Learn how AI Shopping uses catalog data and what limits abandoned cart recovery.",
   keywords: "Shopify CRM, Shopify WhatsApp CRM, Shopify customer support WhatsApp",
   heroBadge: "Shopify + messaging",
   h1: "Shopify CRM Built for WhatsApp-First Customer Conversations",
   heroIntro:
-    "Install from the Shopify App Store, connect messaging channels in minutes, and recover revenue with abandoned cart automations, order notifications, and AI-assisted support — all in one inbox.",
+    "Help shoppers choose products using synced Shopify catalog data. Review order questions in the inbox and check consent before activating eligible WhatsApp follow-ups.",
   breadcrumbs: SEO_BREADCRUMBS.page("Shopify CRM", "shopify-crm"),
   heroImage: {
     ...S.dashboard,
     size: "hero",
     title: "WhatsApp-first customer conversations",
     caption:
-      "Manage Shopify customer chats, order questions, and cart recovery follow-ups in one shared inbox.",
+      "Manage Shopify customer chats and order questions in one shared inbox.",
   },
-  ctaHeadline: "Ready to recover more Shopify carts on WhatsApp?",
+  ctaHeadline: "Ready to answer Shopify questions on WhatsApp?",
   sections: [
     {
       id: "why",
@@ -525,8 +526,8 @@ export const shopifyCrmConfig: SeoLandingPageConfig = {
       id: "abandoned-cart",
       title: "Abandoned cart recovery on WhatsApp",
       paragraphs: [
-        "Preset abandoned cart workflows message shoppers who leave checkout — using approved WhatsApp templates where required. Combine delays, conditions, and AI-drafted personalization for product names and cart value.",
-        "Recovery performs best when support and marketing share one inbox: if a buyer replies with a question, your team continues the thread human-to-human without losing automation context.",
+        "Adding an item to a cart does not guarantee a usable checkout link. Automatic recovery delivery is pending Shopify protected customer data approval and requires a valid recovery URL. A template alone cannot enable delivery.",
+        "If a buyer asks which size is available, check the synced variant and stock before replying. AI Shopping can help suggest a product. AI Checkout Assistance for creating new checkouts remains disabled pending verification.",
       ],
       image: {
         ...S.automationTemplateCards,
@@ -542,8 +543,8 @@ export const shopifyCrmConfig: SeoLandingPageConfig = {
       id: "notifications",
       title: "Order notifications and follow-up",
       paragraphs: [
-        "Send order confirmations, shipping updates, and delivery follow-ups on WhatsApp when customers opt in. Template-based messages comply with Meta policies outside the 24-hour session window.",
-        "Post-purchase sequences request reviews, suggest complementary products, or check satisfaction — all configurable in Growth Engine with triggers tied to Shopify events.",
+        "Before sending a post-purchase message, check customer consent, journey eligibility and applicable Meta template requirements.",
+        "Merchants must activate eligible post-purchase journeys separately. Connecting a store alone does not start customer messaging.",
       ],
     },
     {
@@ -565,13 +566,13 @@ export const shopifyCrmConfig: SeoLandingPageConfig = {
       id: "templates",
       title: "Preset ecommerce automation templates",
       paragraphs: [
-        "WhachatCRM includes templates for abandoned cart recovery, order follow-up, customer support handoffs, and re-engagement campaigns. Customize copy, delays, and conditions — then enroll segments or trigger from Shopify events.",
+        "Review the template copy and eligible triggers with your team. A recovery template is a starting point for planning, not evidence that automatic delivery is available.",
         "See Automation Templates for the full showcase of built-in sequences for Shopify and other industries.",
       ],
       featureCards: [
         {
           title: "Abandoned cart recovery",
-          description: "Re-engage shoppers who leave checkout with compliant WhatsApp templates.",
+          description: shopifySeoDescriptions.en.recovery,
         },
         {
           title: "Order follow-up",
@@ -604,9 +605,9 @@ export const shopifyCrmConfig: SeoLandingPageConfig = {
         "Yes. Connect Meta channels alongside WhatsApp so customers reach you on their preferred app.",
     },
     {
-      question: "Is abandoned cart recovery compliant?",
+      question: "Can I automatically message every shopper who leaves checkout?",
       answer:
-        "Automations use opt-in and template rules required by Meta. Configure consent at checkout and use approved templates for messages outside the session window.",
+        "No. Automatic recovery delivery is pending Shopify approval. A valid recovery link, customer consent and any required Meta template approvals are separate requirements.",
     },
   ],
   relatedLinks: cluster(
