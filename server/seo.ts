@@ -863,6 +863,24 @@ function resolveMarketingSsrPage(
     };
   }
 
+  if (englishPath === "/shopify-growth-engine" && locale !== "en") {
+    // Keep eligibility disclosures aligned with the visible marketing page.
+    return {
+      es: {
+        h1: "Convierte conversaciones de Shopify en mejores experiencias",
+        lead: "Reúne productos, pedidos y preguntas de compradores en un solo espacio de WhachatCRM. Recomienda productos reales con IA, atiende clientes y configura WhatsApp con consentimiento sin desarrollar APIs.",
+        bullets: ["Sincronización Shopify, compras con IA, contexto de pedidos, plantillas Meta aprobadas, consentimiento y recorridos poscompra. Cada mensaje requiere consentimiento y comprobaciones.", "La recuperación automática de carritos requiere la aprobación de Shopify y un enlace de recuperación válido. La creación de checkouts con IA sigue desactivada hasta su verificación."],
+        linksHtml: '<a href="/es/pricing">Ver planes y precios</a>',
+      },
+      he: {
+        h1: "הופכים שיחות מחנות Shopify לחוויית לקוח טובה יותר",
+        lead: "מרכזים מוצרים, הזמנות ושאלות לקוחות של Shopify בסביבת עבודה אחת ב-WhachatCRM. ממליצים על מוצרים אמיתיים באמצעות AI, נותנים שירות ומגדירים הודעות WhatsApp בהסכמה — בלי פיתוח API.",
+        bullets: ["סנכרון Shopify, קניות AI, פרטי הזמנות, תבניות Meta מאושרות, הסכמה ומסעות לאחר רכישה. כל הודעה מחייבת בדיקות הרשאה והסכמה.", "שליחה אוטומטית לשחזור עגלות כפופה לאישור Shopify ולאימות קישור השחזור. יצירת checkout באמצעות AI עדיין מושבתת עד להשלמת האימות."],
+        linksHtml: '<a href="/he/pricing">תוכניות ומחירים</a>',
+      },
+    }[locale];
+  }
+
   if (englishPath === "/go-high-level-agencies" && locale !== "en") {
     const { hero } = GHL_AGENCIES_LOCALES[locale];
     return { h1: hero.h1, lead: hero.subheading, bullets: hero.trustStatements, linksHtml: "" };
