@@ -113,11 +113,11 @@ export const BLOG_POSTS: BlogPostMeta[] = [
   },
   {
     slug: "wati-alternatives-comparison",
-    title: "Top 5 WATI Alternatives for WhatsApp Business in 2025",
+    title: "How to Evaluate WATI Alternatives With a Team Inbox Test",
     excerpt:
-      "Looking for a WATI alternative? Compare pricing, features, and ease of use of the best WhatsApp CRM tools including WhachatCRM, Respond.io, and more.",
+      "Compare WATI alternatives with a six-person cost example, a WhatsApp handoff test and a checklist for moving your inbox.",
     category: "Comparison",
-    readTime: "9 min read",
+    readTime: "2 min read",
     date: "2025-11-20",
   },
   {
