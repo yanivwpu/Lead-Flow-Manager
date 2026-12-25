@@ -98,12 +98,12 @@ export const whatsappBusinessApiConfig: SeoLandingPageConfig = {
       id: "integrations",
       title: "Shopify, real estate, and support workflows",
       paragraphs: [
-        "The same API connection powers Shopify abandoned cart recovery, real estate buyer qualification with MLS data, and customer support at scale. One WhatsApp number, many automations — segmented by tags and triggers.",
+        "Plan separate workflows for Shopify product questions, real estate buyer qualification and customer support. Check eligibility before relying on an automated send.",
       ],
       featureCards: [
         {
           title: "Shopify",
-          description: "Cart recovery, order updates, and AI support on one number.",
+          description: "Order context and catalog-based shopping assistance.",
         },
         {
           title: "Real estate",
@@ -431,12 +431,12 @@ export const automationTemplatesConfig: SeoLandingPageConfig = {
       id: "ecommerce",
       title: "Shopify and ecommerce templates",
       paragraphs: [
-        "Abandoned cart recovery messages shoppers who leave checkout. Order follow-up confirms delivery and requests feedback. Product inquiry nurtures browsers who asked questions but did not buy.",
+        "Use a template to plan the conversation. Automatic Shopify recovery delivery is pending protected customer data approval and requires a valid recovery link and customer consent.",
       ],
       featureCards: [
         {
           title: "Abandoned Cart Recovery",
-          description: "Re-engage checkout drop-offs with compliant WhatsApp templates.",
+          description: "Review consent and eligibility before planning a reminder.",
         },
         {
           title: "Order follow-up",
@@ -609,12 +609,12 @@ export const whatsappCrmCornerstoneConfig: SeoLandingPageConfig = {
       id: "shopify-realestate",
       title: "Shopify integration and real estate workflows",
       paragraphs: [
-        "Shopify merchants install WhachatCRM from the App Store for cart recovery, order updates, and AI support on WhatsApp. Real estate teams add Bridge MLS sync, agent pages, and buyer qualification automations.",
+        "Shopify merchants can use connected order context and catalog-backed AI Shopping. Real estate teams can explore inventory matching where supported.",
       ],
       featureCards: [
         {
           title: "Shopify",
-          description: "Cart recovery, order notifications, and AI support from the App Store.",
+          description: "Order context and AI Shopping for eligible stores.",
         },
         {
           title: "Real estate",
