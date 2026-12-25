@@ -315,7 +315,7 @@ export const PAGE_META: Record<string, PageMeta> = {
   "/shopify-crm": {
     title: "Shopify CRM with WhatsApp & AI Automation | WhachatCRM",
     description:
-      "Shopify CRM connecting orders, abandoned carts, and customer support to WhatsApp, Messenger, and Instagram. Preset ecommerce automations, AI Copilot, and unified inbox.",
+      "Connect Shopify orders and product questions to your WhatsApp CRM. Learn how AI Shopping uses catalog data and what limits abandoned cart recovery.",
     canonical: `${BASE_URL}/shopify-crm`
   },
   "/whatsapp-business-api": {
