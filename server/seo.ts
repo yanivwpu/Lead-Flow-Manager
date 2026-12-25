@@ -1,3 +1,4 @@
+import { WATI_BUYER_GUIDE } from "@shared/watiBuyerGuide";
 import { getRemainingMarketingCopy } from "@shared/remainingMarketingMeta";
 import { GHL_AGENCIES_LOCALES } from "../shared/goHighLevelAgenciesLocales";
 import { publishedSeoHtml } from "../shared/seoPublishedContent";
@@ -1624,21 +1625,7 @@ Choose the Business App if you're a solo operator handling fewer than 50 message
 
 Start with these fundamentals and refine your process over time.`,
 
-  "wati-alternatives-comparison": `WATI is a popular WhatsApp Business solution, but it's not the only option.
-
-## Top Alternatives
-
-**WhachatCRM** - Best for small teams wanting zero message markup. Free plan available, starting at $0/month. No hidden message costs.
-
-**Respond.io** - Best for multi-channel communication. Starting at $79/month. Supports WhatsApp, Instagram, Messenger, and more.
-
-**Trengo** - Best for customer service teams. Starting at $15/user/month. Unified inbox with ticketing system.
-
-**Interakt** - Best for Indian market businesses.
-
-## Key Differences
-
-WhachatCRM offers zero message markup (you pay Twilio directly), a free plan, and simple interface. WATI charges message markup on top of subscription fees.`,
+  "wati-alternatives-comparison": WATI_BUYER_GUIDE,
 
   "whatsapp-customer-service-best-practices": `Delivering exceptional customer support via WhatsApp requires the right approach.
 
