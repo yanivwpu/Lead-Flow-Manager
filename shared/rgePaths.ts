@@ -90,7 +90,9 @@ export function getRgeGalleryStatusLabel(
   return null;
 }
 
-export function isRgeOwnedStatus(status: RgeEntitlementStatus | null | undefined): boolean {
+/** Ownership survives a pause. Only an explicit admin denial hides an owned engine. */
+export function isRgeOwnedStatus(status: RgeEntitlementStatus | null | undefined, denialReason?: string | null): boolean {
+  if (denialReason === "admin_override_disabled") return false;
   return status === "purchased" || status === "submitted" || status === "installed";
 }
 

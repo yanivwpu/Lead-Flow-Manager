@@ -1,3 +1,4 @@
+import { isGrowthEngineForcedOff } from "./growthEngineEntitlements";
 import { runWhatsAppHealthNotifications } from "./whatsappHealthNotifications";
 import { runWhatsAppAccountHealthCheck } from "./whatsappAccountHealth";
 import { runTrackedWork, runtimeDrain, runScheduledWork } from './runtimeDrain';
@@ -242,7 +243,7 @@ export async function runDailyHotListEmails(): Promise<{ sent: number; errors: n
         const user = await db.query.users.findFirst({
           where: eq(users.id, ent.userId),
         });
-        if (!user) continue;
+        if (!user || isGrowthEngineForcedOff(user)) continue;
 
         // Phase E Step 1: query contacts (authoritative CRM source) instead of chats.
         // LEFT JOIN to chats on whatsappPhone = whatsappId to fetch lastMessage and

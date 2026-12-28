@@ -118,6 +118,18 @@ try {
   assert.equal(createdJobs[0]!.workflowId, w4Workflow.id);
   assert.equal(createdJobs[0]!.status, "pending");
 
+  (subscriptionService as any).getUserLimits = async () => ({
+    workflowsEnabled: true, growthEngineEntitlementOverrideEnabled: true, growthEngineEntitlementOverrideGrant: false,
+  });
+  byKey.clear();
+  (storage as any).getActiveWorkflowsByTrigger = async () => [
+    w4Workflow,
+    { ...w4Workflow, id: "ordinary", triggerConditions: { anchor: "last_inbound", delayHours: 20 } },
+  ];
+  await scheduleNoReplyJobsAfterTeamOutbound({
+    userId: "user-1", contactId: "contact-proposal", conversationId: "conv-1", channel: "facebook",
+  });
+  assert.deepEqual(createdJobs.map(job => job.workflowId), [w4Workflow.id, "ordinary"]);
   console.log("PASS rge-w4-no-reply-enrollment: Proposal and other active stages enroll W4; terminal stages blocked.");
 } finally {
   (subscriptionService as any).getUserLimits = originalGetUserLimits;

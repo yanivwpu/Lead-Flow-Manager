@@ -71,7 +71,10 @@ export async function rgeWhatsAppAutoStatus(userId: string) {
 
 export async function wantsUnattendedRgeWhatsApp(userId: string) {
   const settings = await storage.getAiSettings(userId);
-  return settings?.rgeWhatsAppAutoEnabled === true && ["full_auto", "auto"].includes(settings.aiMode);
+  if (!settings?.rgeWhatsAppAutoEnabled || !["full_auto", "auto"].includes(settings.aiMode)) return false;
+  const access = await evaluateGrowthEngineAccess(userId, { readOnly: true });
+  return access.ok && access.limits.effectiveHasAIBrain &&
+    (await storage.getTemplateInstall(userId, RGE_TEMPLATE_ID))?.installStatus === "installed";
 }
 
 export async function canPreferUnattendedRgeWhatsApp(userId: string, text: string, first: boolean, conversationId?: string) {

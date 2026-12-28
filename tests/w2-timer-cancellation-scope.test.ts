@@ -71,6 +71,7 @@ const originalReads = {
 (storage as any).getActivityEvents = async () => [];
 
 try {
+  (subscriptionService as any).getUserLimits = async () => ({plan: "pro", workflowsEnabled: true});
   const userId = "user_scope";
   const contactA = "contact_a";
   const contactB = "contact_b";
@@ -166,6 +167,18 @@ try {
   await processAutomationTimerJob({ ...jobs[0], payload: { ...jobs[0].payload, conversationId: undefined } } as any);
   assert.equal(skipped.at(-1), "conversation_unavailable", "old jobs cannot gain permission after Full Auto is enabled");
 
+  // Disable after enqueue. Both a new timer and the already queued one must stop.
+  (subscriptionService as any).getUserLimits = async () => ({
+    plan: "pro", workflowsEnabled: true,
+    growthEngineEntitlementOverrideEnabled: true, growthEngineEntitlementOverrideGrant: false,
+  });
+  assert.equal(await scheduleW2FollowUpTimers({
+    userId, contactId: contactA, conversationId: contactA, inboundMessageId: "blocked-by-override",
+    qualificationText: null, routingText: "Must not queue", snapshotInboundAt: null,
+  }), false);
+  await processAutomationTimerJob(jobs[0] as any);
+  assert.equal(skipped.at(-1), "w2_send_not_authorized");
+  assert.equal(jobs.length, 3);
   console.log("PASS W2 timer cancellation is scoped by userId, contactId, and workflow kind.");
 } finally {
   Object.assign(storage, originalReads);

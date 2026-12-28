@@ -5,6 +5,13 @@ import { storage } from "./storage";
 /** Template IDs that denote an installed Growth Engine (extensible for future engines). */
 export const GROWTH_ENGINE_TEMPLATE_IDS = new Set<string>(["realtor-growth-engine"]);
 
+export function isGrowthEngineForcedOff(source: {
+  growthEngineEntitlementOverrideEnabled?: boolean | null;
+  growthEngineEntitlementOverrideGrant?: boolean | null;
+}): boolean {
+  return source.growthEngineEntitlementOverrideEnabled === true && source.growthEngineEntitlementOverrideGrant !== true;
+}
+
 export const GROWTH_ENGINE_ACCESS_LOG = "[GrowthEngineAccess]";
 
 export type GrowthEngineDenialReason =
@@ -152,7 +159,7 @@ export async function evaluateGrowthEngineAccess(
   const workflowsEnabled = !!limits.workflowsEnabled;
 
   if (limits.growthEngineEntitlementOverrideEnabled) {
-    if (limits.growthEngineEntitlementOverrideGrant) {
+    if (!isGrowthEngineForcedOff(limits)) {
       const result: GrowthEngineAccessResult = { ok: true, limits };
       if (!options.readOnly) logGrowthEngineAccessDecision(userId, user, result);
       return result;
