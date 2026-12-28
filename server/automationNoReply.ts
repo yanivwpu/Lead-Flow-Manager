@@ -1,3 +1,4 @@
+import { isGrowthEngineForcedOff, isGrowthEngineWorkflow } from "./growthEngineEntitlements";
 import { isInventoryContactEligible, isRgeContactEligible, requiresRgeContactIntent, requiresBuyerPropertyIntent } from "./inventory/inventoryContactEligibility";
 import type { NoReplyJob, Workflow } from "@shared/schema";
 import { noReplyStageConditionsAllow as evaluateNoReplyStageRules } from "@shared/rgeNoReplyWorkflows";
@@ -284,7 +285,8 @@ export async function onInboundMessageForNoReplyTimers(params: {
   const limits = await subscriptionService.getUserLimits(userId);
   if (!limits?.workflowsEnabled) return;
 
-  const workflows = await storage.getActiveWorkflowsByTrigger(userId, "no_reply");
+  const workflows = (await storage.getActiveWorkflowsByTrigger(userId, "no_reply"))
+    .filter(wf => !isGrowthEngineForcedOff(limits) || !isGrowthEngineWorkflow(wf));
   if (workflows.length === 0) return;
 
   const scheduled = await scheduleLastInboundNoReplyJobs({
@@ -327,7 +329,8 @@ export async function scheduleNoReplyJobsAfterTeamOutbound(params: {
   const contact = await storage.getContact(contactId);
   if (!contact) return;
 
-  const workflows = await storage.getActiveWorkflowsByTrigger(userId, "no_reply");
+  const workflows = (await storage.getActiveWorkflowsByTrigger(userId, "no_reply"))
+    .filter(wf => !isGrowthEngineForcedOff(limits) || !isGrowthEngineWorkflow(wf));
   if (workflows.length === 0) return;
 
   const outboundScheduled = await scheduleLastOutboundNoReplyJobs({

@@ -1,3 +1,4 @@
+import { evaluateGrowthEngineAccess } from "./growthEngineEntitlements";
 import { WHATSAPP_REVOKED } from "@shared/whatsappRevocation";
 import { and, eq, sql } from "drizzle-orm";
 import { activityEvents, automationTimerJobs, messages, type AutomationTimerJob, type Message } from "@shared/schema";
@@ -24,6 +25,9 @@ export async function recordConfirmedPropertyDelivery(row: Message, patch: Parti
   if (!isDeliveredPropertyMessage({ ...row, ...patch })) return false;
   const settings = await storage.getAiSettings(row.userId);
   const delayMinutes = settings?.rgePropertyFollowUpMinutes ?? defaultDelayMinutes;
+  // Keep the receipt even when a later admin decision prevents scheduling a follow-up.
+  const canSchedule = delayMinutes !== 0 &&
+    await evaluateGrowthEngineAccess(row.userId, { readOnly: true }).then(access => access.ok).catch(() => false);
   await db.transaction(async tx => {
     const [current] = await tx.select({
       status: messages.status, errorCode: messages.errorCode, deliveredAt: messages.deliveredAt, readAt: messages.readAt, generationMeta: messages.generationMeta,
@@ -52,7 +56,7 @@ export async function recordConfirmedPropertyDelivery(row: Message, patch: Parti
         sql`${activityEvents.eventData}->>'kind' = 'rge_property_recommendation_review'`,
       ));
     }
-    if (delayMinutes === 0) return;
+    if (!canSchedule) return;
     const received = current.deliveredAt ?? current.readAt ?? patch.deliveredAt ?? patch.readAt ?? new Date();
     await tx.insert(automationTimerJobs).values({
       userId: row.userId, kind: PROPERTY_FOLLOW_UP_JOB, dedupKey: `${PROPERTY_FOLLOW_UP_JOB}:${row.userId}:${row.id}`,

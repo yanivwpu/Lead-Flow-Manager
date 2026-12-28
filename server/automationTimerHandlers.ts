@@ -25,6 +25,8 @@ async function w2SendBlockReason(userId: string, contactId: string, conversation
   if (!settings?.rgeWhatsAppAutoEnabled || !["auto", "full_auto"].includes(settings.aiMode)) {
     return "w2_send_not_authorized";
   }
+  const { evaluateGrowthEngineAccess } = await import("./growthEngineEntitlements");
+  if (!(await evaluateGrowthEngineAccess(userId, { readOnly: true })).ok) return "w2_send_not_authorized";
   if (settings.businessHoursOnly) return "business_hours_policy";
   const conversation = conversationId ? await storage.getConversation(conversationId) : undefined;
   if (!conversation || conversation.userId !== userId || conversation.contactId !== contactId ||

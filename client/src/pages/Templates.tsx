@@ -2,6 +2,7 @@ import { useMobileDataReadiness } from "@/hooks/use-mobile-data-readiness";
 import { templateStatusLabel, templateCategoryLabel } from "@/lib/outreachPresentation";
 import { useInboxDraftClaim, type ReplySnapshot } from "@/lib/useInboxCollaboration";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { withUserQueryScope } from "@/lib/accountQueryScope";
 import { useAuth } from "@/lib/auth-context";
 
 function RealtorMark() {
@@ -643,15 +644,17 @@ export function GrowthEngineGalleryCard({
 }
 
 function GrowthEnginesTab() {
+  const { user } = useAuth();
   const [, setLocation] = useLocation();
   const activation = useEcommerceMerchantActivationStatus();
   const ecommerceActivated = activation.data?.activated === true && activation.data?.eligible === true;
   const showSyntheticPreview = import.meta.env.DEV && new URLSearchParams(window.location.search).get("growthEnginePreview") === "1";
   const rgeQuery = useQuery<{
     entitlement?: { status?: RgeEntitlementStatus; purchasedAt?: string | null; onboardingSubmittedAt?: string | null };
-    subscription?: { hasPro?: boolean; accessOk?: boolean };
+    subscription?: { hasPro?: boolean; accessOk?: boolean; denialReason?: string | null };
   } | null>({
-    queryKey: ["/api/templates/realtor-growth-engine"],
+    queryKey: withUserQueryScope(["/api/templates/realtor-growth-engine"], user?.id),
+    enabled: !!user?.id,
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/templates/realtor-growth-engine");
       if (!res.ok) return null;
@@ -712,6 +715,8 @@ function GrowthEnginesTab() {
                 engine,
                 fixture: null,
               })))
+            .filter(({ engine }) => engine.slug !== "realtor-growth-engine" ||
+              rgeTemplate?.subscription?.denialReason !== "admin_override_disabled")
             .map(({ engine, fixture }) => (
             <GrowthEngineGalleryCard
               key={engine.slug}

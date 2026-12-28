@@ -1,3 +1,5 @@
+import { useAuth } from "@/lib/auth-context";
+import { withUserQueryScope } from "./accountQueryScope";
 import { useEcommerceMerchantActivationStatus } from "./ecommerceMerchantActivation";
 import {
   ShoppingBag,
@@ -87,6 +89,7 @@ export type AppNavCategory = {
 };
 
 type RgeNavPayload = {
+  subscription?: { denialReason?: string | null };
   entitlement?: {
     status?: RgeEntitlementStatus;
     purchasedAt?: string | null;
@@ -121,8 +124,9 @@ export function useAppNavCategories(): {
     (Array.isArray(presetCampaigns) && presetCampaigns.length > 0) ||
     Boolean(campaignIdFromLocation(location));
 
+  const { user } = useAuth();
   const { data: rgePayload } = useQuery<RgeNavPayload | null>({
-    queryKey: ["/api/templates/realtor-growth-engine"],
+    queryKey: withUserQueryScope(["/api/templates/realtor-growth-engine"], user?.id),
     queryFn: async () => {
       const res = await fetch("/api/templates/realtor-growth-engine", { credentials: "include" });
       if (!res.ok) return null;
@@ -130,10 +134,11 @@ export function useAppNavCategories(): {
     },
     staleTime: 30_000,
     retry: false,
-    enabled: !hideRgeForShopify,
+    enabled: !!user?.id && !hideRgeForShopify,
+    refetchOnWindowFocus: true,
   });
   const realtorGrowthEngineActivated =
-    !hideRgeForShopify && isRgeOwnedStatus(rgePayload?.entitlement?.status);
+    !hideRgeForShopify && isRgeOwnedStatus(rgePayload?.entitlement?.status, rgePayload?.subscription?.denialReason);
 
   return useMemo(() => {
     const sections = resolveAppNavSections({

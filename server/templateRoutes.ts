@@ -45,6 +45,15 @@ const defaultGrowthEngineInstallDependencies: GrowthEngineInstallDependencies = 
   provision: provisionGrowthEngine,
 };
 
+type Access = Awaited<ReturnType<typeof evaluateGrowthEngineAccess>>;
+
+// A normal plan lapse retains the existing paused view. Explicit denial takes precedence.
+function blocksStoredEntitlement(access: Access): access is Extract<Access, { ok: false }> & {
+  reason: "admin_override_disabled" | "limits_unavailable";
+} {
+  return !access.ok && (access.reason === "admin_override_disabled" || access.reason === "limits_unavailable");
+}
+
 /** Exported for a route-level regression test; production uses the defaults above. */
 export function createGrowthEngineInstallHandler(
   deps: GrowthEngineInstallDependencies = defaultGrowthEngineInstallDependencies,
@@ -55,12 +64,14 @@ export function createGrowthEngineInstallHandler(
       const user = await deps.getUser(userId);
       if (!user) return res.status(404).json({ error: "User not found" });
 
-      // Repair legacy state before access evaluation. For an entitled Pro user,
-      // provisioning below also fills any records missing from a partial attempt.
+      // Reconciliation can write an entitlement. Check the override before any repair.
+      const ge = await deps.evaluateAccess(userId);
+      if (blocksStoredEntitlement(ge)) {
+        return res.status(403).json({ error: ge.message, code: ge.reason });
+      }
       const reconciled = await deps.reconcileEntitlement(userId);
       const existing = reconciled.entitlement ?? (await deps.getTemplateEntitlement(userId, TEMPLATE_ID));
 
-      const ge = await deps.evaluateAccess(userId);
       if (!ge.ok) {
         if (existing && existing.status !== "locked") {
           return res.json({
@@ -76,6 +87,15 @@ export function createGrowthEngineInstallHandler(
           reason: ge.reason,
           hasPro: ge.hasProTier,
           workflowsEnabled: ge.workflowsEnabled,
+        });
+      }
+
+      if (existing?.status === "installed" || existing?.status === "submitted") {
+        return res.json({
+          success: true,
+          alreadyInstalled: true,
+          entitlementStatus: existing.status,
+          onboardingComplete: Boolean(existing.onboardingSubmittedAt),
         });
       }
 
@@ -97,7 +117,7 @@ export function createGrowthEngineInstallHandler(
   };
 }
 
-function buildRgeSubscriptionPayload(ge: Awaited<ReturnType<typeof evaluateGrowthEngineAccess>>) {
+function buildRgeSubscriptionPayload(ge: Access) {
   const limits = ge.ok ? ge.limits : ge.limits;
   const hasPro = ge.ok
     ? ge.limits.plan === "pro"
@@ -137,7 +157,20 @@ export function registerTemplateRoutes(app: Express) {
     }
   });
 
-  app.get("/api/templates/realtor-growth-engine/concierge-calendar", requireAuth, async (req, res) => {
+  // Scope the guard to template operations. Network consent withdrawal has its own rules.
+  const guardTemplate: import("express").RequestHandler = async (req, res, next) => {
+    try {
+      const access = await evaluateGrowthEngineAccess(req.user!.id, { readOnly: true });
+      if (blocksStoredEntitlement(access)) {
+        res.status(403).json({ code: access.reason, error: access.message });
+        return;
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  app.get("/api/templates/realtor-growth-engine/concierge-calendar", requireAuth, guardTemplate, async (req, res) => {
     try {
       const userId = (req.user as any).id;
       const resolved = await resolveConciergeBookingUrlForUser(userId);
@@ -153,6 +186,19 @@ export function registerTemplateRoutes(app: Express) {
       const userId = (req.user as any).id;
       const user = await storage.getUser(userId);
       const template = await storage.getTemplateById(TEMPLATE_ID);
+
+      const ge = await evaluateGrowthEngineAccess(userId, { readOnly: true });
+      if (blocksStoredEntitlement(ge)) {
+        // Project a locked view, never overwrite the actual ownership or onboarding state.
+        return res.json({
+          template,
+          entitlement: { status: "locked", purchasedAt: null, onboardingSubmittedAt: null },
+          install: { installStatus: null, installedAt: null },
+          subscription: buildRgeSubscriptionPayload(ge),
+          onboardingProgress: null,
+          onboardingComplete: false,
+        });
+      }
 
       // Bypass for internal admin emails or explicit query bypass
       if (user?.email?.includes("admin") || req.query.bypass === "true") {
@@ -177,7 +223,6 @@ export function registerTemplateRoutes(app: Express) {
         });
       }
 
-      const ge = await evaluateGrowthEngineAccess(userId);
       let entitlement = await storage.getTemplateEntitlement(userId, TEMPLATE_ID);
       if (ge.ok) {
         const granted = await ensureAdminOverrideGrowthEngineEntitlement(userId, ge.limits);
@@ -433,7 +478,7 @@ export function registerTemplateRoutes(app: Express) {
     }
   });
 
-  app.get("/api/templates/realtor-growth-engine/assets", requireAuth, async (req, res) => {
+  app.get("/api/templates/realtor-growth-engine/assets", requireAuth, guardTemplate, async (req, res) => {
     try {
       const userId = (req.user as any).id;
       const assets = await storage.getTemplateAssets(TEMPLATE_ID);
@@ -444,7 +489,7 @@ export function registerTemplateRoutes(app: Express) {
     }
   });
 
-  app.get("/api/templates/realtor-growth-engine/status", requireAuth, async (req, res) => {
+  app.get("/api/templates/realtor-growth-engine/status", requireAuth, guardTemplate, async (req, res) => {
     try {
       const userId = (req.user as any).id;
 
@@ -498,7 +543,7 @@ export function registerTemplateRoutes(app: Express) {
       res.status(500).json({ error: "Failed to fetch status" });
     }
   });
-  app.get("/api/templates/realtor-growth-engine/onboarding/progress", requireAuth, async (req, res) => {
+  app.get("/api/templates/realtor-growth-engine/onboarding/progress", requireAuth, guardTemplate, async (req, res) => {
     try {
       const userId = (req.user as any).id;
       const entitlement = await storage.getTemplateEntitlement(userId, TEMPLATE_ID);
@@ -516,7 +561,7 @@ export function registerTemplateRoutes(app: Express) {
     }
   });
 
-  app.put("/api/templates/realtor-growth-engine/onboarding/progress", requireAuth, async (req, res) => {
+  app.put("/api/templates/realtor-growth-engine/onboarding/progress", requireAuth, guardTemplate, async (req, res) => {
     try {
       const userId = (req.user as any).id;
       const entitlement = await storage.getTemplateEntitlement(userId, TEMPLATE_ID);
@@ -542,7 +587,7 @@ export function registerTemplateRoutes(app: Express) {
     }
   });
 
-  app.get("/api/templates/realtor-growth-engine/preferences", requireAuth, async (req, res) => {
+  app.get("/api/templates/realtor-growth-engine/preferences", requireAuth, guardTemplate, async (req, res) => {
     try {
       const userId = (req.user as any).id;
       const prefs = await storage.getUserTemplateDataByKey(userId, TEMPLATE_ID, "preferences", "realtor_growth_engine_preferences");
@@ -558,7 +603,7 @@ export function registerTemplateRoutes(app: Express) {
     }
   });
 
-  app.put("/api/templates/realtor-growth-engine/preferences", requireAuth, async (req, res) => {
+  app.put("/api/templates/realtor-growth-engine/preferences", requireAuth, guardTemplate, async (req, res) => {
     try {
       const userId = (req.user as any).id;
       const { preferences } = req.body;
@@ -579,7 +624,7 @@ export function registerTemplateRoutes(app: Express) {
     }
   });
 
-  app.get("/api/templates/realtor-growth-engine/routing-config", requireAuth, async (req, res) => {
+  app.get("/api/templates/realtor-growth-engine/routing-config", requireAuth, guardTemplate, async (req, res) => {
     try {
       const userId = (req.user as any).id;
       const data = await storage.getUserTemplateDataByKey(userId, TEMPLATE_ID, "routing_config", "realtor_service_routing");
@@ -590,7 +635,7 @@ export function registerTemplateRoutes(app: Express) {
     }
   });
 
-  app.put("/api/templates/realtor-growth-engine/routing-config", requireAuth, async (req, res) => {
+  app.put("/api/templates/realtor-growth-engine/routing-config", requireAuth, guardTemplate, async (req, res) => {
     try {
       const userId = (req.user as any).id;
       const { services } = req.body;
@@ -607,7 +652,7 @@ export function registerTemplateRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/templates/realtor-growth-engine/reset", requireAuth, async (req, res) => {
+  app.delete("/api/templates/realtor-growth-engine/reset", requireAuth, guardTemplate, async (req, res) => {
     try {
       if (process.env.NODE_ENV === "production") {
         return res.status(403).json({ error: "Reset not available in production" });

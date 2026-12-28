@@ -1065,7 +1065,8 @@ export function RealtorGrowthEngine() {
   const isOnboardingPath = location.includes("/realtor-growth-engine/onboarding");
 
   const { data: templateData, isLoading, error: queryError, dataUpdatedAt: templateUpdatedAt } = useQuery<TemplateData>({
-    queryKey: ["/api/templates/realtor-growth-engine", new URLSearchParams(window.location.search).get("bypass")],
+    queryKey: withUserQueryScope(["/api/templates/realtor-growth-engine", new URLSearchParams(window.location.search).get("bypass")], networkUser?.id),
+    enabled: !!networkUser?.id,
     queryFn: async ({ queryKey }) => {
       const url = queryKey[1] ? `/api/templates/realtor-growth-engine?bypass=${queryKey[1]}` : "/api/templates/realtor-growth-engine";
       try {
@@ -1291,6 +1292,10 @@ export function RealtorGrowthEngine() {
         </div>
       </div>
     );
+  }
+
+  if (templateData.subscription?.denialReason === "admin_override_disabled") {
+    return <div role="status" className="p-6">{t("rgeApp.disabled")}</div>;
   }
 
   // --- Views ---
